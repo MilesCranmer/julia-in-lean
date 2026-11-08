@@ -187,8 +187,12 @@ Julia source: base/hashing.jl:40-40 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 hash(data::Any) = hash(data, HASH_SEED)
 ```
 -/
-def hashAny {α : Type} (dispatch : α → Word → Word) (data : α) : Word :=
+def hashAnyM {m : Type → Type} {α : Type}
+    (dispatch : α → Word → m Word) (data : α) : m Word :=
   dispatch data hashSeed
+
+def hashAny {α : Type} (dispatch : α → Word → Word) (data : α) : Word :=
+  hashAnyM (m := Id) dispatch data
 
 /--
 Julia source: base/hashing.jl:41-41 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -196,8 +200,12 @@ Julia source: base/hashing.jl:41-41 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 hash(w::WeakRef, h::UInt) = hash(w.value, h)
 ```
 -/
-def hashWeakRef {α : Type} (dispatch : α → Word → Word) (w : WeakRef α) (h : Word) : Word :=
+def hashWeakRefM {m : Type → Type} {α : Type}
+    (dispatch : α → Word → m Word) (w : WeakRef α) (h : Word) : m Word :=
   dispatch w.value h
+
+def hashWeakRef {α : Type} (dispatch : α → Word → Word) (w : WeakRef α) (h : Word) : Word :=
+  hashWeakRefM (m := Id) dispatch w h
 
 /--
 Julia source: base/hashing.jl:44-44 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

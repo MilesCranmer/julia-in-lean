@@ -4,6 +4,7 @@ import JuliaLean.base.array
 import JuliaLean.base.abstractarray
 import JuliaLean.base.indices
 import JuliaLean.base.multidimensional
+import JuliaLean.base.iobuffer
 
 /-!
 # Model of `base/permuteddimsarray.jl`
@@ -685,6 +686,12 @@ def mapreducedimProduct [Monad m] [MonadExceptOf Error m]
   let _ ← mapreducedim f op c (parent a)
   pure b
 
+inductive DisplayArg (N : Nat) where
+  | text (value : String)
+  | permutation (value : TupleN Index N)
+  | character (value : Char)
+  | elementType
+
 /--
 Julia source: base/permuteddimsarray.jl:369-375 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -698,19 +705,48 @@ end
 ```
 -/
 
+def showargBody [Monad m] {T A IO P R V : Type} {N : Nat}
+    (printOne : IO → DisplayArg N → m P)
+    (printMany : IO → List (DisplayArg N) → m V)
+    (showParent : IO → A → Bool → m R)
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit := do
+  let _ ← printOne io (.text "PermutedDimsArray(")
+  let _ ← showParent io a.parent false
+  let _ ← printMany io [.text ", ", .permutation a.perm, .character ')']
+  if toplevel then
+    let _ ← printMany io [.text " with eltype ", .elementType]
+    pure ()
+  else pure ()
+
+def showargNative {m : Type → Type} [Monad m] {E : Type} [MonadExceptOf E m]
+    {T A IO R : Type} {N : Nat}
+    (lock unlock : IO → m Unit) (printOne : IO → DisplayArg N → m Unit)
+    (showParent : IO → A → Bool → m R)
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit :=
+  showargBody printOne (JuliaLean.base.iobuffer.printArgs (E := E) lock unlock printOne)
+    showParent io a toplevel
+
 def showarg [Monad m] {T A IO : Type} {N : Nat}
     (print : IO → String → m IO) (showParent : IO → A → Bool → m IO)
     (renderPerm : TupleN Index N → String)
     (showEltype : IO → PermutedDimsArray T A N → m IO)
-    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit := do
-  let io ← print io "PermutedDimsArray("
-  let io ← showParent io a.parent false
-  let io ← print io (", " ++ renderPerm a.perm ++ ")")
-  if toplevel then
-    let io ← print io " with eltype "
-    let _ ← showEltype io a
-    pure ()
-  else pure ()
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit :=
+  showargBody
+    (fun io arg => match arg with
+      | .text value => print io value
+      | .permutation value => print io (renderPerm value)
+      | .character value => print io (String.singleton value)
+      | .elementType => showEltype io a)
+    (fun io args => do
+      for arg in args do
+        let _ ← match arg with
+          | .text value => print io value
+          | .permutation value => print io (renderPerm value)
+          | .character value => print io (String.singleton value)
+          | .elementType => showEltype io a
+        pure ()
+      pure ())
+    showParent io a toplevel
 
 end JuliaLean.base.permuteddimsarray
 

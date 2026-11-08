@@ -8070,6 +8070,43 @@ end
 
 namespace JuliaLean.Proofs.base.strings.string
 
+
+open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.string
+
+private def maximumLengthView : JuliaLean.base.strings.string.StringView (List UInt8) :=
+  ⟨List.replicate 9223372036854775807 0x61⟩
+
+private theorem maximumLengthView_count :
+    stringViewNcodeunits maximumLengthView = int 9223372036854775807 := by
+  change JuliaLean.Strings.ix (Int.ofNat
+    (List.replicate 9223372036854775807 (0x61 : UInt8)).length) = int 9223372036854775807
+  rw [List.length_replicate]
+  rfl
+
+private theorem maximumLengthView_interval :
+    stringViewLengthRange maximumLengthView (int 1) (int 1) =
+      .error (.jl .boundsError) := by
+  unfold stringViewLengthRange lengthViewRange lengthRange
+  rw [maximumLengthView_count]
+  have overflow : (int 9223372036854775807 + JuliaLean.Strings.ix 1).val =
+      -9223372036854775808 := by
+    decide
+  simp [overflow]
+
+theorem characterLengthRange_refuted_maximum : ¬ CharacterLengthRange := by
+  intro promised
+  have count : (stringViewNcodeunits maximumLengthView).val = 9223372036854775807 := by
+    rw [maximumLengthView_count]
+    decide
+  have interval := promised.2 maximumLengthView (int 1) (int 1)
+    (by decide) (by rw [count]; decide) (by decide) (by rw [count]; decide)
+  have order : ¬ (int 1).val < (int 1).val := by omega
+  rw [if_neg order] at interval
+  obtain ⟨start, _, output⟩ := interval
+  rw [maximumLengthView_interval] at output
+  cases output
+
+
 def entries : List JuliaLean.Registry.Entry := [
   { id := "strings-iterate-valid-indices", juliaFile := "base/strings/string.jl",
     juliaFns := ["iterate(::String,::Int)", "iterate(::StringView,::Int)"],
@@ -8235,8 +8272,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["_length_continued", "length_continued(::String)", "length_continued(::StringView)",
       "_length(::Union{String,StringView})", "length(::String,::Int,::Int)", "length(::StringView,::Int,::Int)"],
     statement := "Range length counts bytes that are not UTF-8 continuation bytes after aligning the first index to its character start.",
-    source := "base/strings/string.jl:615-658", status := .todo, prop := ``CharacterLengthRange,
-    notes := "Statement defect: For String(UInt8[0x80]) and endpoints 1,1, Julia and the model return length 1 but the frozen nonContinuationCount is 0. Count actual starts in the original requested interval; merely aligning the left endpoint is also insufficient." },
+    source := "base/strings/string.jl:615-658", status := .refuted, prop := ``CharacterLengthRange,
+    thm := some ``characterLengthRange_refuted_maximum,
+    issue := "No exact match in focused StringView length/typemax searches on 2026-11-07; not exhaustive. See bugs/strings-stringview-length-bound-overflow.yaml.",
+    notes := "A valid virtual ASCII StringView with typemax(Int) code units rejects even the interval 1:1 because the bounds check wraps ncodeunits + 1. See bugs/strings-stringview-length-bound-overflow.yaml." },
   { id := "string-character-length-range-string-only", juliaFile := "base/strings/string.jl",
     juliaFns := ["length(::String,::Int,::Int)"],
     statement := "String range length equals the number of valid character-start indices in the requested interval.",

@@ -20,6 +20,28 @@ def HashRespectEq {α : Type} (eq : α → α → Bool) (hash : α → Word → 
 def HashRespectEq32 {α : Type} (eq : α → α → Bool) (hash : α → Word32 → Word32) : Prop :=
   ∀ x y h, eq x y = true → hash x h = hash y h
 
+namespace WrapperContracts
+
+def DefaultSeedPreservesErrors : Prop :=
+  ∀ (A E : Type) (dispatch : A → Word → Except E Word) (value : A) (error : E),
+    dispatch value hashSeed = .error error → hashAnyM dispatch value = .error error
+
+theorem defaultSeedPreservesErrors_proven : DefaultSeedPreservesErrors := by
+  intro A E dispatch value error h
+  exact h
+
+def WeakRefPreservesErrors : Prop :=
+  ∀ (A E : Type) (dispatch : A → Word → Except E Word) (reference : WeakRef A)
+    (seed : Word) (error : E),
+    dispatch reference.value seed = .error error →
+      hashWeakRefM dispatch reference seed = .error error
+
+theorem weakRefPreservesErrors_proven : WeakRefPreservesErrors := by
+  intro A E dispatch reference seed error h
+  exact h
+
+end WrapperContracts
+
 def SmallIntegerHashConsistency : Prop :=
   (∀ x y : SmallInteger, ∀ h : Word, x.value = y.value →
     hashSmallInteger x h = hashSmallInteger y h) ∧
@@ -229,8 +251,6 @@ def StructuralHashIsequal : Prop :=
     hashPartialStruct hashT hashU hashF x h = hashPartialStruct hashT hashU hashF y h)
 
 /-! Nothing to promise:
-- `hash(data::Any)@40`: selects the documented default seed, then dispatches to the two-argument method.
-- `hash(w::WeakRef,h::UInt)@41`: forwards the weak reference's value to generic hash dispatch.
 - `_jl_type_hash(T::Type)@44`: calls the Julia runtime type-hash intrinsic.
 - `hash(T::Type,h::UInt)@45`: forwards the runtime type hash to UInt hashing.
 - `hash(@nospecialize(data),h::UInt)@46`: the generic identity fallback delegates to objectid and UInt hashing.
@@ -399,11 +419,11 @@ def StringSpecializedGenericAgreement : Prop :=
 
 /-! ## Individual public forwarding/plumbing dispositions
 
-* hash(data::Any)@40 selects HASH_SEED and forwards to the two-argument dispatch.
-  The docstring's warning about optional arguments explains this selection; an
-  equality with hashAny's own callback body would add no independent property.
-* hash(w::WeakRef,h::UInt)@41 forwards w.value to the same hash dispatch. WeakRef
-  lifetime/identity and the callee's equal-value promise are not assumed here.
+* hash(data::Any)@40 selects HASH_SEED and preserves the selected method's exact
+  exception under hashing-default-seed-errors.
+* hash(w::WeakRef,h::UInt)@41 hashes its current referent at the supplied seed and
+  preserves the selected method's exact exception under hashing-weakref-errors.
+  WeakRef lifetime/identity and the callee's equal-value promise are not assumed here.
 * hash(T::Type,h::UInt)@45 forwards the runtime type hash to UInt hashing. The
   runtime binding remains incomplete, but this wrapper adds no independent rule.
 * hash(@nospecialize(data),h::UInt)@46 forwards objectid(data) to UInt hashing.
@@ -3998,15 +4018,27 @@ def entries : List Entry := [
     juliaFns := ["hash(::String,::UInt)", "hash(::AbstractString,::UInt)"],
     statement := "For every String and seed, specialized pointer hashing agrees with generic AbstractString hashing, including malformed UTF-8.",
     source := "base/hashing.jl:11-25,649-654; doc/src/manual/strings.md:27-35 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.hashing.Round1.StringSpecializedGenericAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashingStringGenericDispatch_proven }
+    prop := ``JuliaLean.Proofs.base.hashing.Round1.StringSpecializedGenericAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashingStringGenericDispatch_proven },
+  { id := "hashing-default-seed-errors", juliaFile := "base/hashing.jl",
+    juliaFns := ["hash(data::Any)"],
+    statement := "One-argument hashing preserves the exact exception raised by the selected hash method at HASH_SEED.",
+    source := "base/hashing.jl:40 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
+    status := .proven, prop := ``WrapperContracts.DefaultSeedPreservesErrors,
+    thm := some ``WrapperContracts.defaultSeedPreservesErrors_proven },
+  { id := "hashing-weakref-errors", juliaFile := "base/hashing.jl",
+    juliaFns := ["hash(w::WeakRef,h::UInt)"],
+    statement := "WeakRef hashing preserves the exact exception raised by its current referent's selected hash method at the supplied seed.",
+    source := "base/hashing.jl:41 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
+    status := .proven, prop := ``WrapperContracts.WeakRefPreservesErrors,
+    thm := some ``WrapperContracts.weakRefPreservesErrors_proven }
 ]
 
 /-! ## Method coverage
 
 | Julia method | Registry property or Nothing to promise |
 |---|---|
-| `hash(data::Any)`@40 | Nothing to promise: selects the default seed for generic dispatch |
-| `hash(w::WeakRef,h::UInt)`@41 | Nothing to promise: forwards to the referent hash |
+| `hash(data::Any)`@40 | `hashing-default-seed-errors` |
+| `hash(w::WeakRef,h::UInt)`@41 | `hashing-weakref-errors` |
 | `_jl_type_hash(T::Type)`@44 | Nothing to promise: runtime intrinsic boundary |
 | `hash(T::Type,h::UInt)`@45 | Nothing to promise: forwards the runtime type hash to UInt hashing |
 | `hash(@nospecialize(data),h::UInt)`@46 | Nothing to promise: generic objectid fallback |

@@ -1289,21 +1289,21 @@ theorem atomicMemoryOperationsPreserveOrdering_proven : AtomicMemoryOperationsPr
     simp [getindexAtomic, href, hget]
   · intro M P T V R memoryrefAt castElement convert memoryrefSet mem order input i ref value result
     intro href hcast hset
-    simp [setindexAtomic, href, hcast, hset]
+    simp [setindexAtomic, setindexAtomicChecked, href, hcast, hset]
   · intro M P Op V R memoryrefAt memoryrefModify mem order op value i ref result
     intro href hmod
     simp [modifyindexAtomic, href, hmod]
   · intro M P T V R memoryrefAt castElement convert memoryrefSetOnce mem successOrder failOrder
       input i ref value result
     intro href hcast hset
-    simp [setindexonceAtomic, href, hcast, hset]
+    simp [setindexonceAtomic, setindexonceAtomicChecked, href, hcast, hset]
   · intro M P T V R memoryrefAt castElement convert memoryrefSwap mem order input i ref value result
     intro href hcast hset
-    simp [swapindexAtomic, href, hcast, hset]
+    simp [swapindexAtomic, swapindexAtomicChecked, href, hcast, hset]
   · intro M P T E V R memoryrefAt castElement convert memoryrefReplace mem successOrder failOrder
       expected input i ref value result
     intro href hcast hset
-    simp [replaceindexAtomic, href, hcast, hset]
+    simp [replaceindexAtomic, replaceindexAtomicChecked, href, hcast, hset]
 namespace Round2
 
 open JuliaLean JuliaLean.base.genericmemory JuliaLean.Proofs.base.genericmemory
@@ -1867,6 +1867,49 @@ end JuliaLean.ChatGPT.Batch4.Group22
 
 namespace JuliaLean.Proofs.base.genericmemory
 
+namespace Coverage
+
+open JuliaLean.base.genericmemory
+
+def AtomicReferenceErrors : Prop :=
+  ∀ {M P V Op R E : Type}
+    (reference : M → I64 → Except E (GenericMemoryRef M P))
+    (read : GenericMemoryRef M P → MemoryOrder → Bool → Except E V)
+    (modify : GenericMemoryRef M P → Op → V → MemoryOrder → Bool → Except E R)
+    (mem : M) (i : I64) (order : MemoryOrder) (checked : Bool) (op : Op) (val : V) (error : E),
+    reference mem i = .error error →
+    getindexAtomic reference read checked mem order i = .error error ∧
+    modifyindexAtomic reference modify checked mem order op val i = .error error
+
+theorem atomicReferenceErrors_proven : AtomicReferenceErrors := by
+  intro M P V Op R E reference read modify mem i order checked op val error href
+  simp [getindexAtomic, modifyindexAtomic, href, Bind.bind, Except.bind]
+
+def AtomicConversionErrors : Prop :=
+  ∀ {M P T V C E R Expected : Type}
+    (reference : M → I64 → Except E (GenericMemoryRef M P))
+    (cast : V → Option T) (convert : V → Except E C) (check : C → Except E T)
+    (write : GenericMemoryRef M P → T → MemoryOrder → Bool → Except E R)
+    (once : GenericMemoryRef M P → T → MemoryOrder → MemoryOrder → Bool → Except E R)
+    (swap : GenericMemoryRef M P → T → MemoryOrder → Bool → Except E R)
+    (replace : GenericMemoryRef M P → Expected → T → MemoryOrder → MemoryOrder → Bool → Except E R)
+    (mem : M) (i : I64) (ref : GenericMemoryRef M P) (value : V) (converted : C)
+    (success failure : MemoryOrder) (checked : Bool) (expected : Expected) (error : E),
+    reference mem i = .ok ref → cast value = none → convert value = .ok converted →
+    check converted = .error error →
+      setindexAtomicChecked reference cast convert check write checked mem success value i = .error error ∧
+      setindexonceAtomicChecked reference cast convert check once checked mem success failure value i = .error error ∧
+      swapindexAtomicChecked reference cast convert check swap checked mem success value i = .error error ∧
+      replaceindexAtomicChecked reference cast convert check replace checked mem success failure expected value i = .error error
+
+theorem atomicConversionErrors_proven : AtomicConversionErrors := by
+  intro M P T V C E R Expected reference cast convert check write once swap replace
+    mem i ref value converted success failure checked expected error href hcast hconvert hcheck
+  simp [setindexAtomicChecked, setindexonceAtomicChecked, swapindexAtomicChecked,
+    replaceindexAtomicChecked, href, hcast, hconvert, hcheck, Bind.bind, Except.bind]
+
+end Coverage
+
 open JuliaLean.Registry
 def entries : List Entry :=
   [ { id := "genericmemory-linear-indexing", juliaFile := "base/genericmemory.jl",
@@ -1988,6 +2031,16 @@ def entries : List Entry :=
       statement := "Sorted values and sorted search values use the sorted-search path; other inputs use general membership search.",
       source := "base/genericmemory.jl:395-401", status := .proven,
       prop := ``MemoryFindallUsesSortedSearch, thm := some ``memoryFindallUsesSortedSearch_proven }
+  , { id := "genericmemory-atomic-reference-errors", juliaFile := "base/genericmemory.jl",
+      juliaFns := ["getindex_atomic", "modifyindex_atomic!"],
+      statement := "Atomic reads and modifications preserve the exact reference-creation exception before any atomic operation.",
+      source := "base/genericmemory.jl:416-420,453-457", status := .proven,
+      prop := ``Coverage.AtomicReferenceErrors, thm := some ``Coverage.atomicReferenceErrors_proven }
+  , { id := "genericmemory-atomic-conversion-errors", juliaFile := "base/genericmemory.jl",
+      juliaFns := ["setindex_atomic!", "setindexonce_atomic!", "swapindex_atomic!", "replaceindex_atomic!"],
+      statement := "A converted value that fails the explicit element-type assertion raises the same exception before any atomic write.",
+      source := "base/genericmemory.jl:422-451,459-490", status := .proven,
+      prop := ``Coverage.AtomicConversionErrors, thm := some ``Coverage.atomicConversionErrors_proven }
   ]
 
 /-! Method -> property coverage. Pure forwarding/plumbing methods are listed above. -/
@@ -2005,10 +2058,11 @@ def entries : List Entry :=
 272,274,276,278,280 -> genericmemory-similar-extent
 283 -> genericmemory-byte-fill
 294,296 -> genericmemory-convert-promote
-265,266 -> Nothing to promise
+265 -> missing complete mixed-element-type _copyto_impl! composition
+266 -> genericmemory-range-getindex
 301 -> genericmemory-array-constructor-copy
 308,320 -> genericmemory-range-getindex
-322 -> Nothing to promise
+322 -> missing native Memory undef allocation composition
 326,333,339 -> genericmemory-setindex-semantics
 346,356 -> genericmemory-setindex-semantics; genericmemory-bulk-setindex-shape;
           memsafety-genericmemory-checked-callers
@@ -2016,7 +2070,8 @@ def entries : List Entry :=
 380 -> genericmemory-equal-bitinteger-memory
 395 -> genericmemory-sorted-findall
 404 -> genericmemory-indcopy-regions
-416,422,434,453,459,471 -> genericmemory-atomic-ordering
+416,453 -> genericmemory-atomic-reference-errors
+422,434,459,471 -> genericmemory-atomic-conversion-errors
 -/
 
 end JuliaLean.Proofs.base.genericmemory

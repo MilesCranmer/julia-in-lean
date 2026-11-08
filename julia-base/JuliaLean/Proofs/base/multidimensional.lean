@@ -12272,12 +12272,82 @@ theorem regionFromIndexCorrect_proven :
 
 end
 
+section
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models1Group5
+open Models1Group5
+
+private theorem multidimA_scalar (x : JuliaLean.base.tuple.Index) :
+    match (JuliaLean.base.tuple.convertIndex x).mapError adaptTupleError with
+    | .ok value => value.val = x.value
+    | .error (.inexactError _) => ¬ IntFits x.value
+    | .error _ => False := by
+  cases x with
+  | integer type value =>
+    cases type <;> first
+      | rfl
+      | (by_cases fits : IntTy.min .i64 ≤ value.val ∧ value.val ≤ IntTy.max .i64 <;>
+          simp [JuliaLean.base.tuple.convertIndex, JuliaLean.base.tuple.Index.value,
+            JInt.convert, JuliaLean.base.tuple.liftJ, Except.mapError, adaptTupleError,
+            fromCoreError, fits, IntFits])
+  | big value =>
+    by_cases fits : IntTy.min .i64 ≤ value ∧ value ≤ IntTy.max .i64 <;>
+      simp [JuliaLean.base.tuple.convertIndex, JuliaLean.base.tuple.Index.value,
+        JInt.convert, JuliaLean.base.tuple.liftJ, Except.mapError,
+        adaptTupleError, fromCoreError, fits, IntFits]
+  | bool value =>
+    cases value <;>
+      change (JInt.lit .i64 _).val = _
+    all_goals decide
+
+private theorem multidimA_construct (xs : List JuliaLean.base.tuple.Index) :
+    ConstructorOutcome (InputValues xs) (constructIntegers xs) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have hs := multidimA_scalar x
+    unfold constructIntegers cartesianInner at ih ⊢
+    rw [List.mapM_cons]
+    cases hc : (JuliaLean.base.tuple.convertIndex x).mapError adaptTupleError with
+    | error error =>
+      rw [hc] at hs
+      cases error <;> simp_all [ConstructorOutcome, InputValues, Bind.bind, Except.bind]
+    | ok value =>
+      rw [hc] at hs
+      cases ht : List.mapM
+          (fun x => (JuliaLean.base.tuple.convertIndex x).mapError adaptTupleError) xs with
+      | error error =>
+        rw [ht] at ih
+        cases error <;> simp_all [ConstructorOutcome, InputValues, Bind.bind, Except.bind]
+      | ok tail =>
+        rw [ht] at ih
+        simpa [ConstructorOutcome, InputValues, MathematicalCoords, hs, Bind.bind, Except.bind] using
+          congrArg (fun values => value.val :: values) ih
+
+theorem multidimA_integerConstructors : IntegerConstructorsCorrect := by
+  intro xs _
+  exact ⟨multidimA_construct xs, multidimA_construct xs,
+    multidimA_construct xs, multidimA_construct xs⟩
+
+
+theorem multidimA_replacementBounds : Models1Group5.ReplacementBoundsCorrect := by
+  intro index replacement position _ _ invalid
+  have outside : ¬ (1 ≤ position.value ∧ position.value ≤
+      ((cartesianToTuple index).map fun i => MixedArg.scalar (.integer .i64 i)).length) := by
+    simp only [cartesianToTuple, List.length_map]
+    omega
+  simp only [setCoordinate, JuliaLean.base.tuple.setindexTuple, outside, if_false,
+    JuliaLean.base.tuple.bounds, Except.mapError, adaptTupleError]
+  rfl
+
+end
+
 def entriesModels1Group5 : List Entry := [
 { id := "multidimensional-integer-constructors", juliaFile := "base/multidimensional.jl",
     juliaFns := ["CartesianIndex{N}(::NTuple{N,Integer})", "CartesianIndex(::NTuple{N,Integer})", "CartesianIndex(::Integer...)", "CartesianIndex{N}(::Vararg{Integer,N})"],
     statement := "Represented integer tuple and vararg constructors preserve every mathematical coordinate, or throw InexactError exactly when an Int64 coordinate cannot be represented.",
-    source := "base/multidimensional.jl:75-82; doc/src/manual/arrays.md:802-820", status := .todo,
-    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.IntegerConstructorsCorrect, thm := none,
+    source := "base/multidimensional.jl:75-82; doc/src/manual/arrays.md:802-820", status := .proven,
+    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.IntegerConstructorsCorrect, thm := some ``multidimA_integerConstructors,
     notes := "All Bool and BitInteger values plus the existing BigInt-value boundary; custom Integer dispatch remains unmodelled. Tuple arity is machine-constructible." },
   { id := "multidimensional-padded-constructors", juliaFile := "base/multidimensional.jl",
     juliaFns := ["CartesianIndex{N}(::Tuple)", "CartesianIndex{N}(::Integer...)"],
@@ -12299,18 +12369,18 @@ def entriesModels1Group5 : List Entry := [
   { id := "multidimensional-coordinate-access", juliaFile := "base/multidimensional.jl",
     juliaFns := ["getindex(::CartesianIndex,::Integer)"],
     statement := "Coordinate lookup returns exactly the requested component; an unrepresentable Int64 subscript throws InexactError before any bounds check, and a representable out-of-bounds subscript throws BoundsError.",
-    source := "base/multidimensional.jl:105; base/tuple.jl:33-34", status := .todo,
-    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.CoordinatesCorrect, thm := none },
+    source := "base/multidimensional.jl:105; base/tuple.jl:33-34", status := .proven,
+    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.CoordinatesCorrect, thm := some `JuliaLean.Proofs.base.multidimensional.coordinatesCorrect_proven },
   { id := "multidimensional-coordinate-index-bounds", juliaFile := "base/multidimensional.jl",
     juliaFns := ["firstindex(::CartesianIndex)", "lastindex(::CartesianIndex)"],
     statement := "The CartesianIndex component positions run from 1 through its rank and coincide exactly with successful coordinate lookups, including the empty rank-zero interval.",
-    source := "base/multidimensional.jl:105-107; base/tuple.jl:29-34", status := .todo,
-    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.CoordinateIndexBoundsCorrect, thm := none },
+    source := "base/multidimensional.jl:105-107; base/tuple.jl:29-34", status := .proven,
+    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.CoordinateIndexBoundsCorrect, thm := some `JuliaLean.Proofs.base.multidimensional.coordinateIndexBoundsCorrect_proven },
   { id := "multidimensional-replacement-bounds", juliaFile := "base/multidimensional.jl",
     juliaFns := ["Base.setindex(::CartesianIndex,replacement,j)"],
     statement := "An invalid replacement position throws BoundsError before converting or flattening its replacement, even when the position or replacement scalar exceeds Int64 range.",
-    source := "base/multidimensional.jl:114; base/tuple.jl:56-65", status := .todo,
-    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.ReplacementBoundsCorrect, thm := none },
+    source := "base/multidimensional.jl:114; base/tuple.jl:56-65", status := .proven,
+    prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.ReplacementBoundsCorrect, thm := some ``multidimA_replacementBounds },
   { id := "multidimensional-replacement-coordinates", juliaFile := "base/multidimensional.jl",
     juliaFns := ["Base.setindex(::CartesianIndex,replacement,j)"],
     statement := "At a valid position, replacement splices the replacement's coordinate sequence into the original coordinates, preserving all surrounding components; unrepresentable scalar values throw InexactError.",
@@ -12436,10 +12506,11 @@ def entriesModels1Group5 : List Entry := [
     juliaFns := ["in(::CartesianIndex{N},::AbstractRange{CartesianIndex{N}})"],
     statement := "For every constructible same-rank StepRangeLen{CartesianIndex{N},CartesianIndex{N},CartesianIndex{N},Int64}, membership returns a Bool agreeing with existence of an index from 1 through its stored length whose mathematical modular coordinate sequence equals the query, including empty ranges, rank zero, non-default reference offsets, and all machine overflow cases.",
     source := "base/multidimensional.jl:193-208; base/range.jl:527-544,986-989; base/operators.jl:1503-1512; doc/src/manual/integers-and-floating-point-numbers.md:231-249",
-    status := .todo,
+    status := .refuted,
     prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.lineMembershipSpec,
-    thm := none,
-    notes := "Concrete built-in StepRangeLen specialization only; generic AbstractRange/custom field or length types remain blocked. No no-overflow assumption. Unproved; no Julia runtime reproduction or bug claim." },
+    thm := some `JuliaLean.ChatGPT.Batch11.Group13.MultidimensionalCartesianLineMembership_refuted,
+    issue := "Related #59032 and #43336; no exact match in the focused CartesianIndex membership/overflow searches recorded on 2026-11-06. See bugs/multidimensional-cartesian-line-membership.yaml.",
+    notes := "A two-element built-in CartesianIndex StepRangeLen rejects its first element after coordinate overflow. Reproduced on release and nightly; see bugs/multidimensional-cartesian-line-membership.yaml." },
 { id := "multidimensional-cartesian-promotion-builtins",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["promote_rule(::Type{CartesianIndices{N,R1}},::Type{CartesianIndices{N,R2}})"],
@@ -12524,9 +12595,10 @@ def entriesModels1Group5 : List Entry := [
 { id := "multidimensional-region-slicing", juliaFile := "base/multidimensional.jl",
   juliaFns := ["getindex(::CartesianIndices{N,R},::Vararg{Union{OrdinalRange,Colon},N})"],
   statement := "Built-in Int64 range/Colon slicing composes mathematical coordinate sequences and preserves the required range tags; BoundsError reflects invalid machine endpoint addresses, OverflowError an unrepresentable empty endpoint, and ArgumentError a stride product that wraps to zero.",
-  source := "base/multidimensional.jl:409-420; base/range.jl:1000-1074", status := .todo,
-  prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.RegionSlicingCorrect, thm := none,
-  notes := "Selected generic source413 body on all matching ranks. Public rank-zero scalar dispatch is separately represented. Custom or non-Int64 range selectors remain unclosed. No no-overflow premise; unproved candidate, no Julia bug claim." },
+  source := "base/multidimensional.jl:409-420; base/range.jl:1000-1074", status := .refuted,
+  prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.RegionSlicingCorrect, thm := some `JuliaLean.ChatGPT.Batch11.Group13.MultidimensionalRegionSlicing_refuted,
+  issue := "Related PR #37829; no exact match in the CartesianIndices view and StepRange view overflow searches recorded on 2026-11-06. See bugs/multidim-cartesianindices-view-step-overflow.yaml.",
+  notes := "Composed Int64 stride overflow loses both selected coordinates. Reproduced on release and nightly; see bugs/multidim-cartesianindices-view-step-overflow.yaml." },
 { id := "multidimensional-region-view", juliaFile := "base/multidimensional.jl",
   juliaFns := ["view(::CartesianIndices{N},::Vararg{Union{OrdinalRange,Colon},N})"],
   statement := "Range/Colon viewing preserves public indexing dispatch: zero arguments on a zero-dimensional region return an empty CartesianIndex; positive rank returns the immutable selected region with composed sequence geometry and the specified error classes.",
@@ -12644,10 +12716,11 @@ def entriesModels1Group5 : List Entry := [
   juliaFns := ["intersect(::CartesianIndices{N},::CartesianIndices{N})"],
   statement := "Built-in equal-rank region intersection returns exactly the mathematical common points with unchanged rank, or throws OverflowError only when a pair of nonempty step ranges requires a stride LCM outside Int64.",
   source := "base/multidimensional.jl:644-645; base/abstractset.jl:114-121; base/range.jl:1206-1276; base/intfuncs.jl:136-145",
-  status := .todo,
+  status := .refuted,
   prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group5.SetContracts.RegionIntersectionGeometry,
-  thm := none,
-  notes := "Unproved full-domain documented geometry candidate. OneTo/UnitRange/StepRange Int64 closure uses actual checked and wrapped arithmetic, so intermediate overflow can expose a source-level counterexample rather than being excluded by a new precondition. Custom range dispatch remains blocked." },
+  thm := some `JuliaLean.ChatGPT.Batch11.Group13.MultidimensionalRegionIntersectionGeometry_refuted,
+  issue := "Covered by bugs/ranges-operations-step-intersect-overflow.yaml, which records duplicate issue #47577.",
+  notes := "An empty built-in stepped region acquires a point after wrapped empty-range endpoint construction. Reproduced on release and pinned master; covered by the accompanying ranges-operations-step-intersect-overflow report." },
 { id := "multidimensional-region-subset-geometry", juliaFile := "base/multidimensional.jl",
   juliaFns := ["issubset(::CartesianIndices{N},::CartesianIndices{N})"],
   statement := "Built-in equal-rank region subset is true exactly when every mathematical point of the first rectangle belongs to the second, including empty ranges and arbitrary constructible lazy cardinalities.",
@@ -20553,6 +20626,96 @@ end Models1Group6.Batch9Group19
 
 end
 
+section
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models1Group6
+
+private theorem multidimA_native_head {State Memory Pointer Element Value Expected Operation Output : Type}
+    (runtime : AtomicRuntime (Models1Group6.AtomicProtocol.Effects State)
+      Memory Pointer Element Value Expected Operation Output)
+    (memoryType : JuliaLean.base.genericmemory.GenericMemoryType)
+    (bounds : Bool) (memory : Memory) (request : AtomicRequest Value Expected Operation)
+    (coordinates : CI) :
+    atomicNativeIntegersFields runtime memoryType bounds memory request coordinates =
+      match coordinates.head? with
+      | none => do
+        let index ← atomicEmptyLinearIndex runtime.readLengthField memory
+        atomicScalarClosed runtime bounds memory request index
+      | some first => atomicScalarClosed runtime bounds memory request first := by
+  cases coordinates with
+  | nil => rfl
+  | cons first rest =>
+    simp [atomicNativeIntegersFields, JuliaLean.base.indices.to_indices_A_Ints,
+      JuliaLean.base.abstractarray.toLinearVector]
+
+private theorem multidimA_cartesian_native {State Memory Pointer Element Value Expected Operation Output : Type}
+    (runtime : AtomicRuntime (Models1Group6.AtomicProtocol.Effects State)
+      Memory Pointer Element Value Expected Operation Output)
+    (memoryType : JuliaLean.base.genericmemory.GenericMemoryType)
+    (bounds : Bool) (memory : Memory) (request : AtomicRequest Value Expected Operation)
+    (indices : AtomicIndexTuple) :
+    atomicCartesianClosed runtime memoryType bounds memory request indices =
+      atomicNativeIntegers runtime memoryType bounds memory request indices := by
+  unfold atomicCartesianClosed atomicNativeIntegers cartesianToTuple
+  rw [multidimA_native_head]
+  cases indices.coordinates with
+  | nil => rfl
+  | cons first rest =>
+    cases rest with
+    | nil => rfl
+    | cons second tail =>
+      change atomicNativeIntegersFields runtime memoryType bounds memory request
+        (first :: second :: tail) = _
+      rw [multidimA_native_head]
+
+theorem multidimA_atomicTail : Models1Group6.AtomicProtocol.CoordinateTailIrrelevance := by
+  intro State Memory Pointer Element Value Expected Operation Output runtime ty bounds memory request left right initial h
+  simp only [multidimA_cartesian_native, atomicNativeIntegers, multidimA_native_head, h]
+  trivial
+
+theorem multidimA_atomicEmptyFailure : Models1Group6.AtomicProtocol.EmptyReadFailurePropagation := by
+  intro State Memory Pointer Element Value Expected Operation Output runtime ty bounds memory request indices initial final error hempty herror
+  simp only [multidimA_cartesian_native, atomicNativeIntegers, multidimA_native_head,
+    hempty, List.head?_nil, atomicEmptyLinearIndex, Models1Group6.AtomicProtocol.observe] at *
+  constructor <;>
+    simp only [ExceptT.run, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont, StateT.bind] at herror ⊢
+  all_goals rw [herror]; rfl
+
+theorem multidimA_partitionIteration : Models1Group6.PartitionIterationCorrect := by
+  intro partition state n
+  unfold iteratePartition
+  rw [Models1Group6.Batch9.mc_partition_reference]
+  cases partition.lengthObservation with
+  | error error => rfl
+  | ok length =>
+    change (do
+      if n ≥ length then pure none
+      else do
+        let next ← Models1Group6.PartitionCarryReference state partition.parentIndices
+        pure (some (next, (next, JuliaLean.base.int.add n (int 1))))) = _
+    have hadd : JuliaLean.base.int.add n (int 1) = JInt.wrap .i64 (n.val + 1) := by
+      apply Subtype.ext
+      rw [JuliaLean.base.int.add, JuliaLean.Proofs.base.int.add_int_val]
+      rfl
+    rw [hadd]
+    cases Models1Group6.PartitionCarryReference state partition.parentIndices <;>
+      split <;> simp_all [Bind.bind, Except.bind, Pure.pure, Except.pure, Except.map]
+    all_goals first
+      | assumption
+      | (have h : ¬ length.val ≤ n.val := ‹¬ length ≤ n›; omega)
+
+theorem multidimA_nativePartitionIteration : Models1Group6.NativePartitionIterationCorrect := by
+  intro view state n hnorm _ _
+  unfold iterateNativePartition
+  rw [Models1Group6.nativePartitionLengthCorrect_proven view hnorm]
+  simp only [Except.mapError, Bind.bind, Except.bind]
+  rw [multidimA_partitionIteration]
+  dsimp only [Models1Group6.NativePartitionLengthValue, JInt.wrap]
+  by_cases h : wrapInt .i64 (view.viewIndex.stop.val - view.viewIndex.start.val + 1) ≤ n.val <;>
+    simp only [h, ite_true, ite_false]
+
+end
+
 def entriesModels1Group6 : List Entry := [
   { id := "multidimensional-native-array-cartesian-read", juliaFile := "base/multidimensional.jl",
     juliaFns := ["getindex(::Array{Any}, ::CartesianIndex{1}) native wrapper partial"],
@@ -20838,10 +21001,10 @@ def entriesModels1Group6 : List Entry := [
     juliaFns := ["generated atomic Cartesian and native Integer wrappers"],
     statement := "For the partial native wrappers, changing only trailing coordinates preserves the exact raw result, exception and final state for every inherited atomic runtime.",
     source := "base/multidimensional.jl:739-751; base/abstractarray.jl:1399-1400",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group6.AtomicProtocol.CoordinateTailIrrelevance,
-    thm := none,
-    notes := "Usable partial only: ordinary Base dispatch and all six existing scalar atomic models are closed, but bounded Core call-splat construction remains unavailable; source743 additionally excludes non-native/custom Integer conversion dispatch. Complete represented effects/errors, no primitive correctness law. Unproved and unchecked." },
+    thm := some ``multidimA_atomicTail,
+    notes := "Native wrapper protocol only: exact effects and errors are preserved for every inherited atomic runtime. Complete generic Integer conversion and Core call-splat construction remain outside this closure." },
   { id := "multidimensional-atomic-length-reads", juliaFile := "base/multidimensional.jl",
     juliaFns := ["generated atomic Cartesian and native Integer wrappers"],
     statement := "The represented ordinary-callee protocol reads GenericMemory length exactly once for empty coordinates and never for nonempty coordinates, including errors.",
@@ -20854,10 +21017,10 @@ def entriesModels1Group6 : List Entry := [
     juliaFns := ["generated atomic Cartesian and native Integer wrappers"],
     statement := "An empty-coordinate length-field error passes through with its exact final state before memory reference, element conversion or atomic operations.",
     source := "base/multidimensional.jl:739-751; base/abstractarray.jl:1400",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group6.AtomicProtocol.EmptyReadFailurePropagation,
-    thm := none,
-    notes := "Usable partial only: ordinary Base dispatch and all six existing scalar atomic models are closed, but bounded Core call-splat construction remains unavailable; source743 additionally excludes non-native/custom Integer conversion dispatch. Complete represented effects/errors, no primitive correctness law. Unproved and unchecked." },
+    thm := some ``multidimA_atomicEmptyFailure,
+    notes := "Native empty-coordinate wrapper protocol; the failed length read preserves its exception and final state before scalar atomic dispatch. Broader Integer conversion and Core call-splat construction remain outside this closure." },
   { id := "multidimensional-atomic-primitive-order", juliaFile := "base/multidimensional.jl",
     juliaFns := ["generated atomic Cartesian and native Integer wrappers"],
     statement := "The six native atomic wrapper families obey an independent flat primitive request schedule with exact arguments and stop at the exact prefix after any injected primitive failure.",
@@ -20918,10 +21081,10 @@ def entriesModels1Group6 : List Entry := [
     juliaFns := ["iterate(::CartesianPartition, state)"],
     statement := "At the declared length/native-range field boundary, partition iteration preserves length errors and early termination, and otherwise performs the independent column-major carry transformation with matching value/state coordinates and a wrapping counter.",
     source := "base/multidimensional.jl:664-668; CartesianIndices iteration documentation at 216-229",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group6.PartitionIterationCorrect,
-    thm := none,
-    notes := "Unproved full-domain protocol invariant of a usable partial closure. Generic length and arbitrary custom-range getter semantics remain unresolved; method664 is blocked. Actual stop fields, error/dispatch order and all Int64 lengths/counters are represented; no callee correctness or constructibility assumptions. Unchecked compiler." },
+    thm := some ``multidimA_partitionIteration,
+    notes := "Reuses the installed full-domain partition carry equivalence, preserving raw length errors, signed counter comparisons and modular successor. Generic length and custom range getter dispatch remain outside this field closure." },
   { id := "multidimensional-index-rank-accounting", juliaFile := "base/multidimensional.jl",
     juliaFns := ["index_ndims", "index_dimsum"],
     statement := "In the partial symbolic tuple model, the first relevant rank-validation failure determines its error class; otherwise all markers are true and their count equals the independent per-type dimension sum, with array and Cartesian element ranks distinct.",
@@ -21054,10 +21217,10 @@ def entriesModels1Group6 : List Entry := [
     juliaFns := ["iterate(::CartesianPartition, state)"],
     statement := "Native UnitRange partition iteration compares every signed counter with the independent wrapped length, then terminates or applies the independent carry transformation with matching value/state coordinates and a wrapping counter, preserving both existing error channels.",
     source := "base/multidimensional.jl:664-668,459-483; base/range.jl:425-441,794-804",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.multidimensional.Models1Group6.NativePartitionIterationCorrect,
-    thm := none,
-    notes := "Native-field partial only; full row664 remains blocked for custom ranges and untyped caller states/counters. All representable signed counters and rank-mismatched states are included; only normalization and native tuple arities constrain the projection. Unproved and unchecked." }
+    thm := some ``multidimA_nativePartitionIteration,
+    notes := "Combines the proved native wrapped-length and full-domain carry protocols. Every signed counter and rank-mismatched state is included; only actual normalization and tuple-arity invariants constrain the field projection." }
 ]
 
 end JuliaLean.Proofs.base.multidimensional
@@ -21650,14 +21813,33 @@ end JuliaLean.Proofs.base.multidimensional.Models2Group3
 namespace JuliaLean.Proofs.base.multidimensional
 open JuliaLean.Registry
 
+namespace Models2Group3
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models2Group3
+
+theorem multidimA_flattenSingleton : FlattenSingletonRuntime := by
+  intro World Value ops value world
+  unfold flattenSingleton flattenObserveOps flattenObserve
+  simp only [ExceptT.run_mk, List.nil_append]
+  cases h : (ops.tupleConstructor value).run world with
+  | none => trivial
+  | some pair =>
+    rcases pair with ⟨reply, final⟩
+    cases reply <;>
+      simp [FlattenTerminalObservation, flattenConstructorObservations,
+        flattenTailObservations, flattenSplatObservations, FlattenSplatArguments,
+        flattenEventReply]
+
+end Models2Group3
+
 def entriesModels2Group3Flatten : List Entry := [
   { id := "multidimensional-flatten-singleton-runtime",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["flatten(I::Tuple{Any})"],
     statement := "Singleton flatten invokes Tuple once on its sole input field, performs no splat, and preserves arbitrary returned or thrown Julia values and mutation.",
     source := "base/multidimensional.jl:91; base/tuple.jl:453-518",
-    status := .todo,
-    prop := ``Models2Group3.FlattenSingletonRuntime, thm := none,
+    status := .proven,
+    prop := ``Models2Group3.FlattenSingletonRuntime, thm := some ``Models2Group3.multidimA_flattenSingleton,
     notes := "All Any inputs and arbitrary conversion returns are retained; no tuple-return or conversion-correctness law is assumed." },
   { id := "multidimensional-flatten-recursive-runtime",
     juliaFile := "base/multidimensional.jl",
@@ -22447,6 +22629,24 @@ def CartesianPrimitiveTupleConversionCorrect : Prop :=
     PrimitiveTupleOutcome target index
       (convertCartesianTuple primitiveTupleConversionOps target index)
 
+theorem multidimA_conversionObservations : CartesianConversionObservations := by
+  constructor
+  · intro Extra S T V ops target coordinate state
+    have hget : Models1Group5.coordinates [coordinate]
+        (.integer .i64 (int 1)) = .ok coordinate := rfl
+    simp only [convertCartesianNumber, hget, liftResult, pure_bind]
+    unfold observeNumberConversionOps observeConversionAction
+    simp only [ExceptT.run_mk, List.nil_append]
+    cases (ops.convert target coordinate).run state with
+    | none => trivial
+    | some pair => cases pair; rfl
+  · intro Extra S T V ops target index state _
+    unfold convertCartesianTuple observeTupleConversionOps observeConversionAction
+    simp only [cartesianToTuple, ExceptT.run_mk, List.nil_append]
+    cases (ops.convert target index).run state with
+    | none => trivial
+    | some pair => cases pair; rfl
+
 open JuliaLean.Registry
 
 /-- Append to the assigned namespace's entriesModels2Group3. -/
@@ -22457,8 +22657,8 @@ def ConversionEntries : List Entry := [
       "convert(::Type{T}, index::CartesianIndex) where {T<:Tuple}"],
     statement := "Numeric and tuple CartesianIndex conversions make one selected conversion call on the original target type object and raw stored coordinate or tuple, retaining its arbitrary return, thrown value, and shared-state mutations without a new result assertion.",
     source := "base/multidimensional.jl:145-146; doc/src/manual/conversion-and-promotion.md:45-56,102-110",
-    status := .todo,
-    prop := ``CartesianConversionObservations, thm := none,
+    status := .proven,
+    prop := ``CartesianConversionObservations, thm := some ``multidimA_conversionObservations,
     notes := "All target-selected conversions are quantified without correctness laws. Known native coordinate access and stored-tuple access remain concrete. The observation error carrier includes arbitrary extra thrown values." },
   { id := "multidimensional-cartesian-primitive-number-conversion",
     juliaFile := "base/multidimensional.jl",
@@ -24136,8 +24336,7 @@ def NavigationEntries : List Entry := [
     juliaFns := ["__inc(state::Tuple{Int}, indices::Tuple{OrdinalRangeInt})"],
     statement := "Singleton increment performs step and wrapping addition before last and inequality, retaining the original range and state arguments, actual intermediate results, shared mutations and exact errors. Success returns the inequality result and the one advanced coordinate without imposing Bool or Int result assertions.",
     source := "base/multidimensional.jl:469-474",
-    status := .todo, prop := ``SingletonIncrementObservations, thm := none,
-    notes := "Narrow internal composition invariant over arbitrary selected callees and independent intermediate types. The state input is an arbitrary native Int, with no valid-iterator-state premise." },
+    status := .proven, prop := ``SingletonIncrementObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.singletonIncrementObservations_proven },
   { id := "multidimensional-native-singleton-increment",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["__inc(state::Tuple{Int}, indices::Tuple{OrdinalRangeInt})"],
@@ -24301,6 +24500,35 @@ def ArrayRegionObservations : Prop :=
     let observed := observeArrayRegionOps ops
     ArrayRegionObservation array state ((regionFromArrayGeneric observed array).run (state, [])) ∧
     ArrayRegionObservation array state ((eachindexArrayGeneric observed array).run (state, []))
+
+private theorem arrayRegionBody (E S A Axes Out : Type)
+    (ops : ArrayRegionOps (DimensionObservationM E S) A Axes Out) (array : A) (state : S) :
+    ArrayRegionObservation array state
+      ((regionFromArrayGeneric (observeArrayRegionOps ops) array).run (state, [])) := by
+  unfold regionFromArrayGeneric observeArrayRegionOps
+  simp only [observeDimensionAction_bind_run]
+  cases h : (ops.axes array).run state with
+  | none => simp [h, ArrayRegionObservation]
+  | some pair =>
+    rcases pair with ⟨reply, middle⟩
+    cases reply with
+    | error error => simp [h, ArrayRegionObservation]
+    | ok axes =>
+      simp only [h, List.nil_append]
+      unfold observeDimensionAction
+      simp only [ExceptT.run_mk]
+      cases h2 : (ops.construct axes).run middle with
+      | none => trivial
+      | some pair =>
+        rcases pair with ⟨reply, final⟩
+        cases reply with
+        | error error => exact Or.inr ⟨axes, middle, rfl⟩
+        | ok value => exact ⟨axes, middle, rfl⟩
+
+theorem arrayRegionObservations_proven : ArrayRegionObservations := by
+  intro E S A Axes Out ops array state
+  exact ⟨arrayRegionBody E S A Axes Out ops array state,
+    arrayRegionBody E S A Axes Out ops array state⟩
 
 /-- Concrete native dimension normalization and installed native-range
 construction. No supplied callee law is used by the mathematical property. -/
@@ -24532,7 +24760,7 @@ def DispatchRecoveryEntries : List Entry := [
     juliaFns := ["CartesianIndices(A::AbstractArray)", "eachindex(::IndexCartesian, A::AbstractArray)"],
     statement := "Array-to-region construction and single-array Cartesian eachindex call axes once, then constructor dispatch on exactly its actual returned object. Both calls retain arbitrary types, exceptions, returns and shared-state mutations; an axes failure prevents construction.",
     source := "base/multidimensional.jl:308,435",
-    status := .todo, prop := ``ArrayRegionObservations, thm := none,
+    status := .proven, prop := ``ArrayRegionObservations, thm := some ``arrayRegionObservations_proven,
     notes := "The source fixes neither the concrete AbstractArray subtype nor its axes result type. Both selected calls are legal open dispatch leaves, with no correctness assumptions and no tuple-return premise." },
   { id := "multidimensional-native-mixed-region",
     juliaFile := "base/multidimensional.jl",
@@ -25181,8 +25409,8 @@ def entriesModels2Group3RegionConversion : List Entry := [
     juliaFile := "base/multidimensional.jl", juliaFns := ["convert"],
     statement := "Concrete-region conversion calls tuple conversion with its actual target and original fields, constructs from its exact return, then preserves a matching region or raises TypeError for a wrong rank, invariant field-tuple type, or non-region, after all prior state changes; arbitrary callees/errors/divergence are retained.",
     source := "base/multidimensional.jl:378-379; doc/src/manual/types.md:703-721",
-    status := .todo, prop := ``Models2Group3.RegionConcreteConversionObservations, thm := none,
-    notes := "TypeTag denotes exact Julia type identity; classification is a closed rank/type-tag test, not a callback for Core typeassert. Conversion target R and the next constructor argument type are unfixed by the source signature." }
+    status := .proven, prop := ``Models2Group3.RegionConcreteConversionObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.regionConcreteConversionObservations_proven,
+    notes := "Tuple conversion and construction preserve exact target and field arguments, result rank/type checks, errors, and state. The original machine-sized tuple condition is unchanged." }
 
 ]
 
@@ -26282,13 +26510,34 @@ theorem nativeTupleSplitCorrect_proven :
 
 open JuliaLean.Registry
 
+theorem zeroRegionIndicesObservations_proven : ZeroRegionIndicesObservations := by
+  intro Extra S A Axes Selector Value ops array axes tail state _
+  unfold toIndicesZeroRegionGeneric observeZeroRegionOps
+  simp only [observeConstructorAction_bind_run]
+  cases h : (ops.toIndices array axes tail).run state with
+  | none => simp [h]
+  | some pair =>
+      rcases pair with ⟨reply, middle⟩
+      cases reply with
+      | error error => simp [h]
+      | ok remaining =>
+          simp only [h, List.nil_append]
+          unfold observeConstructorAction
+          simp only [ExceptT.run_mk]
+          cases h2 : (ops.applyIterate ops.baseIterate [ops.coreTuple, ops.singletonZeroRegion, remaining]).run middle with
+          | none => trivial
+          | some pair =>
+              rcases pair with ⟨reply, final⟩
+              exact Or.inl ⟨remaining, middle, rfl⟩
+
+
 def RegionUtilityEntries : List Entry := [
   { id := "multidimensional-zero-region-indices-observations",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["to_indices(A, inds, I::Tuple{CartesianIndices{0}, Vararg})"],
     statement := "A zero-dimensional region remains one selector and consumes no axes: the original array, axes and selector tail reach to_indices before its exact result is splatted after the singleton zero-region tuple. Errors, returns and shared-state mutations are retained.",
     source := "base/multidimensional.jl:502-503; base/boot.jl:1257",
-    status := .todo, prop := ``ZeroRegionIndicesObservations, thm := none,
+    status := .proven, prop := ``ZeroRegionIndicesObservations, thm := some ``zeroRegionIndicesObservations_proven,
     notes := "All tail dispatch and existing Core applyIterate primitive instances are quantified without correctness laws. Original selector-tuple arity is the only input representation premise." },
   { id := "multidimensional-simd-outer-observations",
     juliaFile := "base/multidimensional.jl", juliaFns := ["simd_outer_range(iter::CartesianIndices)"],
@@ -26320,8 +26569,8 @@ def RegionUtilityEntries : List Entry := [
     juliaFile := "base/multidimensional.jl", juliaFns := ["simd_outer_range(iter::CartesianIndices)"],
     statement := "Native SIMD outer construction removes exactly the first dimension and preserves every suffix range's position, type tag, stored endpoints and stride, including empty and unchecked OneTo values.",
     source := "base/multidimensional.jl:511-513; base/range.jl:287-288",
-    status := .todo, prop := ``NativeSimdOuterCorrect, thm := none,
-    notes := "Concrete conversion calls installed convert_Type_AbstractRange with actual native subtype tests and installed same-type constructor identities. No numerical range or cardinality restriction is imposed." },
+    status := .proven, prop := ``NativeSimdOuterCorrect, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.nativeSimdOuterCorrect_proven,
+    notes := "All native range tags and stored endpoints are retained. Tuple conversion, element conversion, and construction use the existing closed native models." },
   { id := "multidimensional-native-simd-inner-length",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["simd_inner_length(iter::CartesianIndices, I::CartesianIndex)"],
@@ -26921,8 +27170,7 @@ def RegionReverseEntries : List Entry := [
     juliaFns := ["__dec(state::Tuple{Int}, indices::Tuple{OrdinalRangeInt})"],
     statement := "Singleton decrement performs step and wrapping subtraction before first and inequality. It preserves original arguments, actual intermediate values, operation order, exact errors and state changes; success returns the raw inequality value and a singleton advanced coordinate without Bool or Int assertions.",
     source := "base/multidimensional.jl:593-598",
-    status := .todo, prop := ``SingletonDecrementObservations, thm := none,
-    notes := "Narrow internal invariant covering arbitrary selected callees and independent intermediate types. Every native state coordinate is included, with no iterator-membership or arithmetic-correctness premise." },
+    status := .proven, prop := ``SingletonDecrementObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.singletonDecrementObservations_proven },
   { id := "multidimensional-native-singleton-decrement",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["__dec(state::Tuple{Int}, indices::Tuple{OrdinalRangeInt})"],
@@ -28696,8 +28944,8 @@ def OpenBoundsEntries : List Entry := [
       "checkindex(::Type{Bool}, inds::AbstractUnitRange, i::LogicalIndex)"],
     statement := "Logical bounds forwarding reaches exactly the first selected method in the immutable nested-mask ancestry, or the terminal non-LogicalIndex mask, preserving the original array/axis, raw return or error and exact shared-state transition. Replacing the outer cached count cannot affect behavior.",
     source := "base/multidimensional.jl:834-837,900,902",
-    status := .todo, prop := ``LogicalForwardObservations, thm := none,
-    notes := "Covers logicalForwardDispatch's own recursion via both public wrappers. Quantifies over arbitrary finite nesting, native cached counts, selected actions, mutations and errors, with no callee-correctness laws. Nested caches remain observable to selected custom methods." },
+    status := .proven, prop := ``LogicalForwardObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.logicalForwardObservations_proven,
+    notes := "Finite logical nesting retains the first selected overload or terminal mask call, its result and state. Only the outer LogicalIndex cache is ignored; nested selected methods still receive their original receiver." },
   { id := "multidimensional-boolean-mask-bounds-observations",
     juliaFile := "base/multidimensional.jl",
     juliaFns := ["checkbounds(::Type{Bool}, A::AbstractArray, i::AbstractArray{Bool})"],
@@ -29260,10 +29508,51 @@ def ChecksizeThrowObservations : Prop :=
                  (afterString, final, .construct other reply)] ∧
                (reply = .ok error ∨ reply = .error error))))
 
+theorem checksizeThrowObservations_proven
+ : ChecksizeThrowObservations := by
+  intro E S A Size Expected Other Value ops array expected initial
+  unfold throwChecksizeOpen observeChecksizeOps
+  dsimp only
+  rw [observeConstructorAction_bind_run]
+  cases (ops.size array).run initial with
+  | none => trivial
+  | some pair =>
+    rcases pair with ⟨reply, afterSize⟩
+    cases reply with
+    | error error => exact ⟨error, rfl, Or.inl rfl⟩
+    | ok actual =>
+      dsimp only
+      rw [observeConstructorAction_bind_run]
+      cases (ops.interpolate "output array is the wrong size; expected " expected ", got " actual).run afterSize with
+      | none => trivial
+      | some pair =>
+        rcases pair with ⟨reply, afterString⟩
+        cases reply with
+        | error error => exact ⟨error, rfl, Or.inr ⟨actual, afterSize, Or.inl rfl⟩⟩
+        | ok rendered =>
+          cases rendered with
+          | inl message =>
+            exact ⟨.inl (.dimensionMismatch message), rfl,
+              Or.inr ⟨actual, afterSize, Or.inr (Or.inl ⟨message, rfl, rfl⟩)⟩⟩
+          | inr other =>
+            dsimp only
+            rw [observeConstructorAction_bind_run]
+            cases (ops.constructOther other).run afterString with
+            | none => trivial
+            | some pair =>
+              rcases pair with ⟨reply, final⟩
+              cases reply with
+              | error error =>
+                exact ⟨error, rfl, Or.inr ⟨actual, afterSize,
+                  Or.inr (Or.inr ⟨other, afterString, .error error, rfl, Or.inr rfl⟩)⟩⟩
+              | ok error =>
+                exact ⟨error, rfl, Or.inr ⟨actual, afterSize,
+                  Or.inr (Or.inr ⟨other, afterString, .ok error, rfl, Or.inl rfl⟩)⟩⟩
+
 def ChecksizeEntries : List Entry := [
   { id := "multidimensional-checksize-error-observations", juliaFile := "base/multidimensional.jl", juliaFns := ["throw_checksize_error(A, sz)"],
     statement := "The error helper evaluates size before formatting, preserves exact literal segments and original values, throws DimensionMismatch with the actual String result or throws the actual selected constructor return, and retains earlier exceptions and shared mutations; it cannot return normally.",
-    source := "base/multidimensional.jl:1043; base/array.jl:11-13", status := .todo, prop := ``ChecksizeThrowObservations, thm := none,
+    source := "base/multidimensional.jl:1043; base/array.jl:11-13", status := .proven, prop := ``ChecksizeThrowObservations, thm := some ``checksizeThrowObservations_proven,
     notes := "Own narrow helper invariant over all size/string/constructor dispatches, without correctness laws. Known String exception construction is concrete; non-String interpolation results and arbitrary thrown values are not excluded." }
 ]
 end JuliaLean.Proofs.base.multidimensional.Models2Group3
@@ -29479,6 +29768,141 @@ def LogicalInnerObservations : Prop :=
     | none => True
     | some (reply, (final, records)) => LogicalInnerTerminal element mask initial final reply records
 
+private theorem accessStateThreadOne {S Event : Type} (s0 s1 : S) (event : Event) :
+    AccessStateThread s0 s1 [(s0,s1,event)] := dimensionStateThread_one s0 s1 event
+private theorem accessStateThreadTwo {S Event : Type} (s0 s1 s2 : S) (e1 e2 : Event) :
+    AccessStateThread s0 s2 [(s0,s1,e1),(s1,s2,e2)] := dimensionStateThread_two s0 s1 s2 e1 e2
+
+private theorem logicalInnerObserved (S E M R B P O : Type)
+    (ops : LogicalConstructorOps (AccessEffects S E) M R B P O)
+    (element : LogicalElementParameter P) (mask : M) (initial : S) :
+    match accessRun (logicalConstructInner (observeLogicalConstructorOps ops).inner element mask) (initial, []) with
+    | none => True
+    | some (reply, (final, records)) => LogicalInnerTerminal (O := O) element mask initial final reply records := by
+  unfold logicalConstructInner observeLogicalConstructorOps observeAccessAction accessRun
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  cases h : ops.inner.count mask initial with
+  | none => simp [h]
+  | some pair =>
+    rcases pair with ⟨reply,middle⟩
+    cases reply with
+    | error error => simp [h, accessResult, LogicalInnerTerminal, accessStateThreadOne, StateT.pure]
+    | ok reply =>
+      cases reply with
+      | error error => simp [h, accessResult, LogicalInnerTerminal, accessStateThreadOne, StateT.pure]
+      | ok counted =>
+        simp only [h, StateT.bind, ExceptT.bindCont, Option.bind]
+        cases h2 : ops.inner.toInt counted middle with
+        | none => simp [h2]
+        | some pair =>
+          rcases pair with ⟨reply,final⟩
+          cases reply with
+          | error error => simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo, Pure.pure, StateT.pure]
+          | ok reply =>
+            cases reply with
+            | error error => simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo, Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+            | ok converted =>
+              cases converted with
+              | inl count =>
+                simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo,
+                  Pure.pure, ExceptT.pure, StateT.pure]
+              | inr other =>
+                change AccessStateThread initial final
+                  [(initial, middle, LogicalConstructorEvent.count mask (.ok counted)),
+                   (middle, final, .conversion counted (.ok (.inr other)))] ∧
+                  mask = mask ∧ counted = counted ∧
+                  (Except.error (.inl Error.typeError) : AccessResult E (LogicalObject P M)) =
+                    .error (.inl .typeError)
+                exact ⟨accessStateThreadTwo _ _ _ _ _, rfl, rfl, rfl⟩
+
+private theorem accessRun_map {S E A B : Type} (action : AccessEffects S E A)
+    (f : A → B) (state : S) :
+    accessRun (do return f (← action)) state =
+      (accessRun action state).map (fun (reply, final) => (reply.map f, final)) := by
+  unfold accessRun
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  cases h : action state with
+  | none => rfl
+  | some pair =>
+    rcases pair with ⟨reply, final⟩
+    cases reply with
+    | error error => rfl
+    | ok reply => cases reply <;> rfl
+
+private theorem logicalDispatchObserved (S E M R B P O : Type)
+    (ops : LogicalConstructorOps (AccessEffects S E) M R B P O)
+    (element : LogicalElementParameter P) (mask : M) (initial : S) :
+    match accessRun (logicalConstructorDispatch (observeLogicalConstructorOps ops) element mask) (initial, []) with
+    | none => True
+    | some (reply, (final, records)) => LogicalConstructorTerminal ops element mask initial final reply records := by
+  unfold logicalConstructorDispatch
+  simp only [observeLogicalConstructorOps]
+  cases hs : ops.selected element mask with
+  | some action =>
+    simp only [hs, Option.map_some]
+    unfold observeAccessAction accessRun
+    simp only [ExceptT.run_mk, List.nil_append]
+    cases h : action.run.run initial with
+    | none => trivial
+    | some pair =>
+      rcases pair with ⟨reply, final⟩
+      simp [LogicalConstructorTerminal, hs]
+  | none =>
+    simp only [hs, Option.map_none]
+    rw [accessRun_map]
+    have hi := logicalInnerObserved S E M R B P O ops element mask initial
+    cases h : accessRun
+        (logicalConstructInner (observeLogicalConstructorOps ops).inner element mask) (initial, []) with
+    | none => simp only [observeLogicalConstructorOps] at h; simp only [h, Option.map_none]
+    | some pair =>
+      rcases pair with ⟨reply, final, records⟩
+      simp only [observeLogicalConstructorOps] at h
+      cases reply <;>
+        simpa [observeLogicalConstructorOps, h, LogicalConstructorTerminal, hs, Except.map] using hi
+
+theorem logicalInnerObservations_proven : LogicalInnerObservations := by
+  intro S E M R B P ops element mask initial
+  unfold logicalConstructInner observeLogicalConstructorOps observeAccessAction accessRun
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  cases h : ops.count mask initial with
+  | none => simp [h]
+  | some pair =>
+    rcases pair with ⟨reply,middle⟩
+    cases reply with
+    | error error => simp [h, accessResult, LogicalInnerTerminal, accessStateThreadOne, StateT.pure]
+    | ok reply =>
+      cases reply with
+      | error error => simp [h, accessResult, LogicalInnerTerminal, accessStateThreadOne, StateT.pure]
+      | ok counted =>
+        simp only [h, StateT.bind, ExceptT.bindCont, Option.bind]
+        cases h2 : ops.toInt counted middle with
+        | none => simp [h2]
+        | some pair =>
+          rcases pair with ⟨reply,final⟩
+          cases reply with
+          | error error => simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo, Pure.pure, StateT.pure]
+          | ok reply =>
+            cases reply with
+            | error error => simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo, Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+            | ok converted =>
+              cases converted with
+              | inl count =>
+                simp [h2, accessResult, LogicalInnerTerminal, accessStateThreadTwo,
+                  Pure.pure, ExceptT.pure, StateT.pure]
+              | inr other =>
+                change AccessStateThread initial final
+                  [(initial, middle, LogicalConstructorEvent.count mask (.ok counted)),
+                   (middle, final, .conversion counted (.ok (.inr other)))] ∧
+                  mask = mask ∧ counted = counted ∧
+                  (Except.error (.inl Error.typeError) : AccessResult E (LogicalObject P M)) =
+                    .error (.inl .typeError)
+                exact ⟨accessStateThreadTwo _ _ _ _ _, rfl, rfl, rfl⟩
+
+
+
 /-- Every Boolean vector subtype selects Int metadata while retaining the
 same actual mask type and identity. Selected overrides and the actual inner
 count/conversion body both preserve arbitrary return/error/state behavior.
@@ -29504,6 +29928,18 @@ def LogicalExplicitIntObservations : Prop :=
     | some (reply, (final, records)) => match mask with
         | .inl value => LogicalConstructorTerminal ops .nativeInt value initial final reply records
         | .inr _ => records = [] ∧ final = initial ∧ reply = .error (.inl .typeError)
+
+theorem logicalVectorObservations_proven : LogicalVectorObservations := by
+  intro S E M R B P O ops mask initial
+  exact logicalDispatchObserved S E M R B P O ops .nativeInt mask initial
+
+theorem logicalExplicitIntObservations_proven : LogicalExplicitIntObservations := by
+  intro S E M NonBoolean R B P O ops mask initial
+  cases mask with
+  | inl value => exact logicalDispatchObserved S E M R B P O ops .nativeInt value initial
+  | inr value => exact ⟨rfl, rfl, rfl⟩
+
+
 
 inductive LogicalArrayEvent (Rank M R B P O E : Type) where
   | formation (head : LogicalTypeHead) (parameters : List Rank)
@@ -29685,13 +30121,13 @@ def entriesModels2Group3Logical : List Entry := [
     juliaFns := ["LogicalIndex{T,A}(mask::A) where {T,A<:AbstractArray{Bool}}"],
     statement := "LogicalIndex counts the original mask once, converts the actual result to Int and checks its native field type before retaining the same mask, exact converted cache and original T parameter. All first errors and state updates survive, including wrong-type conversion results and negative counts.",
     source := "base/multidimensional.jl:834-837; doc/src/manual/constructors.md:135-137",
-    status := .todo, prop := ``Models2Group3.LogicalInnerObservations, thm := none,
+    status := .proven, prop := ``Models2Group3.LogicalInnerObservations, thm := some ``Models2Group3.logicalInnerObservations_proven,
     notes := "All Boolean AbstractArray subtypes and arbitrary count/convert results, errors, mutation and divergence. No count-correctness law; immutable allocation inherits the installed LogicalIndex value boundary." },
   { id := "multidimensional-logical-vector-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["LogicalIndex(mask::AbstractVector{Bool})"],
     statement := "Boolean vector construction selects native Int metadata and the unchanged mask; selected constructors preserve arbitrary returns/state/errors, and the default executes the complete count/conversion/field-check inner body.",
-    source := "base/multidimensional.jl:839", status := .todo,
-    prop := ``Models2Group3.LogicalVectorObservations, thm := none,
+    source := "base/multidimensional.jl:839", status := .proven,
+    prop := ``Models2Group3.LogicalVectorObservations, thm := some ``Models2Group3.logicalVectorObservations_proven,
     notes := "Covers logicalConstructorDispatch and every vector mask subtype without type-erasing copies." },
   { id := "multidimensional-logical-array-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["LogicalIndex(mask::AbstractArray{Bool, N}) where {N}"],
@@ -29702,8 +30138,8 @@ def entriesModels2Group3Logical : List Entry := [
   { id := "multidimensional-logical-explicit-int-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["LogicalIndex{Int}(mask::AbstractArray)"],
     statement := "Explicit Int logical construction rejects non-Boolean array types at LogicalIndex's A bound before any constructor/count/conversion effect. Boolean subtypes retain native Int metadata and the complete selected/default protocol.",
-    source := "base/multidimensional.jl:834,841", status := .todo,
-    prop := ``Models2Group3.LogicalExplicitIntObservations, thm := none,
+    source := "base/multidimensional.jl:834,841", status := .proven,
+    prop := ``Models2Group3.LogicalExplicitIntObservations, thm := some ``Models2Group3.logicalExplicitIntObservations_proven,
     notes := "The input Sum records the actual AbstractArray{Bool} subtype relation, not current element contents; full AbstractArray domain is represented." },
   { id := "multidimensional-logical-show-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["show(io::IO, r::LogicalIndex)"],
@@ -30772,9 +31208,8 @@ def PrecheckedEntries : List Entry := [
   { id := "multidimensional-prechecked-unit-next-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["_prechecked_iterate(iter::AbstractUnitRange, i)"],
     statement := "Unit-range successor observes eltype before step, then adds the original caller state and actual stride and converts using the actual target/result. The one converted object is returned twice; every error and preceding state transition is preserved.",
-    source := "base/multidimensional.jl:968-971", status := .todo,
-    prop := ``PrecheckedUnitNextObservations, thm := none,
-    notes := "Full arbitrary caller-state, range subtype and independent intermediate types. No exhaustion or conversion-result assertion is added." },
+    source := "base/multidimensional.jl:968-971", status := .proven,
+    prop := ``PrecheckedUnitNextObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.precheckedUnitNextObservations_proven },
   { id := "multidimensional-prechecked-linear-first-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["_prechecked_iterate(iter::LinearIndices)"],
     statement := "LinearIndices initialization performs two complete first computations. Default nonvector ranks have native origin one; rank one uses each actual observed axis and first value. Genuine selected overloads, distinct returns, errors and shared mutations remain exact.",
@@ -32216,8 +32651,8 @@ def entriesModels2Group3Overlap : List Entry := [
     juliaFns := ["_indicesmightoverlap(::Tuple{AbstractArray,Vararg{Any}}, ::Tuple{AbstractArray,Vararg{Any}})"],
     statement := "When both observed native lengths differ mathematically from one, the array shortcut returns true after exactly the two original length reads, retaining their state and ignoring all tails.",
     source := "base/multidimensional.jl:1177-1186",
-    status := .todo, prop := ``Models2Group3.OverlapNonSingletonIgnoresTails, thm := none,
-    notes := "Unproved and unchecked. Getter observations are exact cases of arbitrary actions, not correctness/purity laws. Zero, negative and extreme native lengths are included; no bounds or successful-read premise." }
+    status := .proven, prop := ``Models2Group3.OverlapNonSingletonIgnoresTails, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.overlapNonSingletonIgnoresTails_proven,
+    notes := "The two native length comparisons are closed for every Bool and BitInteger value. Arbitrary tails, shared-state mutations, and caller-supplied length observations remain included." }
 ]
 end JuliaLean.Proofs.base.multidimensional
 
@@ -32419,6 +32854,37 @@ def ArrayHashObservations : Prop :=
         ∃ forwarded, ArrayHashSeedBits seed forwarded ∧
           records = [(initial, final, (array, forwarded, reply))]
 
+private theorem uint64_pattern (x : JInt .u64) :
+    JuliaLean.Proofs.base.int.pattern x = x.val.toNat := by
+  unfold JuliaLean.Proofs.base.int.pattern
+  have hx := x.property
+  have hlo : 0 ≤ x.val := hx.1
+  have hhi : x.val < ((2 ^ IntTy.u64.bits : Nat) : Int) := by
+    have := hx.2
+    simp [IntTy.min, IntTy.max, IntTy.bits, IntTy.signed] at *
+    omega
+  rw [Int.emod_eq_of_lt hlo hhi]
+
+private theorem hashSeedBits (seed : JInt .u64) :
+    ArrayHashSeedBits seed (JuliaLean.base.int.xor_int seed arrayHashSeed64) := by
+  intro bit _
+  have h := JuliaLean.Proofs.base.int.bitOf_bxor seed arrayHashSeed64 bit
+  simp only [JuliaLean.Proofs.base.int.bitOf_eq, uint64_pattern] at h
+  have hs : arrayHashSeed64.val = (0x7e2d6fb6448beb77 : Int) := by decide
+  have hb : ∀ a b : Bool, (a ^^ b) = (a != b) := by decide
+  simpa [JuliaLean.base.int.bxor, hs, hb] using h
+
+theorem arrayHashObservations_proven : ArrayHashObservations := by
+  refine ⟨by decide, ?_⟩
+  intro E S A Value ops array seed initial
+  unfold hashArrayOpen observeDimensionAction
+  simp only [ExceptT.run_mk, List.nil_append]
+  cases (ops.hashShaped array (JuliaLean.base.int.xor_int seed arrayHashSeed64)).run initial with
+  | none => trivial
+  | some pair =>
+    rcases pair with ⟨reply, final⟩
+    exact ⟨_, hashSeedBits seed, rfl⟩
+
 def LateEntries : List Entry := [
   { id := "multidimensional-pairs-ordinary-show-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["Base.showarg(io::IO, r::Iterators.Pairs{<:Integer,<:Any,<:Any,T}, toplevel) where T<:Union{AbstractVector,Tuple}", "Base.showarg(io::IO, r::Iterators.Pairs{<:CartesianIndex,<:Any,<:Any,T}, toplevel) where T<:AbstractArray"],
@@ -32439,7 +32905,7 @@ def LateEntries : List Entry := [
   { id := "multidimensional-array-hash-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["hash(A::AbstractArray, h::UInt)"],
     statement := "Array hashing flips precisely the bits selected by the pinned UInt64 seed before one hash_shaped call on the original array; all UInt inputs, arbitrary callback returns, exceptions and shared-state transitions are retained.",
-    source := "base/multidimensional.jl:2122-2123", status := .todo, prop := ``ArrayHashObservations, thm := none,
+    source := "base/multidimensional.jl:2122-2123", status := .proven, prop := ``ArrayHashObservations, thm := some ``arrayHashObservations_proven,
     notes := "Closed native xor is characterized by 64 independent bit relations; the actual AbstractArray-selected hash_shaped target is quantified without correctness laws." }
 ]
 
@@ -32820,6 +33286,19 @@ def NativeBoolConversionConservation : Prop :=
       (if value.val = 0 ∨ value.val = 1 then .ok true else .error (.inexactError "try_bool_conversion")) ∧
     uncheckedBoolConversionRaw unchecked value = .ok (decide (value.val = 1))
 
+theorem nativeBoolConversionConservation_proven : NativeBoolConversionConservation := by
+  intro type value
+  simp only [tryBoolConversionRaw, Models1Group6.tryBoolConversionChecked,
+    uncheckedBoolConversionRaw, Models1Group6.uncheckedBoolConvertGeneric,
+    JuliaLean.Proofs.base.int.eq_eq]
+  have h0 : (int 0).val = 0 := by decide
+  have h1 : (int 1).val = 1 := by decide
+  simp only [h0, h1]
+  by_cases hz : value.val = 0 <;> by_cases ho : value.val = 1 <;>
+    simp [hz, ho, regionQueryBool, Bind.bind, Except.bind, throwThe,
+      MonadExceptOf.throw] <;> rfl
+
+
 end JuliaLean.Proofs.base.multidimensional.Models2Group3
 
 namespace JuliaLean.Proofs.base.multidimensional
@@ -32852,9 +33331,9 @@ def entriesModels2Group3Circular : List Entry := [
   { id := "multidimensional-try-bool-conversion-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["try_bool_conversion(x::Real)"],
     statement := "Boolean-conversion checking compares with zero first and one only after false; success returns true, two false answers raise InexactError, non-Bool answers fail at their actual context, and every first equality exception and state change is preserved.",
-    source := "base/multidimensional.jl:1455-1456", status := .todo,
-    prop := ``Models2Group3.TryBoolConversionObservations, thm := none,
-    notes := "Registers independent helper coverage; reuses Models1Group6.tryBoolConversionChecked with explicit raw equality/Bool-context adapters and no correctness law." },
+    source := "base/multidimensional.jl:1455-1456", status := .proven,
+    prop := ``Models2Group3.TryBoolConversionObservations, thm := some `JuliaLean.Proofs.base.multidimensional.Models2Group3.tryBoolConversionObservations_proven,
+    notes := "Retains both error channels, arbitrary equality results, original values, and state; successful first equality skips the second comparison." },
   { id := "multidimensional-unchecked-bool-conversion-observations", juliaFile := "base/multidimensional.jl",
     juliaFns := ["unchecked_bool_convert(x::Real)"],
     statement := "Unchecked Bool conversion performs one equality against native Int one, returning its actual value unchanged even when non-Bool and retaining its error and state.",
@@ -32864,8 +33343,8 @@ def entriesModels2Group3Circular : List Entry := [
   { id := "multidimensional-native-bool-conversion-conservation", juliaFile := "base/multidimensional.jl",
     juliaFns := ["try_bool_conversion(x::Real)", "unchecked_bool_convert(x::Real)"],
     statement := "Across every signed and unsigned BitInteger width, checked Bool conversion accepts exactly mathematical zero and one, while unchecked conversion reports mathematical equality to one.",
-    source := "base/multidimensional.jl:1455-1457; base/int.jl:eq", status := .todo,
-    prop := ``Models2Group3.NativeBoolConversionConservation, thm := none,
+    source := "base/multidimensional.jl:1455-1457; base/int.jl:eq", status := .proven,
+    prop := ``Models2Group3.NativeBoolConversionConservation, thm := some ``Models2Group3.nativeBoolConversionConservation_proven,
     notes := "Concrete installed integer comparisons; full native value domain without no-overflow premises." }
 ]
 
@@ -32908,5 +33387,619 @@ def entriesModels2Group3 : List Entry :=
     ++ entriesModels2Group3Overlap
     ++ Models2Group3.LateEntries
     ++ entriesModels2Group3Circular
+
+end JuliaLean.Proofs.base.multidimensional
+
+
+namespace JuliaLean.ChatGPT.Batch11.Group13
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models1Group5
+open JuliaLean.base.multidimensional.Models1Group5.RangeDependencies
+open JuliaLean.Proofs.base.multidimensional.Models1Group5
+open JuliaLean.Proofs.base.multidimensional.Models1Group5.Batch9Candidates
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 1000000
+
+def region13_wrapping_line : CartesianStepRange64 :=
+  { ref := [int 9223372036854775807]
+    step := [int 1]
+    len := int 2
+    offset := int 1 }
+
+theorem region13_wrapping_line_domain :
+    CartesianLineConstructible region13_wrapping_line := by
+  unfold CartesianLineConstructible region13_wrapping_line
+  decide
+
+set_option maxHeartbeats 1000000 in
+theorem region13_wrapping_line_run :
+    lineContains [int 9223372036854775807] region13_wrapping_line = .ok false := by
+  decide
+
+theorem MultidimensionalCartesianLineMembership_refuted :
+    ¬ JuliaLean.Proofs.base.multidimensional.Models1Group5.lineMembershipSpec := by
+  intro h
+  have hx := h [int 9223372036854775807] region13_wrapping_line
+    region13_wrapping_line_domain rfl
+  rw [region13_wrapping_line_run] at hx
+  have hm : ∃ n : Int, 1 ≤ n ∧ n ≤ region13_wrapping_line.len.val ∧
+      [int 9223372036854775807].map (fun coordinate => coordinate.val) =
+        lineMathematicalValue region13_wrapping_line n :=
+    ⟨1, by decide, by decide, by decide⟩
+  have hf : false = true := hx.mpr hm
+  cases hf
+
+theorem MultidimensionalRegionSlicing_refuted :
+    ¬ JuliaLean.Proofs.base.multidimensional.Models1Group5.RegionSlicingCorrect := by
+  intro claim
+  have h := claim [slice7_source] [.ordinal slice7_selector]
+    slice7_source_domain slice7_selectors_domain rfl
+  have hr := slice7_region_result
+  change regionSlice [slice7_source] [.ordinal slice7_selector] =
+    .ok [slice7_empty] at hr
+  rw [hr] at h
+  exact slice7_geometry_impossible h.2
+
+def intersection13_left : Region64 :=
+  [.stepped ⟨int (-9223372036854775807), int 2, int (-9223372036854775808)⟩]
+def intersection13_right : Region64 :=
+  [.stepped ⟨int 0, int 2, int 0⟩]
+def intersection13_output : Region64 :=
+  [.stepped ⟨int (-9223372036854775807), int 2, int 9223372036854775807⟩]
+
+theorem intersection13_left_domain : RegionDomain intersection13_left := by
+  constructor
+  · unfold TupleFits intersection13_left
+    decide
+  · intro axis h
+    simp only [intersection13_left, List.mem_singleton] at h
+    subst axis
+    unfold RangeConstructible
+    decide
+
+theorem intersection13_right_domain : RegionDomain intersection13_right := by
+  constructor
+  · unfold TupleFits intersection13_right
+    decide
+  · intro axis h
+    simp only [intersection13_right, List.mem_singleton] at h
+    subst axis
+    unfold RangeConstructible
+    decide
+
+theorem intersection13_run :
+    (regionIntersect intersection13_left intersection13_right).run =
+      some (.ok intersection13_output) := by
+  decide
+
+theorem intersection13_output_point :
+    SetContracts.ContainsPoint intersection13_output [int (-9223372036854775807)] := by
+  refine ⟨0, 0, 0, ?_, ?_, ?_, ?_⟩
+  · decide
+  · decide
+  · rfl
+  · rfl
+
+theorem intersection13_left_no_point :
+    ¬ SetContracts.ContainsPoint intersection13_left [int (-9223372036854775807)] := by
+  rintro ⟨position, digit, tailPosition, hdigit, hcoordinate, htail, hposition⟩
+  have hzero : digit < 0 := hdigit
+  exact Nat.not_lt_zero _ hzero
+
+theorem MultidimensionalRegionIntersectionGeometry_refuted :
+    ¬ JuliaLean.Proofs.base.multidimensional.Models1Group5.SetContracts.RegionIntersectionGeometry := by
+  intro claim
+  have h := claim intersection13_left intersection13_right
+    intersection13_left_domain intersection13_right_domain rfl
+  rw [intersection13_run] at h
+  exact intersection13_left_no_point
+    ((h.2.2 [int (-9223372036854775807)] (by unfold TupleFits; decide)).mp
+      intersection13_output_point).1
+
+end JuliaLean.ChatGPT.Batch11.Group13
+
+
+namespace JuliaLean.Proofs.base.multidimensional.Models2Group3
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models2Group3
+private theorem mapM_pure_fields {m : Type → Type} [Monad m] [LawfulMonad m]
+    {A B : Type} (f : A → m B) (g : A → B) (xs : List A)
+    (h : ∀ x ∈ xs, f x = pure (g x)) : xs.mapM f = pure (xs.map g) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.mapM_cons, List.map_cons, h x List.mem_cons_self,
+      ih (fun y hy => h y (List.mem_cons_of_mem x hy))]
+    simp
+
+private theorem tupleMapDispatch_pure {m : Type → Type} [Monad m] [LawfulMonad m]
+    {A B NotTuple : Type} (ops : TupleMapOps m A B NotTuple) (g : A → B)
+    (hsel : ∀ f xs, ops.selected f xs = none)
+    (values : List A) (h : ∀ x ∈ values, ops.element x = pure (g x)) :
+    tupleMapDispatch ops values = pure (.inl (values.map g)) := by
+  induction values with
+  | nil => rw [tupleMapDispatch.eq_def]; rfl
+  | cons a rest ih =>
+    rw [tupleMapDispatch.eq_def]
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hsel]
+    by_cases h32 : 32 ≤ (a :: rest).length
+    · simp only [h32, ↓reduceIte]
+      rw [mapM_pure_fields ops.element g (a :: rest) h]
+      simp
+    · simp only [h32, ↓reduceIte]
+      have ha := h a List.mem_cons_self
+      cases rest with
+      | nil => simp [ha]
+      | cons b rest1 =>
+        have hb := h b (List.mem_cons_of_mem a List.mem_cons_self)
+        cases rest1 with
+        | nil => simp [ha, hb]
+        | cons c rest2 =>
+          have hc := h c (List.mem_cons_of_mem a (List.mem_cons_of_mem b List.mem_cons_self))
+          cases rest2 with
+          | nil => simp [ha, hb, hc]
+          | cons d rest3 =>
+            have hih := ih (fun y hy => h y (List.mem_cons_of_mem a hy))
+            simp [ha, hih]
+open JuliaLean.base.multidimensional.Models1Group5.RangeDependencies
+
+private theorem nativeOuter_convert (range : OrdinalRange64) :
+    nativeUtilityOuterOps.ordinal.convertRange range = pure (.inl range) := by
+  rfl
+
+private theorem nativeFields_inl {A B : Type} (values : List A) :
+    regionNativeFields (values.map (Sum.inl : A → Sum A B)) = some values := by
+  induction values with
+  | nil => rfl
+  | cons head tail ih => simp [regionNativeFields, ih]
+
+private theorem nativeOuterConstruct (values : List OrdinalRange64) :
+    constructOrdinalRegion nativeUtilityOuterOps values = pure (.inl values) := by
+  cases values with
+  | nil => rfl
+  | cons head tail =>
+    unfold constructOrdinalRegion
+    simp only [nativeUtilityOuterOps]
+    unfold regionFromOrdinalRanges
+    rw [tupleMapDispatch_pure _ (Sum.inl : OrdinalRange64 → Sum OrdinalRange64 Empty)
+      (by intro f xs; rfl) (head :: tail) (by intro range _; exact nativeOuter_convert range)]
+    simp only [pure_bind, List.length_map, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+      nativeFields_inl, List.isEmpty_cons]
+
+theorem nativeSimdOuterCorrect_proven : NativeSimdOuterCorrect := by
+  intro head tail _
+  unfold simdOuterGeneric
+  rw [nativeOuterConstruct]
+  exact ⟨rfl, fun _ _ h => h⟩
+private theorem overlapEqualOne (value : Models1Group6.NativePrechecked.IntegerValue) :
+    Models1Group6.NativeOverlap.equal value (.bits .i64 (int 1)) =
+      decide (overlapIntegerMathematical value = 1) := by
+  cases value with
+  | bits type value =>
+    rw [Models1Group6.NativeOverlap.equal, JuliaLean.Proofs.base.int.eq_eq]
+    rfl
+  | boolean value => cases value <;> decide
+
+theorem overlapNonSingletonIgnoresTails_proven : OverlapNonSingletonIgnoresTails := by
+  intro E S V A U R C I O ops left right leftTail rightTail initial middle final leftLength rightLength _ _ hl hr hleft hright
+  have hl' : Models1Group6.NativeOverlap.equal leftLength (.bits .i64 (int 1)) = false := by
+    simp [overlapEqualOne, hl]
+  have hr' : Models1Group6.NativeOverlap.equal rightLength (.bits .i64 (int 1)) = false := by
+    simp [overlapEqualOne, hr]
+  unfold overlapMethod overlapEntryDecision overlapArraysDecision observeOverlapOps observeOverlapAction
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  change ops.length left initial = _ at hleft
+  change ops.length right middle = _ at hright
+  simp [hleft, hright, overlapEqual, hl', hr', Models1Group6.maskRequireBool,
+    ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+end JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+namespace JuliaLean.Proofs.base.multidimensional.Models2Group3
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models2Group3
+
+@[simp] private theorem bool_int_zero : (int 0).val = 0 := by decide
+@[simp] private theorem bool_int_one : (int 1).val = 1 := by decide
+@[simp] private theorem bool_throw_run {S E A : Type} (error : Error) (state : S) :
+    (throw error : AccessEffects S E A) state = some (.ok (.error error), state) := by
+  rfl
+private theorem boolState_one {S Event : Type} (s0 s1 : S) (event : Event) :
+    AccessStateThread s0 s1 [(s0,s1,event)] := dimensionStateThread_one s0 s1 event
+private theorem boolState_two {S Event : Type} (s0 s1 s2 : S) (e1 e2 : Event) :
+    AccessStateThread s0 s2 [(s0,s1,e1),(s1,s2,e2)] := dimensionStateThread_two s0 s1 s2 e1 e2
+
+theorem tryBoolConversionObservations_proven : TryBoolConversionObservations := by
+  intro S E R Other ops value initial
+  unfold tryBoolConversionRaw Models1Group6.tryBoolConversionChecked
+    observeRealEqualityOps observeAccessAction accessRun
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  cases h0 : ops.equal value (int 0) initial with
+  | none => simp [h0]
+  | some pair =>
+    rcases pair with ⟨reply,middle⟩
+    cases reply with
+    | error error =>
+      simp [h0, accessResult, boolState_one, Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+    | ok reply =>
+      cases reply with
+      | error error =>
+        simp [h0, accessResult, boolState_one, Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+      | ok answer =>
+        cases answer with
+        | inr other =>
+          simp [h0, accessResult, regionQueryBool, boolState_one, Pure.pure,
+            ExceptT.pure, ExceptT.mk, StateT.pure]
+        | inl answer =>
+          cases answer with
+          | true =>
+            simp [h0, accessResult, regionQueryBool, boolState_one, Pure.pure,
+              ExceptT.pure, ExceptT.mk, StateT.pure]
+          | false =>
+            simp only [h0, accessResult, List.nil_append, regionQueryBool,
+              Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure,
+              StateT.bind, ExceptT.bindCont, Option.bind, Bool.false_eq_true, ↓reduceIte]
+            cases h1 : ops.equal value (int 1) middle with
+            | none => simp [h1]
+            | some pair =>
+              rcases pair with ⟨reply,final⟩
+              cases reply with
+              | error error =>
+                simp [h1, accessResult, boolState_two, Pure.pure,
+                  ExceptT.pure, ExceptT.mk, StateT.pure]
+              | ok reply =>
+                cases reply with
+                | error error =>
+                  simp [h1, accessResult, boolState_two, Pure.pure,
+                    ExceptT.pure, ExceptT.mk, StateT.pure]
+                | ok answer =>
+                  cases answer with
+                  | inr other =>
+                    simp [h1, accessResult, regionQueryBool, boolState_two,
+                      Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+                  | inl answer =>
+                    cases answer <;>
+                      simp [h1, accessResult, regionQueryBool, boolState_two,
+                        Pure.pure, ExceptT.pure, ExceptT.mk, StateT.pure]
+end JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+namespace JuliaLean.Proofs.base.multidimensional.Models2Group3
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models2Group3
+
+attribute [local instance] regionConcreteObservationError
+
+@[simp] private theorem concrete_throw_run {E S A : Type} (error : Error) (state : S) :
+    (throw error : RegionConcreteM E S A) state = some (.error (.inl error), state) := rfl
+
+private theorem concreteState_one {S Event : Type} (s0 s1 : S) (event : Event) :
+    RegionConversionStateThread s0 s1 [(s0,s1,event)] := by
+  refine ⟨by simp, ?_, ?_, ?_⟩
+  · intro record h; injection h with h; subst h; rfl
+  · intro i left right hl hr; cases i with | zero => cases hr | succ i => cases hl
+  · intro record h; injection h with h; subst h; rfl
+private theorem concreteState_two {S Event : Type} (s0 s1 s2 : S) (e1 e2 : Event) :
+    RegionConversionStateThread s0 s2 [(s0,s1,e1),(s1,s2,e2)] := by
+  refine ⟨by simp, ?_, ?_, ?_⟩
+  · intro record h; injection h with h; subst h; rfl
+  · intro i left right hl hr
+    cases i with
+    | zero => injection hl with hl; injection hr with hr; subst hl hr; rfl
+    | succ i => cases i with | zero => cases hr | succ i => cases hl
+  · intro record h; injection h with h; subst h; rfl
+
+theorem regionConcreteConversionObservations_proven : RegionConcreteConversionObservations := by
+  intro E S Tag C Converted Value Other inst
+  letI := inst
+  intro ops target fields initial hbound
+  have hlen : (JInt.wrap .i64 (fields.length : Int)).val = (fields.length : Int) := by
+    change wrapInt .i64 (fields.length : Int) = (fields.length : Int)
+    apply wrapInt_of_inRange
+    exact ⟨by simp [IntTy.min, IntTy.signed, IntTy.bits], hbound⟩
+  unfold regionConvertConcrete observeRegionConcreteOps observeRegionConcreteAction
+  simp only [ExceptT.run, ExceptT.mk, Bind.bind, ExceptT.bind, ExceptT.bindCont,
+    StateT.bind, Option.bind, Pure.pure, ExceptT.pure, StateT.pure]
+  cases h1 : ops.convertTuple target fields initial with
+  | none => simp [h1]
+  | some pair =>
+    rcases pair with ⟨reply,middle⟩
+    cases reply with
+    | error error => simp [h1, RegionConversionStateThread, Pure.pure, StateT.pure, concreteState_one]
+    | ok converted =>
+      simp only [h1, List.nil_append, StateT.bind, ExceptT.bindCont, Option.bind]
+      cases h2 : ops.construct converted middle with
+      | none => simp [h2]
+      | some pair =>
+        rcases pair with ⟨reply,final⟩
+        cases reply with
+        | error error => simp [h2, concreteState_two, Pure.pure, StateT.pure]
+        | ok constructed =>
+          cases constructed with
+          | other value =>
+            simp [h2, concreteState_two, Pure.pure, StateT.pure]
+          | region rank fieldType value =>
+            have he : (rank == JInt.wrap .i64 (fields.length : Int)) = decide (rank.val = (fields.length : Int)) := by
+              apply Bool.eq_iff_iff.mpr
+              simp only [beq_iff_eq, decide_eq_true_eq, Subtype.ext_iff, hlen]
+            by_cases hr : rank.val = (fields.length : Int) <;>
+              by_cases ht : fieldType = target <;>
+              simp [h2, he, hlen, hr, ht, concreteState_two, Pure.pure, StateT.pure]
+end JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+
+namespace JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models1Group6
+open JuliaLean.base.multidimensional.Models2Group3
+
+private theorem logicalForward_observed (E S Left Mask Value : Type)
+    (ops : LogicalForwardOps (DimensionObservationM E S) Left Mask Value)
+    (left : Left) (mask : BooleanMaskRef Mask) (initial : S) :
+    LogicalForwardObservation ops left mask initial
+      ((logicalForwardDispatch (observeLogicalForwardOps ops) left mask).run (initial, [])) := by
+  induction mask with
+  | terminal mask =>
+      unfold logicalForwardDispatch observeLogicalForwardOps observeDimensionAction
+      simp only [ExceptT.run_mk, List.nil_append]
+      cases (ops.terminal left mask).run initial with
+      | none => trivial
+      | some pair =>
+          rcases pair with ⟨reply, final⟩
+          rfl
+  | logical rank child count ih =>
+      simp only [logicalForwardDispatch, observeLogicalForwardOps]
+      cases selected : ops.selected left (.logical rank child count) with
+      | none =>
+          simpa [observeLogicalForwardOps, selected, LogicalForwardObservation, logicalForwardAncestry,
+            logicalForwardTerminal] using ih
+      | some action =>
+          simp only [selected, Option.map_some]
+          unfold observeDimensionAction
+          simp only [ExceptT.run_mk, List.nil_append]
+          cases action.run initial with
+          | none => trivial
+          | some pair =>
+              rcases pair with ⟨reply, final⟩
+              simp [LogicalForwardObservation, logicalForwardAncestry, selected]
+
+theorem logicalForwardObservations_proven : LogicalForwardObservations := by
+  intro E S Left Mask Value ops left logical replacement initial
+  have observed := logicalForward_observed E S Left Mask Value ops left logical.mask initial
+  exact ⟨observed, observed, rfl, rfl⟩
+
+end JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+
+
+
+
+namespace JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models2Group3
+
+set_option maxRecDepth 4096
+
+local macro "finishObservedIndex" : tactic =>
+  `(tactic| (
+    intro k event hk error he
+    cases k with
+    | zero => cases hk <;> simp_all
+    | succ k =>
+      cases k with
+      | zero => cases hk <;> simp_all
+      | succ k =>
+        cases k with
+        | zero => cases hk <;> simp_all
+        | succ k =>
+          cases k with
+          | zero => cases hk <;> simp_all
+          | succ k => cases hk))
+
+local macro "finishIncrementObservation" : tactic =>
+  `(tactic| (
+    simp_all [SingletonIncrementObservation, SingletonIncrementArguments,
+      singletonIncrementPhase, singletonIncrementError, dimensionStateThread_one,
+      dimensionStateThread_two, dimensionStateThread_three, dimensionStateThread_four,
+      ExceptT.run, ExceptT.mk, Pure.pure, ExceptT.pure, StateT.pure]
+    all_goals finishObservedIndex))
+
+theorem singletonIncrementObservations_proven : SingletonIncrementObservations := by
+  intro E S R StepValue LastValue Coordinate Valid ops state range world
+  unfold incrementSingleton observeSingletonIncrementOps
+  simp only [observeDimensionAction_bind_run]
+  cases h0 : (ops.step range).run world with
+  | none => finishIncrementObservation
+  | some p0 =>
+    rcases p0 with ⟨r0, s1⟩
+    cases r0 with
+    | error e => finishIncrementObservation
+    | ok stride =>
+      cases h1 : (ops.wrappingAdd state stride).run s1 with
+      | none => finishIncrementObservation
+      | some p1 =>
+        rcases p1 with ⟨r1, s2⟩
+        cases r1 with
+        | error e => finishIncrementObservation
+        | ok coordinate =>
+          cases h2 : (ops.last range).run s2 with
+          | none => finishIncrementObservation
+          | some p2 =>
+            rcases p2 with ⟨r2, s3⟩
+            cases r2 with
+            | error e => finishIncrementObservation
+            | ok last =>
+              cases h3 : (ops.notEqual state last).run s3 with
+              | none => finishIncrementObservation
+              | some p3 => rcases p3 with ⟨r3, s4⟩; cases r3 <;> finishIncrementObservation
+
+local macro "finishDecrementObservation" : tactic =>
+  `(tactic| (
+    simp_all [SingletonDecrementObservation, SingletonDecrementArguments,
+      singletonDecrementPhase, singletonDecrementError, dimensionStateThread_one,
+      dimensionStateThread_two, dimensionStateThread_three, dimensionStateThread_four,
+      ExceptT.run, ExceptT.mk, Pure.pure, ExceptT.pure, StateT.pure]
+    all_goals finishObservedIndex))
+
+theorem singletonDecrementObservations_proven : SingletonDecrementObservations := by
+  intro E S R StepValue FirstValue Coordinate Valid ops state range world
+  unfold decrementSingleton observeSingletonDecrementOps
+  simp only [observeDimensionAction_bind_run]
+  cases h0 : (ops.step range).run world with
+  | none => finishDecrementObservation
+  | some p0 =>
+    rcases p0 with ⟨r0, s1⟩
+    cases r0 with
+    | error e => finishDecrementObservation
+    | ok stride =>
+      cases h1 : (ops.wrappingSub state stride).run s1 with
+      | none => finishDecrementObservation
+      | some p1 =>
+        rcases p1 with ⟨r1, s2⟩
+        cases r1 with
+        | error e => finishDecrementObservation
+        | ok coordinate =>
+          cases h2 : (ops.first range).run s2 with
+          | none => finishDecrementObservation
+          | some p2 =>
+            rcases p2 with ⟨r2, s3⟩
+            cases r2 with
+            | error e => finishDecrementObservation
+            | ok first =>
+              cases h3 : (ops.notEqual state first).run s3 with
+              | none => finishDecrementObservation
+              | some p3 => rcases p3 with ⟨r3, s4⟩; cases r3 <;> finishDecrementObservation
+
+local macro "finishPrecheckedUnitObservation" : tactic =>
+  `(tactic| (
+    simp_all [PrecheckedUnitNextArguments, precheckedUnitNextPhase, precheckedUnitNextError,
+      dimensionStateThread_one, dimensionStateThread_two, dimensionStateThread_three,
+      dimensionStateThread_four, ExceptT.run, ExceptT.mk, Pure.pure, ExceptT.pure, StateT.pure]
+    all_goals finishObservedIndex))
+
+theorem precheckedUnitNextObservations_proven : PrecheckedUnitNextObservations := by
+  intro E World Range State Target Step SumValue Value ops range state world
+  unfold precheckedUnitNextGeneric observePrecheckedUnitNextOps
+  simp only [observeDimensionAction_bind_run]
+  cases h0 : (ops.eltype range).run world with
+  | none => finishPrecheckedUnitObservation
+  | some p0 =>
+    rcases p0 with ⟨r0, s1⟩
+    cases r0 with
+    | error e => finishPrecheckedUnitObservation
+    | ok target =>
+      cases h1 : (ops.step range).run s1 with
+      | none => finishPrecheckedUnitObservation
+      | some p1 =>
+        rcases p1 with ⟨r1, s2⟩
+        cases r1 with
+        | error e => finishPrecheckedUnitObservation
+        | ok stride =>
+          cases h2 : (ops.add state stride).run s2 with
+          | none => finishPrecheckedUnitObservation
+          | some p2 =>
+            rcases p2 with ⟨r2, s3⟩
+            cases r2 with
+            | error e => finishPrecheckedUnitObservation
+            | ok sum =>
+              cases h3 : (ops.convert target sum).run s3 with
+              | none => finishPrecheckedUnitObservation
+              | some p3 => rcases p3 with ⟨r3, s4⟩; cases r3 <;> finishPrecheckedUnitObservation
+
+end JuliaLean.Proofs.base.multidimensional.Models2Group3
+
+namespace JuliaLean.Proofs.base.multidimensional
+
+open JuliaLean JuliaLean.base.multidimensional
+open JuliaLean.base.multidimensional.Models1Group5
+open Models1Group5
+
+private theorem coordinateConvertedOutcome (index : CI) (i : I64) :
+    match (JuliaLean.base.tuple.getfield index i.val).mapError adaptTupleError with
+    | .ok value => ∃ k : Nat, (k : Int) + 1 = i.val ∧ index[k]? = some value
+    | .error .boundsError => IntFits i.val ∧ (i.val < 1 ∨ (index.length : Int) < i.val)
+    | .error (.inexactError _) => ¬IntFits i.val
+    | .error _ => False := by
+  by_cases hpos : 1 ≤ i.val
+  · simp only [JuliaLean.base.tuple.getfield, hpos, ↓reduceIte]
+    cases h : index[(i.val - 1).toNat]? with
+    | none =>
+      have hlen : index.length ≤ (i.val - 1).toNat := by
+        by_cases hb : (i.val - 1).toNat < index.length
+        · rw [List.getElem?_eq_getElem hb] at h
+          cases h
+        · omega
+      exact ⟨i.property, Or.inr (by omega)⟩
+    | some value => exact ⟨(i.val - 1).toNat, by omega, h⟩
+  · simp only [JuliaLean.base.tuple.getfield, hpos, ↓reduceIte]
+    exact ⟨i.property, Or.inl (by omega)⟩
+
+ theorem coordinatesCorrect_proven : CoordinatesCorrect := by
+  intro index i _
+  have hc := multidimA_scalar i
+  unfold coordinates cartesianGetindex JuliaLean.base.tuple.getindexInteger
+  cases h : JuliaLean.base.tuple.convertIndex i with
+  | error error =>
+    cases error with
+    | julia error =>
+      cases error <;>
+        simp_all [JuliaLean.base.tuple.convertInt_index, Except.mapError,
+          adaptTupleError, fromCoreError, Bind.bind, Except.bind]
+    | dimensionMismatch | typeError | fieldError | errorException =>
+      simp_all [JuliaLean.base.tuple.convertInt_index, Except.mapError,
+        adaptTupleError, Bind.bind, Except.bind]
+  | ok converted =>
+    have hval : converted.val = i.value := by
+      simpa only [h, Except.mapError] using hc
+    have hout := coordinateConvertedOutcome index converted
+    simp only [JuliaLean.base.tuple.convertInt_index, h, Bind.bind, Except.bind]
+    cases hg : (JuliaLean.base.tuple.getfield index converted.val).mapError adaptTupleError with
+    | ok value =>
+      rw [hg] at hout
+      simpa only [hval] using hout
+    | error error =>
+      rw [hg] at hout
+      cases error <;> simpa only [hval] using hout
+
+ theorem coordinateIndexBoundsCorrect_proven : CoordinateIndexBoundsCorrect := by
+  intro index hfit
+  have hlen : (int (index.length : Int)).val = (index.length : Int) := by
+    change wrapInt .i64 (index.length : Int) = (index.length : Int)
+    apply wrapInt_of_inRange
+    exact ⟨by simp [IntTy.min, IntTy.signed, IntTy.bits], hfit⟩
+  have hfirst : (firstCoordinateIndex index).val = 1 := by rfl
+  have hlast : (lastCoordinateIndex index).val = (index.length : Int) := by
+    simpa only [lastCoordinateIndex, cartesianLastindex, JuliaLean.base.tuple.lastindexTuple,
+      JuliaLean.base.tuple.lengthTuple] using hlen
+  refine ⟨hfirst, hlast, ?_⟩
+  intro i
+  rw [hfirst, hlast]
+  constructor
+  · intro hbounds
+    have hb : (i.val - 1).toNat < index.length := by omega
+    refine ⟨index[(i.val - 1).toNat], ?_⟩
+    have hget : JuliaLean.base.tuple.getfield index i.val =
+        .ok index[(i.val - 1).toNat] := by
+      simp only [JuliaLean.base.tuple.getfield, hbounds.1, ↓reduceIte,
+        List.getElem?_eq_getElem hb]
+    change (JuliaLean.base.tuple.getfield index i.val).mapError adaptTupleError = _
+    rw [hget]
+    rfl
+  · rintro ⟨value, h⟩
+    have hout := coordinatesCorrect_proven index (.integer .i64 i) hfit
+    rw [h] at hout
+    rcases hout with ⟨k, hk, hv⟩
+    have hb : k < index.length := by
+      by_cases hbound : k < index.length
+      · exact hbound
+      · have hnone : index[k]? = none := List.getElem?_eq_none (by omega)
+        rw [hnone] at hv
+        cases hv
+    change (k : Int) + 1 = i.val at hk
+    omega
 
 end JuliaLean.Proofs.base.multidimensional

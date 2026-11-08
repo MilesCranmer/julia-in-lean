@@ -1,6 +1,6 @@
 file	line	endline	name	signature	status	entry	note
-base/hashing.jl	40	40	hash	hash(data::Any)	todo		hashAny supplies HASH_SEED but its pure dispatch callback does not represent exceptions from user-selected hash methods.
-base/hashing.jl	41	41	hash	hash(w::WeakRef, h::UInt)	todo		hashWeakRef forwards the referent and seed but its pure dispatch callback does not represent exceptions from user-selected hash methods.
+base/hashing.jl	40	40	hash	hash(data::Any)	modelled	hashing-default-seed-errors	hashAnyM passes HASH_SEED to the selected method and preserves its effects and exceptions; hashAny is the pure specialization.
+base/hashing.jl	41	41	hash	hash(w::WeakRef, h::UInt)	modelled	hashing-weakref-errors	hashWeakRefM passes the current referent and seed to the selected method and preserves its effects and exceptions; hashWeakRef is the pure specialization.
 base/hashing.jl	44	44	_jl_type_hash	_jl_type_hash(T::Type)	modelled	hashing-string-generic-dispatch	Verified jlTypeHash; jl_type_hash is the typed runtime primitive boundary.
 base/hashing.jl	45	45	hash	hash(T::Type, h::UInt)	todo		trivial: aggregates primitive formulas that restate their implementations
 base/hashing.jl	46	46	hash	hash(@nospecialize(data), h::UInt)	modelled	hashing-string-generic-dispatch	Reviewed line by line against pinned f755f49 source.

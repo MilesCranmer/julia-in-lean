@@ -474,34 +474,78 @@ theorem permutedConstructorInvariant_proven : PermutedConstructorInvariant := by
 theorem permutedCorrect_proven : PermutedCorrect :=
   ⟨permutedConstructorInvariant_proven, permutedReadInvariant_proven⟩
 
-/-! Nothing to promise: parent@48: returns the stored parent field, a structural projection.
-Nothing to promise: has_offset_axes@51: forwards offset-axis detection to the parent.
-Nothing to promise: similar@52: forwards allocation to the parent interface.
-Nothing to promise: dataids@53: forwards alias identity to the parent.
-Nothing to promise: unaliascopy@54: reconstructs the same wrapper around the parent's unaliascopy result.
-Nothing to promise: cconvert@55: forwards pointer conversion to the parent.
-Nothing to promise: elsize@68: forwards element size to the parent array type.
-Nothing to promise: _mapreduce_dim@351: dispatches the reduction to the parent.
-Nothing to promise: _mapreduce_dim@354: dispatches the product reduction to the parent.
-Nothing to promise: mapreducedim!@358: wraps the destination and forwards reduction.
-Nothing to promise: mapreducedim!@363: wraps the product destination and forwards reduction.
-Nothing to promise: showarg@369: writes the wrapper's display components through Julia's IO interface.
--/
+namespace Coverage
+
+open JuliaLean.base.permuteddimsarray
+
+def ParentIdentity : Prop :=
+  ∀ {T A : Type} {N : Nat} (data : A) (perm inverse : TupleN Index N),
+    parent (PermutedDimsArray.mk (T := T) data perm inverse) = data
+
+theorem parentIdentity_proven : ParentIdentity := by
+  intro T A N data perm inverse
+  rfl
+
+def ParentInterfaceErrors : Prop :=
+  ∀ {T A Ty D B Ids R : Type} {N : Nat}
+    (view : PermutedDimsArray T A N) (ty : Ty) (dims : D) (parentType : Type) (error : Error)
+    (offset : A → Result Bool) (allocate : A → Ty → D → Result B)
+    (ids : A → Result Ids) (convert : Type → A → Result R) (elementSize : Type → Result R),
+    (offset view.parent = .error error → hasOffsetAxes offset view = .error error) ∧
+    (allocate view.parent ty dims = .error error → similar allocate view ty dims = .error error) ∧
+    (ids view.parent = .error error → dataids ids view = .error error) ∧
+    (convert (Ptr T) view.parent = .error error → cconvert convert view = .error error) ∧
+    (elementSize parentType = .error error → elsize elementSize parentType view = .error error)
+
+theorem parentInterfaceErrors_proven : ParentInterfaceErrors := by
+  intro T A Ty D B Ids R N view ty dims parentType error offset allocate ids convert elementSize
+  exact ⟨id, id, id, id, id⟩
+
+def ParentReductionErrors : Prop :=
+  (∀ {T A F Op Init D R : Type} {N : Nat} [CommutativeOp Op]
+    (reduce : F → Op → Init → A → D → Result R)
+    (f : F) (op : Op) (init : Init) (view : PermutedDimsArray T A N) (dims : D) (error : Error),
+    reduce f op init view.parent dims = .error error →
+      mapreduceDimCommutative reduce f op init view dims = .error error) ∧
+  (∀ {T A Op Init D R : Type} {N : Nat} [ProductOp Op] [RealOrComplex T]
+    (reduce : (T → T) → Op → Init → A → D → Result R)
+    (op : Op) (init : Init) (view : PermutedDimsArray T A N) (dims : D) (error : Error),
+    reduce id op init view.parent dims = .error error →
+      mapreduceDimProduct reduce id rfl op init view dims = .error error)
+
+theorem parentReductionErrors_proven : ParentReductionErrors := by
+  constructor <;> intros <;> assumption
+
+def DisplayKeepsOriginalIO : Prop :=
+  ∀ {T A IO : Type} {N : Nat}
+    (print : IO → String → Result IO) (showParent : IO → A → Bool → Result IO)
+    (renderPerm : TupleN Index N → String)
+    (showEltype : IO → PermutedDimsArray T A N → Result IO)
+    (io discarded : IO) (view : PermutedDimsArray T A N) (toplevel : Bool) (error : Error),
+    print io "PermutedDimsArray(" = .ok discarded →
+    showParent io view.parent false = .error error →
+      showarg print showParent renderPerm showEltype io view toplevel = .error error
+
+theorem displayKeepsOriginalIO_proven : DisplayKeepsOriginalIO := by
+  intro T A IO N print showParent renderPerm showEltype io discarded view top error hp hs
+  simp [showarg, showargBody, hp, hs, Bind.bind, Except.bind]
+
+end Coverage
 
 /-! Method -> property table:
 PermutedDimsArray{T,N,perm,iperm,AA}@12 -> reinterpretarrays-permuted-index
 PermutedDimsArray(data::AbstractArray,perm)@42 -> reinterpretarrays-permuted-index, reinterpretarrays-permuted-int-type
-parent(::PermutedDimsArray)@48 -> nothing-to-promise
+parent(::PermutedDimsArray)@48 -> permuteddims-parent-identity
 size(::PermutedDimsArray)@49 -> permuteddims-shape-axes
 axes(::PermutedDimsArray)@50 -> permuteddims-shape-axes
-has_offset_axes(::PermutedDimsArray)@51 -> nothing-to-promise
-similar(::PermutedDimsArray,T,dims)@52 -> nothing-to-promise
-dataids(::PermutedDimsArray)@53 -> nothing-to-promise
-unaliascopy(::PermutedDimsArray)@54 -> nothing-to-promise
-cconvert(::Ptr,::PermutedDimsArray)@55 -> nothing-to-promise
+has_offset_axes(::PermutedDimsArray)@51 -> permuteddims-parent-interface-errors
+similar(::PermutedDimsArray,T,dims)@52 -> permuteddims-parent-interface-errors
+dataids(::PermutedDimsArray)@53 -> permuteddims-parent-interface-errors
+unaliascopy(::PermutedDimsArray)@54 -> missing concrete inner-constructor composition
+cconvert(::Ptr,::PermutedDimsArray)@55 -> permuteddims-parent-interface-errors
 pointer(::PermutedDimsArray,Integer)@62 -> permuteddims-pointer-offset
 strides(::PermutedDimsArray)@64 -> permuteddims-strides
-elsize(::Type{<:PermutedDimsArray})@68 -> nothing-to-promise
+elsize(::Type{<:PermutedDimsArray})@68 -> permuteddims-parent-interface-errors
 getindex(::PermutedDimsArray,I...)@70 -> reinterpretarrays-permuted-index, permuteddims-indexed-storage
 setindex!(::PermutedDimsArray,val,I...)@75 -> permuteddims-indexed-storage
 isassigned(::PermutedDimsArray,I...)@81 -> permuteddims-indexed-storage
@@ -515,11 +559,11 @@ copyto!(::PermutedDimsArray,::AbstractArray)@293 -> permuteddims-copy-contract
 _copy!(::PermutedDimsArray,src)@300 -> permuteddims-copy-contract
 _permutedims!(...,::CartesianIndices{0},...)@319 -> permuteddims-copy-contract, permuteddims-tile-ranges
 _permutedims!(...,R1,...)@333 -> permuteddims-copy-contract, permuteddims-tile-ranges
-_mapreduce_dim(::CommutativeOps)@351 -> nothing-to-promise
-_mapreduce_dim(identity,product)@354 -> nothing-to-promise
-mapreducedim!(::CommutativeOps)@358 -> nothing-to-promise
-mapreducedim!(identity,product)@363 -> nothing-to-promise
-showarg(::PermutedDimsArray)@369 -> nothing-to-promise
+_mapreduce_dim(::CommutativeOps)@351 -> permuteddims-parent-reduction-errors
+_mapreduce_dim(identity,product)@354 -> permuteddims-parent-reduction-errors
+mapreducedim!(::CommutativeOps)@358 -> missing mixed-element-type and inner-constructor composition
+mapreducedim!(identity,product)@363 -> missing mixed-element-type and inner-constructor composition
+showarg(::PermutedDimsArray)@369 -> permuteddims-display-original-io
 -/
 
 def entry (id : String) (juliaFns : List String) (statement source : String)
@@ -529,6 +573,19 @@ def entry (id : String) (juliaFns : List String) (statement source : String)
     issue := issue }
 
 def entries : List Entry := [
+  entry "permuteddims-parent-identity" ["parent(::PermutedDimsArray)"]
+    "The parent of a permuted view is the original array object."
+    "base/permuteddimsarray.jl:20-25,48" ``Coverage.ParentIdentity .proven ``Coverage.parentIdentity_proven,
+  entry "permuteddims-parent-interface-errors"
+    ["has_offset_axes", "similar", "dataids", "cconvert", "elsize"]
+    "Parent-interface exceptions propagate unchanged through offset-axis queries, allocation, alias identity, pointer conversion and element-size queries."
+    "base/permuteddimsarray.jl:51-55,68" ``Coverage.ParentInterfaceErrors .proven ``Coverage.parentInterfaceErrors_proven,
+  entry "permuteddims-parent-reduction-errors" ["_mapreduce_dim"]
+    "Commutative and real or complex product reductions preserve the parent's exception."
+    "base/permuteddimsarray.jl:351-356" ``Coverage.ParentReductionErrors .proven ``Coverage.parentReductionErrors_proven,
+  entry "permuteddims-display-original-io" ["showarg"]
+    "Printing a permuted view keeps the original output object even when a renderer returns a different value, and preserves the parent's rendering exception."
+    "base/permuteddimsarray.jl:369-375" ``Coverage.DisplayKeepsOriginalIO .proven ``Coverage.displayKeepsOriginalIO_proven,
   entry "reinterpretarrays-permuted-index"
     ["PermutedDimsArray{T,N,perm,iperm,AA}@12", "PermutedDimsArray(data::AbstractArray,perm)@42",
       "getindex(::PermutedDimsArray,I...)@70", "genperm(::NTuple,::Dims)@87", "genperm(I,::AbstractVector{Int})@88"]
