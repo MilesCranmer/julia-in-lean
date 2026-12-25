@@ -6,10 +6,29 @@ import JuliaLean.Proofs.base.channels.refutations
 import JuliaLean.Proofs.base.channels.interleaving_proofs
 import JuliaLean.Proofs.base.lock.channel_interleavings
 import JuliaLean.Proofs.base.threadingconstructs.channel_loops
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Channels
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def IsreadyBufferedStoredReasonable : Prop :=
+  ∀ (sz : Nat) (ops : List Op) (s : St),
+    ReasonableInt (sz : Int) → ReasonableInt (ops.length : Int) →
+    Reach (init sz ops) s → 0 < sz →
+    0 < s.ch.nAvail → s.ch.data ≠ []
+
+theorem IsreadyBufferedStoredReasonable_weaken :
+    IsreadyBufferedStored → IsreadyBufferedStoredReasonable :=
+  fun h sz ops s _ _ => h sz ops s
+
+theorem IsreadyBufferedStoredReasonable_refuted : ¬ IsreadyBufferedStoredReasonable := by
+  intro h
+  have hc := isready_buffered_cex
+  have := h 1 [.put 1, .put 2, .take] _ (by decide) (by decide)
+    (reach_runSched _ [0, 0, 1, 1, 2]) (by decide) (by rw [hc.1]; decide)
+  exact this hc.2
 
 /-- Entries about `Channel` (base/channels.jl). -/
 def channelEntries : List Entry := [
@@ -59,6 +78,8 @@ def channelEntries : List Entry := [
     statement := "For a buffered channel, isready(c) implies that a value is stored in the buffer."
     source := "base/channels.jl:612 (isready docstring: \"Determine whether a Channel has a value stored in it\")"
     status := .refuted, prop := ``IsreadyBufferedStored, thm := some ``isreadyBufferedStored_refuted
+    rprop := some ``IsreadyBufferedStoredReasonable, rweaken := some ``IsreadyBufferedStoredReasonable_weaken,
+    rstatus := .refuted, rthm := some ``IsreadyBufferedStoredReasonable_refuted,
     issue := "none found; related #41833 (introduced the eager n_avail count), #31520 (queries: issues 'isready Channel', 'isready buffered channel', 'n_avail', 'Channel items available show', 'isready true take blocks'; prs 'isready Channel', 'n_avail')"
     notes := "Channel(1): put!(c, 1); a second put! blocks; take!(c) wakes it without running it, so n_avail == 1 and the buffer is empty. Same code in 1.13.2. Reproducer: repro/channels-isready-buffered-stored.jl." }
 ]

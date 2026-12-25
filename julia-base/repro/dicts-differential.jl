@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/Dicts/Validation.lean: the same LCG draws the
+# Differential oracle for JuliaLean/Proofs/base/dict/Validation.lean: the same LCG draws the
 # same Dict/Set operations; prints a digest of the full table state after each.
 struct K
     x::Int

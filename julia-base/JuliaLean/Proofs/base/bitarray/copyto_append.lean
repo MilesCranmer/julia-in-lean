@@ -18,13 +18,13 @@ import JuliaLean.Proofs.base.bitarray.common.shift
 import JuliaLean.Proofs.base.bitarray.copyto_vcat
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -194,7 +194,7 @@ theorem copy_indices_loop_correct (xs : List Bool) (selected remaining : List Na
       (selected.map (fun j => int ((j + 1 : Nat) : Int))) _ _ _ _ _ output hstep' hrun, ?_⟩
     simpa only [newKept, added, scan_maskDelete_blocks, List.append_assoc] using hbits
 
-/-- The exact frozen action succeeds for every increasing natural selection in a single-word input. -/
+/-- The exact action succeeds for every increasing natural selection in a single-word input. -/
 theorem copy_indices_selected_correct (xs : List Bool) (selected : List Nat)
     (hn : xs.length ≤ 64) (hordered : selected.Pairwise (· < ·))
     (hbound : ∀ i ∈ selected, i < xs.length) :
@@ -257,7 +257,7 @@ theorem copy_indices_selected_correct (xs : List Bool) (selected : List Nat)
         hsource.symm).trans hrun
     · simpa only [scan_maskDelete_blocks, List.drop_zero, Nat.sub_zero] using hbits
 
-/-- Native-index decoding preserves the exact expected filtered sequence in the frozen target. -/
+/-- Native-index decoding preserves the exact expected filtered sequence in the target. -/
 theorem copy_indices_decoded_expected (xs : List Bool) (indices : List I64)
     (hn : xs.length ≤ 64)
     (hvalid : ∀ i ∈ indices, int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length))
@@ -273,7 +273,7 @@ theorem copy_indices_decoded_expected (xs : List Bool) (indices : List I64)
   have hcontains := ctor_mask_decode_contains indices xs.length hn hvalid j (List.mem_range.mp hj)
   erw [hcontains]
 
-/-- Every valid strictly sorted index list satisfies the frozen deletion contract
+/-- Every valid strictly sorted index list satisfies the deletion contract
 for a Boolean vector of at most one packed word, including empty inputs and deletion of every bit. -/
 theorem copy_delete_indices_single_chunk_correct (xs : List Bool) (indices : List I64)
     (hn : xs.length ≤ 64)
@@ -293,13 +293,13 @@ theorem copy_delete_indices_single_chunk_correct (xs : List Bool) (indices : Lis
       (initWords (encodeBits xs))) hroundtrip.symm).trans hrun
   · exact hbits.trans (copy_indices_decoded_expected xs indices hn hvalid hordered)
 
-/-- The frozen success-versus-error observation, kept under one explicit head for transport. -/
+/-- The success-versus-error observation, kept under one explicit head for transport. -/
 def copy_indices_outcome (expected : List Bool) (result : Except Error BitVector × State) : Prop :=
   match result.1 with
   | .ok output => bitValues result.2 output = expected
   | .error _ => False
 
-/-- The exact frozen sorted-index observation is true throughout the complete single-word domain. -/
+/-- The exact sorted-index observation is true throughout the complete single-word domain. -/
 theorem copy_delete_indices_single_chunk_observation (xs : List Bool) (indices : List I64)
     (hn : xs.length ≤ 64)
     (hvalid : ∀ i ∈ indices, int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length))
@@ -312,7 +312,7 @@ theorem copy_delete_indices_single_chunk_observation (xs : List Bool) (indices :
   exact Eq.mpr (congrArg (copy_indices_outcome
     ((List.range xs.length).filterMap (fun j =>
       if indices.contains (int (Int.ofNat (j+1))) then none else some (xs.getD j false)))) hrun) hbits
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
@@ -322,12 +322,12 @@ set_option maxHeartbeats 1000000
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch5.Group1
+namespace JuliaLean.Derived.Topic5.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -352,15 +352,14 @@ theorem copyAudit_glue_aligned (source : Nat) (chunk last : I64) (word : U64) (s
   simp only [glueSrcBitChunks, shape_run_bind, hr, hz, and_false, ite_false,
     he, concat_lshr_zero, shape_run_pure]
 
-/-- This exact run rule exposes the repeated first-source read in a three-word
-    aligned forward copy. The theorem describes the frozen implementation. -/
+/-- Run an aligned forward copy of three full words. -/
 theorem copyAudit_three_aligned_from_runs (dest source : Nat)
-    (s s1 s2 out : State) (a aAgain c oldFirst oldLast : U64)
+    (s s1 s2 out : State) (a b c oldFirst oldLast : U64)
     (hsrc0 : (mutableGet source (int 1)).run s = (.ok a, s))
     (hdest0 : (mutableGet dest (int 1)).run s = (.ok oldFirst, s))
     (hwrite0 : (mutableSet dest a (int 1)).run s = (.ok (), s1))
-    (hsrc1 : (mutableGet source (int 1)).run s1 = (.ok aAgain, s1))
-    (hwrite1 : (mutableSet dest aAgain (int 2)).run s1 = (.ok (), s2))
+    (hsrc1 : (mutableGet source (int 2)).run s1 = (.ok b, s1))
+    (hwrite1 : (mutableSet dest b (int 2)).run s1 = (.ok (), s2))
     (hsrc2 : (mutableGet source (int 3)).run s2 = (.ok c, s2))
     (hdest2 : (mutableGet dest (int 3)).run s2 = (.ok oldLast, s2))
     (hwrite2 : (mutableSet dest c (int 3)).run s2 = (.ok (), out)) :
@@ -370,7 +369,7 @@ theorem copyAudit_three_aligned_from_runs (dest source : Nat)
     intro h
     exact (by decide : ¬ (int 1 : I64) > int 1) h.2
   have hg0 := copyAudit_glue_aligned source (int 1) (int 3) a s hsrc0
-  have hg1 := copyAudit_glue_aligned source (int 1) (int 3) aAgain s1 hsrc1
+  have hg1 := copyAudit_glue_aligned source (int 2) (int 3) b s1 hsrc1
   have hg2 := copyAudit_glue_aligned source (int 3) (int 3) c s2 hsrc2
   simp only [copyChunks, hf, dite_false,
     show (int 192 == int 0) = false from rfl, Bool.false_eq_true, ite_false,
@@ -393,38 +392,24 @@ theorem copyAudit_three_aligned_from_runs (dest source : Nat)
     show (int 3 : I64) ≥ int 3 from by decide, ite_true,
     hg2, hdest2, hwrite2, shape_run_pure]
 
-/-- Every aligned self-copy of exactly three full words overwrites its second
-    word with its first word in the frozen implementation. -/
+/-- An aligned self-copy of three full words preserves the entire store. -/
 theorem copyAudit_three_words (a b c : U64) (spare : Nat) :
     (copyChunks 0 (int 1) 0 (int 1) (int 192)).run
       (dequeWordStore [a,b,c] spare) =
-      (.ok (), dequeWordStore [a,a,c] spare) := by
+      (.ok (), dequeWordStore [a,b,c] spare) := by
   apply copyAudit_three_aligned_from_runs 0 0
     (dequeWordStore [a,b,c] spare) (dequeWordStore [a,b,c] spare)
-    (dequeWordStore [a,a,c] spare) (dequeWordStore [a,a,c] spare)
-    a a c a c
+    (dequeWordStore [a,b,c] spare) (dequeWordStore [a,b,c] spare)
+    a b c a c
   · exact dequeWordRead [a,b,c] spare 0 (by change 3 ≤ _; decide) (by change _ < 3; decide)
   · exact dequeWordRead [a,b,c] spare 0 (by change 3 ≤ _; decide) (by change _ < 3; decide)
   · exact dequeWordSet [a,b,c] spare 0 a (by change 3 ≤ _; decide) (by change _ < 3; decide)
-  · exact dequeWordRead [a,b,c] spare 0 (by change 3 ≤ _; decide) (by change _ < 3; decide)
-  · exact dequeWordSet [a,b,c] spare 1 a (by change 3 ≤ _; decide) (by change _ < 3; decide)
-  · exact dequeWordRead [a,a,c] spare 2 (by change 3 ≤ _; decide) (by change _ < 3; decide)
-  · exact dequeWordRead [a,a,c] spare 2 (by change 3 ≤ _; decide) (by change _ < 3; decide)
-  · exact dequeWordSet [a,a,c] spare 2 c (by change 3 ≤ _; decide) (by change _ < 3; decide)
+  · exact dequeWordRead [a,b,c] spare 1 (by change 3 ≤ _; decide) (by change _ < 3; decide)
+  · exact dequeWordSet [a,b,c] spare 1 b (by change 3 ≤ _; decide) (by change _ < 3; decide)
+  · exact dequeWordRead [a,b,c] spare 2 (by change 3 ≤ _; decide) (by change _ < 3; decide)
+  · exact dequeWordRead [a,b,c] spare 2 (by change 3 ≤ _; decide) (by change _ < 3; decide)
+  · exact dequeWordSet [a,b,c] spare 2 c (by change 3 ≤ _; decide) (by change _ < 3; decide)
 
-/-- The three-word frozen self-copy is unchanged exactly when its first two
-    source words already coincide. -/
-theorem copyAudit_three_words_identity_iff (a b c : U64) (spare : Nat) :
-    (copyChunks 0 (int 1) 0 (int 1) (int 192)).run (dequeWordStore [a,b,c] spare) =
-      (.ok (), dequeWordStore [a,b,c] spare) ↔ a = b := by
-  rw [copyAudit_three_words]
-  constructor
-  · intro he
-    have hs := congrArg (fun p : Except Error Unit × State =>
-      (((p.2.memories[0]?.getD [])[1]?.getD none).getD (u64 0))) he
-    exact hs
-  · intro he
-    rw [he]
 
 /-- Even before the forward interior-loop issue arises, growing an empty chunk
     vector by two words leaves its first primitive slot unassigned in the model. -/
@@ -439,7 +424,7 @@ theorem copyAudit_append_empty65_error :
   rfl
 
 /-- Prepending into the same two-word fresh-storage case reaches that same
-    primitive unassigned-slot error in the frozen model. -/
+    primitive unassigned-slot error in the model. -/
 theorem copyAudit_prepend_empty65_error :
     ((bitVectorPrepend (fun a b => pure (a + b))
       (⟨0, int 0, [int 0]⟩ : BitVector)
@@ -473,7 +458,7 @@ theorem copyAudit_append_prepend_canonical65 :
       (MutableMemory.initialMany [[], [some (u64 0), some (u64 0)]])).1 =
         .error .undefinedReference
   exact ⟨copyAudit_append_empty65_error, copyAudit_prepend_empty65_error⟩
-end JuliaLean.ChatGPT.Batch5.Group1
+end JuliaLean.Derived.Topic5.Group1
 end
 
 
@@ -742,12 +727,12 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean.Proofs.base.int JuliaLean.C
 
@@ -832,7 +817,7 @@ theorem bh_fold_bits_eq (indices : List Nat) (a b : Nat → Bool)
     apply ih
     intro j hj
     exact h j (List.mem_cons_of_mem _ hj)
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -841,14 +826,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group15
 open JuliaLean.Proofs.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group15
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option backward.isDefEq.respectTransparency true
@@ -980,7 +965,7 @@ theorem rc_copyto_post {N M : Nat} (P : State → Prop)
         apply rc_ap_bind P _ _ _ (hset _ nc)
         intro _
         exact rc_ap_pure P _ dest rfl
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -989,7 +974,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.bitarray
@@ -1089,7 +1074,7 @@ theorem Models1G15CopytoFrame_proven :
     | ok returned =>
       simp only [hr] at hresult
       exact ⟨hresult, by omega⟩
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1098,13 +1083,13 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group15
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option backward.isDefEq.respectTransparency false
 
@@ -1440,7 +1425,7 @@ theorem Models1G15CopyOffsetPreflight_proven :
                 intro ignored
                 exact rc_ap_pure _ _ dest True.intro
               exact (hpost before (sp_frame_refl before dest.chunks)).1
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1449,12 +1434,12 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group15
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 set_option maxRecDepth 4096
 set_option maxHeartbeats 300000
 set_option backward.isDefEq.respectTransparency false
@@ -1717,7 +1702,7 @@ theorem Models1G15CopytoSameChunks_proven :
       rw [h.contents]
       exact vwWindow_length h
     rw [rt_copySelfProgram_success s dest count hv hread h.2.2.2.1 hsize]
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1749,11 +1734,11 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Derived.Topic3.Group1
 open JuliaLean.Proofs.base.int JuliaLean.C
 
 theorem Models1G15Pack8boolsBitIncidence_proven :
@@ -1766,7 +1751,7 @@ theorem Models1G15Pack8boolsBitIncidence_proven :
   intro i hi
   rw [bh_pack_nat_bit _ _ (List.mem_range.mp hi)]
   simp only [bh_int_bit]
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -2118,9 +2103,9 @@ def DumpBoolCacheZeroNoAccess : Prop :=
     (dumpBoolCache dst bind src).run before = (.ok none, before)
 
 open JuliaLean.base.array JuliaLean.base.int
-open JuliaLean.ChatGPT.Batch9.Group5
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic9.Group5
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 private theorem zeroCountCancellation (position : I64) :
     int 0 - position + position = int 0 := by

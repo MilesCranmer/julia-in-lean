@@ -79,4 +79,7 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.intfuncs.MixedGcdRepresentable
   theorem: JuliaLean.Proofs.base.intfuncs.mixedGcdRepresentable_refuted
+  notes: |
+    JuliaLean.Statements.rational.Layer11.mixed_gcd_lcmReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/ConversionTiers.lean`) compiles with the same witness.
 covers: [rational-mixed-gcd-lcm]

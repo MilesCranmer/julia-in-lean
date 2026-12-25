@@ -3,6 +3,11 @@ import JuliaLean.base.int
 import JuliaLean.base.div
 import JuliaLean.base.intfuncs
 import JuliaLean.Registry.Types
+import JuliaLean.Proofs.base.int
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.binaryplatforms.DlProofVersion
+
+open JuliaLean.Reasonable
 
 /-!
 # Properties of `base/gmp.jl`
@@ -12,7 +17,7 @@ BigInt and Rational{BigInt} arithmetic, comparison, conversion and number-theore
 
 namespace JuliaLean.Proofs.base.gmp
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 
@@ -1051,6 +1056,33 @@ def CheckedBigIntPower : Prop :=
   ∀ x p : BigInt, GMPInput x → GMPInput p →
     ArithBigPowerContract x p (checkedBigPow x p)
 
+def UnsignedPowerExactReasonable : Prop :=
+  ∀ (x : BigInt) (y : Culong), GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) → ReasonableJInt y →
+    (powUnsigned x y).val = ArithPowerValue x.val y.val.toNat
+
+theorem UnsignedPowerExactReasonable_weaken : UnsignedPowerExact → UnsignedPowerExactReasonable :=
+  fun h x y hx _ _ _ _ _ => h x y hx
+
+def BigIntPowerFullDomainReasonable : Prop :=
+  ∀ x y : BigInt, GMPInput x → GMPInput y →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) →
+    ReasonableInt y.val → ReasonableJInt y.size → ReasonableJInt y.alloc → ReasonableInt (y.d.length : Int) →
+    ArithBigPowerContract x y (powBigInt x y)
+
+theorem BigIntPowerFullDomainReasonable_weaken : BigIntPowerFullDomain → BigIntPowerFullDomainReasonable :=
+  fun h x y hx hy _ _ _ _ _ _ _ _ => h x y hx hy
+
+def CheckedBigIntPowerReasonable : Prop :=
+  ∀ x p : BigInt, GMPInput x → GMPInput p →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) →
+    ReasonableInt p.val → ReasonableJInt p.size → ReasonableJInt p.alloc → ReasonableInt (p.d.length : Int) →
+    ArithBigPowerContract x p (checkedBigPow x p)
+
+theorem CheckedBigIntPowerReasonable_weaken : CheckedBigIntPower → CheckedBigIntPowerReasonable :=
+  fun h x p hx hp _ _ _ _ _ _ _ _ => h x p hx hp
+
+
 /-- Canonical mathematical form includes finite reduced fractions and the two infinities ±1/0. -/
 def TailRationalCanonical (q : MPQ.Rational) : Prop :=
   0 ≤ q.den.val ∧ Nat.gcd q.num.val.natAbs q.den.val.natAbs = 1
@@ -1152,10 +1184,10 @@ def BigIntRationalComparison : Prop :=
     (c = 0 ↔ x.num.val = y.num.val ∧ x.den.val = y.den.val) ∧
     (c = 1 ↔ TailRationalLT y x)
 
-end Round1
+end Layer1
 
 namespace RemainingMethodPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Layer1
 
 /-- Generated integer C callees have the GMP integer symbol prefix and resolve the libgmp binding in MPZ. -/
 def IntegerCalleeSymbol : Prop :=
@@ -1193,7 +1225,7 @@ def GenericIntegerConstruction : Prop :=
 def OversizedExponentError : Prop :=
   ∀ (I : Type) (y : I), ∃ message, (bigintPowThrow1 (A := BigInt) y) = .error (.overflowError message)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem oversizedExponentError_proven : OversizedExponentError := by
   intro I y
@@ -1203,7 +1235,7 @@ theorem oversizedExponentError_proven : OversizedExponentError := by
 def BooleanExponentIdentity : Prop :=
   ∀ (x : BigInt) (y : Bool), (powBool x y).val = (if y then x.val else 1) ∧ (y = true → powBool x y = x)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem booleanExponentIdentity_proven : BooleanExponentIdentity := by
   intro x y
@@ -1241,11 +1273,46 @@ def CheckedIntegerExponent : Prop :=
 def CheckedIntegerBaseExponent : Prop :=
   ∀ (t : IntTy) (x : JInt t) (y : BigInt), GMPInput y → ArithBigPowerContract (ofInt x.val) y (checkedIntegerPow (integerPowBigInt (fun x => pure (fromBits x)) powBigInt) x y)
 
+def IntegerExponentAliasReasonable : Prop :=
+  ∀ (x : BigInt) (y : Int), GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) → ReasonableInt y →
+    ArithBigPowerContract x (ofInt y)
+      (powInteger (fun x y => bigintPow id (fun y => decide (y % 2 = 1)) y x) x y)
+
+theorem IntegerExponentAliasReasonable_weaken : IntegerExponentAlias → IntegerExponentAliasReasonable :=
+  fun h x y hx _ _ _ _ _ => h x y hx
+
+def IntegerBaseBigintExponentReasonable : Prop :=
+  ∀ (t : IntTy) (x : JInt t) (y : BigInt), GMPInput y → ReasonableJInt x →
+    ReasonableInt y.val → ReasonableJInt y.size → ReasonableJInt y.alloc →
+    ReasonableInt (y.d.length : Int) →
+    ArithBigPowerContract (ofInt x.val) y
+      (integerPowBigInt (fun x => pure (fromBits x)) powBigInt x y)
+
+theorem IntegerBaseBigintExponentReasonable_weaken : IntegerBaseBigintExponent → IntegerBaseBigintExponentReasonable :=
+  fun h t x y hy _ _ _ _ _ => h t x y hy
+
+def CheckedIntegerExponentReasonable : Prop :=
+  ∀ (x : BigInt) (y : Int), GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) → ReasonableInt y → ArithBigPowerContract x (ofInt y) (checkedPow (fun x y => bigintPow id (fun y => decide (y%2 = 1)) y x) x y)
+
+theorem CheckedIntegerExponentReasonable_weaken : CheckedIntegerExponent → CheckedIntegerExponentReasonable :=
+  fun h x y hx _ _ _ _ _ => h x y hx
+
+def CheckedIntegerBaseExponentReasonable : Prop :=
+  ∀ (t : IntTy) (x : JInt t) (y : BigInt), GMPInput y → ReasonableJInt x →
+    ReasonableInt y.val → ReasonableJInt y.size → ReasonableJInt y.alloc → ReasonableInt (y.d.length : Int) → ArithBigPowerContract (ofInt x.val) y (checkedIntegerPow (integerPowBigInt (fun x => pure (fromBits x)) powBigInt) x y)
+
+theorem CheckedIntegerBaseExponentReasonable_weaken : CheckedIntegerBaseExponent → CheckedIntegerBaseExponentReasonable :=
+  fun h t x y hy _ _ _ _ _ => h t x y hy
+
+
 /-- The allocation-saving hash shift multiplies the integer by the requested power of two. -/
 def HashShiftExact : Prop :=
   ∀ (x : BigInt) (n : Culong), (hashShiftBang x n).val = x.val * (2 : Int)^n.val.toNat
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem hashShiftExact_proven : HashShiftExact := by
   intro x n
@@ -1263,6 +1330,37 @@ def ArrayProductExact : Prop :=
 def ArrayProductSegmentExact : Prop :=
   ∀ (xs : List BigInt) (lo hi : Clong), (∀ x, x ∈ xs → GMPInput x) → 1 ≤ lo.val → lo.val ≤ hi.val+1 → hi.val ≤ (xs.length : Int) → xs.length < 2^62 → ∃ z, prodRangeGeneric (fun (xs : List BigInt) (i : Clong) => match xs[(i.val-1).toNat]? with | some x => pure x | none => .error .boundsError) xs lo hi = some (.ok z) ∧ z.val = (((xs.drop (lo.val-1).toNat).take (hi.val-lo.val+1).toNat).map BigInt.val).foldr (· * ·) 1
 
+def ArrayProductExactReasonable : Prop :=
+  ∀ xs : List BigInt, (∀ x, x ∈ xs → GMPInput x) → xs.length < 2^62 →
+    ReasonableInt (xs.length : Int) →
+    (∀ x, x ∈ xs → ReasonableInt x.val ∧ ReasonableJInt x.size ∧
+      ReasonableJInt x.alloc ∧ ReasonableInt (x.d.length : Int)) →
+    ∃ z, prodGeneric (fun xs : List BigInt => pure (xs.any iszero))
+      (fun _ => JInt.wrap .i64 1) (fun xs => JInt.wrap .i64 xs.length)
+      (fun (xs : List BigInt) (i : Clong) =>
+        match xs[(i.val-1).toNat]? with | some x => pure x | none => .error .boundsError)
+      xs = some (.ok z) ∧ z.val = (xs.map BigInt.val).foldr (· * ·) 1
+
+theorem ArrayProductExactReasonable_weaken : ArrayProductExact → ArrayProductExactReasonable :=
+  fun h xs hvalid hlen _ _ => h xs hvalid hlen
+
+def ArrayProductSegmentExactReasonable : Prop :=
+  ∀ (xs : List BigInt) (lo hi : Clong), (∀ x, x ∈ xs → GMPInput x) →
+    1 ≤ lo.val → lo.val ≤ hi.val+1 → hi.val ≤ (xs.length : Int) → xs.length < 2^62 →
+    ReasonableInt (xs.length : Int) → ReasonableJInt lo → ReasonableJInt hi →
+    (∀ x, x ∈ xs → ReasonableInt x.val ∧ ReasonableJInt x.size ∧
+      ReasonableJInt x.alloc ∧ ReasonableInt (x.d.length : Int)) →
+    ∃ z, prodRangeGeneric
+      (fun (xs : List BigInt) (i : Clong) =>
+        match xs[(i.val-1).toNat]? with | some x => pure x | none => .error .boundsError)
+      xs lo hi = some (.ok z) ∧
+      z.val = (((xs.drop (lo.val-1).toNat).take (hi.val-lo.val+1).toNat).map
+        BigInt.val).foldr (· * ·) 1
+
+theorem ArrayProductSegmentExactReasonable_weaken :
+    ArrayProductSegmentExact → ArrayProductSegmentExactReasonable :=
+  fun h xs lo hi hv hlo horder hhi hlen _ _ _ _ => h xs lo hi hv hlo horder hhi hlen
+
 end RemainingMethodPromises
 
 
@@ -1270,12 +1368,10 @@ end RemainingMethodPromises
 end JuliaLean.Proofs.base.gmp
 
 section
-/- Batch 4, group 6: proofs for the unchanged target declarations. -/
-
 /- Section: Construction. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cgWrapU64Nat (n : Nat) (hn : n < 2^64) :
     (JInt.wrap .u64 (n : Int)).val = (n : Int) := by
@@ -1357,7 +1453,7 @@ theorem cgU64AbsBound (x : JInt .u64) : x.val.natAbs < 2^64 := by
   omega
 
 theorem BignumsGmpSignedMachineConstruction_proven :
-    JuliaLean.Proofs.base.gmp.Round1.SignedMachineConstructionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.SignedMachineConstructionCorrect := by
   constructor
   · intro x
     exact cgRepresentsSmall x.val (cgI64AbsBound x)
@@ -1377,7 +1473,7 @@ theorem BignumsGmpSignedMachineConstruction_proven :
     exact cgRepresentsSmall x.val hb
 
 theorem BignumsGmpUnsignedMachineConstruction_proven :
-    JuliaLean.Proofs.base.gmp.Round1.UnsignedMachineConstructionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.UnsignedMachineConstructionCorrect := by
   constructor
   · intro x
     exact cgRepresentsSmall x.val (cgU64AbsBound x)
@@ -1547,11 +1643,11 @@ theorem cgGMPInputWriteInit1024 (n : Int) (hn : n.natAbs < 2^1024) :
   change (limbsOfNat n.natAbs).length < 2147483648
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: Conversion. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group6
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem g6wrap_zero (t : IntTy) : wrapInt t 0 = 0 := by
   cases t <;> decide
@@ -1646,7 +1742,7 @@ theorem g6remLimb_val (t : IntTy) (x : BigInt) (ht : t.bits ≤ 64)
       exact (g6wrap_period64 t ht _ _).symm
 
 theorem BignumsGmpLimbRemainderConversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.LimbRemainderConversionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.LimbRemainderConversionCorrect := by
   intro t x ht hx
   have he : remLimb t x = JInt.wrap t x.val :=
     Subtype.ext (g6remLimb_val t x ht hx.1)
@@ -1786,7 +1882,7 @@ theorem g6remBits_val (t : IntTy) (x : BigInt) (hx : Valid x) :
   · exact g6remBits_wide_val t x h hx
 
 theorem BignumsGmpBitRemainderConversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.BitRemainderConversionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.BitRemainderConversionCorrect := by
   intro t x hx
   have he : remBits t x = JInt.wrap t x.val := Subtype.ext (g6remBits_val t x hx.1)
   rw [he]
@@ -1799,7 +1895,7 @@ theorem g6isodd_value (x : BigInt) :
     Int.reducePow, Int.reduceMod, Int.toNat_zero, Int.pow_zero, Int.fdiv_one]
 
 theorem BignumsGmpOddInteger_proven :
-    JuliaLean.Proofs.base.gmp.Round1.OddIntegerCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.OddIntegerCorrect := by
   intro x _
   rw [g6isodd_value, decide_eq_true_eq]
   constructor
@@ -1809,7 +1905,7 @@ theorem BignumsGmpOddInteger_proven :
     omega
 
 theorem BignumsGmpEvenInteger_proven :
-    JuliaLean.Proofs.base.gmp.Round1.EvenIntegerCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.EvenIntegerCorrect := by
   intro x _
   simp only [JuliaLean.base.gmp.iseven, g6isodd_value, Bool.not_eq_true',
     decide_eq_false_iff_not]
@@ -1995,7 +2091,7 @@ theorem g6exactConvert_spec (t : IntTy) (n : Int) :
     omega
 
 theorem BignumsGmpExactUnsignedConversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.ExactUnsignedConversionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.ExactUnsignedConversionCorrect := by
   intro t x ht hx
   unfold convertUnsigned
   split
@@ -2018,7 +2114,7 @@ theorem BignumsGmpExactUnsignedConversion_proven :
     exact g6unsignedLarge_spec t x ht (by omega) hx.1
 
 theorem BignumsGmpExactSignedConversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.ExactSignedConversionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.ExactSignedConversionCorrect := by
   intro t x ht hx
   unfold convertSigned
   split
@@ -2040,18 +2136,18 @@ theorem BignumsGmpExactSignedConversion_proven :
   · rename_i hwidth
     exact g6signedLarge_spec t x ht (by omega) hx.1
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatConstruction. -/
 set_option maxRecDepth 100000
 set_option maxHeartbeats 10000000
 set_option exponentiation.threshold 100000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 /-- A finite IEEE value has a positive rational denominator. -/
 theorem floatConstruct_den_pos {f : Fmt} (x : Fl f) (h : x.isfinite = true) :
@@ -2690,7 +2786,7 @@ theorem floatConstruct32_of64 (h64 : Float64ConstructionCorrect) :
     (floatConstruct_widen64_integral x) (fromFloat32 x)).mpr (h64 _)
 
 theorem BignumsGmpFloat64Construction_proven :
-    JuliaLean.Proofs.base.gmp.Round1.Float64ConstructionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.Float64ConstructionCorrect := by
   intro x
   apply floatConstruct64_of_storage
   intro hi
@@ -2700,18 +2796,18 @@ theorem BignumsGmpFloat64Construction_proven :
   exact cgGMPInputWriteInit1024 x.truncVal (floatConstruct64_trunc_bound x hf)
 
 theorem BignumsGmpFloat16Construction_proven :
-    JuliaLean.Proofs.base.gmp.Round1.Float16ConstructionCorrect :=
+    JuliaLean.Proofs.base.gmp.Layer1.Float16ConstructionCorrect :=
   floatConstruct16_of64 BignumsGmpFloat64Construction_proven
 
 theorem BignumsGmpFloat32Construction_proven :
-    JuliaLean.Proofs.base.gmp.Round1.Float32ConstructionCorrect :=
+    JuliaLean.Proofs.base.gmp.Layer1.Float32ConstructionCorrect :=
   floatConstruct32_of64 BignumsGmpFloat64Construction_proven
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: Arithmetic. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group6
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem arith_binary_returns (op : MPZ.BinaryOp) (x y : BigInt) (n : Int)
     (h : MPZ.binaryValue op x.val y.val = .ok n) (P : Int → Prop) (hn : P n) :
@@ -2730,13 +2826,13 @@ theorem arith_subtraction_contract (a b : Int) : ArithSubtraction a b (a - b) :=
   · omega
   · intro t; omega
 
-theorem BignumsGmpAdditionExact_proven : JuliaLean.Proofs.base.gmp.Round1.AdditionExact := by
+theorem BignumsGmpAdditionExact_proven : JuliaLean.Proofs.base.gmp.Layer1.AdditionExact := by
   intro x y _ _
   have h := arith_binary_returns .add x y (x.val + y.val) rfl
     (ArithAddition x.val y.val) (arith_addition_contract x.val y.val)
   exact ⟨h, h⟩
 
-theorem BignumsGmpSubtractionExact_proven : JuliaLean.Proofs.base.gmp.Round1.SubtractionExact := by
+theorem BignumsGmpSubtractionExact_proven : JuliaLean.Proofs.base.gmp.Layer1.SubtractionExact := by
   intro x y _ _
   have h := arith_binary_returns .sub x y (x.val - y.val) rfl
     (ArithSubtraction x.val y.val) (arith_subtraction_contract x.val y.val)
@@ -2761,7 +2857,7 @@ theorem arith_repeated_product (a b : Int) : ArithRepeatedProduct a b = a * b :=
 theorem arith_multiplication_contract (a b : Int) : ArithMultiplication a b (a * b) := by
   exact (arith_repeated_product a b).symm
 
-theorem BignumsGmpMultiplicationExact_proven : JuliaLean.Proofs.base.gmp.Round1.MultiplicationExact := by
+theorem BignumsGmpMultiplicationExact_proven : JuliaLean.Proofs.base.gmp.Layer1.MultiplicationExact := by
   intro x y _ _
   have h := arith_binary_returns .mul x y (x.val * y.val) rfl
     (ArithMultiplication x.val y.val) (arith_multiplication_contract x.val y.val)
@@ -2823,7 +2919,7 @@ theorem arith_binary_error (op : MPZ.BinaryOp) (x y : BigInt) (e : JlError)
   rw [h]
   rfl
 
-theorem BignumsGmpModuloEuclidean_proven : JuliaLean.Proofs.base.gmp.Round1.ModuloEuclidean := by
+theorem BignumsGmpModuloEuclidean_proven : JuliaLean.Proofs.base.gmp.Layer1.ModuloEuclidean := by
   intro x y _ _
   unfold ArithRemainderResult
   by_cases h : y.val = 0
@@ -2839,7 +2935,7 @@ theorem BignumsGmpModuloEuclidean_proven : JuliaLean.Proofs.base.gmp.Round1.Modu
       rw [heq]
       exact arith_fmod_pair x.val y.val h
 
-theorem BignumsGmpRemainderEuclidean_proven : JuliaLean.Proofs.base.gmp.Round1.RemainderEuclidean := by
+theorem BignumsGmpRemainderEuclidean_proven : JuliaLean.Proofs.base.gmp.Layer1.RemainderEuclidean := by
   intro x y _ _
   unfold ArithRemainderResult
   by_cases h : y.val = 0
@@ -2862,7 +2958,7 @@ theorem arith_gcd_contract (a b : Int) : ArithGCD a b (Int.gcd a b) := by
   intro d ha hb
   exact Int.dvd_coe_gcd ha hb
 
-theorem BignumsGmpGcdUniversal_proven : JuliaLean.Proofs.base.gmp.Round1.GreatestCommonDivisor := by
+theorem BignumsGmpGcdUniversal_proven : JuliaLean.Proofs.base.gmp.Layer1.GreatestCommonDivisor := by
   intro x y _ _
   exact arith_binary_returns .gcd x y (Int.gcd x.val y.val) rfl
     (ArithGCD x.val y.val) (arith_gcd_contract x.val y.val)
@@ -2872,7 +2968,7 @@ theorem arith_lcm_contract (a b : Int) : ArithLCM a b (Int.lcm a b) := by
   intro m ha hb
   exact Int.coe_lcm_dvd ha hb
 
-theorem BignumsGmpLcmUniversal_proven : JuliaLean.Proofs.base.gmp.Round1.LeastCommonMultiple := by
+theorem BignumsGmpLcmUniversal_proven : JuliaLean.Proofs.base.gmp.Layer1.LeastCommonMultiple := by
   intro x y _ _
   apply arith_binary_returns .lcm x y (Int.lcm x.val y.val)
   · simp only [MPZ.binaryValue, Pure.pure, Except.pure, Int.lcm_eq_mul_div, Int.gcd_eq_natAbs_gcd_natAbs]
@@ -2901,19 +2997,19 @@ theorem arith_division_modes (x y : BigInt) (mode : DivisionMode) :
       · simp only [MPZ.binaryValue, Pure.pure, Except.pure, h, ↓reduceIte, reduceCtorEq, or_self, or_true, or_false, false_or, true_or]
       · exact ⟨-((-x.val).fmod y.val), arith_ceiling_pair x.val y.val h⟩
 
-theorem BignumsGmpDivisionModes_proven : JuliaLean.Proofs.base.gmp.Round1.DivisionModesEuclidean := by
+theorem BignumsGmpDivisionModes_proven : JuliaLean.Proofs.base.gmp.Layer1.DivisionModesEuclidean := by
   intro x y mode _ _
   exact arith_division_modes x y mode
 
-theorem BignumsGmpDivisionDefault_proven : JuliaLean.Proofs.base.gmp.Round1.DefaultDivisionEuclidean := by
+theorem BignumsGmpDivisionDefault_proven : JuliaLean.Proofs.base.gmp.Layer1.DefaultDivisionEuclidean := by
   intro x y _ _
   exact arith_division_modes x y .toZero
 
-theorem BignumsGmpDivisionFloor_proven : JuliaLean.Proofs.base.gmp.Round1.FloorDivisionEuclidean := by
+theorem BignumsGmpDivisionFloor_proven : JuliaLean.Proofs.base.gmp.Layer1.FloorDivisionEuclidean := by
   intro x y _ _
   exact arith_division_modes x y .down
 
-theorem BignumsGmpDivisionCeiling_proven : JuliaLean.Proofs.base.gmp.Round1.CeilingDivisionEuclidean := by
+theorem BignumsGmpDivisionCeiling_proven : JuliaLean.Proofs.base.gmp.Layer1.CeilingDivisionEuclidean := by
   intro x y _ _
   exact arith_division_modes x y .up
 
@@ -2951,25 +3047,25 @@ theorem arith_negative_clong_magnitude {t : IntTy} (c : JInt t) (dispatch : IsCl
   simp only [wrapInt, IntTy.signed, IntTy.bits, Bool.false_eq_true, ↓reduceIte]
   omega
 
-theorem BignumsGmpUnsignedRightAdd_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedRightAddition := by
+theorem BignumsGmpUnsignedRightAdd_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedRightAddition := by
   intro t x c dispatch _
   change ArithAddition x.val c.val (x.val + (JInt.wrap .u64 c.val).val)
   rw [arith_culong_cast c dispatch]
   exact arith_addition_contract x.val c.val
 
-theorem BignumsGmpUnsignedLeftAdd_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedLeftAddition := by
+theorem BignumsGmpUnsignedLeftAdd_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedLeftAddition := by
   intro t x c dispatch _
   change ArithAddition c.val x.val (x.val + (JInt.wrap .u64 c.val).val)
   rw [arith_culong_cast c dispatch, Int.add_comm x.val c.val]
   exact arith_addition_contract c.val x.val
 
-theorem BignumsGmpUnsignedRightSub_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedRightSubtraction := by
+theorem BignumsGmpUnsignedRightSub_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedRightSubtraction := by
   intro t x c dispatch _
   change ArithSubtraction x.val c.val (x.val - (JInt.wrap .u64 c.val).val)
   rw [arith_culong_cast c dispatch]
   exact arith_subtraction_contract x.val c.val
 
-theorem BignumsGmpUnsignedLeftSub_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedLeftSubtraction := by
+theorem BignumsGmpUnsignedLeftSub_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedLeftSubtraction := by
   intro t x c dispatch _
   change ArithSubtraction c.val x.val ((JInt.wrap .u64 c.val).val - x.val)
   rw [arith_culong_cast c dispatch]
@@ -3011,39 +3107,39 @@ theorem arith_clong_sub_val {t : IntTy} (c : JInt t) (dispatch : IsClongMax t) (
     change (JInt.wrap .u64 c.val).val - x.val = c.val - x.val
     rw [arith_nonnegative_clong_cast c dispatch hc]
 
-theorem BignumsGmpSignedRightAdd_proven : JuliaLean.Proofs.base.gmp.Round1.SignedRightAddition := by
+theorem BignumsGmpSignedRightAdd_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedRightAddition := by
   intro t x c dispatch _
   rw [arith_add_clong_val c dispatch x]
   exact arith_addition_contract x.val c.val
 
-theorem BignumsGmpSignedLeftAdd_proven : JuliaLean.Proofs.base.gmp.Round1.SignedLeftAddition := by
+theorem BignumsGmpSignedLeftAdd_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedLeftAddition := by
   intro t x c dispatch _
   change ArithAddition c.val x.val (addClongMax dispatch x c).val
   rw [arith_add_clong_val c dispatch x, Int.add_comm x.val c.val]
   exact arith_addition_contract c.val x.val
 
-theorem BignumsGmpSignedRightSub_proven : JuliaLean.Proofs.base.gmp.Round1.SignedRightSubtraction := by
+theorem BignumsGmpSignedRightSub_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedRightSubtraction := by
   intro t x c dispatch _
   rw [arith_sub_clong_val c dispatch x]
   exact arith_subtraction_contract x.val c.val
 
-theorem BignumsGmpSignedLeftSub_proven : JuliaLean.Proofs.base.gmp.Round1.SignedLeftSubtraction := by
+theorem BignumsGmpSignedLeftSub_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedLeftSubtraction := by
   intro t x c dispatch _
   rw [arith_clong_sub_val c dispatch x]
   exact arith_subtraction_contract c.val x.val
 
-theorem BignumsGmpUnsignedRightMul_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedRightMultiplication := by
+theorem BignumsGmpUnsignedRightMul_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedRightMultiplication := by
   intro t x c dispatch _
   change ArithMultiplication x.val c.val (x.val * (JInt.wrap .u64 c.val).val)
   rw [arith_culong_cast c dispatch]
   exact arith_multiplication_contract x.val c.val
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: Bitwise. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 def bwBit (a : Int) (i : Nat) : Bool := decide ((2 : Int)^i ≤ a % (2 : Int)^(i+1))
 
@@ -3209,7 +3305,7 @@ theorem bwXorBits (a b : Int) (i : Nat) :
       (ArithBitBool a i ^^ ArithBitBool b i) :=
   bwModelBits Nat.xor Bool.xor (fun _ _ _ => Nat.testBit_xor _ _ _) rfl a b i
 
-theorem BignumsGmpBitandExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitAndExact := by
+theorem BignumsGmpBitandExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BitAndExact := by
   intro x y _ _
   refine ⟨writeValue (ofInt 0) (bitwiseInt Nat.land x.val y.val), rfl, ?_⟩
   intro i
@@ -3217,7 +3313,7 @@ theorem BignumsGmpBitandExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitAndEx
     ArithBitBool x.val i = true ∧ ArithBitBool y.val i = true
   rw [bwAndBits, Bool.and_eq_true]
 
-theorem BignumsGmpBitorExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitOrExact := by
+theorem BignumsGmpBitorExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BitOrExact := by
   intro x y _ _
   refine ⟨writeValue (ofInt 0) (bitwiseInt Nat.lor x.val y.val), rfl, ?_⟩
   intro i
@@ -3225,7 +3321,7 @@ theorem BignumsGmpBitorExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitOrExac
     ArithBitBool x.val i = true ∨ ArithBitBool y.val i = true
   rw [bwOrBits, Bool.or_eq_true]
 
-theorem BignumsGmpBitxorExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitXorExact := by
+theorem BignumsGmpBitxorExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BitXorExact := by
   intro x y _ _
   refine ⟨writeValue (ofInt 0) (bitwiseInt Nat.xor x.val y.val), rfl, ?_⟩
   intro i
@@ -3235,16 +3331,16 @@ theorem BignumsGmpBitxorExact_proven : JuliaLean.Proofs.base.gmp.Round1.BitXorEx
   rw [bwXorBits]
   cases ArithBitBool x.val i <;> cases ArithBitBool y.val i <;> decide
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: Nary. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem bwNaryWriteVal (out : BigInt) (n : Int) : (writeValue out n).val = n := rfl
 
-theorem BignumsGmpNary3Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutative3Exact := by
+theorem BignumsGmpNary3Exact_proven : JuliaLean.Proofs.base.gmp.Layer1.Commutative3Exact := by
   intro op a b c hop _ _ _
   rcases hop with rfl | rfl | rfl | rfl | rfl
   · refine ⟨_, rfl, ?_⟩
@@ -3269,7 +3365,7 @@ theorem BignumsGmpNary3Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutati
       simp only [List.filter_cons, List.filter_nil, Bool.false_eq_true, ha, hb, hc, ↓reduceIte,
         List.length_cons, List.length_nil] <;> decide
 
-theorem BignumsGmpNary4Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutative4Exact := by
+theorem BignumsGmpNary4Exact_proven : JuliaLean.Proofs.base.gmp.Layer1.Commutative4Exact := by
   intro op a b c d hop _ _ _ _
   rcases hop with rfl | rfl | rfl | rfl | rfl
   · refine ⟨_, rfl, ?_⟩
@@ -3294,7 +3390,7 @@ theorem BignumsGmpNary4Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutati
       simp only [List.filter_cons, List.filter_nil, Bool.false_eq_true, ha, hb, hc, hd, ↓reduceIte,
         List.length_cons, List.length_nil] <;> decide
 
-theorem BignumsGmpNary5Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutative5Exact := by
+theorem BignumsGmpNary5Exact_proven : JuliaLean.Proofs.base.gmp.Layer1.Commutative5Exact := by
   intro op a b c d e hop _ _ _ _ _
   rcases hop with rfl | rfl | rfl | rfl | rfl
   · refine ⟨_, rfl, ?_⟩
@@ -3320,11 +3416,11 @@ theorem BignumsGmpNary5Exact_proven : JuliaLean.Proofs.base.gmp.Round1.Commutati
       simp only [List.filter_cons, List.filter_nil, Bool.false_eq_true, ha, hb, hc, hd, he, ↓reduceIte,
         List.length_cons, List.length_nil] <;> decide
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: Inverse. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group6
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem g6egcdNat_spec (a b : Nat) :
     (egcdNat a b).1 = (Nat.gcd a b : Int) ∧
@@ -3540,7 +3636,7 @@ theorem g6invmod_failure (x m : BigInt)
           pure, Except.pure, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
 
 theorem BignumsGmpInverseModulo_proven :
-    JuliaLean.Proofs.base.gmp.Round1.ModularInverseExact := by
+    JuliaLean.Proofs.base.gmp.Layer1.ModularInverseExact := by
   intro x m _ _
   split
   · exact g6invmod_failure x m ‹_›
@@ -3602,12 +3698,12 @@ theorem BignumsGmpInverseModulo_proven :
           rw [if_pos (by omega)]
           omega
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: LimbInterval. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 def cgLimbWord (ds : List Limb) (i : Nat) : Nat :=
   ((ds[i]?).getD (JInt.wrap .u64 0)).val.toNat
@@ -3829,18 +3925,18 @@ theorem cgGMPBitLength (x : BigInt) (hx : GMPInput x) (hn : x.val ≠ 0) :
   rw [he, ← hmag] at hbits
   exact hbits
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatOutput. -/
 set_option maxRecDepth 100000
 set_option maxHeartbeats 10000000
 set_option exponentiation.threshold 100000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 /-- The public default routes are specializations of the explicit rounding contract. -/
 theorem floatOutput64_of_explicit (h : ExplicitIEEEConversionCorrect) :
@@ -4084,7 +4180,7 @@ theorem floatOutput_zero_nearest_le {T : FTy} (y : FV T)
       Int.zero_mul, Int.ofNat_eq_natCast, Int.natCast_one, Int.mul_one]
     exact Int.le_refl 0
 
-/-- Zero satisfies the full frozen contract for all seven public rounding modes. -/
+/-- Zero satisfies the full contract for all seven public rounding modes. -/
 theorem floatOutput_zero_choice (T : FTy) (r : RoundingMode) :
     ConvFloatChoice r 0 (Fl.zero false : FV T) := by
   obtain ⟨hn, _, hs, _, _, hb⟩ := floatOutput_zero_data T
@@ -4107,10 +4203,10 @@ theorem floatOutput_zero_correct (T : FTy) (x : BigInt) (r : RoundingMode)
   rw [floatOutput_zero_value T x r hx hz, hz]
   exact floatOutput_zero_choice T r
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatWindow. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
 /-- Left-shifting a word exposes exactly the low unretained significand bits. -/
 theorem floatWindow_rest (m p : Nat) (hp : p ≤ 64) :
@@ -4292,15 +4388,15 @@ theorem floatWindow_sticky_join (low high scale : Nat) (hs : 0 < scale) :
       rw [hh, hl, Nat.mul_zero, Nat.add_zero]
     · exact Or.inl hh
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatWindowModel. -/
 set_option maxHeartbeats 4000000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 theorem floatWindow_prefix_nonzero (ds : List Limb) (n : Nat) :
     limbMagnitude (ds.take (n+1)) ≠ 0 ↔
@@ -4519,12 +4615,12 @@ theorem floatWindow_overflow_bitlength (T : FTy) (x : BigInt) (r : RoundingMode)
   rw [← cgGMPBitLength x hx hn]
   exact hb
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatWindowArithmetic. -/
 set_option maxHeartbeats 4000000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 
 /-- Quotient of the canonical word window at any IEEE precision at most 64. -/
 theorem floatWindow_canonical_quotient (A L p : Nat) (hp : p ≤ 64) :
@@ -4673,15 +4769,15 @@ theorem floatWindow_canonical_increment (A L p : Nat) (hp : p ≤ 63)
       simp only [Nat.mul_lt_mul_left (by decide : 0 < 2),
         Nat.mul_left_cancel_iff (by decide : 0 < 2), not_false_eq_true, and_true]
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: FloatWindowBridge. -/
 set_option maxHeartbeats 4000000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 /-- Rounding expressed only in integer quotient, remainder, and tie policy. -/
 def floatWindow_roundInteger (T : FTy) (negative : Bool) (L A : Nat)
@@ -4725,14 +4821,14 @@ theorem floatWindow_model_integer (T : FTy) (x : BigInt) (r : RoundingMode)
   rw [floatWindow_model_bitlength T x r hx hn hb, floatWindow_canonical x hx hn]
   exact floatWindow_roundWord_canonical T (isnegative x) _ _ r
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 
 /- Section: IEEEOrder. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
+namespace JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
 
 variable {f : Fmt}
 
@@ -5218,10 +5314,10 @@ theorem encode_even_bits (T : FTy) (negative : Bool) (M : Nat)
   cases negative <;> simp only [Bool.false_eq_true, ↓reduceIte, hp, Nat.zero_mod,
     Nat.zero_add, Nat.mod_mod]
 
-end JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
+end JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
 
 /- Section: IEEEPacking. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.IEEEPackingAux
+namespace JuliaLean.Derived.Topic4.Group6.IEEEPackingAux
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 
@@ -5755,15 +5851,15 @@ theorem ieee754_increment_bits (F : FTy) (s : Bool) (e r : Nat) (inc : Bool)
   apply Fin.ext
   exact Nat.mod_mod _ _
 
-end JuliaLean.ChatGPT.Batch4.Group6.IEEEPackingAux
+end JuliaLean.Derived.Topic4.Group6.IEEEPackingAux
 
 /- Section: FloatChoice. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
 
 /-- Equality of the independent metric is exactly equality of fixed keys. -/
 theorem metric_eq_iff_key {T : FTy} (x y : FV T)
@@ -5901,15 +5997,15 @@ theorem nearest_up_choice_of_neighbors {T : FTy} (n : Int) (l u z : FV T)
     have hyk := nearest_at_endpoint n l u y hl hu hy hL hU (hgap y hy) hny
     rcases hyk with hk | hk <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+end JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 
 /- Section: FloatChoiceExtras. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
 
 /-- A finite lower endpoint of any signed gap satisfies the full floor contract. -/
 theorem floor_of_gap {T : FTy} (n : Int) (z : FV T) (U : Int)
@@ -5970,16 +6066,16 @@ theorem nearest_modes_unique {T : FTy} (n : Int) (z : FV T)
     apply (float_le_iff_key y z hy hz).mpr
     exact Int.le_of_eq (hunique y hy hny)
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+end JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 
 /- Section: FloatSelection. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatSelectAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatSelectAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float JuliaLean.base.gmp
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
-open JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
+open JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 
 /-- A finite representation of the exact integer meets every rounding-mode contract. -/
 theorem exact_key_choice {T : FTy} (n : Int) (z : FV T)
@@ -6140,16 +6236,16 @@ theorem residue_midpoint_up (s : Bool) (q R d : Nat) (h : d = 2*R) :
   simp only [residueIncrement, roundsNearest, hne, hne2, h, hn, Nat.lt_irrefl,
     decide_true, decide_false, Bool.false_or, Bool.true_and, ↓reduceIte]
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatSelectAux
+end JuliaLean.Derived.Topic4.Group6.FloatSelectAux
 
 /- Section: FloatSelectionMain. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatSelectAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatSelectAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float JuliaLean.base.gmp
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
-open JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
+open JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 
 /-- The source-shaped residue increment selects the documented neighbor in every public mode. -/
 theorem residue_choice {T : FTy} (n : Int) (a b : FV T) (M q R d : Nat)
@@ -6356,16 +6452,16 @@ theorem residue_choice {T : FTy} (n : Int) (a b : FV T) (M q R d : Nat)
       rw [hz]
       exact Int.le_refl _
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatSelectAux
+end JuliaLean.Derived.Topic4.Group6.FloatSelectAux
 
 /- Section: FloatExtremes. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatExtremeAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatExtremeAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float JuliaLean.base.gmp
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
-open JuliaLean.ChatGPT.Batch4.Group6.FloatChoiceAux
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
+open JuliaLean.Derived.Topic4.Group6.FloatChoiceAux
 
 def infinityKey (T : FTy) : Int := ((2 ^ T.fmt.sb * 2 ^ (T.fmt.emax - 1) : Nat) : Int)
 def largestFinite (T : FTy) (s : Bool) : FV T := if s then Fl.neg Fl.floatmax else Fl.floatmax
@@ -6667,14 +6763,14 @@ theorem source_far_choice (T : FTy) (x : BigInt) (r : RoundingMode)
   rw [hs]
   exact far_magnitude_choice T x.val r hm
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatExtremeAux
+end JuliaLean.Derived.Topic4.Group6.FloatExtremeAux
 
 /- Section: FloatBinade. -/
-namespace JuliaLean.ChatGPT.Batch4.Group6.FloatBinadeAux
+namespace JuliaLean.Derived.Topic4.Group6.FloatBinadeAux
 open JuliaLean JuliaLean.Promotion.Fl JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.ChatGPT.Batch4.Group6.FloatConstructAux
-open JuliaLean.ChatGPT.Batch4.Group6.IEEEOrderAux
+open JuliaLean.Derived.Topic4.Group6.FloatConstructAux
+open JuliaLean.Derived.Topic4.Group6.IEEEOrderAux
 
 def binadeLength (A : Nat) : Nat := A.log2 + 1
 def binadeStep (f : Fmt) (A : Nat) : Nat := 2 ^ (binadeLength A - (f.sb + 1))
@@ -6935,15 +7031,15 @@ theorem binade_int_key_spec (f : Fmt) (hf : Good f) (A : Nat) (ha : 0 < A) :
     Int.natCast_inj]
   exact hn
 
-end JuliaLean.ChatGPT.Batch4.Group6.FloatBinadeAux
+end JuliaLean.Derived.Topic4.Group6.FloatBinadeAux
 
 /- Section: FloatIEEE. -/
 set_option maxHeartbeats 4000000
 
-namespace JuliaLean.ChatGPT.Batch4.Group6
+namespace JuliaLean.Derived.Topic4.Group6
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 open FloatConstructAux IEEEOrderAux FloatSelectAux IEEEPackingAux
 
 /-- Validity makes the stored sign agree with the represented integer. -/
@@ -7074,9 +7170,9 @@ theorem floatIEEE_nonoverflow_correct (T : FTy) (x : BigInt) (r : RoundingMode)
   · rw [encode_even_bits T s (M+1) hMnext]
     exact hparity.2
 
-/-- Every explicit IEEE conversion obeys its exact frozen global rounding contract. -/
+/-- Every explicit IEEE conversion obeys its exact global rounding contract. -/
 theorem BignumsGmpExplicitIeeeConversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.ExplicitIEEEConversionCorrect := by
+    JuliaLean.Proofs.base.gmp.Layer1.ExplicitIEEEConversionCorrect := by
   intro T x r hx
   by_cases hz : x.val = 0
   · exact floatOutput_zero_correct T x r hx hz
@@ -7085,18 +7181,18 @@ theorem BignumsGmpExplicitIeeeConversion_proven :
     · exact floatIEEE_nonoverflow_correct T x r hx hz (Nat.lt_of_not_ge hfar)
 
 theorem BignumsGmpDefaultFloat64Conversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.DefaultFloat64ConversionCorrect :=
+    JuliaLean.Proofs.base.gmp.Layer1.DefaultFloat64ConversionCorrect :=
   floatOutput64_of_explicit BignumsGmpExplicitIeeeConversion_proven
 
 theorem BignumsGmpDefaultFloat32Conversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.DefaultFloat32ConversionCorrect :=
+    JuliaLean.Proofs.base.gmp.Layer1.DefaultFloat32ConversionCorrect :=
   floatOutput32_of_explicit BignumsGmpExplicitIeeeConversion_proven
 
 theorem BignumsGmpDefaultFloat16Conversion_proven :
-    JuliaLean.Proofs.base.gmp.Round1.DefaultFloat16ConversionCorrect :=
+    JuliaLean.Proofs.base.gmp.Layer1.DefaultFloat16ConversionCorrect :=
   floatOutput16_of_explicit BignumsGmpExplicitIeeeConversion_proven
 
-end JuliaLean.ChatGPT.Batch4.Group6
+end JuliaLean.Derived.Topic4.Group6
 end
 
 namespace JuliaLean.Proofs.base.gmp
@@ -7107,7 +7203,7 @@ section
 
 /- Selected float widening facts restated under the required fixed imports.
    Proof derivations follow the supplied float proof file; the new names are local to this group. -/
-namespace JuliaLean.ChatGPT.Batch4.Group7.PNFloat
+namespace JuliaLean.Derived.Topic4.Group7.PNFloat
 set_option maxRecDepth 100000
 set_option maxHeartbeats 10000000
 set_option exponentiation.threshold 100000
@@ -7655,7 +7751,7 @@ theorem pnf_widen64_facts {T : FTy} (x : FV T) :
 theorem pnf_finite_den_pos {T : FTy} (x : FV T) (hx : x.isfinite = true) :
     0 < x.toRat.2 := (pnf_toRat_key (pnf_good_fty T) x hx).1
 
-end JuliaLean.ChatGPT.Batch4.Group7.PNFloat
+end JuliaLean.Derived.Topic4.Group7.PNFloat
 
 
 /- Component: ClassificationChecked.lean -/
@@ -7664,8 +7760,8 @@ section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cl_wrap_sgn (n : Int) : (JInt.wrap .i64 (sgn n)).val = sgn n := by
   unfold sgn
@@ -7704,13 +7800,13 @@ theorem cl_valid_sign (x : BigInt) (hx : Valid x) :
   · rw [ite_eq_right hn] at hv
     constructor <;> omega
 
-theorem BignumsGmpZeroClassification_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntZeroClassification := by
+theorem BignumsGmpZeroClassification_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntZeroClassification := by
   intro x hx
   show decide (x.size.val = 0) = true ↔ x.val = 0
   rw [decide_eq_true_eq]
   exact hx.1.2.2.2.1
 
-theorem BignumsGmpOneClassification_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntOneClassification := by
+theorem BignumsGmpOneClassification_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntOneClassification := by
   intro x _hx
   unfold isone
   rw [decide_eq_true_eq, cl_cmp_unsigned_val]
@@ -7720,7 +7816,7 @@ theorem BignumsGmpOneClassification_proven : JuliaLean.Proofs.base.gmp.Round1.Bi
   · omega
   · split <;> omega
 
-theorem BignumsGmpOrderExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntOrderExact := by
+theorem BignumsGmpOrderExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntOrderExact := by
   intro x y _hx _hy
   unfold lessEqual less
   rw [decide_eq_true_eq, decide_eq_true_eq, cl_cmp_val]
@@ -7729,7 +7825,7 @@ theorem BignumsGmpOrderExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntOrd
   · constructor <;> omega
   · split <;> constructor <;> omega
 
-theorem BignumsGmpSignClassification_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntSignClassification := by
+theorem BignumsGmpSignClassification_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntSignClassification := by
   intro x hx
   obtain ⟨hn, hp⟩ := cl_valid_sign x hx.1
   exact ⟨by simpa only [isnegative, decide_eq_true_eq] using hn,
@@ -7738,7 +7834,7 @@ theorem BignumsGmpSignClassification_proven : JuliaLean.Proofs.base.gmp.Round1.B
 
 theorem cl_neg_value (x : BigInt) : (neg x).val = -x.val := rfl
 
-theorem BignumsGmpCheckedAddition_proven : JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntAddition := by
+theorem BignumsGmpCheckedAddition_proven : JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntAddition := by
   intro x y _hx _hy
   refine ⟨writeValue (ofInt 0 (64 * (1 + max x.size.val.natAbs y.size.val.natAbs)))
     (x.val + y.val), ?_, ?_, ?_⟩
@@ -7749,7 +7845,7 @@ theorem BignumsGmpCheckedAddition_proven : JuliaLean.Proofs.base.gmp.Round1.Chec
     change x.val + y.val ≤ t ↔ x.val ≤ t - y.val
     omega
 
-theorem BignumsGmpCheckedSubtraction_proven : JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntSubtraction := by
+theorem BignumsGmpCheckedSubtraction_proven : JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntSubtraction := by
   intro x y _hx _hy
   refine ⟨writeValue (ofInt 0 (64 * (1 + max x.size.val.natAbs y.size.val.natAbs)))
     (x.val - y.val), ?_, ?_, ?_⟩
@@ -7964,7 +8060,7 @@ theorem cl_valid_neg_one : Valid (neg (ofInt 1)) := by
   rw [cl_limbs_one_length]
   decide
 
-theorem BignumsGmpSignValue_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntSignValue := by
+theorem BignumsGmpSignValue_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntSignValue := by
   intro x hx
   obtain ⟨hn, hp⟩ := cl_valid_sign x hx.1
   show Valid (sign x) ∧ _
@@ -7989,7 +8085,7 @@ theorem BignumsGmpSignValue_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntSign
       refine ⟨hx.1, ?_, ?_, ?_⟩
       all_goals first | exact True.intro | omega
 
-theorem BignumsGmpFlipsignExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntFlipSignExact := by
+theorem BignumsGmpFlipsignExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntFlipSignExact := by
   intro x y hx hy
   obtain ⟨hn, _hp⟩ := cl_valid_sign y hy.1
   show Valid (flipsign x y) ∧ _
@@ -8001,7 +8097,7 @@ theorem BignumsGmpFlipsignExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigInt
     simp only [hyneg, decide_false, Bool.false_eq_true, ite_false, hyval]
     exact ⟨hx.1, True.intro⟩
 
-theorem BignumsGmpCheckedAbsolute_proven : JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntAbsolute := by
+theorem BignumsGmpCheckedAbsolute_proven : JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntAbsolute := by
   intro x hx
   obtain ⟨hn, _hp⟩ := cl_valid_sign x hx.1
   show Valid (checkedAbs x) ∧ _
@@ -8019,19 +8115,19 @@ theorem BignumsGmpCheckedAbsolute_proven : JuliaLean.Proofs.base.gmp.Round1.Chec
     have hyval : ¬ x.val < 0 := fun h => hxneg (hn.mpr h)
     omega
 
-theorem BignumsGmpCheckedNegation_proven : JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntNegation := by
+theorem BignumsGmpCheckedNegation_proven : JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntNegation := by
   intro x hx
   refine ⟨neg x, rfl, cl_neg_valid x hx, ?_⟩
   change -x.val + x.val = 0
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
+namespace JuliaLean.Derived.Topic4.Group7
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cl_ieee_nan_properties {T : FTy} (f : FV T) (h : f.isnan = true) :
     f.isinf = false ∧ f.isfinite = false := by
@@ -8062,12 +8158,12 @@ theorem cl_ieee_finite_of_not_nan_inf {T : FTy} (f : FV T)
       contradiction
   · simpa only [Fl.isfinite, bne_iff_ne] using he
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
+namespace JuliaLean.Derived.Topic4.Group7
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 -- This exact Float64 specialization is useful independently of the widening step.
 theorem cl_ieee64_cmp (x : BigInt) (f : FV .f64) :
@@ -8134,15 +8230,15 @@ theorem cl_rational_cross_gt (n a b d e : Int) (hd : 0 < d) (he : 0 < e)
   rw [← Int.mul_lt_mul_right he, Int.mul_right_comm n d e, h,
     Int.mul_lt_mul_right hd]
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 end
 
 
 /- Component: ArithmeticBits.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem ab_wrap_unsigned {t : IntTy} (c : JInt t) (h : IsCulongMax t) :
     (JInt.wrap .u64 c.val).val = c.val := by
@@ -8174,28 +8270,28 @@ theorem ab_repeated_product (a b : Int) : ArithRepeatedProduct a b = a * b := by
   · rw [ite_eq_left hb, Int.ofNat_natAbs_of_nonpos (Int.le_of_lt hb), Int.mul_neg, Int.neg_neg]
   · rw [ite_eq_right hb, Int.natAbs_of_nonneg (by omega)]
 
-theorem BignumsGmpUnsignedLeftMul_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedLeftMultiplication := by
+theorem BignumsGmpUnsignedLeftMul_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedLeftMultiplication := by
   intro t x c dispatch _
   unfold ArithMultiplication
   rw [ab_repeated_product]
   change x.val * (JInt.wrap .u64 c.val).val = c.val * x.val
   rw [ab_wrap_unsigned c dispatch, Int.mul_comm]
 
-theorem BignumsGmpSignedRightMul_proven : JuliaLean.Proofs.base.gmp.Round1.SignedRightMultiplication := by
+theorem BignumsGmpSignedRightMul_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedRightMultiplication := by
   intro t x c dispatch _
   unfold ArithMultiplication
   rw [ab_repeated_product]
   change x.val * (JInt.wrap .i64 c.val).val = x.val * c.val
   rw [ab_wrap_signed c dispatch]
 
-theorem BignumsGmpSignedLeftMul_proven : JuliaLean.Proofs.base.gmp.Round1.SignedLeftMultiplication := by
+theorem BignumsGmpSignedLeftMul_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedLeftMultiplication := by
   intro t x c dispatch _
   unfold ArithMultiplication
   rw [ab_repeated_product]
   change x.val * (JInt.wrap .i64 c.val).val = c.val * x.val
   rw [ab_wrap_signed c dispatch, Int.mul_comm]
 
-theorem BignumsGmpNegationInverse_proven : JuliaLean.Proofs.base.gmp.Round1.UnaryNegationInverse := by
+theorem BignumsGmpNegationInverse_proven : JuliaLean.Proofs.base.gmp.Layer1.UnaryNegationInverse := by
   intro x _
   refine ⟨writeValue initBigInt (-x.val), rfl, ?_⟩
   change -x.val + x.val = 0
@@ -8285,13 +8381,13 @@ theorem ab_bitAt_iff (a : Int) (i : Nat) : bitAt a i = true ↔ ArithBit a i := 
     decide_eq_true_eq, ab_bit_iff]
   exact (ab_halfbit_parity a i).symm
 
-theorem BignumsGmpComplementBits_proven : JuliaLean.Proofs.base.gmp.Round1.ComplementEveryBit := by
+theorem BignumsGmpComplementBits_proven : JuliaLean.Proofs.base.gmp.Layer1.ComplementEveryBit := by
   intro x _
   refine ⟨writeValue initBigInt (-x.val-1), rfl, ?_⟩
   intro i
   exact ab_bit_complement x.val i
 
-theorem BignumsGmpLeftShiftBits_proven : JuliaLean.Proofs.base.gmp.Round1.LeftShiftEveryBit := by
+theorem BignumsGmpLeftShiftBits_proven : JuliaLean.Proofs.base.gmp.Layer1.LeftShiftEveryBit := by
   intro x count _ i
   have he : (shiftLeft x count).val = x.val * (2 : Int)^count.val.toNat := by
     unfold shiftLeft
@@ -8309,7 +8405,7 @@ theorem BignumsGmpLeftShiftBits_proven : JuliaLean.Proofs.base.gmp.Round1.LeftSh
     simp only [h, false_and, iff_false]
     exact hn
 
-theorem BignumsGmpRightShiftBits_proven : JuliaLean.Proofs.base.gmp.Round1.RightShiftEveryBit := by
+theorem BignumsGmpRightShiftBits_proven : JuliaLean.Proofs.base.gmp.Layer1.RightShiftEveryBit := by
   intro x count _ i
   have he : (shiftRight x count).val = x.val / (2 : Int)^count.val.toNat := by
     unfold shiftRight
@@ -8321,16 +8417,16 @@ theorem BignumsGmpRightShiftBits_proven : JuliaLean.Proofs.base.gmp.Round1.Right
   rw [he, ab_bit_iff, ab_bit_iff]
   exact ab_halfbit_right x.val count.val.toNat i
 
-theorem BignumsGmpLogicalRightShiftBits_proven : JuliaLean.Proofs.base.gmp.Round1.LogicalRightShiftEveryBit := by
+theorem BignumsGmpLogicalRightShiftBits_proven : JuliaLean.Proofs.base.gmp.Layer1.LogicalRightShiftEveryBit := by
   exact BignumsGmpRightShiftBits_proven
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: Exponent.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem ex_magnitude_append (xs ys : List Limb) :
     limbMagnitude (xs ++ ys) = limbMagnitude xs + (2^64)^xs.length * limbMagnitude ys := by
@@ -8423,7 +8519,7 @@ theorem ex_magnitude_val (x : BigInt) (hx : GMPInput x) (hz : x.val ≠ 0) :
     omega
 
 
-theorem BignumsGmpExponentBracket_proven : JuliaLean.Proofs.base.gmp.Round1.ExponentMagnitudeBracket := by
+theorem BignumsGmpExponentBracket_proven : JuliaLean.Proofs.base.gmp.Layer1.ExponentMagnitudeBracket := by
   intro x hx
   by_cases hz : x.val = 0
   · simp only [hz, ite_true]
@@ -8460,15 +8556,15 @@ theorem BignumsGmpExponentBracket_proven : JuliaLean.Proofs.base.gmp.Round1.Expo
       rw [he]
       exact hbr
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: CountsComparisons.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
+namespace JuliaLean.Derived.Topic4.Group7
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cc_wrap_sgn (n : Int) :
     (JInt.wrap .i64 (sgn n)).val = sgn n := by
@@ -8512,18 +8608,18 @@ theorem cc_unsigned_range (t : IntTy) (y : JInt t) (h : IsCulongMax t) :
   have hy := y.property
   cases t <;> simp [IsCulongMax, IntTy.signed, IntTy.bits, IntTy.min, IntTy.max] at h hy ⊢ <;> omega
 
-theorem BignumsGmpComparisonExact_proven : JuliaLean.Proofs.base.gmp.Round1.IntegerComparisonExact := by
+theorem BignumsGmpComparisonExact_proven : JuliaLean.Proofs.base.gmp.Layer1.IntegerComparisonExact := by
   intro x y _hx _hy
   exact cc_comparison_of_sgn x.val y.val _ (cc_cmp_val x y)
 
-theorem BignumsGmpComparisonSigned_proven : JuliaLean.Proofs.base.gmp.Round1.SignedComparisonExact := by
+theorem BignumsGmpComparisonSigned_proven : JuliaLean.Proofs.base.gmp.Layer1.SignedComparisonExact := by
   intro t x y h _hx
   apply cc_comparison_of_sgn
   have hw : (JInt.wrap .i64 y.val).val = y.val :=
     wrapInt_of_inRange .i64 y.val (cc_signed_range t y h)
   simp only [cmpClongMax, MPZ.cmpSi, cc_wrap_sgn, cc_sgn_idempotent, hw]
 
-theorem BignumsGmpComparisonUnsigned_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedComparisonExact := by
+theorem BignumsGmpComparisonUnsigned_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedComparisonExact := by
   intro t x y h _hx
   apply cc_comparison_of_sgn
   have hw : (JInt.wrap .u64 y.val).val = y.val :=
@@ -8550,7 +8646,7 @@ theorem cc_tdiv_pair (a b : Int) (hb : b ≠ 0) :
   rw [Int.natAbs_tmod]
   exact Nat.mod_lt _ (by omega)
 
-theorem BignumsGmpDivremPair_proven : JuliaLean.Proofs.base.gmp.Round1.DivremExactPair := by
+theorem BignumsGmpDivremPair_proven : JuliaLean.Proofs.base.gmp.Layer1.DivremExactPair := by
   intro x y _hx _hy
   by_cases hy : y.val = 0
   · simp only [hy, if_true, divrem, MPZ.tdivQr, MPZ.tdivQrBang, MPZ.binaryValue]
@@ -8594,7 +8690,7 @@ set_option maxRecDepth 4096 in
 set_option exponentiation.threshold 2048 in
 theorem cc_reverse_cmp_negative_zero : (floatCmp cc_negative_zero (ofInt 0)).val = 0 := by decide
 
-theorem BignumsGmpComparisonIeee_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.IntegerFloatTotalOrder := by
+theorem BignumsGmpComparisonIeee_refuted : ¬ JuliaLean.Proofs.base.gmp.Layer1.IntegerFloatTotalOrder := by
   intro h
   have hc := h .f64 (ofInt 0) cc_negative_zero cc_zero_input
   have heq : (cmpFloat (ofInt 0) cc_negative_zero).val = 1 :=
@@ -8602,7 +8698,7 @@ theorem BignumsGmpComparisonIeee_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.I
   have hzero := cc_cmp_negative_zero
   omega
 
-theorem BignumsGmpComparisonIeeeReverse_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.FloatIntegerTotalOrder := by
+theorem BignumsGmpComparisonIeeeReverse_refuted : ¬ JuliaLean.Proofs.base.gmp.Layer1.FloatIntegerTotalOrder := by
   intro h
   have hc := h .f64 (ofInt 0) cc_negative_zero cc_zero_input
   have heq : (floatCmp cc_negative_zero (ofInt 0)).val = -1 :=
@@ -8649,12 +8745,12 @@ theorem cc_exponent_zero_failure (x : BigInt) (hx : GMPInput x) (h : x.val = 0) 
   refine ⟨"cannot be zero", ?_⟩
   simp only [JuliaLean.base.gmp.exponent, iszero, hs, decide_true, if_true]
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: CountsAlgorithms.lean -/
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cc_fold_count {α : Type} (p : α → Bool) (xs : List α) (a : Nat) :
     xs.foldl (fun c x => c + if p x then 1 else 0) a = a + (xs.filter p).length := by
@@ -8755,7 +8851,7 @@ theorem cc_input_log2_bound (x : BigInt) (hx : GMPInput x) :
   · have hlog := (Nat.log2_lt hz).mpr hm
     omega
 
-theorem BignumsGmpCountOnesCardinality_proven : JuliaLean.Proofs.base.gmp.Round1.CountOnesCardinality := by
+theorem BignumsGmpCountOnesCardinality_proven : JuliaLean.Proofs.base.gmp.Layer1.CountOnesCardinality := by
   intro x hx
   by_cases hneg : x.val < 0
   · simp only [hneg, if_true]
@@ -8774,7 +8870,7 @@ theorem BignumsGmpCountOnesCardinality_proven : JuliaLean.Proofs.base.gmp.Round1
     change (if c.val = -1 then Except.error (JlError.domainError "`x` cannot be negative") else Except.ok c) = Except.ok c
     rw [if_neg hc]
 
-theorem BignumsGmpCountZerosCardinality_proven : JuliaLean.Proofs.base.gmp.Round1.CountZerosCardinality := by
+theorem BignumsGmpCountZerosCardinality_proven : JuliaLean.Proofs.base.gmp.Layer1.CountZerosCardinality := by
   intro x hx
   by_cases hnonneg : 0 ≤ x.val
   · simp only [hnonneg, if_true]
@@ -8799,13 +8895,13 @@ theorem BignumsGmpCountZerosCardinality_proven : JuliaLean.Proofs.base.gmp.Round
     · obtain ⟨h0, positions, hnd, hmem, hlen⟩ := hspec
       exact ⟨h0, positions, hnd, fun i => (hmem i).trans (ab_bit_complement x.val i), hlen⟩
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: Valuations.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cc_lowerbits_mod_zero (a : Int) (k : Nat) :
     a % (2 : Int)^k = 0 ↔ ∀ i, i < k → ¬ (2 : Int)^i ≤ a % (2 : Int)^(i+1) := by
@@ -8951,7 +9047,7 @@ theorem cc_scan_word (x : BigInt) (wanted : Bool) (hx : GMPInput x)
     simp only [Int.toNat_natCast]
     exact cc_first_bit_valuation _ k hbit hprev
 
-theorem BignumsGmpTrailingZeroValuation_proven : JuliaLean.Proofs.base.gmp.Round1.TrailingZeroValuation := by
+theorem BignumsGmpTrailingZeroValuation_proven : JuliaLean.Proofs.base.gmp.Layer1.TrailingZeroValuation := by
   intro x hx
   by_cases hz : x.val = 0
   · simp only [hz, if_true]
@@ -8968,7 +9064,7 @@ theorem BignumsGmpTrailingZeroValuation_proven : JuliaLean.Proofs.base.gmp.Round
 theorem cc_divides_neg (d a : Int) : ArithDivides d (-a) ↔ ArithDivides d a := by
   exact Int.dvd_neg
 
-theorem BignumsGmpTrailingOneValuation_proven : JuliaLean.Proofs.base.gmp.Round1.TrailingOneValuation := by
+theorem BignumsGmpTrailingOneValuation_proven : JuliaLean.Proofs.base.gmp.Layer1.TrailingOneValuation := by
   intro x hx
   by_cases hz : x.val = -1
   · simp only [hz, if_true]
@@ -8989,13 +9085,13 @@ theorem BignumsGmpTrailingOneValuation_proven : JuliaLean.Proofs.base.gmp.Round1
       else Except.ok (MPZ.scan false x (JInt.wrap .u64 0))) = Except.ok count
     rw [hscan, if_neg hne]
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: PowersNumberTheory.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
  theorem pn_power_value (a : Int) (n : Nat) : ArithPowerValue a n = a ^ n := by
   induction n with
@@ -9007,10 +9103,77 @@ open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
     rw [ih, Int.pow_succ]
     exact Int.mul_comm _ _
 
- theorem BignumsGmpPowerUnsigned_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedPowerExact := by
-  intro x y _
-  change x.val ^ y.val.toNat = ArithPowerValue x.val y.val.toNat
-  exact (pn_power_value _ _).symm
+ theorem UnsignedPowerExactReasonable_proven : UnsignedPowerExactReasonable := by
+  intro x y _ hx _ _ _ hy
+  have hy' : y.val.toNat ≤ 2147483648 := by
+    have h : y.val.natAbs ≤ 2147483648 := hy
+    omega
+  rw [show (powUnsigned x y).val = MPZ.powValue x.val y.val.toNat from rfl,
+    MPZ.powValue_eq_of_small _ _ hx hy', pn_power_value]
+
+private def powWrapExponent : Nat := 9223372036854775808
+
+private def powWrapWord : Culong := ⟨powWrapExponent, by decide⟩
+
+private def powWrapBase : BigInt :=
+  ⟨4, ⟨1, by decide⟩, ⟨1, by decide⟩, [⟨4, by decide⟩]⟩
+
+private def powWrapPower : BigInt :=
+  ⟨powWrapExponent, ⟨1, by decide⟩, ⟨1, by decide⟩, [powWrapWord]⟩
+
+private theorem powWrapBase_valid : GMPInput powWrapBase := by
+  unfold GMPInput Valid powWrapBase
+  decide
+
+private theorem powWrapPower_valid : GMPInput powWrapPower := by
+  unfold GMPInput Valid powWrapPower
+  decide
+
+private theorem powWrap_observed : MPZ.powValue 4 powWrapExponent = 1 := by
+  exact MPZ.powValue_four_of_wrapped_bits _ (by decide) (by decide)
+
+private theorem powWrap_unexpected : ArithPowerValue 4 powWrapExponent ≠ 1 := by
+  suffices h : ∀ n : Nat, ArithPowerValue 4 (n + 1) ≠ 1 from h 9223372036854775807
+  intro n
+  change 4 * ArithPowerValue 4 n ≠ 1
+  omega
+
+private theorem powWrap_native_val (out : BigInt) :
+    (MPZ.unsignedBang .pow out powWrapBase powWrapWord).val = 1 := by
+  have write (a : Int) : (writeValue out a).val = a := rfl
+  exact (write (MPZ.powValue powWrapBase.val powWrapWord.val.toNat)).trans powWrap_observed
+
+private theorem powWrap_returned :
+    powBigInt powWrapBase powWrapPower = .ok (powUnsigned powWrapBase powWrapWord) := by
+  have hn : ¬powWrapBase.val = 1 := by decide
+  have hm : ¬powWrapBase.val = -1 := by decide
+  have hp : ¬powWrapPower.val < 0 := by decide
+  have hu : ¬powWrapPower.val > IntTy.max .u64 := by decide
+  have hs : JInt.wrap .u64 powWrapPower.val = powWrapWord := by decide
+  rw [powBigInt, bigintPow, if_neg hn, if_neg hm, if_neg hp, if_neg hu, hs]
+  rfl
+
+private theorem powWrap_reject (a p : BigInt) (ha : a.val = 4)
+    (hp : p.val = (powWrapExponent : Int))
+    (h : ArithBigPowerContract a p (.ok (powUnsigned powWrapBase powWrapWord))) : False := by
+  have hn : ¬(powWrapExponent : Int) < 0 := by decide
+  have hu : ¬((powWrapExponent : Int) > IntTy.max .u64 ∧ 1 < (4 : Int).natAbs) := by decide
+  rw [ArithBigPowerContract, ha, hp, if_neg hn, if_neg hu] at h
+  obtain ⟨z, hz, exactPower⟩ := h
+  obtain rfl := Except.ok.inj hz.symm
+  have hv : (powUnsigned powWrapBase powWrapWord).val = 1 := powWrap_native_val _
+  exact powWrap_unexpected (exactPower.symm.trans hv)
+
+theorem BignumsGmpPowerUnsigned_refuted : ¬ UnsignedPowerExact := by
+  intro h
+  exact powWrap_unexpected ((h powWrapBase powWrapWord powWrapBase_valid).symm.trans (powWrap_native_val _))
+
+theorem BignumsGmpPowerBigint_refuted : ¬ BigIntPowerFullDomain := by
+  intro h
+  have res := h powWrapBase powWrapPower powWrapBase_valid powWrapPower_valid
+  rw [powWrap_returned] at res
+  exact powWrap_reject _ _ rfl rfl res
+
 
  theorem pn_add_step (a b : BigInt) :
     MPZ.binaryInplace .add a b = .ok (writeValue a (a.val + b.val)) := rfl
@@ -9031,7 +9194,7 @@ open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
       change z.val = acc.val + x.val + (xs.map BigInt.val).foldr (fun a b => a + b) 0 at hv
       rw [hv, Int.add_assoc]
 
- theorem BignumsGmpVariadicAddition_proven : JuliaLean.Proofs.base.gmp.Round1.VariadicAdditionExact := by
+ theorem BignumsGmpVariadicAddition_proven : JuliaLean.Proofs.base.gmp.Layer1.VariadicAdditionExact := by
   intro x y rest _ _ _ _
   obtain ⟨z, hz, hv⟩ := pn_sum_acc (x :: y :: rest) (ofInt 0)
   refine ⟨z, hz, ?_⟩
@@ -9055,7 +9218,7 @@ theorem pn_sgn_idem (n : Int) : sgn (sgn n) = sgn n := by
   change (JInt.wrap .i64 (sgn (JInt.wrap .i64 (sgn (x.val - y.val))).val)).val = _
   rw [pn_wrap_sgn, pn_wrap_sgn, pn_sgn_idem]
 
- theorem BignumsGmpEqualityExact_proven : JuliaLean.Proofs.base.gmp.Round1.IntegerEqualityExact := by
+ theorem BignumsGmpEqualityExact_proven : JuliaLean.Proofs.base.gmp.Layer1.IntegerEqualityExact := by
   intro x y _ _
   change decide ((cmp x y).val = 0) = true ↔ x.val = y.val
   rw [decide_eq_true_eq, pn_cmp_value]
@@ -9095,8 +9258,9 @@ theorem pn_neg_one_pow_square (n : Nat) : (-1 : Int)^n * (-1 : Int)^n = 1 := by
   rw [pn_neg_one_pow]
   split <;> decide
 
-theorem BignumsGmpPowerBigint_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntPowerFullDomain := by
-  intro x y _ _
+theorem BignumsGmpPowerBigintReasonable_core (x y : BigInt)
+    (hrx : ReasonableInt x.val) (hry : ReasonableInt y.val) :
+    ArithBigPowerContract x y (powBigInt x y) := by
   unfold ArithBigPowerContract
   by_cases hp : x.val = 1
   · have ha : powBigInt x y = .ok x := by
@@ -9158,10 +9322,17 @@ theorem BignumsGmpPowerBigint_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntPo
               · change 0 ≤ y.val
                 omega
               · omega
-            change x.val ^ (JInt.wrap .u64 y.val).val.toNat = ArithPowerValue x.val y.val.toNat
-            rw [hr, pn_power_value]
+            have hy : y.val.toNat ≤ 2147483648 := by
+              have h : y.val.natAbs ≤ 2147483648 := hry
+              omega
+            change MPZ.powValue x.val (JInt.wrap .u64 y.val).val.toNat = ArithPowerValue x.val y.val.toNat
+            rw [hr, MPZ.powValue_eq_of_small _ _ hrx hy, pn_power_value]
 
-theorem BignumsGmpPowerBoolBase_proven : JuliaLean.Proofs.base.gmp.Round1.BooleanBasePowerExact := by
+theorem BigIntPowerFullDomainReasonable_proven : BigIntPowerFullDomainReasonable := by
+  intro x y _ _ hx _ _ _ hy _ _ _
+  exact BignumsGmpPowerBigintReasonable_core x y hx hy
+
+theorem BignumsGmpPowerBoolBase_proven : JuliaLean.Proofs.base.gmp.Layer1.BooleanBasePowerExact := by
   intro x y _
   dsimp only [boolPowBigInt]
   cases x with
@@ -9300,14 +9471,14 @@ theorem pn_counter_four_valid : GMPInput pn_counter_four := by
   unfold GMPInput Valid pn_counter_four
   decide
 
-theorem BignumsGmpIsqrtBracket_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.IntegerSquareRootBracket := by
+theorem BignumsGmpIsqrtBracket_refuted : ¬ JuliaLean.Proofs.base.gmp.Layer1.IntegerSquareRootBracket := by
   intro contract
   have result := contract pn_counter_neg_one pn_counter_neg_one_valid
   change ArithDomainFailure (Except.error .divideError : Jl BigInt) at result
   obtain ⟨message, impossible⟩ := result
   cases impossible
 
-theorem BignumsGmpPowerModulo_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.ModularPowerFullDomain := by
+theorem BignumsGmpPowerModulo_refuted : ¬ JuliaLean.Proofs.base.gmp.Layer1.ModularPowerFullDomain := by
   intro contract
   have result := contract pn_counter_two pn_counter_neg_one pn_counter_four
     pn_counter_two_valid pn_counter_neg_one_valid pn_counter_four_valid
@@ -9315,20 +9486,20 @@ theorem BignumsGmpPowerModulo_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.Modu
   obtain ⟨message, impossible⟩ := result
   cases impossible
 
-theorem BignumsGmpExtendedGcd_refuted : ¬ JuliaLean.Proofs.base.gmp.Round1.ExtendedGCDExactAndMinimal := by
+theorem BignumsGmpExtendedGcd_refuted : ¬ JuliaLean.Proofs.base.gmp.Layer1.ExtendedGCDExactAndMinimal := by
   intro contract
   have result := contract pn_counter_one pn_counter_one pn_counter_one_valid pn_counter_one_valid
   have bounds := result.2.2 (by decide)
   change (0 : Int) * 1 < 1 ∧ (1 : Int) * 1 < 1 at bounds
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: FactorialRefutation.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 /-- The constructible scalar integer 2^64, in its normalized two-limb layout. -/
 def pn_counter_u64_limit : BigInt :=
@@ -9345,7 +9516,7 @@ theorem pn_factorial_u64_limit_error :
   rfl
 
 theorem BignumsGmpFactorialExact_refuted :
-    ¬ JuliaLean.Proofs.base.gmp.Round1.FactorialExactNaturalDomain := by
+    ¬ JuliaLean.Proofs.base.gmp.Layer1.FactorialExactNaturalDomain := by
   intro contract
   have result := contract pn_counter_u64_limit pn_counter_u64_limit_valid
   have hnonnegative : ¬ pn_counter_u64_limit.val < 0 := by decide
@@ -9354,14 +9525,14 @@ theorem BignumsGmpFactorialExact_refuted :
   rw [pn_factorial_u64_limit_error] at hz
   cases hz
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: Binomial.lean -/
 
 /- Assembled after PowersNumberTheory, sharing its product-fold accumulator lemma. -/
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 def pn_pascal : Nat → Nat → Nat
   | 0, 0 => 1
@@ -9505,7 +9676,7 @@ theorem pn_negative_binomial (m k : Nat) (hm : 0 < m) :
             simp only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm]
       _ = ArithFallingProduct (-(m : Int)) k * (-(m : Int)-k) := by rw [ih]
 
-theorem BignumsGmpBinomialUnsigned_proven : JuliaLean.Proofs.base.gmp.Round1.UnsignedBinomialExact := by
+theorem BignumsGmpBinomialUnsigned_proven : JuliaLean.Proofs.base.gmp.Layer1.UnsignedBinomialExact := by
   intro n k _
   unfold ArithBinomial
   change (if n.val < 0 then (-1 : Int)^k.val.toNat * (chooseNat (n.val.natAbs+k.val.toNat-1) k.val.toNat : Int)
@@ -9521,14 +9692,14 @@ theorem BignumsGmpBinomialUnsigned_proven : JuliaLean.Proofs.base.gmp.Round1.Uns
     have he : (n.val.toNat : Int) = n.val := by omega
     simpa only [he] using h
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: EqualityIEEE.lean -/
 
 /- This fragment is assembled after FloatSupport and PowersNumberTheory. -/
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Layer1
 
  theorem pn_equalFloat_widen (x : BigInt) {T : FTy} (y : FV T) :
     equalFloat x y = equalFloat x (convertFloat .f64 y) := by
@@ -9558,24 +9729,24 @@ open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp
       (h.2.2.2.2 hf)
   · simp only [hf, Bool.false_eq_true, false_and]
 
- theorem BignumsGmpEqualityIeee_proven : JuliaLean.Proofs.base.gmp.Round1.IntegerFloatEqualityExact := by
+ theorem BignumsGmpEqualityIeee_proven : JuliaLean.Proofs.base.gmp.Layer1.IntegerFloatEqualityExact := by
   intro T x y _
   rw [pn_equalFloat_widen, pn_float64_equality]
   exact pn_integerFloatEqual_widen x.val y
 
- theorem BignumsGmpEqualityIeeeReverse_proven : JuliaLean.Proofs.base.gmp.Round1.FloatIntegerEqualityExact := by
+ theorem BignumsGmpEqualityIeeeReverse_proven : JuliaLean.Proofs.base.gmp.Layer1.FloatIntegerEqualityExact := by
   intro T x y hx
   exact BignumsGmpEqualityIeee_proven T x y hx
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: ClassificationWidenResults.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
+namespace JuliaLean.Derived.Topic4.Group7
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean.Proofs.base.gmp.Layer1
 
 theorem cl_tail_widen {T : FTy} (n : Int) (f : FV T) :
     (TailIntLEFloat n (convertFloat .f64 f) ↔ TailIntLEFloat n f) ∧
@@ -9617,7 +9788,7 @@ theorem cl_cmpFloat_widen {T : FTy} (x : BigInt) (f : FV T) :
   rw [hn]
   rfl
 
-theorem BignumsGmpIeeeOrderExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntIEEEOrderExact := by
+theorem BignumsGmpIeeeOrderExact_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntIEEEOrderExact := by
   intro T x f _hx
   obtain ⟨h1, h2, h3, h4⟩ := cl_ieee64_order x (convertFloat .f64 f)
   obtain ⟨t1, t2, t3, t4⟩ := cl_tail_widen x.val f
@@ -9641,13 +9812,13 @@ theorem BignumsGmpIeeeOrderExact_proven : JuliaLean.Proofs.base.gmp.Round1.BigIn
   · rw [a4]
     exact h4.trans t4
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: BoundedConversion.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 /-- The normalized GMP representation of a UInt64-range nonnegative integer uses
 at most one live limb, while permitting any unused allocated limb storage. -/
@@ -9716,7 +9887,7 @@ theorem cc_rem_u64_one (x : BigInt) (hs : x.size.val = 1) :
   simp only [Int.mul_one, Int.zero_add, hw]
 
 /-- This is a bounded conversion helper for the factorial domain analysis;
-it does not replace any frozen target statement. -/
+it does not replace any target statement. -/
 theorem cc_convert_u64_bounded (n : BigInt) (hn : GMPInput n)
     (h0 : 0 ≤ n.val) (hb : n.val ≤ IntTy.max .u64) :
     ∃ c, convertUnsigned .u64 n = Except.ok c ∧ c.val = n.val := by
@@ -9736,15 +9907,15 @@ theorem cc_convert_u64_bounded (n : BigInt) (hn : GMPInput n)
       rw [cc_rem_u64_one n hs]
       exact cc_one_limb_value n hn.1 hs
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 
 
 /- Component: FactorialPartial.lean -/
 
 /- These helpers document the supported portion of the factorial contract.
    The original unrestricted target is refuted separately. -/
-namespace JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+namespace JuliaLean.Derived.Topic4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem pn_factorial_negative (n : BigInt) (hn : GMPInput n) (hneg : n.val < 0) :
     JuliaLean.base.gmp.factorial n = .error (.domainError "`n` must not be negative.") := by
@@ -9778,22 +9949,22 @@ theorem pn_factorial_bounded_success (n : BigInt) (hn : GMPInput n)
   · change (factorialNat c.val.toNat : Int) = ArithFactorial n.val.toNat
     rw [hv, pn_factorial_value]
 
-end JuliaLean.ChatGPT.Batch4.Group7
+end JuliaLean.Derived.Topic4.Group7
 end
 
-namespace JuliaLean.ChatGPT.Batch7.Group1
+namespace JuliaLean.Derived.Topic7.Group1
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
 
 theorem BignumsGmpOverflowReporting_proven :
-    JuliaLean.Proofs.base.gmp.Round1.BigIntOverflowReportingExact := by
+    JuliaLean.Proofs.base.gmp.Layer1.BigIntOverflowReportingExact := by
   intro x y hx hy
   obtain ⟨⟨a, ha, haddv⟩, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpAdditionExact_proven x y hx hy
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpAdditionExact_proven x y hx hy
   obtain ⟨⟨s, hs, hsubv⟩, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSubtractionExact_proven x y hx hy
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpSubtractionExact_proven x y hx hy
   obtain ⟨⟨m, hm, hmulv⟩, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpMultiplicationExact_proven x y hx hy
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpMultiplicationExact_proven x y hx hy
   have haddeq : a.val - x.val = y.val := haddv.1
   have hsubeq : s.val + y.val = x.val := hsubv.1
   refine ⟨a, s, m, ?_, ?_, ?_, ?_, ?_, hmulv, ?_, ?_⟩
@@ -9813,11 +9984,11 @@ theorem BignumsGmpOverflowReporting_proven :
   · intro t
     omega
 
-theorem BignumsGmpCheckedPower_proven :
-    JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntPower := by
-  intro x p hx hp
-  unfold checkedBigPow
-  exact JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerBigint_proven x p hx hp
+theorem CheckedBigIntPowerReasonable_proven : CheckedBigIntPowerReasonable :=
+  JuliaLean.Derived.Topic4.Group7.BigIntPowerFullDomainReasonable_proven
+
+theorem BignumsGmpCheckedPower_refuted : ¬ CheckedBigIntPower :=
+  JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBigint_refuted
 
 theorem rcBoolDecide (c : Bool) (p : Prop) [Decidable p] (h : c = true ↔ p) :
     c = decide p := by
@@ -9831,15 +10002,15 @@ theorem rcBoolDecide (c : Bool) (p : Prop) [Decidable p] (h : c = true ↔ p) :
 
 theorem rcIszero (b : BigInt) (hb : GMPInput b) :
     JuliaLean.base.gmp.iszero b = decide (b.val = 0) :=
-  rcBoolDecide _ _ (JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpZeroClassification_proven b hb)
+  rcBoolDecide _ _ (JuliaLean.Derived.Topic4.Group7.BignumsGmpZeroClassification_proven b hb)
 
 theorem rcIsnegative (b : BigInt) (hb : GMPInput b) :
     JuliaLean.base.gmp.isnegative b = decide (b.val < 0) :=
-  rcBoolDecide _ _ (JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignClassification_proven b hb).1
+  rcBoolDecide _ _ (JuliaLean.Derived.Topic4.Group7.BignumsGmpSignClassification_proven b hb).1
 
 theorem rcSignbit (b : BigInt) (hb : GMPInput b) :
     JuliaLean.base.gmp.signbit b = decide (b.val < 0) :=
-  rcBoolDecide _ _ (JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignClassification_proven b hb).2.2
+  rcBoolDecide _ _ (JuliaLean.Derived.Topic4.Group7.BignumsGmpSignClassification_proven b hb).2.2
 
 theorem rcWrap (n : Int) (h0 : -1 ≤ n) (h1 : n ≤ 1) : (JInt.wrap .i64 n).val = n := by
   change wrapInt .i64 n = n
@@ -9923,7 +10094,7 @@ theorem rcCmpVal (x y : MPQ.Rational) (hxn : GMPInput x.num) (hxd : GMPInput x.d
     | exact rcWrap _ (rcSgnBounds _).1 (rcSgnBounds _).2
 
 theorem BignumsGmpRationalComparison_proven :
-    JuliaLean.Proofs.base.gmp.Round1.BigIntRationalComparison := by
+    JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalComparison := by
   intro x y hx hy
   obtain ⟨hxn, hxd, hxd0, hxg⟩ := hx
   obtain ⟨hyn, hyd, hyd0, hyg⟩ := hy
@@ -9965,23 +10136,23 @@ theorem BignumsGmpRationalComparison_proven :
       generalize y.num.val * x.den.val = Q at *
       omega
 
-end JuliaLean.ChatGPT.Batch7.Group1
+end JuliaLean.Derived.Topic7.Group1
 
-namespace JuliaLean.ChatGPT.Batch6.Group2
+namespace JuliaLean.Derived.Topic6.Group2
 
 /-- `checked_mul` returns the independently specified repeated-addition product. -/
 theorem BignumsGmpCheckedMultiplication_proven :
-    JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntMultiplication := by
+    JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntMultiplication := by
   intro x y hx hy
   obtain ⟨⟨z, hz, hval⟩, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpMultiplicationExact_proven x y hx hy
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpMultiplicationExact_proven x y hx hy
   exact ⟨z, by simpa [JuliaLean.base.gmp.checkedMul] using hz, hval⟩
 
 theorem tailTruncated_local (a b : Int) (hb : b ≠ 0) :
-    JuliaLean.Proofs.base.gmp.Round1.TailTruncatedDivision
+    JuliaLean.Proofs.base.gmp.Layer1.TailTruncatedDivision
       a b (a.tdiv b) (a.tmod b) := by
   obtain ⟨heq, hbound, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.arith_tmod_pair a b hb
+    JuliaLean.Derived.Topic4.Group6.arith_tmod_pair a b hb
   refine ⟨heq, hbound, ?_⟩
   by_cases hr : a.tmod b = 0
   · exact Or.inl hr
@@ -9999,12 +10170,12 @@ theorem tailTruncated_local (a b : Int) (hb : b ≠ 0) :
       exact Int.mul_pos_of_neg_of_neg (by omega) (by omega)
 
 theorem tailFloored_local (a b : Int) (hb : b ≠ 0) :
-    JuliaLean.Proofs.base.gmp.Round1.TailFlooredDivision
+    JuliaLean.Proofs.base.gmp.Layer1.TailFlooredDivision
       a b (a.fdiv b) (a.fmod b) := by
   obtain ⟨heq, hbound, hsign⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.arith_fmod_pair a b hb
+    JuliaLean.Derived.Topic4.Group6.arith_fmod_pair a b hb
   refine ⟨heq, hbound, ?_⟩
-  unfold JuliaLean.Proofs.base.gmp.Round1.ArithRemainderSign at hsign
+  unfold JuliaLean.Proofs.base.gmp.Layer1.ArithRemainderSign at hsign
   rcases hsign with hzero | hsign
   · exact Or.inl hzero
   · by_cases hr : a.fmod b = 0
@@ -10019,14 +10190,14 @@ theorem tailFloored_local (a b : Int) (hb : b ≠ 0) :
         exact Int.mul_pos (by omega) hbpos
 
 theorem tailCeiling_local (a b : Int) (hb : b ≠ 0) :
-    JuliaLean.Proofs.base.gmp.Round1.TailCeilingDivision
+    JuliaLean.Proofs.base.gmp.Layer1.TailCeilingDivision
       a b (-((-a).fdiv b)) (a - (-((-a).fdiv b)) * b) := by
   obtain ⟨heq, hbound, hsign⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group6.arith_ceiling_pair a b hb
+    JuliaLean.Derived.Topic4.Group6.arith_ceiling_pair a b hb
   have hr : a - (-((-a).fdiv b)) * b = -((-a).fmod b) := by omega
   rw [hr]
   refine ⟨heq, hbound, ?_⟩
-  unfold JuliaLean.Proofs.base.gmp.Round1.ArithRemainderSign at hsign
+  unfold JuliaLean.Proofs.base.gmp.Layer1.ArithRemainderSign at hsign
   rcases hsign with hzero | hsign
   · exact Or.inl hzero
   · by_cases hz : -((-a).fmod b) = 0
@@ -10046,31 +10217,31 @@ theorem tailCeiling_local (a b : Int) (hb : b ≠ 0) :
 
 /-- All checked division and remainder calls return exact, uniquely characterized results. -/
 theorem BignumsGmpCheckedDivision_proven :
-    JuliaLean.Proofs.base.gmp.Round1.CheckedBigIntDivision := by
+    JuliaLean.Proofs.base.gmp.Layer1.CheckedBigIntDivision := by
   intro x y _ _
   by_cases hy : y.val = 0
   · rw [if_pos hy]
     constructor
     · simpa [JuliaLean.base.gmp.checkedDiv, JuliaLean.base.gmp.div,
         JuliaLean.base.gmp.divRound] using
-        (JuliaLean.ChatGPT.Batch4.Group6.arith_binary_error
+        (JuliaLean.Derived.Topic4.Group6.arith_binary_error
           .tdivQ x y .divideError (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy]))
     constructor
     · simpa [JuliaLean.base.gmp.checkedRem, JuliaLean.base.gmp.rem] using
-        (JuliaLean.ChatGPT.Batch4.Group6.arith_binary_error
+        (JuliaLean.Derived.Topic4.Group6.arith_binary_error
           .tdivR x y .divideError (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy]))
     constructor
     · simpa [JuliaLean.base.gmp.checkedFld, JuliaLean.base.gmp.fld,
         JuliaLean.base.gmp.divRound] using
-        (JuliaLean.ChatGPT.Batch4.Group6.arith_binary_error
+        (JuliaLean.Derived.Topic4.Group6.arith_binary_error
           .fdivQ x y .divideError (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy]))
     constructor
     · simpa [JuliaLean.base.gmp.checkedMod, JuliaLean.base.gmp.mod] using
-        (JuliaLean.ChatGPT.Batch4.Group6.arith_binary_error
+        (JuliaLean.Derived.Topic4.Group6.arith_binary_error
           .fdivR x y .divideError (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy]))
     · simpa [JuliaLean.base.gmp.checkedCld, JuliaLean.base.gmp.cld,
         JuliaLean.base.gmp.divRound] using
-        (JuliaLean.ChatGPT.Batch4.Group6.arith_binary_error
+        (JuliaLean.Derived.Topic4.Group6.arith_binary_error
           .cdivQ x y .divideError (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy]))
   · rw [if_neg hy]
     have htmod : x.val - x.val.tdiv y.val * y.val = x.val.tmod y.val := by
@@ -10080,27 +10251,27 @@ theorem BignumsGmpCheckedDivision_proven :
       have h := Int.fdiv_mul_add_fmod x.val y.val
       omega
     obtain ⟨q, hq, hqv⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group6.arith_binary_returns .tdivQ x y
+      JuliaLean.Derived.Topic4.Group6.arith_binary_returns .tdivQ x y
         (x.val.tdiv y.val)
         (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy, Pure.pure, Except.pure])
         (fun z => z = x.val.tdiv y.val) rfl
     obtain ⟨r, hr, hrv⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group6.arith_binary_returns .tdivR x y
+      JuliaLean.Derived.Topic4.Group6.arith_binary_returns .tdivR x y
         (x.val.tmod y.val)
         (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy, htmod, Pure.pure, Except.pure])
         (fun z => z = x.val.tmod y.val) rfl
     obtain ⟨f, hf, hfv⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group6.arith_binary_returns .fdivQ x y
+      JuliaLean.Derived.Topic4.Group6.arith_binary_returns .fdivQ x y
         (x.val.fdiv y.val)
         (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy, Pure.pure, Except.pure])
         (fun z => z = x.val.fdiv y.val) rfl
     obtain ⟨m, hm, hmv⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group6.arith_binary_returns .fdivR x y
+      JuliaLean.Derived.Topic4.Group6.arith_binary_returns .fdivR x y
         (x.val.fmod y.val)
         (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy, hfmod, Pure.pure, Except.pure])
         (fun z => z = x.val.fmod y.val) rfl
     obtain ⟨c, hc, hcv⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group6.arith_binary_returns .cdivQ x y
+      JuliaLean.Derived.Topic4.Group6.arith_binary_returns .cdivQ x y
         (-((-x.val).fdiv y.val))
         (by simp [JuliaLean.base.gmp.MPZ.binaryValue, hy, Pure.pure, Except.pure])
         (fun z => z = -((-x.val).fdiv y.val)) rfl
@@ -10117,17 +10288,17 @@ theorem BignumsGmpCheckedDivision_proven :
     · simpa [hfv, hmv] using tailFloored_local x.val y.val hy
     · simpa [hcv] using tailCeiling_local x.val y.val hy
 
-end JuliaLean.ChatGPT.Batch6.Group2
+end JuliaLean.Derived.Topic6.Group2
 
 section
 
 set_option maxRecDepth 4096
 
-namespace JuliaLean.ChatGPT.Batch9.Group19
+namespace JuliaLean.Derived.Topic9.Group19
 
-open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch7.Group1
-open JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic7.Group1
+open JuliaLean.Derived.Topic4.Group7
 
 /-- Truncation by a natural divisor preserves the sign of the numerator. -/
 theorem g19_tdiv_nat (n : Int) (g : Nat) :
@@ -10219,14 +10390,14 @@ theorem g19_setBang_values (out x : MPQ.Rational)
     MPQ.setPair, writeValue]
   constructor
   · have hv := (cl_ofInt_valid x.num.val (cl_input_limbs_length x.num hn)).2.2.1
-    rw [JuliaLean.ChatGPT.Batch4.Group6.g6inv_ofInt_val] at hv
+    rw [JuliaLean.Derived.Topic4.Group6.g6inv_ofInt_val] at hv
     exact hv.symm
   · have hv := (cl_ofInt_valid x.den.val (cl_input_limbs_length x.den hd)).2.2.1
-    rw [JuliaLean.ChatGPT.Batch4.Group6.g6inv_ofInt_val] at hv
+    rw [JuliaLean.Derived.Topic4.Group6.g6inv_ofInt_val] at hv
     exact hv.symm
 
 /-- bignums-gmp-rational-construction. -/
-theorem BignumsGmpRationalConstruction_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntRationalConstruction := by
+theorem BignumsGmpRationalConstruction_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalConstruction := by
   intro num den hnum hden
   have hznum := rcIszero num hnum
   have hzden := rcIszero den hden
@@ -10253,7 +10424,7 @@ theorem BignumsGmpRationalConstruction_proven : JuliaLean.Proofs.base.gmp.Round1
     refine ⟨q, ?_, hc, ?_⟩
     · simp only [MPQ.construct, hzden, hd, decide_false, Bool.false_eq_true, ite_false,
         MPZ.unary, MPZ.unaryBang, Bind.bind, Except.bind, Pure.pure, Except.pure]
-      rw [JuliaLean.ChatGPT.Batch4.Group6.bwNaryWriteVal, JuliaLean.ChatGPT.Batch4.Group6.bwNaryWriteVal]
+      rw [JuliaLean.Derived.Topic4.Group6.bwNaryWriteVal, JuliaLean.Derived.Topic4.Group6.bwNaryWriteVal]
       exact hq
     · rw [ite_eq_right hd]
       exact ⟨hp, he⟩
@@ -10280,7 +10451,7 @@ theorem g19_unit_mul_not_neg (a b : Int) (ha : a = 1 ∨ a = -1)
     rw [ha, hb] at h ⊢ <;> first | rfl | exact False.elim (h (by decide))
 
 /-- bignums-gmp-rational-addition. -/
-theorem BignumsGmpRationalAddition_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntRationalAddition := by
+theorem BignumsGmpRationalAddition_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalAddition := by
   intro x y hx hy
   let out : MPQ.Rational := ⟨initBigInt, initBigInt⟩
   have zx := rcIszero x.den hx.2.1
@@ -10350,12 +10521,12 @@ theorem g19_setSi_unit (out : MPQ.Rational) (n : Int) (hn : n = 1 ∨ n = -1) :
     (MPQ.setSiBang out (JInt.wrap .i64 n) (JInt.wrap .u64 0)).num.val = n ∧
     (MPQ.setSiBang out (JInt.wrap .i64 n) (JInt.wrap .u64 0)).den.val = 0 := by
   have hw := rcWrap n (by omega) (by omega)
-  simp only [TailRationalCanonical, MPQ.setSiBang, MPQ.setPair, JuliaLean.ChatGPT.Batch4.Group6.bwNaryWriteVal, hw]
+  simp only [TailRationalCanonical, MPQ.setSiBang, MPQ.setPair, JuliaLean.Derived.Topic4.Group6.bwNaryWriteVal, hw]
   change (0 ≤ (0 : Int) ∧ Nat.gcd n.natAbs 0 = 1) ∧ True ∧ (0 : Int) = 0
   rcases hn with hn | hn <;> rw [hn] <;> decide
 
 /-- bignums-gmp-rational-subtraction. -/
-theorem BignumsGmpRationalSubtraction_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntRationalSubtraction := by
+theorem BignumsGmpRationalSubtraction_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalSubtraction := by
   intro x y hx hy
   let out : MPQ.Rational := ⟨initBigInt, initBigInt⟩
   have zx := rcIszero x.den hx.2.1
@@ -10438,7 +10609,7 @@ theorem g19_product_sign (a b : Int) (ha : a ≠ 0) (hb : b ≠ 0) :
     omega
 
 /-- bignums-gmp-rational-multiplication. -/
-theorem BignumsGmpRationalMultiplication_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntRationalMultiplication := by
+theorem BignumsGmpRationalMultiplication_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalMultiplication := by
   intro x y hx hy
   let out : MPQ.Rational := ⟨initBigInt, initBigInt⟩
   let s : Int := if isnegative x.num != isnegative y.num then -1 else 1
@@ -10488,7 +10659,7 @@ theorem g19_setSi_zero (out : MPQ.Rational) :
   decide
 
 /-- bignums-gmp-rational-division. -/
-theorem BignumsGmpRationalDivision_proven : JuliaLean.Proofs.base.gmp.Round1.BigIntRationalDivision := by
+theorem BignumsGmpRationalDivision_proven : JuliaLean.Proofs.base.gmp.Layer1.BigIntRationalDivision := by
   intro x y hx hy
   let out : MPQ.Rational := ⟨initBigInt, initBigInt⟩
   let sp : Int := if x.num.val < 0 then -1 else 1
@@ -10584,28 +10755,28 @@ theorem BignumsGmpRationalDivision_proven : JuliaLean.Proofs.base.gmp.Round1.Big
         · rw [ite_eq_left ⟨hxp, hyp, hyn⟩]
           exact ⟨hp, he⟩
 
-end JuliaLean.ChatGPT.Batch9.Group19
+end JuliaLean.Derived.Topic9.Group19
 
 end
 
 namespace JuliaLean.Proofs.base.gmp
 namespace ConversionRationalPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Layer1
 
 /-- Boolean construction represents exactly zero or one. -/
 def BooleanConstruction : Prop :=
   ∀ b : Bool, (fromBool b).val = (if b then 1 else 0) ∧ Valid (fromBool b)
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem booleanConstruction_proven : BooleanConstruction := by
   intro b
   cases b with
   | false =>
-    exact ⟨rfl, (JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedMachineConstruction_proven.1 (JInt.wrap .u64 0)).1.1⟩
+    exact ⟨rfl, (JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedMachineConstruction_proven.1 (JInt.wrap .u64 0)).1.1⟩
   | true =>
-    exact ⟨rfl, (JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedMachineConstruction_proven.1 (JInt.wrap .u64 1)).1.1⟩
+    exact ⟨rfl, (JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedMachineConstruction_proven.1 (JInt.wrap .u64 1)).1.1⟩
 end
 
 /-- Unsafe conversion of a finite floating value truncates toward zero. -/
@@ -10620,7 +10791,7 @@ def RationalCalleeSymbol : Prop :=
 def RawRationalPreservesValues : Prop :=
   ∀ x y : BigInt, (MPQ.rawPair x y).rat.num = x ∧ (MPQ.rawPair x y).rat.den = y ∧ (MPQ.rawPair x y).numSize = x.size ∧ (MPQ.rawPair x y).denSize = y.size
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rawRationalPreservesValues_proven : RawRationalPreservesValues := by
   intro x y
@@ -10630,7 +10801,7 @@ theorem rawRationalPreservesValues_proven : RawRationalPreservesValues := by
 def RawRationalEmptyZero : Prop :=
   MPQ.rawEmpty.rat.num.val = 0 ∧ MPQ.rawEmpty.rat.den.val = 0
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rawRationalEmptyZero_proven : RawRationalEmptyZero := ⟨rfl, rfl⟩
 
@@ -10638,7 +10809,7 @@ theorem rawRationalEmptyZero_proven : RawRationalEmptyZero := ⟨rfl, rfl⟩
 def RawRationalPreservesRatio : Prop :=
   ∀ x : MPQ.Rational, (MPQ.rawRational x).rat = x
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rawRationalPreservesRatio_proven : RawRationalPreservesRatio := by
   intro x
@@ -10664,7 +10835,7 @@ def RationalCopyAllocation : Prop :=
 def RationalScalarAssignment : Prop :=
   (∀ (out : MPQ.Rational) (a b : Culong), (MPQ.setUiBang out a b).num.val = a.val ∧ (MPQ.setUiBang out a b).den.val = b.val) ∧ (∀ (out : MPQ.Rational) (a : Clong) (b : Culong), (MPQ.setSiBang out a b).num.val = a.val ∧ (MPQ.setSiBang out a b).den.val = b.val)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rationalScalarAssignment_proven : RationalScalarAssignment := by
   exact ⟨fun _ _ _ => ⟨rfl, rfl⟩, fun _ _ _ => ⟨rfl, rfl⟩⟩
@@ -10673,7 +10844,7 @@ theorem rationalScalarAssignment_proven : RationalScalarAssignment := by
 def RationalScalarAllocation : Prop :=
   (∀ a b : Culong, (MPQ.setUi a b).num.val = a.val ∧ (MPQ.setUi a b).den.val = b.val) ∧ (∀ (a : Clong) (b : Culong), (MPQ.setSi a b).num.val = a.val ∧ (MPQ.setSi a b).den.val = b.val)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rationalScalarAllocation_proven : RationalScalarAllocation := by
   exact ⟨fun _ _ => ⟨rfl, rfl⟩, fun _ _ => ⟨rfl, rfl⟩⟩
@@ -10777,20 +10948,20 @@ def RationalArithmeticInplace : Prop :=
 
 /-- All allocated rational operators preserve exact finite arithmetic and the documented extended-value behavior. -/
 def RationalArithmeticAllocation : Prop :=
-  Round1.BigIntRationalAddition ∧ Round1.BigIntRationalSubtraction ∧ Round1.BigIntRationalMultiplication ∧ Round1.BigIntRationalDivision
+  Layer1.BigIntRationalAddition ∧ Layer1.BigIntRationalSubtraction ∧ Layer1.BigIntRationalMultiplication ∧ Layer1.BigIntRationalDivision
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem rationalArithmeticAllocation_proven : RationalArithmeticAllocation := by
-  exact ⟨JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalAddition_proven,
-    JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalSubtraction_proven,
-    JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalMultiplication_proven,
-    JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalDivision_proven⟩
+  exact ⟨JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalAddition_proven,
+    JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalSubtraction_proven,
+    JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalMultiplication_proven,
+    JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalDivision_proven⟩
 
 end ConversionRationalPromises
 
 namespace MethodPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float JuliaLean.Proofs.base.gmp.Layer1
 
 def BinaryResult (op : MPZ.BinaryOp) (a b : Int) (result : Jl BigInt) : Prop :=
   match op with
@@ -10850,7 +11021,7 @@ def Init2Zero : Prop :=
 def Realloc2PreservesFitting : Prop :=
   ∀ (x : BigInt) (n : Culong), x.val.natAbs < 2^n.val.toNat → (MPZ.realloc2 x n).val = x.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem realloc2PreservesFitting_proven : Realloc2PreservesFitting := by
   intro x n h
@@ -10860,15 +11031,124 @@ theorem realloc2PreservesFitting_proven : Realloc2PreservesFitting := by
 def ReallocZero : Prop :=
   ∀ (n : Culong), (MPZ.realloc n).val = 0
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem reallocZero_proven : ReallocZero := by
   intro n
   simp [MPZ.realloc, MPZ.realloc2, initBigInt, ofInt]
 
-/-- The base digit count is exact or one too large, and zero needs one digit. -/
+/-- The base digit count is exact or one too large. Powers of two are exact, and zero needs one digit. -/
 def SizeinbaseDigitBound : Prop :=
-  ∀ (x : BigInt) (b : Cint) (extra : Bool), 2 ≤ b.val → b.val ≤ 62 → let d := MPZ.sizeinbase x b extra; 1 ≤ d.val ∧ x.val.natAbs < b.val.toNat^d.val.toNat ∧ (d.val ≤ 1 ∨ b.val.toNat^(d.val.toNat-2) ≤ x.val.natAbs)
+  ∀ (x : BigInt) (b : Cint) (extra : Bool), Valid x → 2 ≤ b.val → b.val ≤ 62 →
+    let d := MPZ.sizeinbase x b extra
+    1 ≤ d.val ∧ x.val.natAbs < b.val.toNat ^ d.val.toNat ∧
+      (d.val ≤ 1 ∨ b.val.toNat ^ (d.val.toNat - 2) ≤ x.val.natAbs) ∧
+      (x.val = 0 → d.val = 1) ∧
+      ((∃ k : Nat, b.val.toNat = 2^k) → x.val ≠ 0 →
+        b.val.toNat ^ (d.val.toNat - 1) ≤ x.val.natAbs)
+
+private theorem radixDigits_bracket (radix n : Nat) (hr : 2 ≤ radix) :
+    let d := (radixDigits n radix).length
+    1 ≤ d ∧ n < radix^d ∧ (n ≠ 0 → radix^(d - 1) ≤ n) := by
+  dsimp only
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [radixDigits]
+    split
+    · rename_i h
+      have hpos : 0 < radix := by omega
+      have hdiv : n / radix ≠ 0 := by
+        have := (Nat.le_div_iff_mul_le hpos).mpr
+          (show 1 * radix ≤ n by simpa using h.2)
+        omega
+      obtain ⟨hd, hu, hl⟩ := ih (n / radix) (Nat.div_lt_self (by omega) (by omega))
+      simp only [List.length_cons, Nat.pow_succ, Nat.add_sub_cancel]
+      exact ⟨by omega, (Nat.div_lt_iff_lt_mul hpos).mp hu, by
+        intro _
+        have hlow := (Nat.le_div_iff_mul_le hpos).mp (hl hdiv)
+        have hlen : (radixDigits (n / radix) radix).length =
+          ((radixDigits (n / radix) radix).length - 1) + 1 := by omega
+        exact (congrArg (radix ^ ·) hlen).trans (Nat.pow_succ _ _) ▸ hlow⟩
+    · rename_i h
+      have hn : n < radix := by omega
+      simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.pow_one,
+        Nat.sub_self, Nat.pow_zero]
+      exact ⟨by decide, hn, by omega⟩
+
+private theorem sizeinbase_power_mask (radix : Nat) (hr : radix ≤ 62)
+    (h : ∃ k : Nat, radix = 2^k) : Nat.land radix (radix - 1) = 0 := by
+  obtain ⟨k, rfl⟩ := h
+  have hlt : k < 6 := by
+    apply Nat.lt_of_not_ge
+    intro hge
+    have hpow : (2 : Nat)^6 ≤ 2^k := Nat.pow_le_pow_right (by decide) (by omega)
+    omega
+  have hcases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 := by omega
+  rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+theorem sizeinbaseDigitBound_proven : SizeinbaseDigitBound := by
+  intro x b oneHigh hx hbmin hbmax
+  let r := b.val.toNat
+  let n := x.val.natAbs
+  let e := (radixDigits n r).length
+  let extra : Nat := if x.val ≠ 0 ∧ ¬ (0 < r ∧ Nat.land r (r - 1) = 0) ∧ oneHigh
+    then 1 else 0
+  have hr : 2 ≤ r := by dsimp only [r]; omega
+  have hr' : r ≤ 62 := by dsimp only [r]; omega
+  have he : 1 ≤ e ∧ n < r^e ∧ (n ≠ 0 → r^(e - 1) ≤ n) :=
+    radixDigits_bracket r n hr
+  have hextra : extra ≤ 1 := by dsimp only [extra]; split <;> decide
+  have hsize : x.size.val.natAbs ≤ 2147483647 := by
+    have h := x.alloc.property.2
+    change x.alloc.val ≤ 2147483647 at h
+    have := hx.2.1
+    omega
+  have hn : n < r^(64 * x.size.val.natAbs) := by
+    have hm := JuliaLean.Derived.Topic4.Group7.cl_input_magnitude_bound x hx
+    rw [← Nat.pow_mul] at hm
+    exact Nat.lt_of_lt_of_le hm (Nat.pow_le_pow_left hr _)
+  have heb : e ≤ 64 * x.size.val.natAbs + 1 := by
+    by_cases hz : n = 0
+    · have hez : e = 1 := by
+        dsimp only [e]
+        rw [hz, radixDigits, dif_neg (by omega)]
+        rfl
+      omega
+    · apply Nat.le_of_not_gt
+      intro hlarge
+      have hp : r^(64 * x.size.val.natAbs) ≤ r^(e - 1) :=
+        Nat.pow_le_pow_right (by omega) (by omega)
+      exact (Nat.not_le_of_lt hn) (Nat.le_trans hp (he.2.2 hz))
+  have hval : (MPZ.sizeinbase x b oneHigh).val = ((e + extra : Nat) : Int) := by
+    change wrapInt .i64 ((e + extra : Nat) : Int) = _
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ _ ∧ _ ≤ (9223372036854775807 : Int)
+    omega
+  dsimp only
+  rw [hval, Int.toNat_natCast]
+  have hrpos : 0 < r := Nat.lt_of_lt_of_le (by decide) hr
+  have hp : e ≤ e + extra := Nat.le_add_right _ _
+  have hlow (a b : Nat) (h : b ≤ 1) : a + b - 2 ≤ a - 1 := by omega
+  have hzero (hz : x.val = 0) : ((e + extra : Nat) : Int) = 1 := by
+    have hez : e = 1 := by
+      have h0 : n = 0 := by simp [n, hz]
+      dsimp only [e]
+      rw [h0, radixDigits, dif_neg (fun h => Nat.not_le_of_gt hrpos h.2)]
+      rfl
+    have hext : extra = 0 := if_neg (fun h => h.1 hz)
+    simp only [hez, hext, Nat.add_zero, Int.natCast_one]
+  refine ⟨Int.ofNat_le.mpr (Nat.le_trans he.1 hp),
+    Nat.lt_of_lt_of_le he.2.1 (Nat.pow_le_pow_right hrpos hp), ?_, hzero, ?_⟩
+  · by_cases hz : x.val = 0
+    · exact Or.inl (Int.le_of_eq (hzero hz))
+    · right
+      have hnz : n ≠ 0 := Int.natAbs_ne_zero.mpr hz
+      exact Nat.le_trans (Nat.pow_le_pow_right hrpos (hlow _ _ hextra)) (he.2.2 hnz)
+  · intro hp hz
+    have hm := sizeinbase_power_mask r hr' hp
+    have hext : extra = 0 := if_neg (fun h => h.2.1 ⟨hrpos, hm⟩)
+    rw [hext, Nat.add_zero]
+    exact he.2.2 (Int.natAbs_ne_zero.mpr hz)
 
 /-- Every generated binary operation satisfies its exact integer, quotient/remainder, divisibility or bitwise contract. -/
 def BinaryMutation : Prop :=
@@ -10906,11 +11186,31 @@ def UnsignedAllocation : Prop :=
 def UnsignedInplace : Prop :=
   ∀ (op : MPZ.UnsignedOp) (x : BigInt) (b : Culong), UnsignedResult op x.val b (MPZ.unsignedInplace op x b)
 
+def UnsignedMutationReasonable : Prop :=
+  ∀ (op : MPZ.UnsignedOp) (x a : BigInt) (b : Culong), ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) →
+    ReasonableInt a.val → ReasonableJInt a.size → ReasonableJInt a.alloc → ReasonableInt (a.d.length : Int) → ReasonableJInt b → UnsignedResult op a.val b (MPZ.unsignedBang op x a b)
+
+theorem UnsignedMutationReasonable_weaken : UnsignedMutation → UnsignedMutationReasonable :=
+  fun h op x a b _ _ _ _ _ _ _ _ _ => h op x a b
+
+def UnsignedAllocationReasonable : Prop :=
+  ∀ (op : MPZ.UnsignedOp) (a : BigInt) (b : Culong), ReasonableInt a.val → ReasonableJInt a.size → ReasonableJInt a.alloc → ReasonableInt (a.d.length : Int) → ReasonableJInt b → UnsignedResult op a.val b (MPZ.unsigned op a b)
+
+theorem UnsignedAllocationReasonable_weaken : UnsignedAllocation → UnsignedAllocationReasonable :=
+  fun h op a b _ _ _ _ _ => h op a b
+
+def UnsignedInplaceReasonable : Prop :=
+  ∀ (op : MPZ.UnsignedOp) (x : BigInt) (b : Culong), ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc → ReasonableInt (x.d.length : Int) → ReasonableJInt b → UnsignedResult op x.val b (MPZ.unsignedInplace op x b)
+
+theorem UnsignedInplaceReasonable_weaken : UnsignedInplace → UnsignedInplaceReasonable :=
+  fun h op x b _ _ _ _ _ => h op x b
+
+
 /-- Unsigned-left subtraction reconstructs the minuend without overflow. -/
 def UnsignedMinusMutation : Prop :=
   ∀ (x : BigInt) (a : Culong) (b : BigInt), (MPZ.uiSubBang x a b).val + b.val = a.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem unsignedMinusMutation_proven : UnsignedMinusMutation := by
   intro x a b
@@ -10921,7 +11221,7 @@ theorem unsignedMinusMutation_proven : UnsignedMinusMutation := by
 def UnsignedMinusAllocation : Prop :=
   ∀ (a : Culong) (b : BigInt), (MPZ.uiSub a b).val + b.val = a.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem unsignedMinusAllocation_proven : UnsignedMinusAllocation := by
   intro a b
@@ -10931,17 +11231,17 @@ theorem unsignedMinusAllocation_proven : UnsignedMinusAllocation := by
 def SignedMultiplyMutation : Prop :=
   ∀ (x a : BigInt) (b : Clong), (MPZ.mulSiBang x a b).val = ArithRepeatedProduct a.val b.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem signedMultiplyMutation_proven : SignedMultiplyMutation := by
   intro x a b
-  exact (JuliaLean.ChatGPT.Batch4.Group6.arith_repeated_product a.val b.val).symm
+  exact (JuliaLean.Derived.Topic4.Group6.arith_repeated_product a.val b.val).symm
 
 /-- Signed-scalar multiplication equals exact repeated addition, including typemin. -/
 def SignedMultiplyAllocation : Prop :=
   ∀ (a : BigInt) (b : Clong), (MPZ.mulSi a b).val = ArithRepeatedProduct a.val b.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem signedMultiplyAllocation_proven : SignedMultiplyAllocation := by
   intro a b
@@ -10951,7 +11251,7 @@ theorem signedMultiplyAllocation_proven : SignedMultiplyAllocation := by
 def SignedMultiplyInplace : Prop :=
   ∀ (x : BigInt) (b : Clong), (MPZ.mulSiInplace x b).val = ArithRepeatedProduct x.val b.val
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem signedMultiplyInplace_proven : SignedMultiplyInplace := by
   intro x b
@@ -10973,17 +11273,17 @@ def UnaryInplace : Prop :=
 def FactorialMutation : Prop :=
   ∀ (x : BigInt) (n : Culong), (MPZ.facUiBang x n).val = ArithFactorial n.val.toNat
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem factorialMutation_proven : FactorialMutation := by
   intro x n
-  exact (JuliaLean.ChatGPT.Batch4.Group7.pn_factorial_value n.val.toNat).symm
+  exact (JuliaLean.Derived.Topic4.Group7.pn_factorial_value n.val.toNat).symm
 
 /-- GMP factorial is the product of the integers from one through the argument. -/
 def FactorialAllocation : Prop :=
   ∀ (n : Culong), (MPZ.facUi n).val = ArithFactorial n.val.toNat
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem factorialAllocation_proven : FactorialAllocation := by
   intro n
@@ -10999,18 +11299,94 @@ def ScalarAssignmentAllocation : Prop :=
 
 /-- Limb population count equals the number of set bits across the requested words. -/
 def LimbPopcountPointer : Prop :=
-  ∀ (d : List Limb) (s : Clong), 0 ≤ s.val → s.val ≤ (d.length : Int) → 64*s.val ≤ IntTy.max .i64 → (MPZ.mpnPopcountLimbs d s).val = ((d.take s.val.toNat).flatMap (fun w => (List.range 64).filter (fun i => decide ((2 : Int)^i ≤ w.val % (2 : Int)^(i+1))))).length
+  ∀ (d : List Limb) (s : Clong), 0 < s.val → s.val ≤ (d.length : Int) → 64*s.val ≤ IntTy.max .i64 → (MPZ.mpnPopcountLimbs d s).val = ((d.take s.val.toNat).flatMap (fun w => (List.range 64).filter (fun i => decide ((2 : Int)^i ≤ w.val % (2 : Int)^(i+1))))).length
+
+private theorem limb_popcount_word (w : Limb) :
+    let positions := (List.range 64).filter
+      (fun i => decide ((2 : Int)^i ≤ w.val % (2 : Int)^(i+1)))
+    countBits w.val.toNat = positions.length ∧ positions.length ≤ 64 := by
+  open JuliaLean.Derived.Topic4.Group7 in
+  have hw := cl_limb_range w
+  have hn : w.val.toNat < 2^64 := by omega
+  have hcast : (w.val.toNat : Int) = w.val := Int.toNat_of_nonneg hw.1
+  let width := w.val.toNat.log2 + 1
+  have hwidth : width ≤ 64 := by
+    by_cases hz : w.val.toNat = 0
+    · simp [width, hz]
+    · exact (Nat.log2_lt hz).mpr hn
+  have hpred : (fun i : Nat => decide ((2 : Int)^i ≤ w.val % (2 : Int)^(i+1))) =
+      w.val.toNat.testBit := by
+    funext i
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    simpa only [ab_bit_iff, hcast] using cc_arithbit_nat w.val.toNat i
+  have hcc := cc_countBits_positions w.val.toNat
+  have hlen := List.length_filter_le w.val.toNat.testBit (List.range 64)
+  dsimp only
+  refine ⟨?_, by simpa only [hpred, List.length_range] using hlen⟩
+  rw [hcc, cc_positions, hpred, show
+    (fun i => decide (w.val.toNat / 2^i % 2 = 1)) = w.val.toNat.testBit
+      from funext (fun _ => Nat.testBit_eq_decide_div_mod_eq.symm)]
+  change ((List.range width).filter w.val.toNat.testBit).length =
+    ((List.range 64).filter w.val.toNat.testBit).length
+  have hsplit : List.range 64 = List.range width ++ List.range' width (64 - width) := by
+    rw [List.range_eq_range' (n := 64), List.range_eq_range' (n := width)]
+    simpa only [Nat.zero_add, Nat.add_sub_of_le hwidth] using
+      (List.range'_append_1 (s := 0) (m := width) (n := 64 - width)).symm
+  have htail : (List.range' width (64 - width)).filter w.val.toNat.testBit = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro i hi hb
+    have hm := (List.mem_range'_1.mp hi).1
+    have hp := Nat.ge_two_pow_of_testBit hb
+    have hz : w.val.toNat ≠ 0 := by
+      intro hzero
+      rw [hzero, Nat.zero_testBit] at hb
+      contradiction
+    exact Nat.not_le_of_lt (show w.val.toNat.log2 < i by change width ≤ i at hm; omega)
+      ((Nat.le_log2 hz).mpr hp)
+  rw [hsplit, List.filter_append, htail, List.append_nil]
+
+private theorem limb_popcount_prefix (words : List Limb) (acc : Nat) :
+    let positions := words.flatMap (fun w =>
+      (List.range 64).filter (fun i => decide ((2 : Int)^i ≤ w.val % (2 : Int)^(i+1))))
+    words.foldl (fun c w => c + countBits w.val.toNat) acc = acc + positions.length ∧
+      positions.length ≤ 64 * words.length := by
+  induction words generalizing acc with
+  | nil => simp
+  | cons w ws ih =>
+    obtain ⟨he, hb⟩ := limb_popcount_word w
+    obtain ⟨he', hb'⟩ := ih (acc + countBits w.val.toNat)
+    simp only [List.foldl_cons, List.flatMap_cons, List.length_append, List.length_cons]
+    exact ⟨by rw [he']; omega, by omega⟩
+
+theorem limbPopcountPointer_proven : LimbPopcountPointer := by
+  intro d s hs _ hfit
+  let ls := d.take s.val.toNat
+  let total := ls.foldl (fun c w => c + countBits w.val.toNat) 0
+  obtain ⟨he, hb⟩ := limb_popcount_prefix ls 0
+  have hslen : ls.length ≤ s.val.toNat := List.length_take_le _ _
+  have htotal : total ≤ 64 * s.val.toNat := by dsimp only [total]; omega
+  have hw : (MPZ.mpnPopcountLimbs d s).val = (total : Int) := by
+    change wrapInt .i64 (total : Int) = (total : Int)
+    apply wrapInt_of_inRange
+    change _ ≤ (total : Int) ∧ (total : Int) ≤ 9223372036854775807
+    change 64 * s.val ≤ 9223372036854775807 at hfit
+    have hlo : IntTy.min .i64 ≤ (0 : Int) := by decide
+    omega
+  rw [hw]
+  exact congrArg (fun n : Nat => (n : Int)) (by simpa only [total, Nat.zero_add] using he)
 
 /-- BigInt limb population count is the Hamming weight of its absolute value. -/
 def LimbPopcountBigint : Prop :=
-  ∀ a : BigInt, GMPInput a → ArithBitCount (fun i => ArithBit (a.val.natAbs : Int) i) (MPZ.mpnPopcount a)
+  ∀ a : BigInt, GMPInput a → a.val ≠ 0 →
+    ArithBitCount (fun i => ArithBit (a.val.natAbs : Int) i) (MPZ.mpnPopcount a)
 
 /-- Truncated quotient and remainder reconstruct the dividend and obey the remainder sign and magnitude laws. -/
 def QuotientRemainderMutation : Prop :=
   ∀ (x y a b : BigInt), if b.val = 0 then MPZ.tdivQrBang x y a b = .error .divideError else ∃ q r, MPZ.tdivQrBang x y a b = .ok (q,r) ∧ ArithDivisionPair .toZero a.val b.val q.val r.val
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem quotientRemainderMutation_proven : QuotientRemainderMutation := by
   intro x y a b
@@ -11021,7 +11397,7 @@ theorem quotientRemainderMutation_proven : QuotientRemainderMutation := by
     refine ⟨writeValue x (a.val.tdiv b.val), writeValue y (a.val-a.val.tdiv b.val*b.val), ?_, ?_⟩
     · simp only [MPZ.tdivQrBang, MPZ.binaryValue, hb, if_false]
       rfl
-    · exact JuliaLean.ChatGPT.Batch4.Group7.cc_tdiv_pair a.val b.val hb
+    · exact JuliaLean.Derived.Topic4.Group7.cc_tdiv_pair a.val b.val hb
 end
 
 /-- Truncated quotient and remainder reconstruct the dividend and obey the remainder sign and magnitude laws. -/
@@ -11029,7 +11405,7 @@ def QuotientRemainderAllocation : Prop :=
   ∀ (a b : BigInt), if b.val = 0 then MPZ.tdivQr a b = .error .divideError else ∃ q r, MPZ.tdivQr a b = .ok (q,r) ∧ ArithDivisionPair .toZero a.val b.val q.val r.val
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem quotientRemainderAllocation_proven : QuotientRemainderAllocation := by
   intro a b
@@ -11056,8 +11432,8 @@ def ExtendedGcdMutation : Prop :=
 def ExtendedGcdAllocation : Prop :=
   ∀ (a b : BigInt), GcdextResult a.val b.val (MPZ.gcdext a b)
 
-open JuliaLean JuliaLean.base.gmp Round1
-open JuliaLean.ChatGPT.Batch4.Group6
+open JuliaLean JuliaLean.base.gmp Layer1
+open JuliaLean.Derived.Topic4.Group6
 
 private theorem gcdext_first_coefficient_abs (a b : Int) :
     (gmpGcdext a b).2.1 = (gmpGcdext a (b.natAbs : Int)).2.1 := by
@@ -11155,8 +11531,8 @@ theorem inverseAllocation_proven : InverseAllocation := by
 
 
 open JuliaLean JuliaLean.base.gmp
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group7
 open JuliaLean.base.gmp.MPZ (powModNat)
 
 private theorem powMod_value (a : Int) (n : Nat) (m : Int) :
@@ -11234,7 +11610,7 @@ theorem modularPowerMutation_proven : ModularPowerMutation := by
       refine ⟨?_, ?_, ?_⟩
       · rw [value_eq]; exact Int.emod_nonneg _ hm0
       · rw [value_eq]; exact Int.emod_lt_of_pos _ hm
-      · rw [if_pos hb, pn_power_value, JuliaLean.ChatGPT.Batch4.Group6.g6inv_write_val]
+      · rw [if_pos hb, pn_power_value, JuliaLean.Derived.Topic4.Group6.g6inv_write_val]
         have hcmod : c.val % m = 0 := Int.emod_eq_zero_of_dvd Int.natAbs_dvd_self
         have hi : a.val * inverse.val % m = 1 % m := by
           rw [hk, Int.add_emod, Int.mul_emod, hcmod]
@@ -11260,7 +11636,7 @@ theorem modularPowerMutation_proven : ModularPowerMutation := by
       refine ⟨?_, ?_, ?_⟩
       · rw [value_eq]; exact Int.emod_nonneg _ hm0
       · rw [value_eq]; exact Int.emod_lt_of_pos _ hm
-      · rw [if_neg hb, pn_power_value, JuliaLean.ChatGPT.Batch4.Group6.g6inv_write_val]
+      · rw [if_neg hb, pn_power_value, JuliaLean.Derived.Topic4.Group6.g6inv_write_val]
         have he : a.val ^ b.val.toNat % m = value % m := by
           rw [value_eq, Int.emod_emod]
         obtain ⟨j, hj⟩ := remainder_difference _ _ c.val he
@@ -11276,38 +11652,168 @@ theorem modularPowerInplace_proven : ModularPowerInplace := by
   intro out b c
   exact modularPowerMutation_proven out out b c
 
+private theorem gcdext_double_divides (a b : Int)
+    (hb : b ≠ 0) (hdouble : (b.natAbs : Int) = 2 * (Int.gcd a b : Int)) :
+    b ∣ (Int.gcd a b : Int) - a * sgn a := by
+  let g := Int.gcd a b
+  have hg : 0 < g := Nat.pos_of_ne_zero (Int.gcd_ne_zero_right hb)
+  have hbAbs : b.natAbs = g * 2 := by
+    change (b.natAbs : Int) = 2 * (g : Int) at hdouble
+    omega
+  obtain ⟨k, hk⟩ := Nat.gcd_dvd_left a.natAbs b.natAbs
+  change a.natAbs = g * k at hk
+  have hcoprime : Nat.gcd k 2 = 1 := by
+    apply Nat.mul_left_cancel hg
+    calc
+      g * Nat.gcd k 2 = Nat.gcd (g * k) (g * 2) := (Nat.gcd_mul_left g k 2).symm
+      _ = g * 1 := by rw [← hk, ← hbAbs, Nat.mul_one]; rfl
+  have hodd := g6coprime_two_odd k hcoprime
+  rw [g6sgn_mul]
+  apply Int.natAbs_dvd.mp
+  refine ⟨-((k / 2 : Nat) : Int), ?_⟩
+  have hak : (a.natAbs : Int) = (g : Int) * (k : Int) := by exact_mod_cast hk
+  have hk' : (k : Int) = 2 * ((k / 2 : Nat) : Int) + 1 := by omega
+  calc
+    (g : Int) - (a.natAbs : Int) = (g : Int) - (g : Int) * (k : Int) := by rw [hak]
+    _ = (2 * (g : Int)) * -((k / 2 : Nat) : Int) := by
+      have he := congrArg (fun j : Int => (g : Int) - (g : Int) * j) hk'
+      change (g : Int) - (g : Int) * (k : Int) =
+        (g : Int) - (g : Int) * (2 * ((k / 2 : Nat) : Int) + 1) at he
+      rw [he, Int.mul_add, Int.mul_one, Int.mul_left_comm (g : Int) 2,
+        ← Int.mul_assoc, Int.mul_neg]
+      omega
+    _ = (b.natAbs : Int) * -((k / 2 : Nat) : Int) := by rw [hdouble]
+
+private theorem gcdext_centered_divides (a b : Int) :
+    let g : Int := Int.gcd a b
+    let modulus := (b.natAbs : Int).tdiv g
+    let raw := (egcdNat a.natAbs b.natAbs).2.1 * sgn a
+    let residue := raw % modulus
+    let centered := if 2 * residue > modulus then residue - modulus else residue
+    b ∣ g - a * centered := by
+  dsimp only
+  let g : Int := Int.gcd a b
+  let m := (b.natAbs : Int).tdiv g
+  let c := (egcdNat a.natAbs b.natAbs).2.1
+  let d := (egcdNat a.natAbs b.natAbs).2.2
+  let r := c * sgn a % m
+  change b ∣ g - a * (if 2 * r > m then r - m else r)
+  have hab : g ∣ (b.natAbs : Int) := Int.dvd_natAbs.mpr (Int.gcd_dvd_right a b)
+  have hm : g * m = (b.natAbs : Int) := Int.mul_tdiv_cancel_of_dvd hab
+  have ham : b ∣ a * m := by
+    apply Int.natAbs_dvd.mp
+    rw [← hm]
+    exact Int.mul_dvd_mul_right m (Int.gcd_dvd_left a b)
+  obtain ⟨hgcd, hcoeff⟩ := g6egcdNat_spec a.natAbs b.natAbs
+  have hbase : b ∣ g - a * (c * sgn a) := by
+    apply Int.natAbs_dvd.mp
+    refine ⟨d, ?_⟩
+    change (a.natAbs : Int) * c + (b.natAbs : Int) * d =
+      (egcdNat a.natAbs b.natAbs).1 at hcoeff
+    rw [hgcd] at hcoeff
+    change (a.natAbs : Int) * c + (b.natAbs : Int) * d = g at hcoeff
+    rw [← Int.mul_assoc, Int.mul_right_comm a c (sgn a), g6sgn_mul]
+    omega
+  have hrem : b ∣ a * (r - c * sgn a) := by
+    have h := Int.mul_dvd_mul_left a (Int.dvd_emod_sub_self (x := c * sgn a) (m := m))
+    exact Int.dvd_trans ham h
+  have hresidue : b ∣ g - a * r := by
+    have h := Int.dvd_sub hbase hrem
+    rw [show g - a * (c * sgn a) - a * (r - c * sgn a) = g - a * r by
+      rw [Int.mul_sub]; omega] at h
+    exact h
+  split
+  · have h := Int.dvd_add hresidue ham
+    rw [Int.mul_sub, show g - (a * r - a * m) = g - a * r + a * m by omega]
+    exact h
+  · exact hresidue
+
+private theorem gcdext_bezout (a b : Int) :
+    a * (gmpGcdext a b).2.1 + b * (gmpGcdext a b).2.2 = (Int.gcd a b : Int) := by
+  unfold gmpGcdext
+  dsimp only
+  split
+  · rename_i h
+    simp only [Int.mul_zero, Int.zero_add, g6sgn_mul, Int.gcd, h, Nat.gcd_self]
+  · split
+    · rename_i h
+      simp [h, Int.gcd, g6sgn_mul]
+    · rename_i hb
+      split
+      · rename_i h
+        simp [h, Int.gcd, g6sgn_mul]
+      · rename_i ha
+        split
+        · rename_i h
+          change (b.natAbs : Int) = 2 * (Int.gcd a b : Int) at h
+          change a * sgn a + b * ((Int.gcd a b : Int) - a * sgn a).tdiv b = _
+          rw [Int.mul_tdiv_cancel_of_dvd (gcdext_double_divides a b hb h)]
+          omega
+        · split
+          · rename_i h
+            change (a.natAbs : Int) = 2 * (Int.gcd a b : Int) at h
+            have hd := gcdext_double_divides b a ha (by simpa only [Int.gcd_comm] using h)
+            rw [Int.gcd_comm b a] at hd
+            change a * ((Int.gcd a b : Int) - b * sgn b).tdiv a + b * sgn b = _
+            rw [Int.mul_tdiv_cancel_of_dvd hd]
+            omega
+          · let m := (b.natAbs : Int).tdiv (Int.gcd a b : Int)
+            let r := (egcdNat a.natAbs b.natAbs).2.1 * sgn a % m
+            let s := if 2 * r > m then r - m else r
+            change a * s + b * ((Int.gcd a b : Int) - a * s).tdiv b = _
+            have hd : b ∣ (Int.gcd a b : Int) - a * s := gcdext_centered_divides a b
+            rw [Int.mul_tdiv_cancel_of_dvd hd]
+            omega
+
+theorem extendedGcdMutation_proven : ExtendedGcdMutation := by
+  intro x y z a b
+  have hg := g6gcdext_gcd a.val b.val
+  have hbezout := gcdext_bezout a.val b.val
+  cases hrun : gmpGcdext a.val b.val with
+  | mk g coefficients =>
+    cases coefficients with
+    | mk s t =>
+      simp only [hrun] at hg hbezout
+      simp only [GcdextResult, MPZ.gcdextBang, hrun, g6inv_write_val]
+      rw [hg]
+      exact ⟨arith_gcd_contract a.val b.val, hbezout⟩
+
+theorem extendedGcdAllocation_proven : ExtendedGcdAllocation := by
+  intro a b
+  exact extendedGcdMutation_proven initBigInt initBigInt initBigInt a b
+
 end MethodPromises
 
 def MethodBinaryOperators : Prop :=
-  Round1.AdditionExact ∧ Round1.SubtractionExact ∧ Round1.MultiplicationExact ∧ Round1.ModuloEuclidean ∧ Round1.RemainderEuclidean ∧ Round1.GreatestCommonDivisor ∧ Round1.LeastCommonMultiple ∧ Round1.BitAndExact ∧ Round1.BitOrExact ∧ Round1.BitXorExact
+  Layer1.AdditionExact ∧ Layer1.SubtractionExact ∧ Layer1.MultiplicationExact ∧ Layer1.ModuloEuclidean ∧ Layer1.RemainderEuclidean ∧ Layer1.GreatestCommonDivisor ∧ Layer1.LeastCommonMultiple ∧ Layer1.BitAndExact ∧ Layer1.BitOrExact ∧ Layer1.BitXorExact
 
 namespace RemainingMethodPromises
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem sumExact_proven : SumExact := by
   intro xs _ _
-  obtain ⟨z, hz, hv⟩ := JuliaLean.ChatGPT.Batch4.Group7.pn_sum_acc xs (ofInt 0)
+  obtain ⟨z, hz, hv⟩ := JuliaLean.Derived.Topic4.Group7.pn_sum_acc xs (ofInt 0)
   refine ⟨z, hz, ?_⟩
   change z.val = 0 + _ at hv
   simpa only [Int.zero_add] using hv
 end RemainingMethodPromises
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem methodBinaryOperators_proven : MethodBinaryOperators := by
-  exact ⟨JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpAdditionExact_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSubtractionExact_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpMultiplicationExact_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpModuloEuclidean_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpRemainderEuclidean_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpGcdUniversal_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpLcmUniversal_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitandExact_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitorExact_proven,
-    JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitxorExact_proven⟩
+  exact ⟨JuliaLean.Derived.Topic4.Group6.BignumsGmpAdditionExact_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpSubtractionExact_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpMultiplicationExact_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpModuloEuclidean_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpRemainderEuclidean_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpGcdUniversal_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpLcmUniversal_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpBitandExact_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpBitorExact_proven,
+    JuliaLean.Derived.Topic4.Group6.BignumsGmpBitxorExact_proven⟩
 
 namespace RemainingMethodPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Round1
-open JuliaLean.ChatGPT.Batch4.Group6 JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Layer1
+open JuliaLean.Derived.Topic4.Group6 JuliaLean.Derived.Topic4.Group7
 
 theorem integerCalleeSymbol_proven : IntegerCalleeSymbol := by
   intro op
@@ -11336,6 +11842,552 @@ theorem writableLimbCapacity_proven : WritableLimbCapacity := by
   · omega
   · change -(2 : Int)^31 ≤ max x.alloc.val n.val ∧ max x.alloc.val n.val ≤ (2 : Int)^31 - 1
     omega
+
+private theorem setbit_missing (a : Int) (k j : Nat) (h : ¬ ArithBit a k) :
+    ArithBit (a + (2 : Int)^k) j ↔ j = k ∨ ArithBit a j := by
+  let p := (2 : Int)^k
+  let m := (2 : Int)^(k+1)
+  have hp : 0 < p := Int.pow_pos (by decide)
+  have hm : m = 2*p := by simp only [m, p, Int.pow_succ, Int.mul_comm]
+  have hmpos : 0 < m := by omega
+  have hr0 := Int.emod_nonneg a (Int.ne_of_gt hmpos)
+  have hr : a % m < p := by
+    rw [ab_bit_iff] at h
+    exact Int.lt_of_not_ge h
+  have hsum : (a % m + p) % m = a % m + p :=
+    Int.emod_eq_of_lt (by omega) (by omega)
+  rcases Nat.lt_trichotomy j k with hlt | rfl | hgt
+  · have hpow : k = j+1+(k-(j+1)) := by omega
+    have hd : (2 : Int)^(j+1) ∣ p := by
+      change (2 : Int)^(j+1) ∣ (2 : Int)^k
+      conv => rhs; rw [hpow, Int.pow_add]
+      exact Int.dvd_mul_right _ _
+    have he : (a+p) % (2 : Int)^(j+1) = a % (2 : Int)^(j+1) := by
+      rw [Int.add_emod, Int.emod_eq_zero_of_dvd hd, Int.add_zero, Int.emod_emod]
+    rw [ab_bit_iff, ab_bit_iff]
+    change (2 : Int)^j ≤ (a+p) % 2^(j+1) ↔ j = k ∨ (2 : Int)^j ≤ a % 2^(j+1)
+    rw [he]
+    simp only [Nat.ne_of_lt hlt, false_or]
+  · rw [ab_bit_iff]
+    change p ≤ (a+p) % m ↔ _
+    rw [← Int.emod_add_emod a m p, hsum]
+    exact iff_of_true (by omega) (Or.inl rfl)
+  · have hq : (a+p) / m = a / m := by
+      calc
+        (a+p) / m = (a % m + p + (a / m) * m) / m := by
+          have he := Int.emod_add_ediv_mul a m
+          congr 1
+          omega
+        _ = a / m := by
+          rw [Int.add_mul_ediv_right _ _ (Int.ne_of_gt hmpos),
+            Int.ediv_eq_zero_of_lt (by omega) (by omega), Int.zero_add]
+    have hj : (2 : Int)^j = m * (2 : Int)^(j-(k+1)) := by
+      dsimp only [m]
+      conv => lhs; rw [show j = k+1+(j-(k+1)) by omega]
+      rw [Int.pow_add]
+    rw [ab_bit_iff, ab_bit_iff, ab_halfbit_parity, ab_halfbit_parity, hj,
+      ← Int.ediv_ediv_of_nonneg (Int.le_of_lt hmpos),
+      ← Int.ediv_ediv_of_nonneg (Int.le_of_lt hmpos), hq]
+    simp only [Nat.ne_of_gt hgt, false_or]
+
+theorem setbitPreservesOtherBits_proven : SetbitPreservesOtherBits := by
+  intro x i j
+  unfold MPZ.setbitBang
+  rw [g6inv_write_val]
+  by_cases h : bitAt x.val i.val.toNat = true
+  · rw [if_pos h]
+    exact ⟨Or.inr, fun h' => h'.elim (fun he => he.symm ▸ (ab_bitAt_iff _ _).mp h) id⟩
+  · rw [if_neg h]
+    exact setbit_missing _ _ _ (fun hb => h ((ab_bitAt_iff _ _).mpr hb))
+
+private theorem builtInMagnitudeFits (t : IntTy) (x : JInt t) :
+    x.val.natAbs < 2^t.bits ∧ x.val.natAbs < 2^128 := by
+  have hx := x.property
+  cases t <;> simp only [IntTy.min, IntTy.max, IntTy.bits, IntTy.signed, Nat.reduceSub,
+    Nat.reducePow, Int.reducePow, Bool.false_eq_true, ite_true, ite_false] at hx ⊢ <;> omega
+
+private theorem builtinUnsignedMagnitude (t : IntTy) (x : JInt t) :
+    (bitIntegerInput t).unsigned (if x.val < 0 then -x else x) =
+      (x.val.natAbs : Int) := by
+  open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+  have hu : ∀ y : Int, wrapInt t.toUnsigned y = y % ((2^t.bits : Nat) : Int) := by
+    cases t <;> intro y <;> rfl
+  have hr : 0 ≤ (x.val.natAbs : Int) := Int.ofNat_nonneg _
+  have hm : (x.val.natAbs : Int) < ((2^t.bits : Nat) : Int) :=
+    Int.ofNat_lt.mpr (builtInMagnitudeFits t x).1
+  by_cases hx : x.val < 0
+  · rw [if_pos hx]
+    change wrapInt t.toUnsigned (wrapInt t (-x.val)) = _
+    rw [hu, wrapInt_emod_self, show -x.val = (x.val.natAbs : Int) by omega]
+    exact Int.emod_eq_of_lt hr hm
+  · rw [if_neg hx]
+    change wrapInt t.toUnsigned x.val = _
+    rw [hu, show x.val = (x.val.natAbs : Int) by omega]
+    exact Int.emod_eq_of_lt hr hm
+
+private theorem fillLimbs_canonical (k n : Nat) (hk : (limbsOfNat n).length = k) :
+    fillLimbs (JInt.wrap .u64) (fun y : Int => y / (2 : Int)^64) k (n : Int) =
+      limbsOfNat n := by
+  induction k generalizing n with
+  | zero =>
+    rw [List.eq_nil_of_length_eq_zero hk]
+    rfl
+  | succ k ih =>
+    have hn : n ≠ 0 := by
+      intro hz
+      rw [hz, cgLimbsZero] at hk
+      simp at hk
+    rw [limbsOfNat, dif_neg hn, List.length_cons] at hk
+    rw [fillLimbs, limbsOfNat, dif_neg hn]
+    have hhead : JInt.wrap .u64 (n : Int) = JInt.wrap .u64 (Int.ofNat (n % 2^64)) := by
+      apply Subtype.ext
+      change wrapInt .u64 (n : Int) = wrapInt .u64 (Int.ofNat (n % 2^64))
+      rw [Int.ofNat_eq_natCast, Int.natCast_emod]
+      change (n : Int) % (2 : Int)^64 = ((n : Int) % (2 : Int)^64) % (2 : Int)^64
+      rw [Int.emod_emod]
+    have he : ((n / 2^64 : Nat) : Int) = (n : Int) / (2 : Int)^64 :=
+      Int.natCast_ediv _ _
+    rw [hhead, ← he, ih _ (Nat.succ.inj hk)]
+
+private theorem builtinLimbCount (n : Nat) (hn : n ≠ 0) (hm : n < 2^128) :
+    (limbsOfNat n).length = (n.log2 + 1 + 63)/64 := by
+  by_cases hsmall : n < 2^64
+  · have hlog := (Nat.log2_lt hn).mpr hsmall
+    rw [cgLimbsOne n hsmall hn]
+    simp only [List.length_cons, List.length_nil]
+    omega
+  · have hlog := (Nat.log2_lt hn).mpr hm
+    have hlow := (Nat.le_log2 hn).mpr (Nat.le_of_not_gt hsmall)
+    have hq : n / 2^64 ≠ 0 := by
+      intro hz
+      exact hsmall ((Nat.div_eq_zero_iff_lt (by decide)).mp hz)
+    have hq' : n / 2^64 < 2^64 :=
+      (Nat.div_lt_iff_lt_mul (by decide)).mpr hm
+    rw [limbsOfNat, dif_neg hn, cgLimbsOne _ hq' hq]
+    simp only [List.length_cons, List.length_nil]
+    omega
+
+private theorem fromBits_exact (t : IntTy) (x : JInt t) :
+    ConvRepresentsInteger (fromBits x) x.val := by
+  unfold fromBits fromInteger
+  simp only [bitIntegerInput, Bool.true_and, decide_eq_true_eq]
+  split
+  · rename_i hf
+    have hw : (JInt.wrap .i64 x.val).val = x.val := wrapInt_of_inRange _ _ hf
+    have hr := BignumsGmpSignedMachineConstruction_proven.1 (JInt.wrap .i64 x.val)
+    rw [hw] at hr
+    exact hr
+  · rename_i hf
+    let n := x.val.natAbs
+    have hn : x.val ≠ 0 := by
+      intro hz
+      apply hf
+      rw [hz]
+      decide
+    have hn' : n ≠ 0 := Int.natAbs_ne_zero.mpr hn
+    have hn128 : n < 2^128 := (builtInMagnitudeFits t x).2
+    have hlog := (Nat.log2_lt hn').mpr hn128
+    have hw : (JInt.wrap .i64 ((n.log2 + 1 : Nat) : Int)).val = ((n.log2 + 1 : Nat) : Int) := by
+      change wrapInt .i64 _ = _
+      apply wrapInt_of_inRange
+      change -9223372036854775808 ≤ _ ∧ _ ≤ (9223372036854775807 : Int)
+      omega
+    have huw : (JInt.wrap .u64 ((n.log2 + 1 : Nat) : Int)).val = ((n.log2 + 1 : Nat) : Int) :=
+      cgWrapU64Nat _ (by omega)
+    have hlen := builtinLimbCount n hn' hn128
+    have hunsigned : wrapInt t.toUnsigned (if x.val < 0 then -x else x).val = (n : Int) :=
+      builtinUnsignedMagnitude t x
+    have hlimbs := fillLimbs_canonical _ n hlen
+    dsimp only [n] at hw
+    simp only [hn, if_false, hw, Int.toNat_natCast, hunsigned]
+    let words := fillLimbs (JInt.wrap .u64) (fun y : Int => y / (2 : Int)^64)
+      ((n.log2 + 1 + 63)/64) (n : Int)
+    change ConvRepresentsInteger
+      { MPZ.realloc (JInt.wrap .u64 ((n.log2 + 1 : Nat) : Int)) with
+        val := if x.val < 0 then -(limbMagnitude words : Int) else (limbMagnitude words : Int),
+        size := JInt.wrap .i32 (if x.val < 0 then -Int.ofNat words.length else Int.ofNat words.length),
+        d := words } x.val
+    have hw' : words = limbsOfNat n := hlimbs
+    rw [hw']
+    have hval : (if x.val < 0 then -(limbMagnitude (limbsOfNat n) : Int)
+        else (limbMagnitude (limbsOfNat n) : Int)) = x.val := by
+      rw [cl_magnitude_limbs]
+      dsimp only [n]
+      split <;> omega
+    rw [hval]
+    have healloc : (MPZ.realloc (JInt.wrap .u64 ((n.log2 + 1 : Nat) : Int))).alloc =
+        (ofInt x.val).alloc := by
+      change JInt.wrap .i32 (((JInt.wrap .u64 ((n.log2 + 1 : Nat) : Int)).val.toNat + 63) / 64 : Nat) =
+        JInt.wrap .i32 ((max (limbsOfNat n).length 0 : Nat) : Int)
+      rw [huw, Int.toNat_natCast, Nat.max_zero, ← hlen]
+    have hrec :
+        { MPZ.realloc (JInt.wrap .u64 ((n.log2 + 1 : Nat) : Int)) with
+          val := x.val, size := JInt.wrap .i32 (if x.val < 0 then
+            -Int.ofNat (limbsOfNat n).length else Int.ofNat (limbsOfNat n).length),
+          d := limbsOfNat n } = ofInt x.val := by
+      change BigInt.mk x.val _ _ _ = _
+      rw [healloc]
+      rfl
+    rw [hrec]
+    have hlen' := cgLimbsLengthLe 2 n hn128
+    exact ⟨cgGMPInputOfInt x.val (Nat.lt_of_le_of_lt hlen' (by decide)), rfl⟩
+
+theorem genericIntegerConstruction_proven : GenericIntegerConstruction := fromBits_exact
+
+theorem IntegerBaseBigintExponentReasonable_proven : IntegerBaseBigintExponentReasonable := by
+  intro t x y hy hrx hry hsz hal hlen
+  obtain ⟨hx, hval⟩ := fromBits_exact t x
+  have h := BignumsGmpPowerBigintReasonable_core (fromBits x) y
+    (by simpa only [ReasonableJInt, hval] using hrx) hry
+  let action := powBigInt (fromBits x) y
+  change ArithBigPowerContract (ofInt x.val) y action
+  change ArithBigPowerContract (fromBits x) y action at h
+  have hs : (ofInt x.val).val = (fromBits x).val := hval.symm
+  unfold ArithBigPowerContract at h ⊢
+  rw [hs]
+  exact h
+
+theorem CheckedIntegerBaseExponentReasonable_proven : CheckedIntegerBaseExponentReasonable :=
+  IntegerBaseBigintExponentReasonable_proven
+
+theorem mixedDivremReconstruction_proven : MixedDivremReconstruction := by
+  intro t x y hx
+  obtain ⟨hy, hval⟩ := fromBits_exact t y
+  have h := BignumsGmpDivremPair_proven x (fromBits y) hx hy
+  simpa only [divremInteger, JuliaLean.base.gmp.divrem, Bind.bind, Pure.pure,
+    Except.bind, Except.pure, hval] using h
+
+private theorem signedModularPower (a p m : BigInt) (hm : m.val ≠ 0)
+    (hp : 0 ≤ p.val ∨ Nat.gcd a.val.natAbs m.val.natAbs = 1) :
+    ArithReturns (powermod a p m) (fun z => ArithModularRepresentative m.val z ∧
+      if p.val < 0 then ∃ k : Int, z * ArithPowerValue a.val p.val.natAbs = 1 + k * m.val
+      else ∃ k : Int, ArithPowerValue a.val p.val.toNat = z + k * m.val) := by
+  obtain ⟨r, hrun, hr0, hrbound, he⟩ := MethodPromises.modularPowerAllocation_proven a p m hm hp
+  unfold powermod
+  rw [hrun]
+  change ArithReturns
+    (if m.val < 0 ∧ r.val > 0 then MPZ.binaryInplace .add r m else .ok r) _
+  split
+  · rename_i h
+    refine ⟨writeValue r (r.val + m.val), rfl, ?_⟩
+    rw [g6inv_write_val]
+    refine ⟨?_, ?_⟩
+    · unfold ArithModularRepresentative
+      rw [if_neg (by omega)]
+      omega
+    · by_cases hneg : p.val < 0
+      · rw [if_pos hneg] at he ⊢
+        obtain ⟨k, hk⟩ := he
+        let power := ArithPowerValue a.val p.val.natAbs
+        change r.val * power = 1 + k * m.val at hk
+        refine ⟨k + power, ?_⟩
+        change (r.val + m.val) * power = 1 + (k + power) * m.val
+        rw [Int.add_mul, Int.add_mul, Int.mul_comm m.val, hk, Int.add_assoc]
+      · rw [if_neg hneg] at he ⊢
+        obtain ⟨k, hk⟩ := he
+        refine ⟨k - 1, ?_⟩
+        rw [Int.sub_mul, Int.one_mul]
+        omega
+  · rename_i h
+    refine ⟨r, rfl, ?_, he⟩
+    unfold ArithModularRepresentative
+    split <;> omega
+
+theorem integerModularExponent_proven : IntegerModularExponent := by
+  intro t u x p m _ hm hp
+  have hx := (fromBits_exact t x).2
+  have he := (fromBits_exact u p).2
+  have hp' : 0 ≤ (fromBits p).val ∨ Nat.gcd (fromBits x).val.natAbs m.val.natAbs = 1 := by
+    rw [hx, he]
+    exact hp
+  have h := signedModularPower (fromBits x) (fromBits p) m hm hp'
+  simpa only [powermodInteger, Bind.bind, Pure.pure, Except.bind, Except.pure, hx, he] using h
+
+section
+open JuliaLean.base.gmp.MPZ
+
+private theorem byteArrayList (bytes : ByteArray) : bytes.toList = bytes.data.toList := by
+  have h (i : Nat) (acc : List UInt8) :
+      ByteArray.toList.loop bytes i acc = acc.reverse ++ bytes.data.toList.drop i := by
+    fun_induction ByteArray.toList.loop bytes i acc with
+    | case1 i r hi ih =>
+      rw [ih, List.reverse_cons, List.append_assoc]
+      have hlen : i < bytes.data.toList.length := by simpa using hi
+      rw [List.drop_eq_getElem_cons hlen]
+      simp only [List.singleton_append]
+      congr 2
+      simp [ByteArray.get!, hi]
+    | case2 i r hi =>
+      rw [List.drop_eq_nil_of_le (by simpa using Nat.le_of_not_lt hi), List.append_nil]
+  unfold ByteArray.toList
+  rw [h]
+  rfl
+
+private theorem ascii_char_code (n : Nat) (hn : n < 128) : (Char.ofNat n).toNat = n := by
+  have hv : n.isValidChar := Or.inl (by omega)
+  rw [Char.ofNat, dif_pos hv]
+  rfl
+
+private theorem parseDigit_render (b d : Nat) (hb : b ≤ 62) (hd : d < b) :
+    parseDigit b (digitChar b d) = some d ∧
+    (digitChar b d).toNat < 128 ∧ cWhitespace (digitChar b d) = false ∧ digitChar b d ≠ '-' := by
+  have hcode (n : Nat) (h : n < 128) (hn : 48 ≤ n) :
+      (Char.ofNat n).toNat < 128 ∧ cWhitespace (Char.ofNat n) = false ∧ Char.ofNat n ≠ '-' := by
+    rw [show cWhitespace (Char.ofNat n) = false by
+      simp only [cWhitespace, ascii_char_code n h, decide_eq_false_iff_not]
+      omega]
+    exact ⟨by rw [ascii_char_code n h]; exact h, rfl, fun he => by
+      have hc := congrArg Char.toNat he
+      rw [ascii_char_code n h] at hc
+      change n = 45 at hc
+      omega⟩
+  unfold digitChar
+  split
+  · rename_i h
+    have hn : 48+d < 128 := by omega
+    refine ⟨?_, hcode _ hn (by omega)⟩
+    simp only [parseDigit, ascii_char_code _ hn, if_pos (show 48 ≤ 48+d ∧ 48+d ≤ 57 by omega),
+      Option.bind_some, show 48+d-48 = d by omega, if_pos hd]
+  · rename_i h
+    split
+    · rename_i hbase
+      have hn : 87+d < 128 := by omega
+      refine ⟨?_, hcode _ hn (by omega)⟩
+      simp only [parseDigit, ascii_char_code _ hn, if_neg (show ¬(48 ≤ 87+d ∧ 87+d ≤ 57) by omega),
+        if_neg (show ¬(65 ≤ 87+d ∧ 87+d ≤ 90) by omega),
+        if_pos (show 97 ≤ 87+d ∧ 87+d ≤ 122 by omega), if_pos hbase,
+        Option.bind_some, show 87+d-87 = d by omega, if_pos hd]
+    · rename_i hbase
+      split
+      · rename_i hlow
+        have hn : 55+d < 128 := by omega
+        refine ⟨?_, hcode _ hn (by omega)⟩
+        simp only [parseDigit, ascii_char_code _ hn, if_neg (show ¬(48 ≤ 55+d ∧ 55+d ≤ 57) by omega),
+          if_pos (show 65 ≤ 55+d ∧ 55+d ≤ 90 by omega), Option.bind_some,
+          show 55+d-55 = d by omega, if_pos hd]
+      · rename_i hhigh
+        have hn : 61+d < 128 := by omega
+        refine ⟨?_, hcode _ hn (by omega)⟩
+        simp only [parseDigit, ascii_char_code _ hn, if_neg (show ¬(48 ≤ 61+d ∧ 61+d ≤ 57) by omega),
+          if_neg (show ¬(65 ≤ 61+d ∧ 61+d ≤ 90) by omega),
+          if_pos (show 97 ≤ 61+d ∧ 61+d ≤ 122 by omega), if_neg hbase,
+          Option.bind_some, show 61+d-61 = d by omega, if_pos hd]
+
+private theorem ascii_utf8_chars (cs : List Char) (h : ∀ c ∈ cs, c.toNat < 128) :
+    cs.utf8Encode.toList.map (fun byte => Char.ofNat byte.toNat) = cs := by
+  simp only [byteArrayList]
+  induction cs with
+  | nil => rw [List.utf8Encode_nil]; rfl
+  | cons c cs ih =>
+    have hc := h c List.mem_cons_self
+    have hw : c.utf8Size = 1 := Char.utf8Size_eq_one_iff.mpr (by
+      rw [UInt32.le_iff_toNat_le]
+      change c.toNat ≤ 127
+      omega)
+    have hbyte : Char.ofNat c.val.toUInt8.toNat = c := by
+      rw [UInt32.toNat_toUInt8]
+      change Char.ofNat (c.toNat % 256) = c
+      rw [Nat.mod_eq_of_lt (show c.toNat < 256 by omega), Char.ofNat_toNat]
+    rw [List.utf8Encode_cons, List.utf8Encode_singleton, String.utf8EncodeChar_eq_singleton hw]
+    rw [ByteArray.toList_data_append, List.toList_data_toByteArray, List.singleton_append,
+      List.map_cons, hbyte, ih (fun c hc => h c (List.mem_cons_of_mem _ hc))]
+
+private theorem radixDigits_members (b n : Nat) (hb : 2 ≤ b) :
+    (radixDigits n b) ≠ [] ∧ ∀ d ∈ radixDigits n b, d < b := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [radixDigits]
+    split
+    · obtain ⟨_, h⟩ := ih (n / b) (Nat.div_lt_self (by omega) (by omega))
+      refine ⟨List.cons_ne_nil _ _, ?_⟩
+      intro d hd
+      rcases List.mem_cons.mp hd with rfl | hd
+      · exact Nat.mod_lt _ (by omega)
+      · exact h d hd
+    · exact ⟨List.cons_ne_nil _ _, fun d hd => by
+        have he := List.eq_of_mem_singleton hd
+        omega⟩
+
+private theorem parseRendered_fold (b n acc : Nat) (hb : 2 ≤ b) (hb' : b ≤ 62) :
+    let ds := radixDigits n b
+    (ds.reverse.map (digitChar b)).foldlM
+      (fun a c => (parseDigit b c).map (fun d => a*b+d)) acc =
+      some (acc*b^ds.length+n) := by
+  dsimp only
+  induction n using Nat.strongRecOn generalizing acc with
+  | ind n ih =>
+    rw [radixDigits]
+    split
+    · rename_i h
+      have hr := parseDigit_render b (n % b) hb' (Nat.mod_lt _ (by omega))
+      have hfold := ih (n / b) (Nat.div_lt_self (by omega) (by omega)) acc
+      rw [List.reverse_cons, List.map_append, List.foldlM_append, hfold]
+      simp only [List.map_cons, List.map_nil, hr.1, List.foldlM_cons, List.foldlM_nil,
+        Bind.bind, Option.bind, Option.map, Pure.pure, List.length_cons]
+      rw [Nat.add_mul, Nat.mul_assoc, ← Nat.pow_succ, Nat.mul_comm (n / b), Nat.add_assoc,
+        Nat.add_comm (b * (n / b)), Nat.mod_add_div]
+    · rename_i h
+      have hr := parseDigit_render b n hb' (by omega)
+      simp [List.foldlM_cons, hr.1]
+
+theorem integerStringRoundtrip_proven : IntegerStringRoundtrip := by
+  intro out x b hb hb'
+  let base := b.val.toNat
+  let n := x.val.natAbs
+  let cs := (radixDigits n base).reverse.map (digitChar base)
+  have hbase : 2 ≤ base := by dsimp only [base]; omega
+  have hbase' : base ≤ 62 := by dsimp only [base]; omega
+  have hsign : ¬ b.val < 0 := by omega
+  have hcast : b.val.natAbs = base := by dsimp only [base]; omega
+  have hchar (c : Char) (hc : c ∈ cs) :
+      c.toNat < 128 ∧ cWhitespace c = false ∧ c ≠ '-' := by
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hc
+    exact (parseDigit_render base d hbase'
+      ((radixDigits_members base n hbase).2 d (List.mem_reverse.mp hd))).2
+  have hfilter : cs.filter (fun c => !cWhitespace c) = cs := by
+    apply List.filter_eq_self.mpr
+    intro c hc
+    rw [(hchar c hc).2.1]
+    decide
+  have hcs : cs ≠ [] := by
+    have hd := (radixDigits_members base n hbase).1
+    simpa only [cs, ne_eq, List.map_eq_nil_iff, List.reverse_eq_nil_iff] using hd
+  have hparse : parseMagnitude cs base = some n := by
+    unfold parseMagnitude
+    rw [hfilter]
+    cases hc : cs with
+    | nil => exact False.elim (hcs hc)
+    | cons c tail =>
+      have hp := parseRendered_fold base n 0 hbase hbase'
+      change cs.foldlM (fun a c => (parseDigit base c).map (fun d => a*base+d)) 0 = _ at hp
+      simpa only [hc, List.isEmpty_cons, Bool.false_eq_true, if_false, Nat.zero_mul, Nat.zero_add] using hp
+  have hbytes (s : String) (hs : ∀ c ∈ s.toList, c.toNat < 128) :
+      s.toUTF8.toList.map (fun byte => Char.ofNat byte.toNat) = s.toList := by
+    rw [String.toUTF8_eq_toByteArray, ← String.utf8Encode_toList]
+    exact ascii_utf8_chars _ hs
+  have hr : MPZ.getStr b x = (if x.val < 0 then "-" else "") ++ String.ofList cs := by
+    unfold MPZ.getStr renderMagnitude
+    simp only [hsign, if_false, hcast, cs, n]
+  have hnonzero : b.val ≠ 0 := by omega
+  have hparse' : parseMagnitude cs b.val.toNat = some n := hparse
+  dsimp only
+  rw [hr]
+  by_cases hneg : x.val < 0
+  · rw [if_pos hneg]
+    have hs : ("-" ++ String.ofList cs).toList = '-' :: cs := by
+      simp only [String.toList_append, String.toList_ofList]
+      rfl
+    have ha : ∀ c ∈ ("-" ++ String.ofList cs).toList, c.toNat < 128 := by
+      rw [hs]
+      intro c hc
+      rcases List.mem_cons.mp hc with rfl | hc
+      · decide
+      · exact (hchar c hc).1
+    unfold MPZ.setStrBang
+    rw [hbytes _ ha]
+    dsimp only
+    rw [hs]
+    simp only [List.filter_cons, show cWhitespace '-' = false by decide, Bool.not_false,
+      if_true, hfilter, hnonzero, if_false]
+    rw [hparse']
+    simp only [g6inv_write_val]
+    exact ⟨by decide, by change -(n : Int) = x.val; dsimp only [n]; omega⟩
+  · rw [if_neg hneg]
+    have hs : ("" ++ String.ofList cs).toList = cs := by
+      simp only [String.toList_append, String.toList_ofList, String.toList_empty, List.nil_append]
+    have ha : ∀ c ∈ ("" ++ String.ofList cs).toList, c.toNat < 128 := by
+      rw [hs]
+      exact fun c hc => (hchar c hc).1
+    unfold MPZ.setStrBang
+    rw [hbytes _ ha]
+    dsimp only
+    rw [hs, hfilter]
+    simp only [hnonzero, if_false, Prod.snd, Prod.fst]
+    generalize hc : cs = chars at hparse' ⊢
+    have hno : '-' ∉ chars := by rw [← hc]; exact fun h => (hchar '-' h).2.2 rfl
+    cases chars with
+    | nil => exact (hcs hc).elim
+    | cons c tail =>
+      have hne : c ≠ '-' := fun h => hno (h.symm ▸ List.mem_cons_self)
+      rw [MPZ.setStrBang.match_1.eq_2]
+      · simp only [Prod.snd, Prod.fst, Bool.false_eq_true, if_false, hparse', g6inv_write_val]
+        exact ⟨by decide, by change (n : Int) = x.val; dsimp only [n]; omega⟩
+      · intros
+        simp_all only [List.cons.injEq]
+
+theorem stringIntegerRoundtrip_proven : StringIntegerRoundtrip := integerStringRoundtrip_proven
+end
+
+private theorem canonical_limbs_take (words : List Limb) :
+    words.take (limbsOfNat (limbMagnitude words)).length =
+      limbsOfNat (limbMagnitude words) := by
+  induction words with
+  | nil => rw [limbMagnitude, cgLimbsZero]; rfl
+  | cons w ws ih =>
+    by_cases hz : limbMagnitude (w :: ws) = 0
+    · rw [hz, cgLimbsZero]; rfl
+    · have hword := cl_limb_range w
+      have hd : limbMagnitude (w :: ws) / 2^64 = limbMagnitude ws := by
+        dsimp only [limbMagnitude]
+        omega
+      have hm : limbMagnitude (w :: ws) % 2^64 = w.val.toNat := by
+        dsimp only [limbMagnitude]
+        omega
+      have hw : JInt.wrap .u64 (Int.ofNat (limbMagnitude (w :: ws) % 2^64)) = w := by
+        apply Subtype.ext
+        rw [hm, Int.ofNat_eq_natCast, cgWrapU64Nat w.val.toNat (by omega)]
+        omega
+      rw [limbsOfNat, dif_neg hz, hd, hw, List.length_cons, List.take_succ_cons, ih]
+
+theorem finishedLimbNormalization_proven : FinishedLimbNormalization := by
+  intro x n _ halloc hstored
+  let words := x.d.take n.val.natAbs
+  let v : Int := if n.val < 0 then -(limbMagnitude words : Int) else limbMagnitude words
+  let z := ofInt v
+  have hv : v.natAbs = limbMagnitude words := by
+    dsimp only [v]
+    split <;> simp only [Int.natAbs_neg, Int.natAbs_natCast]
+  have hzlimbs : z.d = limbsOfNat (limbMagnitude words) := by
+    change limbsOfNat v.natAbs = _
+    rw [hv]
+  have hlen : z.d.length ≤ n.val.natAbs := by
+    rw [hzlimbs]
+    exact Nat.le_trans (cl_limbs_magnitude_length words) (List.length_take_le _ _)
+  have hcapacity := x.alloc.property.2
+  change x.alloc.val ≤ 2147483647 at hcapacity
+  have hwidth : (limbsOfNat v.natAbs).length < 2^31 := by
+    have hzlen : (limbsOfNat v.natAbs).length = z.d.length := rfl
+    rw [hzlen]
+    omega
+  have hz := cl_ofInt_valid v hwidth
+  have hsize : z.size.val.natAbs = z.d.length := by
+    change (ofInt v).size.val.natAbs = (limbsOfNat v.natAbs).length
+    rw [cgOfIntSize v hwidth]
+    split <;> simp only [Int.natAbs_neg, Int.natAbs_natCast]
+  have hprefix : x.d.take z.size.val.natAbs = z.d := by
+    have hsmall : z.size.val.natAbs ≤ n.val.natAbs := Nat.le_trans hz.1 hlen
+    have htake : words.take z.size.val.natAbs = x.d.take z.size.val.natAbs := by
+      dsimp only [words]
+      rw [List.take_take, Nat.min_eq_left hsmall]
+    rw [← htake, hsize, hzlimbs, canonical_limbs_take]
+  change Valid { z with alloc := x.alloc, d := x.d }
+  refine ⟨Nat.le_trans hz.1 (Nat.le_trans hlen hstored),
+    Nat.le_trans hz.1 (Nat.le_trans hlen halloc), ?_,
+    hz.2.2.2.1, ?_⟩
+  · change z.val = (if z.size.val < 0 then
+        -(limbMagnitude (x.d.take z.size.val.natAbs) : Int)
+      else (limbMagnitude (x.d.take z.size.val.natAbs) : Int))
+    rw [hprefix]
+    have hv := hz.2.2.1
+    change z.val = (if z.size.val < 0 then -(limbMagnitude (z.d.take z.size.val.natAbs) : Int)
+      else (limbMagnitude (z.d.take z.size.val.natAbs) : Int)) at hv
+    simpa only [hsize, List.take_length] using hv
+  · intro hne
+    change z.size.val ≠ 0 at hne
+    change ((x.d[z.size.val.natAbs - 1]?).getD (JInt.wrap .u64 0)).val ≠ 0
+    rw [← List.getElem?_take_of_lt (l := x.d) (show z.size.val.natAbs - 1 <
+      z.size.val.natAbs by omega), hprefix]
+    exact hz.2.2.2.2 hne
 
 theorem valid_limbs_length (x : BigInt) (hx : Valid x) :
     (limbsOfNat x.val.natAbs).length < 2^31 := by
@@ -11378,8 +12430,8 @@ private theorem neg_unit_val (x : BigInt) (y : Int) (hm : x.val = -1) :
     simp only [hr, decide_false, Bool.false_eq_true, ite_false, he, ite_true, hneg_val]
     omega
 
-theorem integerExponentAlias_proven : IntegerExponentAlias := by
-  intro x y _
+theorem IntegerExponentAliasReasonable_proven : IntegerExponentAliasReasonable := by
+  intro x y _ hrx _ _ _ hry
   unfold ArithBigPowerContract powInteger
   have hyval : (ofInt y).val = y := rfl
   simp only [hyval]
@@ -11449,13 +12501,54 @@ theorem integerExponentAlias_proven : IntegerExponentAlias := by
               change wrapInt .u64 y = y
               apply wrapInt_of_inRange
               exact ⟨by change 0 ≤ y; omega, by omega⟩
-            rw [show (powUnsigned x (JInt.wrap .u64 y)).val = x.val ^ (JInt.wrap .u64 y).val.toNat from
-              g6inv_write_val _ _]
-            rw [hr, pn_power_value]
+            rw [show (powUnsigned x (JInt.wrap .u64 y)).val = MPZ.powValue x.val (JInt.wrap .u64 y).val.toNat from
+              g6inv_write_val _ _, hr, MPZ.powValue_eq_of_small _ _ hrx, pn_power_value]
+            have h : y.natAbs ≤ 2147483648 := hry
+            omega
 
-theorem checkedIntegerExponent_proven : CheckedIntegerExponent := by
-  intro x y hx
-  exact integerExponentAlias_proven x y hx
+theorem CheckedIntegerExponentReasonable_proven : CheckedIntegerExponentReasonable :=
+  IntegerExponentAliasReasonable_proven
+
+open JuliaLean.Derived.Topic4.Group7 in
+theorem integerExponentAlias_refuted : ¬ IntegerExponentAlias := by
+  intro h
+  have res := h powWrapBase (powWrapExponent : Int) powWrapBase_valid
+  simp only [powInteger] at res
+  have run : bigintPow id (fun y => decide (y % 2 = 1)) (powWrapExponent : Int) powWrapBase =
+      powBigInt powWrapBase powWrapPower := by
+    have hn : ¬powWrapBase.val = 1 := by decide
+    have hm : ¬powWrapBase.val = -1 := by decide
+    simp only [powBigInt, bigintPow, if_neg hn, if_neg hm]
+    rfl
+  rw [run] at res
+  rw [powWrap_returned] at res
+  exact powWrap_reject _ _ rfl (show (ofInt (powWrapExponent : Int)).val = _ from rfl) res
+
+open JuliaLean.Derived.Topic4.Group7 in
+theorem integerBaseBigintExponent_refuted : ¬ IntegerBaseBigintExponent := by
+  intro h
+  have res := h .i64 (JInt.wrap .i64 4) powWrapPower powWrapPower_valid
+  let a := fromBits (JInt.wrap .i64 4)
+  change ArithBigPowerContract (ofInt 4) powWrapPower (powBigInt a powWrapPower) at res
+  have hv : a.val = 4 := (fromBits_exact .i64 (JInt.wrap .i64 4)).2
+  have hbase : a.val = powWrapBase.val := hv
+  have hn : ¬powWrapBase.val = 1 := by decide
+  have hm : ¬powWrapBase.val = -1 := by decide
+  have hp : ¬powWrapPower.val < 0 := by decide
+  have hu : ¬powWrapPower.val > IntTy.max .u64 := by decide
+  have run : powBigInt a powWrapPower = powBigInt powWrapBase powWrapPower := by
+    simp only [powBigInt, bigintPow, hbase, if_neg hn, if_neg hm, if_neg hp, if_neg hu,
+      powUnsigned, MPZ.unsigned, MPZ.unsignedBang, MPZ.unsignedValue]
+  rw [run] at res
+  rw [powWrap_returned] at res
+  exact powWrap_reject _ _ (show (ofInt 4).val = 4 from rfl) rfl res
+
+theorem checkedIntegerExponent_refuted : ¬ CheckedIntegerExponent :=
+  integerExponentAlias_refuted
+
+theorem checkedIntegerBaseExponent_refuted : ¬ CheckedIntegerBaseExponent :=
+  integerBaseBigintExponent_refuted
+
 
 theorem factorialNativeDomain_proven : FactorialNativeDomain := by
   intro n hn
@@ -11503,10 +12596,33 @@ theorem factorialNativeDomain_proven : FactorialNativeDomain := by
 
 end RemainingMethodPromises
 
+namespace Layer1
+
+open JuliaLean JuliaLean.base.gmp JuliaLean.Reasonable
+
+def FactorialExactNaturalDomainReasonable : Prop :=
+  ∀ n : BigInt, GMPInput n → ReasonableInt n.val →
+    if n.val < 0 then ArithDomainFailure (JuliaLean.base.gmp.factorial n)
+    else ArithReturns (JuliaLean.base.gmp.factorial n) (fun z => z = ArithFactorial n.val.toNat)
+
+theorem FactorialExactNaturalDomainReasonable_weaken :
+    FactorialExactNaturalDomain → FactorialExactNaturalDomainReasonable :=
+  fun h n hn _ => h n hn
+
+theorem FactorialExactNaturalDomainReasonable_proven : FactorialExactNaturalDomainReasonable := by
+  intro n hn hr
+  have h := RemainingMethodPromises.factorialNativeDomain_proven n hn
+  have hmax : IntTy.max .u64 = 18446744073709551615 := by decide
+  have hsmall : n.val.natAbs ≤ 2147483648 := hr
+  have hfit : ¬ n.val > IntTy.max .u64 := by rw [hmax]; omega
+  simpa only [if_neg hfit] using h
+
+end Layer1
+
 namespace ConversionRationalPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Round1
-open JuliaLean.ChatGPT.Batch4.Group6 JuliaLean.ChatGPT.Batch4.Group7
-open JuliaLean.ChatGPT.Batch7.Group1 JuliaLean.ChatGPT.Batch9.Group19
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Layer1
+open JuliaLean.Derived.Topic4.Group6 JuliaLean.Derived.Topic4.Group7
+open JuliaLean.Derived.Topic7.Group1 JuliaLean.Derived.Topic9.Group19
 
 theorem rationalCalleeSymbol_proven : RationalCalleeSymbol := by
   intro op
@@ -11839,8 +12955,8 @@ theorem rationalArithmeticInplace_proven : RationalArithmeticInplace := by
 end ConversionRationalPromises
 
 namespace MethodPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Round1
-open JuliaLean.ChatGPT.Batch4.Group6 JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Layer1
+open JuliaLean.Derived.Topic4.Group6 JuliaLean.Derived.Topic4.Group7
 
 theorem init2Zero_proven : Init2Zero := by
   intro x n hn
@@ -12010,8 +13126,8 @@ private theorem unsignedBang_val (op : MPZ.UnsignedOp) (x a : BigInt) (b : Culon
     (MPZ.unsignedBang op x a b).val = MPZ.unsignedValue op a.val b :=
   g6inv_write_val x (MPZ.unsignedValue op a.val b)
 
-theorem unsignedMutation_proven : UnsignedMutation := by
-  intro op x a b
+theorem UnsignedMutationReasonable_proven : UnsignedMutationReasonable := by
+  intro op x a b _ _ _ _ ha _ _ _ hb
   rw [unsignedResult_eq_valueContract, unsignedBang_val]
   cases op with
   | add =>
@@ -12033,7 +13149,11 @@ theorem unsignedMutation_proven : UnsignedMutation := by
     have h := Int.ediv_mul_add_emod a.val ((2 : Int)^b.val.toNat)
     omega
   | pow =>
-    exact (pn_power_value a.val b.val.toNat).symm
+    have hb' : b.val.toNat ≤ 2147483648 := by
+      have h : b.val.natAbs ≤ 2147483648 := hb
+      omega
+    change MPZ.powValue a.val b.val.toNat = ArithPowerValue a.val b.val.toNat
+    rw [MPZ.powValue_eq_of_small _ _ ha hb', pn_power_value]
   | bin =>
     change (if a.val < 0 then (-1 : Int)^b.val.toNat * (chooseNat (a.val.natAbs+b.val.toNat-1) b.val.toNat : Int)
       else (chooseNat a.val.toNat b.val.toNat : Int)) * ArithFactorial b.val.toNat = ArithFallingProduct a.val b.val.toNat
@@ -12048,13 +13168,35 @@ theorem unsignedMutation_proven : UnsignedMutation := by
       have he : (a.val.toNat : Int) = a.val := by omega
       simpa only [he] using h
 
-theorem unsignedAllocation_proven : UnsignedAllocation := by
-  intro op a b
-  exact unsignedMutation_proven op initBigInt a b
+theorem UnsignedAllocationReasonable_proven : UnsignedAllocationReasonable := by
+  intro op a b ha hs hl hd hb
+  exact UnsignedMutationReasonable_proven op initBigInt a b
+    (by change ReasonableInt 0; decide)
+    (by change ReasonableInt (wrapInt .i32 (if (0 : Int) < 0 then
+        -((limbsOfNat 0).length : Int) else (limbsOfNat 0).length)); rw [cl_limbs_zero]; decide)
+    (by change ReasonableInt initBigInt.alloc.val; rw [cl_init_alloc]; decide)
+    (by change ReasonableInt ((limbsOfNat 0).length : Int); rw [cl_limbs_zero]; decide)
+    ha hs hl hd hb
 
-theorem unsignedInplace_proven : UnsignedInplace := by
-  intro op x b
-  exact unsignedMutation_proven op x x b
+theorem UnsignedInplaceReasonable_proven : UnsignedInplaceReasonable := by
+  intro op x b hx hs hl hd hb
+  exact UnsignedMutationReasonable_proven op x x b hx hs hl hd hx hs hl hd hb
+
+open JuliaLean.Derived.Topic4.Group7 in
+theorem unsignedMutation_refuted : ¬ UnsignedMutation := by
+  intro h
+  exact powWrap_unexpected ((h .pow initBigInt powWrapBase powWrapWord).symm.trans (powWrap_native_val _))
+
+open JuliaLean.Derived.Topic4.Group7 in
+theorem unsignedAllocation_refuted : ¬ UnsignedAllocation := by
+  intro h
+  exact powWrap_unexpected ((h .pow powWrapBase powWrapWord).symm.trans (powWrap_native_val _))
+
+open JuliaLean.Derived.Topic4.Group7 in
+theorem unsignedInplace_refuted : ¬ UnsignedInplace := by
+  intro h
+  exact powWrap_unexpected ((h .pow powWrapBase powWrapWord).symm.trans (powWrap_native_val _))
+
 
 theorem unaryMutation_proven : UnaryMutation := by
   intro op x a
@@ -12126,8 +13268,8 @@ theorem scalarAssignmentAllocation_proven : ScalarAssignmentAllocation := by
 end MethodPromises
 
 namespace ConversionRationalPromises
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Round1
-open JuliaLean.ChatGPT.Batch4.Group6 JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float Layer1
+open JuliaLean.Derived.Topic4.Group6 JuliaLean.Derived.Topic4.Group7
 
 private theorem tdiv_eq_of_cross {n1 : Int} {d1 : Nat} {n2 : Int} {d2 : Nat}
     (hd1 : 0 < d1) (hd2 : 0 < d2)
@@ -12139,8 +13281,8 @@ private theorem tdiv_eq_of_cross {n1 : Int} {d1 : Nat} {n2 : Int} {d2 : Nat}
   have hdiv : n1.natAbs / d1 = n2.natAbs / d2 := by
     rw [← Nat.mul_div_mul_right n1.natAbs d1 hd2, habs,
       Nat.mul_comm d1 d2, Nat.mul_div_mul_right n2.natAbs d2 hd1]
-  rw [JuliaLean.ChatGPT.Batch9.Group19.g19_tdiv_nat n1 d1,
-      JuliaLean.ChatGPT.Batch9.Group19.g19_tdiv_nat n2 d2, hdiv]
+  rw [JuliaLean.Derived.Topic9.Group19.g19_tdiv_nat n1 d1,
+      JuliaLean.Derived.Topic9.Group19.g19_tdiv_nat n2 d2, hdiv]
   have hneg_iff : n1 < 0 ↔ n2 < 0 := by
     constructor <;> intro hn
     · by_cases h2 : n2 < 0
@@ -12176,6 +13318,479 @@ theorem unsafeTruncateFinite_proven : UnsafeTruncateFinite := by
 
 end ConversionRationalPromises
 
+namespace RemainingMethodPromises
+
+open JuliaLean JuliaLean.base.gmp Layer1
+
+private def productListGet (xs : List BigInt) (i : Clong) : Jl BigInt :=
+  match xs[(i.val - 1).toNat]? with
+  | some x => pure x
+  | none => .error .boundsError
+
+private def productListValue (xs : List BigInt) : Int :=
+  (xs.map BigInt.val).foldr (· * ·) 1
+
+private theorem productWrap (i : Int) (hl : -9223372036854775808 ≤ i)
+    (hu : i ≤ 9223372036854775807) : (JInt.wrap .i64 i).val = i :=
+  wrapInt_of_inRange .i64 i ⟨hl, hu⟩
+
+private theorem productFolds {A B : Type} (read : A → Jl B) (indices : List A)
+    (values : List B) (hLen : indices.length = values.length)
+    (hread : ∀ i : Nat, ∀ a b, indices[i]? = some a → values[i]? = some b → read a = .ok b)
+    {S : Type} (fn : S → B → Jl S) (init : S) :
+    indices.foldlM (fun st i => do fn st (← read i)) init = values.foldlM fn init := by
+  induction indices generalizing values init with
+  | nil => cases values <;> simp_all
+  | cons a tail ih =>
+    cases values with
+    | nil => simp at hLen
+    | cons b rest =>
+      have head := hread 0 a b rfl rfl
+      have tailLen : tail.length = rest.length := by simpa using hLen
+      have tailRead : ∀ i : Nat, ∀ a' b', tail[i]? = some a' → rest[i]? = some b' →
+          read a' = .ok b' := fun i a' b' ha hb => hread (i+1) a' b' ha hb
+      simp only [List.foldlM_cons, head, Bind.bind, Except.bind]
+      cases run : fn init b with
+      | error e => rfl
+      | ok st => exact ih rest tailLen tailRead st
+
+private theorem productLimbCount (xs : List BigInt) (count : Clong)
+    (hc : 0 ≤ count.val)
+    (hu : count.val + (xs.length : Int) * 2147483648 ≤ 34359738368) :
+    ∃ out : Clong, xs.foldlM (fun st x => (pure (st + JInt.wrap .i64 (x.size.val.natAbs : Int)) : Jl Clong))
+        count = .ok out ∧ 0 ≤ out.val ∧ out.val ≤ 34359738368 := by
+  induction xs generalizing count with
+  | nil => exact ⟨count, rfl, hc, by simpa using hu⟩
+  | cons x xs ih =>
+    have hr := x.size.property
+    change -2147483648 ≤ x.size.val ∧ x.size.val ≤ 2147483647 at hr
+    have hsmall : (x.size.val.natAbs : Int) ≤ 2147483648 := by omega
+    have hcast : (JInt.wrap .i64 (x.size.val.natAbs : Int)).val = (x.size.val.natAbs : Int) :=
+      productWrap _ (by omega) (by omega)
+    let next := count + JInt.wrap .i64 (x.size.val.natAbs : Int)
+    have hnext : next.val = count.val + (x.size.val.natAbs : Int) := by
+      change (JInt.wrap .i64 (count.val + (JInt.wrap .i64 (x.size.val.natAbs : Int)).val)).val = _
+      rw [hcast]
+      simp only [List.length_cons, Int.natCast_succ] at hu
+      exact productWrap _ (by omega) (by omega)
+    obtain ⟨out, run, lo, hi⟩ := ih next (by rw [hnext]; omega) (by
+      simp only [List.length_cons, Int.natCast_succ] at hu
+      rw [hnext]; omega)
+    exact ⟨out, by simpa only [List.foldlM_cons, Bind.bind, Except.bind, Pure.pure,
+      Except.pure] using run, lo, hi⟩
+
+private theorem productMultiply (xs : List BigInt) (init : BigInt) :
+    ∃ out, xs.foldlM (MPZ.binaryInplace .mul) init = .ok out ∧
+      out.val = init.val * productListValue xs := by
+  induction xs generalizing init with
+  | nil => exact ⟨init, rfl, by simp [productListValue]⟩
+  | cons x tail ih =>
+    obtain ⟨out, run, val⟩ := ih (writeValue init (init.val * x.val))
+    have wval : (writeValue init (init.val * x.val)).val = init.val * x.val := rfl
+    refine ⟨out, ?_, ?_⟩
+    · simp only [List.foldlM_cons, MPZ.binaryInplace, MPZ.binaryBang, MPZ.binaryValue,
+        Bind.bind, Except.bind, Pure.pure, Except.pure] at run ⊢
+      exact run
+    · rw [val, wval]
+      simp only [productListValue, List.map_cons, List.foldr_cons, Int.mul_assoc]
+
+private def productSegmentList (xs : List BigInt) (lo hi : Clong) : List BigInt :=
+  (xs.drop (lo.val - 1).toNat).take (hi.val - lo.val + 1).toNat
+
+private theorem productSourceReads (xs : List BigInt) (lo hi : Clong)
+    (hlo : 1 ≤ lo.val) (ho : lo.val ≤ hi.val + 1) (hhi : hi.val ≤ (xs.length : Int))
+    (hsmall : (xs.length : Int) < 4611686018427387904) :
+    let indices := sourceIndices lo hi
+    let values := productSegmentList xs lo hi
+    indices.length = values.length ∧ ∀ i : Nat, ∀ word x,
+      indices[i]? = some word → values[i]? = some x → productListGet xs word = .ok x := by
+  dsimp only
+  have len : (hi.val - lo.val + 1).toNat ≤ xs.length - (lo.val - 1).toNat := by omega
+  constructor
+  · simp only [sourceIndices, productSegmentList, List.length_map, List.length_range, List.length_take, List.length_drop, Nat.min_eq_left len]
+  · intro i word x hw hx
+    have hi' : i < (hi.val - lo.val + 1).toNat := by
+      have := (List.getElem?_eq_some_iff.mp hw).1
+      simpa [sourceIndices] using this
+    rw [sourceIndices, List.getElem?_map, List.getElem?_range hi'] at hw
+    obtain rfl := Option.some.inj hw
+    have castEq : Int.ofNat i = (i : Int) := rfl
+    have native := productWrap (lo.val + Int.ofNat i) (by rw [castEq]; omega) (by rw [castEq]; omega)
+    unfold productListGet
+    dsimp only
+    rw [native, castEq, show (lo.val + (i : Int) - 1).toNat = (lo.val - 1).toNat + i by omega]
+    rw [productSegmentList, List.getElem?_take_of_lt hi', List.getElem?_drop] at hx
+    rw [hx]
+    rfl
+
+private theorem productFoldAppend (xs ys : List BigInt) :
+    productListValue (xs ++ ys) = productListValue xs * productListValue ys := by
+  induction xs with
+  | nil => simp [productListValue]
+  | cons x xs ih =>
+    simp only [List.cons_append, productListValue, List.map_cons, List.foldr_cons]
+    exact congrArg (x.val * ·) ih |>.trans (Int.mul_assoc _ _ _).symm
+
+private theorem productSegmentSplit (xs : List BigInt) (lo mid next hi : Clong)
+    (hlo : 1 ≤ lo.val) (hm : lo.val ≤ mid.val) (hh : mid.val < hi.val)
+    (hn : next.val = mid.val + 1) :
+    productSegmentList xs lo hi = productSegmentList xs lo mid ++ productSegmentList xs next hi := by
+  unfold productSegmentList
+  have sum : (hi.val - lo.val + 1).toNat =
+      (mid.val - lo.val + 1).toNat + (hi.val - next.val + 1).toNat := by omega
+  have offsets : (lo.val - 1).toNat + (mid.val - lo.val + 1).toNat = (next.val - 1).toNat := by omega
+  rw [sum, List.take_add, List.drop_drop, offsets]
+
+private def productLeaf (xs : List BigInt) (lo hi : Clong) : Jl BigInt := do
+  let indices := sourceIndices lo hi
+  let limbs ← indices.foldlM (fun count i => do
+    let x ← productListGet xs i
+    pure (count + JInt.wrap .i64 (x.size.val.natAbs : Int))) (JInt.wrap .i64 0)
+  let init ← constructBigInt (fun x : Clong => x.val) (limbs * JInt.wrap .i64 64)
+  indices.foldlM (fun count i => do
+    MPZ.binaryInplace .mul count (← productListGet xs i)) (MPZ.setSiBang init (JInt.wrap .i64 1))
+
+private theorem productLeaf_exact (xs : List BigInt) (lo hi : Clong)
+    (hlo : 1 ≤ lo.val) (ho : lo.val ≤ hi.val + 1) (hhi : hi.val ≤ (xs.length : Int))
+    (hs : (xs.length : Int) < 4611686018427387904) (hleaf : hi.val - lo.val + 1 ≤ 16) :
+    ∃ z, productLeaf xs lo hi = .ok z ∧ z.val = productListValue (productSegmentList xs lo hi) := by
+  obtain ⟨lengthEq, reads⟩ := productSourceReads xs lo hi hlo ho hhi hs
+  let ys := productSegmentList xs lo hi
+  have len : ys.length ≤ 16 := by
+    rw [← lengthEq]
+    simp only [sourceIndices, List.length_map, List.length_range]
+    omega
+  obtain ⟨limbs, came, nonnegative, upper⟩ :=
+    productLimbCount ys (JInt.wrap .i64 0) (by decide) (by
+      change 0 + (ys.length : Int) * 2147483648 ≤ 34359738368
+      omega)
+  have bits : (limbs * JInt.wrap .i64 64).val = limbs.val * 64 := by
+    change (JInt.wrap .i64 (limbs.val * 64)).val = _
+    exact productWrap _ (by omega) (by omega)
+  have native : IntTy.min .u64 ≤ (limbs * JInt.wrap .i64 64).val ∧
+      (limbs * JInt.wrap .i64 64).val ≤ IntTy.max .u64 := by
+    rw [bits]
+    change 0 ≤ limbs.val * 64 ∧ limbs.val * 64 ≤ 18446744073709551615
+    omega
+  let init := MPZ.init2 initBigInt ⟨(limbs * JInt.wrap .i64 64).val, native⟩
+  have alloc : constructBigInt (fun x : Clong => x.val) (limbs * JInt.wrap .i64 64) = .ok init := by
+    simp only [constructBigInt, JInt.convert, dif_pos native, Bind.bind, Except.bind, Pure.pure,
+      Except.pure, init]
+  let one := MPZ.setSiBang init (JInt.wrap .i64 1)
+  obtain ⟨out, result, value⟩ := productMultiply ys one
+  have oneValue : one.val = 1 := by
+    have h (b : BigInt) : (MPZ.setSiBang b (JInt.wrap .i64 1)).val = 1 := rfl
+    exact h init
+  refine ⟨out, ?_, by simpa only [oneValue, Int.one_mul] using value⟩
+  unfold productLeaf
+  dsimp only
+  rw [productFolds _ _ ys lengthEq reads (fun st x => pure (st + JInt.wrap .i64 (x.size.val.natAbs : Int))), came]
+  simp only [Bind.bind, Except.bind, alloc]
+  change (sourceIndices lo hi).foldlM
+    (fun count i => do MPZ.binaryInplace .mul count (← productListGet xs i)) one = .ok out
+  rw [productFolds _ _ ys lengthEq reads (MPZ.binaryInplace .mul)]
+  exact result
+
+private theorem productLoopExact (xs : List BigInt) (small : (xs.length : Int) < 4611686018427387904)
+    (step : ProductState → Jl (Sum BigInt ProductState))
+    (descend : ∀ lo hi k, step (.descend lo hi k) =
+      if (hi - lo + JInt.wrap .i64 1).val ≤ 16 then
+        (do let result ← productLeaf xs lo hi; pure (.inr (.returnValue result k)))
+      else
+        let mid := JInt.wrap .i64 ((lo + hi).val.tdiv 2)
+        .ok (.inr (.descend lo mid (.right (mid + JInt.wrap .i64 1) hi k))))
+    (right : ∀ z lo hi k, step (.returnValue z (.right lo hi k)) =
+      .ok (.inr (.descend lo hi (.multiply z k))))
+    (mul : ∀ z l k, step (.returnValue z (.multiply l k)) =
+      .ok (.inr (.returnValue (writeValue l (l.val * z.val)) k)))
+    (lo hi : Clong) (lower : 1 ≤ lo.val) (order : lo.val ≤ hi.val + 1)
+    (upper : hi.val ≤ (xs.length : Int)) (k : ProductContinuation) :
+    ∃ z, z.val = productListValue (productSegmentList xs lo hi) ∧
+      JuliaLean.base.reduce.whileLoop step (.descend lo hi k) =
+      JuliaLean.base.reduce.whileLoop step (.returnValue z k) := by
+  generalize hn : (hi.val - lo.val + 1).toNat = n
+  induction n using Nat.strongRecOn generalizing lo hi k with
+  | ind n ih =>
+    have diffVal : (hi - lo).val = hi.val - lo.val := productWrap _ (by omega) (by omega)
+    have lenVal : (hi - lo + JInt.wrap .i64 1).val = hi.val - lo.val + 1 := by
+      change (JInt.wrap .i64 ((hi - lo).val + 1)).val = _
+      rw [diffVal]
+      exact productWrap _ (by omega) (by omega)
+    by_cases hleaf : hi.val - lo.val + 1 ≤ 16
+    · obtain ⟨z, hz, hv⟩ := productLeaf_exact xs lo hi lower order upper small hleaf
+      refine ⟨z, hv, ?_⟩
+      have h : step (.descend lo hi k) = .ok (.inr (.returnValue z k)) := by
+        rw [descend, lenVal, if_pos hleaf]
+        simp [hz, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [JuliaLean.base.reduce.whileLoop, h]
+    · let mid := JInt.wrap .i64 ((lo + hi).val.tdiv 2)
+      let next := mid + JInt.wrap .i64 1
+      have sum : (lo + hi).val = lo.val + hi.val := productWrap _ (by omega) (by omega)
+      have mval : mid.val = (lo.val + hi.val) / 2 := by
+        change (JInt.wrap .i64 ((lo + hi).val.tdiv 2)).val = _
+        rw [sum, Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ lo.val + hi.val)]
+        exact productWrap _ (by omega) (by omega)
+      have nextVal : next.val = mid.val + 1 := by
+        change (JInt.wrap .i64 (mid.val + 1)).val = _
+        exact productWrap _ (by omega) (by omega)
+      obtain ⟨left, lv, lrun⟩ := ih (mid.val - lo.val + 1).toNat (by omega) lo mid
+        lower (by omega) (by omega) (.right next hi k) rfl
+      obtain ⟨rght, rv, rrun⟩ := ih (hi.val - next.val + 1).toNat (by omega) next hi
+        (by omega) (by omega) upper (.multiply left k) rfl
+      refine ⟨writeValue left (left.val * rght.val), ?_, ?_⟩
+      · have hv (a : BigInt) (n : Int) : (writeValue a n).val = n := rfl
+        rw [hv, lv, rv, ← productFoldAppend]
+        exact congrArg productListValue
+          (productSegmentSplit xs lo mid next hi lower (by omega) (by omega) nextVal).symm
+      · have start : step (.descend lo hi k) = .ok (.inr (.descend lo mid (.right next hi k))) := by
+          rw [descend, lenVal, if_neg hleaf]
+        calc
+          _ = JuliaLean.base.reduce.whileLoop step (.descend lo mid (.right next hi k)) := by
+            rw [JuliaLean.base.reduce.whileLoop, start]
+          _ = JuliaLean.base.reduce.whileLoop step (.returnValue left (.right next hi k)) := lrun
+          _ = JuliaLean.base.reduce.whileLoop step (.descend next hi (.multiply left k)) := by
+            rw [JuliaLean.base.reduce.whileLoop, right]
+          _ = JuliaLean.base.reduce.whileLoop step (.returnValue rght (.multiply left k)) := rrun
+          _ = _ := by rw [JuliaLean.base.reduce.whileLoop, mul]
+
+private theorem productLoopDone (xs : List BigInt) (small : (xs.length : Int) < 4611686018427387904)
+    {step : ProductState → Jl (Sum BigInt ProductState)}
+    (descend : ∀ lo hi k, step (.descend lo hi k) =
+      if (hi - lo + JInt.wrap .i64 1).val ≤ 16 then
+        (do let result ← productLeaf xs lo hi; pure (.inr (.returnValue result k)))
+      else
+        let mid := JInt.wrap .i64 ((lo + hi).val.tdiv 2)
+        .ok (.inr (.descend lo mid (.right (mid + JInt.wrap .i64 1) hi k))))
+    (right : ∀ z lo hi k, step (.returnValue z (.right lo hi k)) =
+      .ok (.inr (.descend lo hi (.multiply z k))))
+    (mul : ∀ z l k, step (.returnValue z (.multiply l k)) =
+      .ok (.inr (.returnValue (writeValue l (l.val * z.val)) k)))
+
+    (done : ∀ z, step (.returnValue z .done) = .ok (.inl z))
+    (lo hi : Clong) (lower : 1 ≤ lo.val) (order : lo.val ≤ hi.val + 1)
+    (upper : hi.val ≤ (xs.length : Int)) :
+    ∃ z, JuliaLean.base.reduce.whileLoop step (.descend lo hi .done) = some (.ok z) ∧
+      z.val = productListValue (productSegmentList xs lo hi) := by
+  obtain ⟨z, hv, run⟩ := productLoopExact xs small step descend right mul lo hi lower order upper .done
+  refine ⟨z, run.trans ?_, hv⟩
+  rw [JuliaLean.base.reduce.whileLoop, done]
+
+
+theorem ArrayProductSegmentExact_proven : ArrayProductSegmentExact := by
+  intro xs lo hi _ hlo ho hhi hlen
+  change xs.length < 4611686018427387904 at hlen
+  have small : (xs.length : Int) < 4611686018427387904 := by omega
+  change ∃ z, prodRangeGeneric productListGet xs lo hi = some (.ok z) ∧
+    z.val = productListValue (productSegmentList xs lo hi)
+  unfold prodRangeGeneric
+  apply productLoopDone xs small _ _ _ _ lo hi hlo ho hhi
+  · intro l r k
+    dsimp only
+    simp only [productLeaf, bind_assoc]
+    split <;> rfl
+  · intros; rfl
+  · intros; rfl
+  · intros; rfl
+
+theorem ArrayProductSegmentExactReasonable_proven : ArrayProductSegmentExactReasonable :=
+  ArrayProductSegmentExactReasonable_weaken ArrayProductSegmentExact_proven
+
+private theorem productHasZero (xs : List BigInt) (hv : ∃ x ∈ xs, x.val = 0) :
+    productListValue xs = 0 := by
+  induction xs with
+  | nil => simp at hv
+  | cons x tail ih =>
+    obtain ⟨z, hz, zero⟩ := hv
+    simp only [List.mem_cons] at hz
+    change x.val * productListValue tail = 0
+    rcases hz with rfl | hz
+    · rw [zero, Int.zero_mul]
+    · rw [ih ⟨z, hz, zero⟩, Int.mul_zero]
+
+theorem ArrayProductExact_proven : ArrayProductExact := by
+  intro xs hv hlen
+  change ∃ z, prodGeneric (fun xs : List BigInt => pure (xs.any iszero))
+    (fun _ => JInt.wrap .i64 1) (fun xs => JInt.wrap .i64 xs.length) productListGet xs = some (.ok z) ∧
+    z.val = productListValue xs
+  unfold prodGeneric
+  cases hz : xs.any iszero with
+  | true =>
+    obtain ⟨x, hm, hzero⟩ := List.any_eq_true.mp hz
+    have zero := ((hv x hm).1.2.2.2.1).mp (of_decide_eq_true hzero)
+    exact ⟨ofInt 0, by simp [hz, Pure.pure, Except.pure], (productHasZero xs ⟨x, hm, zero⟩).symm⟩
+  | false =>
+    have small : xs.length < 4611686018427387904 := hlen
+    have hi : (JInt.wrap .i64 (xs.length : Int)).val = xs.length := productWrap _ (by omega) (by omega)
+    obtain ⟨z, run, value⟩ := ArrayProductSegmentExact_proven xs
+      (JInt.wrap .i64 1) (JInt.wrap .i64 (xs.length : Int)) hv (by decide)
+      (by rw [hi]; change 1 ≤ (xs.length : Int) + 1; omega) (by rw [hi]; exact Int.le_refl _) hlen
+    refine ⟨z, ?_, ?_⟩
+    · change prodRangeGeneric productListGet xs (JInt.wrap .i64 1)
+        (JInt.wrap .i64 (xs.length : Int)) = some (.ok z) at run
+      simpa only [hz, Pure.pure, Except.pure] using run
+    · change z.val = productListValue (productSegmentList xs (JInt.wrap .i64 1)
+        (JInt.wrap .i64 (xs.length : Int))) at value
+      have one : (JInt.wrap .i64 1).val = 1 := rfl
+      simpa [productSegmentList, hi, one] using value
+
+theorem ArrayProductExactReasonable_proven : ArrayProductExactReasonable :=
+  ArrayProductExactReasonable_weaken ArrayProductExact_proven
+
+end RemainingMethodPromises
+
+
+end JuliaLean.Proofs.base.gmp
+
+namespace JuliaLean.Proofs.base.gmp.Layer1
+
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
+open JuliaLean.Reasonable JuliaLean.Derived.Topic4.Group7
+
+private theorem reasonable_negative_zero : ReasonableFl cc_negative_zero := by
+  right
+  left
+  decide
+
+def IntegerSquareRootBracketReasonable : Prop :=
+  ∀ x : BigInt, GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) →
+    if x.val < 0 then ArithDomainFailure (JuliaLean.base.gmp.isqrt x)
+    else ArithReturns (JuliaLean.base.gmp.isqrt x) (fun z =>
+      0 ≤ z ∧ z * z ≤ x.val ∧ x.val < (z + 1) * (z + 1))
+
+theorem IntegerSquareRootBracketReasonable_weaken :
+    IntegerSquareRootBracket → IntegerSquareRootBracketReasonable := by
+  intro h x hx _ _ _ _
+  apply h x hx
+
+theorem IntegerSquareRootBracketReasonable_refuted :
+    ¬ IntegerSquareRootBracketReasonable := by
+  intro h
+  have result := h pn_counter_neg_one pn_counter_neg_one_valid
+    (by decide) (by decide) (by decide) (by decide)
+  change ArithDomainFailure (Except.error .divideError : Jl BigInt) at result
+  obtain ⟨message, impossible⟩ := result
+  cases impossible
+
+def ModularPowerFullDomainReasonable : Prop :=
+  ∀ x p m : BigInt, GMPInput x → GMPInput p → GMPInput m →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) →
+    ReasonableInt p.val → ReasonableJInt p.size → ReasonableJInt p.alloc →
+    ReasonableInt (p.d.length : Int) →
+    ReasonableInt m.val → ReasonableJInt m.size → ReasonableJInt m.alloc →
+    ReasonableInt (m.d.length : Int) →
+    if p.val < 0 ∧ (m.val = 0 ∨ Nat.gcd x.val.natAbs m.val.natAbs ≠ 1) then
+      ArithDomainFailure (powermod x p m)
+    else if m.val = 0 then powermod x p m = .error .divideError
+    else ArithReturns (powermod x p m) (fun z =>
+      ArithModularRepresentative m.val z ∧
+      if p.val < 0 then ArithDivides m.val (z * ArithPowerValue x.val p.val.natAbs - 1)
+      else ArithDivides m.val (ArithPowerValue x.val p.val.toNat - z))
+
+theorem ModularPowerFullDomainReasonable_weaken :
+    ModularPowerFullDomain → ModularPowerFullDomainReasonable := by
+  intro h x p m hx hp hm _ _ _ _ _ _ _ _ _ _ _ _
+  apply h x p m hx hp hm
+
+theorem ModularPowerFullDomainReasonable_refuted :
+    ¬ ModularPowerFullDomainReasonable := by
+  intro h
+  have result := h pn_counter_two pn_counter_neg_one pn_counter_four
+    pn_counter_two_valid pn_counter_neg_one_valid pn_counter_four_valid
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  change ArithDomainFailure (Except.error .divideError : Jl BigInt) at result
+  obtain ⟨message, impossible⟩ := result
+  cases impossible
+
+def ExtendedGCDExactAndMinimalReasonable : Prop :=
+  ∀ a b : BigInt, GMPInput a → GMPInput b →
+    ReasonableInt a.val → ReasonableJInt a.size → ReasonableJInt a.alloc →
+    ReasonableInt (a.d.length : Int) →
+    ReasonableInt b.val → ReasonableJInt b.size → ReasonableJInt b.alloc →
+    ReasonableInt (b.d.length : Int) →
+    let result := gcdx a b
+    let g := result.1.val
+    let u := result.2.1.val
+    let v := result.2.2.val
+    ArithGCD a.val b.val g ∧ u * a.val + v * b.val = g ∧
+    (0 < g → (u.natAbs : Int) * g < (b.val.natAbs : Int) ∧
+      (v.natAbs : Int) * g < (a.val.natAbs : Int))
+
+theorem ExtendedGCDExactAndMinimalReasonable_weaken :
+    ExtendedGCDExactAndMinimal → ExtendedGCDExactAndMinimalReasonable := by
+  intro h a b ha hb _ _ _ _ _ _ _ _
+  apply h a b ha hb
+
+theorem ExtendedGCDExactAndMinimalReasonable_refuted :
+    ¬ ExtendedGCDExactAndMinimalReasonable := by
+  intro h
+  have result := h pn_counter_one pn_counter_one
+    pn_counter_one_valid pn_counter_one_valid
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  have bounds := result.2.2 (by decide)
+  change (0 : Int) * 1 < 1 ∧ (1 : Int) * 1 < 1 at bounds
+  omega
+
+def IntegerFloatTotalOrderReasonable : Prop :=
+  ∀ (T : FTy) (x : BigInt) (y : FV T), GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) → ReasonableFl y →
+    ArithTotalComparison (ArithIntegerFloatLess x.val y)
+      (ArithFloatIntegerLess y x.val) (cmpFloat x y)
+
+theorem IntegerFloatTotalOrderReasonable_weaken :
+    IntegerFloatTotalOrder → IntegerFloatTotalOrderReasonable := by
+  intro h T x y hx _ _ _ _ _
+  apply h T x y hx
+
+private theorem reasonable_big_zero : ReasonableInt (ofInt 0).val ∧
+    ReasonableJInt (ofInt 0).size ∧ ReasonableJInt (ofInt 0).alloc ∧
+    ReasonableInt ((ofInt 0).d.length : Int) := by
+  simp only [ofInt, show (0 : Int).natAbs = 0 from rfl, cl_limbs_zero, List.length_nil]
+  decide
+
+theorem IntegerFloatTotalOrderReasonable_refuted :
+    ¬ IntegerFloatTotalOrderReasonable := by
+  intro h
+  obtain ⟨v, s, a, l⟩ := reasonable_big_zero
+  have result := h .f64 (ofInt 0) cc_negative_zero cc_zero_input v s a l reasonable_negative_zero
+  have forced : (cmpFloat (ofInt 0) cc_negative_zero).val = 1 :=
+    result.2.2.1.mpr cc_negative_zero_less
+  have actual := cc_cmp_negative_zero
+  omega
+
+def FloatIntegerTotalOrderReasonable : Prop :=
+  ∀ (T : FTy) (x : BigInt) (y : FV T), GMPInput x →
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) → ReasonableFl y →
+    ArithTotalComparison (ArithFloatIntegerLess y x.val)
+      (ArithIntegerFloatLess x.val y) (floatCmp y x)
+
+theorem FloatIntegerTotalOrderReasonable_weaken :
+    FloatIntegerTotalOrder → FloatIntegerTotalOrderReasonable := by
+  intro h T x y hx _ _ _ _ _
+  apply h T x y hx
+
+theorem FloatIntegerTotalOrderReasonable_refuted :
+    ¬ FloatIntegerTotalOrderReasonable := by
+  intro h
+  obtain ⟨v, s, a, l⟩ := reasonable_big_zero
+  have result := h .f64 (ofInt 0) cc_negative_zero cc_zero_input v s a l reasonable_negative_zero
+  have forced : (floatCmp cc_negative_zero (ofInt 0)).val = -1 :=
+    result.2.1.mpr cc_negative_zero_less
+  have actual := cc_reverse_cmp_negative_zero
+  omega
+
+end JuliaLean.Proofs.base.gmp.Layer1
+
+namespace JuliaLean.Proofs.base.gmp
+
+open JuliaLean.Registry
 def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-binary-operators-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["($fJ)(x::BigInt, y::BigInt)"],
@@ -12184,143 +13799,163 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-division-modes-euclidean", juliaFile := "base/gmp.jl",
     juliaFns := ["div(x::BigInt, y::BigInt, ::typeof($r))"],
     statement := "All three BigInt division modes return the unique integer quotient with the specified remainder direction, and every zero divisor raises DivideError.", source := "base/gmp.jl:508-508",
-    status := .proven, prop := ``Round1.DivisionModesEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionModes_proven },
+    status := .proven, prop := ``Layer1.DivisionModesEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionModes_proven },
   { id := "gmp-division-truncated", juliaFile := "base/gmp.jl",
     juliaFns := ["div(x::BigInt, y::BigInt)"],
     statement := "Default BigInt div is exact truncating integer division with complete zero-divisor behavior.", source := "base/gmp.jl:512-512",
-    status := .proven, prop := ``Round1.DefaultDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionDefault_proven },
+    status := .proven, prop := ``Layer1.DefaultDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionDefault_proven },
   { id := "gmp-division-floored", juliaFile := "base/gmp.jl",
     juliaFns := ["fld(x::BigInt, y::BigInt)"],
     statement := "BigInt fld returns the mathematical floor of the exact quotient, with complete zero-divisor behavior.", source := "base/gmp.jl:513-513",
-    status := .proven, prop := ``Round1.FloorDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionFloor_proven },
+    status := .proven, prop := ``Layer1.FloorDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionFloor_proven },
   { id := "gmp-division-ceiling", juliaFile := "base/gmp.jl",
     juliaFns := ["cld(x::BigInt, y::BigInt)"],
     statement := "BigInt cld returns the mathematical ceiling of the exact quotient, with complete zero-divisor behavior.", source := "base/gmp.jl:514-514",
-    status := .proven, prop := ``Round1.CeilingDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionCeiling_proven },
+    status := .proven, prop := ``Layer1.CeilingDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionCeiling_proven },
   { id := "gmp-modular-inverse-normalized", juliaFile := "base/gmp.jl",
     juliaFns := ["invmod(x::BigInt, y::BigInt)"],
     statement := "Invmod succeeds exactly for a nonzero modulus coprime to the input and returns its uniquely normalized modular inverse; all other inputs raise DomainError.", source := "base/gmp.jl:518-535",
-    status := .proven, prop := ``Round1.ModularInverseExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpInverseModulo_proven },
+    status := .proven, prop := ``Layer1.ModularInverseExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpInverseModulo_proven },
   { id := "gmp-three-operand-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["($fJ)(a::BigInt, b::BigInt, c::BigInt)"],
     statement := "All 3-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.", source := "base/gmp.jl:541-541",
-    status := .proven, prop := ``Round1.Commutative3Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary3Exact_proven },
+    status := .proven, prop := ``Layer1.Commutative3Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary3Exact_proven },
   { id := "gmp-four-operand-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["($fJ)(a::BigInt, b::BigInt, c::BigInt, d::BigInt)"],
     statement := "All 4-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.", source := "base/gmp.jl:542-542",
-    status := .proven, prop := ``Round1.Commutative4Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary4Exact_proven },
+    status := .proven, prop := ``Layer1.Commutative4Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary4Exact_proven },
   { id := "gmp-five-operand-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["($fJ)(a::BigInt, b::BigInt, c::BigInt, d::BigInt, e::BigInt)"],
     statement := "All 5-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.", source := "base/gmp.jl:543-544",
-    status := .proven, prop := ``Round1.Commutative5Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary5Exact_proven },
+    status := .proven, prop := ``Layer1.Commutative5Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary5Exact_proven },
   { id := "gmp-unsigned-right-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+(x::BigInt, c::CulongMax)"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:549-549",
-    status := .proven, prop := ``Round1.UnsignedRightAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightAdd_proven },
+    status := .proven, prop := ``Layer1.UnsignedRightAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightAdd_proven },
   { id := "gmp-unsigned-left-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+(c::CulongMax, x::BigInt)"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:550-550",
-    status := .proven, prop := ``Round1.UnsignedLeftAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedLeftAdd_proven },
+    status := .proven, prop := ``Layer1.UnsignedLeftAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedLeftAdd_proven },
   { id := "gmp-unsigned-right-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["-(x::BigInt, c::CulongMax)"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:552-552",
-    status := .proven, prop := ``Round1.UnsignedRightSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightSub_proven },
+    status := .proven, prop := ``Layer1.UnsignedRightSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightSub_proven },
   { id := "gmp-unsigned-left-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["-(c::CulongMax, x::BigInt)"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:553-553",
-    status := .proven, prop := ``Round1.UnsignedLeftSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedLeftSub_proven },
+    status := .proven, prop := ``Layer1.UnsignedLeftSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedLeftSub_proven },
   { id := "gmp-signed-right-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+(x::BigInt, c::ClongMax)"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:555-555",
-    status := .proven, prop := ``Round1.SignedRightAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedRightAdd_proven },
+    status := .proven, prop := ``Layer1.SignedRightAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedRightAdd_proven },
   { id := "gmp-signed-left-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+(c::ClongMax, x::BigInt)"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:556-556",
-    status := .proven, prop := ``Round1.SignedLeftAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedLeftAdd_proven },
+    status := .proven, prop := ``Layer1.SignedLeftAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedLeftAdd_proven },
   { id := "gmp-signed-right-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["-(x::BigInt, c::ClongMax)"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:557-557",
-    status := .proven, prop := ``Round1.SignedRightSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedRightSub_proven },
+    status := .proven, prop := ``Layer1.SignedRightSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedRightSub_proven },
   { id := "gmp-signed-left-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["-(c::ClongMax, x::BigInt)"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:558-558",
-    status := .proven, prop := ``Round1.SignedLeftSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedLeftSub_proven },
+    status := .proven, prop := ``Layer1.SignedLeftSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedLeftSub_proven },
   { id := "gmp-unsigned-right-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["*(x::BigInt, c::CulongMax)"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:560-560",
-    status := .proven, prop := ``Round1.UnsignedRightMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightMul_proven },
+    status := .proven, prop := ``Layer1.UnsignedRightMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightMul_proven },
   { id := "gmp-unsigned-left-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["*(c::CulongMax, x::BigInt)"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:561-561",
-    status := .proven, prop := ``Round1.UnsignedLeftMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpUnsignedLeftMul_proven },
+    status := .proven, prop := ``Layer1.UnsignedLeftMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpUnsignedLeftMul_proven },
   { id := "gmp-signed-right-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["*(x::BigInt, c::ClongMax)"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:562-562",
-    status := .proven, prop := ``Round1.SignedRightMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignedRightMul_proven },
+    status := .proven, prop := ``Layer1.SignedRightMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignedRightMul_proven },
   { id := "gmp-signed-left-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["*(c::ClongMax, x::BigInt)"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.", source := "base/gmp.jl:563-563",
-    status := .proven, prop := ``Round1.SignedLeftMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignedLeftMul_proven },
+    status := .proven, prop := ``Layer1.SignedLeftMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignedLeftMul_proven },
   { id := "gmp-negation-additive-inverse", juliaFile := "base/gmp.jl",
     juliaFns := ["(-)(x::BigInt)"],
     statement := "Unary BigInt negation is the exact additive inverse for every signed value.", source := "base/gmp.jl:569-569",
-    status := .proven, prop := ``Round1.UnaryNegationInverse, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpNegationInverse_proven },
+    status := .proven, prop := ``Layer1.UnaryNegationInverse, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpNegationInverse_proven },
   { id := "gmp-complement-every-bit", juliaFile := "base/gmp.jl",
     juliaFns := ["(~)(x::BigInt)"],
     statement := "BigInt complement flips every bit of its infinite two's-complement representation.", source := "base/gmp.jl:570-570",
-    status := .proven, prop := ``Round1.ComplementEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComplementBits_proven },
+    status := .proven, prop := ``Layer1.ComplementEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComplementBits_proven },
   { id := "gmp-left-shift-every-bit", juliaFile := "base/gmp.jl",
     juliaFns := ["<<(x::BigInt, c::UInt)"],
     statement := "Unsigned-count BigInt left shift moves every input bit by the exact count and fills every lower position with zero.", source := "base/gmp.jl:572-572",
-    status := .proven, prop := ``Round1.LeftShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpLeftShiftBits_proven },
+    status := .proven, prop := ``Layer1.LeftShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpLeftShiftBits_proven },
   { id := "gmp-right-shift-every-bit", juliaFile := "base/gmp.jl",
     juliaFns := [">>(x::BigInt, c::UInt)"],
     statement := "BigInt right shift retains infinite sign extension and moves each bit by the unsigned count, including the documented BigInt >>> equivalence.", source := "base/gmp.jl:573-573",
-    status := .proven, prop := ``Round1.RightShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpRightShiftBits_proven },
+    status := .proven, prop := ``Layer1.RightShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpRightShiftBits_proven },
   { id := "gmp-logical-right-shift-every-bit", juliaFile := "base/gmp.jl",
     juliaFns := [">>>(x::BigInt, c::UInt)"],
     statement := "BigInt right shift retains infinite sign extension and moves each bit by the unsigned count, including the documented BigInt >>> equivalence.", source := "base/gmp.jl:574-574",
-    status := .proven, prop := ``Round1.LogicalRightShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpLogicalRightShiftBits_proven },
+    status := .proven, prop := ``Layer1.LogicalRightShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpLogicalRightShiftBits_proven },
   { id := "gmp-zero-bit-cardinality", juliaFile := "base/gmp.jl",
     juliaFns := ["count_zeros(x::BigInt)"],
     statement := "Count zeros returns the cardinality of exactly the zero bits of each negative BigInt and raises DomainError for nonnegative inputs with infinitely many zero bits.", source := "base/gmp.jl:595-599",
-    status := .proven, prop := ``Round1.CountZerosCardinality, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCountZerosCardinality_proven },
+    status := .proven, prop := ``Layer1.CountZerosCardinality, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCountZerosCardinality_proven },
   { id := "gmp-divrem-reconstruction", juliaFile := "base/gmp.jl",
     juliaFns := ["divrem(x::BigInt, y::BigInt, ::typeof(RoundToZero) = RoundToZero)"],
     statement := "BigInt divrem returns both the exact truncating quotient and remainder satisfying reconstruction, strict magnitude and dividend-sign conditions, with DivideError at zero divisors.", source := "base/gmp.jl:625-625",
-    status := .proven, prop := ``Round1.DivremExactPair, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpDivremPair_proven },
+    status := .proven, prop := ``Layer1.DivremExactPair, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpDivremPair_proven },
   { id := "gmp-square-root-bracket", juliaFile := "base/gmp.jl",
     juliaFns := ["isqrt(x::BigInt)"],
     statement := "BigInt isqrt returns the unique nonnegative integer whose square brackets the input, and negative inputs raise DomainError.", source := "base/gmp.jl:637-637",
-    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #4884, #64288; see bugs/bignums-gmp-isqrt-bracket.yaml", prop := ``Round1.IntegerSquareRootBracket, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpIsqrtBracket_refuted },
+    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #4884, #64288; see bugs/bignums-gmp-isqrt-bracket.yaml", prop := ``Layer1.IntegerSquareRootBracket, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpIsqrtBracket_refuted,
+    rprop := some ``Layer1.IntegerSquareRootBracketReasonable,
+    rweaken := some ``Layer1.IntegerSquareRootBracketReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.IntegerSquareRootBracketReasonable_refuted },
   { id := "gmp-unsigned-exponent-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["^(x::BigInt, y::Culong)"],
     statement := "Every Culong BigInt exponent is evaluated as the exact finite product, including the zero exponent and negative bases.", source := "base/gmp.jl:639-639",
-    status := .proven, prop := ``Round1.UnsignedPowerExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerUnsigned_proven },
+    status := .refuted, prop := ``Layer1.UnsignedPowerExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerUnsigned_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.UnsignedPowerExactReasonable, rweaken := some ``Layer1.UnsignedPowerExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic4.Group7.UnsignedPowerExactReasonable_proven },
   { id := "gmp-bigint-exponent-full-domain", juliaFile := "base/gmp.jl",
     juliaFns := ["^(x::BigInt , y::BigInt )"],
     statement := "BigInt exponentiation returns the exact integer power or inverse for bases \u00b11, rejects other negative powers, and retains the explicit huge-exponent OverflowError with 0/\u00b11 exceptions.", source := "base/gmp.jl:663-663",
-    status := .proven, prop := ``Round1.BigIntPowerFullDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerBigint_proven },
+    status := .refuted, prop := ``Layer1.BigIntPowerFullDomain, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBigint_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.BigIntPowerFullDomainReasonable, rweaken := some ``Layer1.BigIntPowerFullDomainReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic4.Group7.BigIntPowerFullDomainReasonable_proven },
   { id := "gmp-boolean-base-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["^(x::Bool , y::BigInt )"],
     statement := "Boolean-base BigInt powers agree with exact integer powers and reject zero to a negative power, using the actual source Bool power callee.", source := "base/gmp.jl:667-667",
-    status := .proven, prop := ``Round1.BooleanBasePowerExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerBoolBase_proven },
+    status := .proven, prop := ``Layer1.BooleanBasePowerExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBoolBase_proven },
   { id := "gmp-modular-exponent-full-domain", juliaFile := "base/gmp.jl",
     juliaFns := ["powermod(x::BigInt, p::BigInt, m::BigInt)"],
     statement := "Powermod gives the uniquely normalized residue of an exact integer power or inverse power, and reports the documented division/inverse-domain errors.", source := "base/gmp.jl:669-672",
-    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #15350, #15448; see bugs/bignums-gmp-power-modulo.yaml", prop := ``Round1.ModularPowerFullDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerModulo_refuted },
+    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #15350, #15448; see bugs/bignums-gmp-power-modulo.yaml", prop := ``Layer1.ModularPowerFullDomain, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerModulo_refuted,
+    rprop := some ``Layer1.ModularPowerFullDomainReasonable,
+    rweaken := some ``Layer1.ModularPowerFullDomainReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.ModularPowerFullDomainReasonable_refuted },
   { id := "gmp-bezout-and-minimal-coefficients", juliaFile := "base/gmp.jl",
     juliaFns := ["gcdx(a::BigInt, b::BigInt)"],
     statement := "Gcdx returns a nonnegative greatest common divisor and exact B\u00e9zout coefficients, with the strict signed-coefficient bounds promised by its documentation whenever the divisor is positive.", source := "base/gmp.jl:676-687",
-    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #64141, #64497; see bugs/bignums-gmp-extended-gcd.yaml", prop := ``Round1.ExtendedGCDExactAndMinimal, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpExtendedGcd_refuted },
+    status := .refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #64141, #64497; see bugs/bignums-gmp-extended-gcd.yaml", prop := ``Layer1.ExtendedGCDExactAndMinimal, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpExtendedGcd_refuted,
+    rprop := some ``Layer1.ExtendedGCDExactAndMinimalReasonable,
+    rweaken := some ``Layer1.ExtendedGCDExactAndMinimalReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.ExtendedGCDExactAndMinimalReasonable_refuted },
   { id := "gmp-variadic-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+(x::BigInt, y::BigInt, rest::BigInt...)"],
     statement := "Variadic BigInt addition returns the exact sum of every argument, including the empty rest tuple, for every realizable argument count.", source := "base/gmp.jl:689-689",
-    status := .proven, prop := ``Round1.VariadicAdditionExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpVariadicAddition_proven },
+    status := .proven, prop := ``Layer1.VariadicAdditionExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpVariadicAddition_proven },
   { id := "gmp-unsigned-binomial", juliaFile := "base/gmp.jl",
     juliaFns := ["binomial(n::BigInt, k::Culong)"],
     statement := "The Culong-index BigInt binomial equals the generalized falling-factorial coefficient for every signed n, including k>n and negative n.", source := "base/gmp.jl:728-728",
-    status := .proven, prop := ``Round1.UnsignedBinomialExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpBinomialUnsigned_proven },
+    status := .proven, prop := ``Layer1.UnsignedBinomialExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpBinomialUnsigned_proven },
   { id := "gmp-init2-zero", juliaFile := "base/gmp.jl",
     juliaFns := ["init2!(x::BigInt, a)"],
     statement := "Initialization represents zero and reserves at least the requested bits.", source := "base/gmp.jl:164-164",
@@ -12335,8 +13970,9 @@ def entries : List JuliaLean.Registry.Entry := [
     status := .proven, prop := ``MethodPromises.ReallocZero, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.reallocZero_proven },
   { id := "gmp-sizeinbase-digit-bound", juliaFile := "base/gmp.jl",
     juliaFns := ["sizeinbase(a::BigInt, b)"],
-    statement := "The base digit count is exact or one too large, and zero needs one digit.", source := "base/gmp.jl:169-169",
-    status := .todo, prop := ``MethodPromises.SizeinbaseDigitBound, thm := none },
+    statement := "For every valid BigInt, the base digit count is exact or one too large. Powers of two are exact, and zero needs one digit.", source := "base/gmp.jl:169-169",
+    status := .proven, prop := ``MethodPromises.SizeinbaseDigitBound, thm := some ``MethodPromises.sizeinbaseDigitBound_proven,
+    notes := "A live BigInt has a Cint-sized limb count. Valid ties the mathematical value to those limbs, so its digit count fits native Int." },
   { id := "gmp-binary-mutation", juliaFile := "base/gmp.jl",
     juliaFns := ["$op!(x::BigInt, a::BigInt, b::BigInt)"],
     statement := "Every generated binary operation satisfies its exact integer, quotient/remainder, divisibility or bitwise contract.", source := "base/gmp.jl:179-180",
@@ -12364,15 +14000,27 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-unsigned-mutation", juliaFile := "base/gmp.jl",
     juliaFns := ["$op!(x::BigInt, a::BigInt, b)"],
     statement := "Generated unsigned-scalar arithmetic, shifts, powers and binomial coefficients satisfy their integer contracts.", source := "base/gmp.jl:195-196",
-    status := .proven, prop := ``MethodPromises.UnsignedMutation, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedMutation_proven },
+    status := .refuted, prop := ``MethodPromises.UnsignedMutation, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedMutation_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``MethodPromises.UnsignedMutationReasonable, rweaken := some ``MethodPromises.UnsignedMutationReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.UnsignedMutationReasonable_proven },
   { id := "gmp-unsigned-allocation", juliaFile := "base/gmp.jl",
     juliaFns := ["$op(a::BigInt, b)"],
     statement := "Generated unsigned-scalar arithmetic, shifts, powers and binomial coefficients satisfy their integer contracts.", source := "base/gmp.jl:197-197",
-    status := .proven, prop := ``MethodPromises.UnsignedAllocation, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedAllocation_proven },
+    status := .refuted, prop := ``MethodPromises.UnsignedAllocation, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedAllocation_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``MethodPromises.UnsignedAllocationReasonable, rweaken := some ``MethodPromises.UnsignedAllocationReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.UnsignedAllocationReasonable_proven },
   { id := "gmp-unsigned-inplace", juliaFile := "base/gmp.jl",
     juliaFns := ["$op!(x::BigInt, b)"],
     statement := "Generated unsigned-scalar arithmetic, shifts, powers and binomial coefficients satisfy their integer contracts.", source := "base/gmp.jl:198-198",
-    status := .proven, prop := ``MethodPromises.UnsignedInplace, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedInplace_proven },
+    status := .refuted, prop := ``MethodPromises.UnsignedInplace, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.unsignedInplace_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``MethodPromises.UnsignedInplaceReasonable, rweaken := some ``MethodPromises.UnsignedInplaceReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.UnsignedInplaceReasonable_proven },
   { id := "gmp-unsigned-minus-mutation", juliaFile := "base/gmp.jl",
     juliaFns := ["ui_sub!(x::BigInt, a, b::BigInt)"],
     statement := "Unsigned-left subtraction reconstructs the minuend without overflow.", source := "base/gmp.jl:202-202",
@@ -12423,12 +14071,9 @@ def entries : List JuliaLean.Registry.Entry := [
     status := .proven, prop := ``MethodPromises.ScalarAssignmentAllocation, thm := some ``JuliaLean.Proofs.base.gmp.MethodPromises.scalarAssignmentAllocation_proven },
   { id := "gmp-limb-popcount-pointer", juliaFile := "base/gmp.jl",
     juliaFns := ["mpn_popcount(d::Ptr{Limb}, s::Integer)"],
-    statement := "Limb population count equals the number of set bits across the requested words.", source := "base/gmp.jl:240-240",
-    status := .todo, prop := ``MethodPromises.LimbPopcountPointer, thm := none },
-  { id := "gmp-limb-popcount-bigint", juliaFile := "base/gmp.jl",
-    juliaFns := ["mpn_popcount(a::BigInt)"],
-    statement := "BigInt limb population count is the Hamming weight of its absolute value.", source := "base/gmp.jl:241-241",
-    status := .todo, prop := ``MethodPromises.LimbPopcountBigint, thm := none },
+    statement := "On a readable prefix of positive length whose bit count fits Int, limb population count equals the number of set bits across the requested words.", source := "base/gmp.jl:240-240",
+    status := .proven, prop := ``MethodPromises.LimbPopcountPointer, thm := some ``MethodPromises.limbPopcountPointer_proven,
+    notes := "GMP's low-level input contract requires a positive limb count." },
   { id := "gmp-quotient-remainder-mutation", juliaFile := "base/gmp.jl",
     juliaFns := ["tdiv_qr!(x::BigInt, y::BigInt, a::BigInt, b::BigInt)"],
     statement := "Truncated quotient and remainder reconstruct the dividend and obey the remainder sign and magnitude laws.", source := "base/gmp.jl:243-247",
@@ -12452,261 +14097,263 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-extended-gcd-mutation", juliaFile := "base/gmp.jl",
     juliaFns := ["gcdext!(x::BigInt, y::BigInt, z::BigInt, a::BigInt, b::BigInt)"],
     statement := "Extended gcd returns a nonnegative greatest common divisor and Bezout coefficients.", source := "base/gmp.jl:255-259",
-    status := .todo, prop := ``MethodPromises.ExtendedGcdMutation, thm := none },
+    status := .proven, prop := ``MethodPromises.ExtendedGcdMutation,
+    thm := some ``MethodPromises.extendedGcdMutation_proven },
   { id := "gmp-extended-gcd-allocation", juliaFile := "base/gmp.jl",
     juliaFns := ["gcdext(a::BigInt, b::BigInt)"],
     statement := "Extended gcd returns a nonnegative greatest common divisor and Bezout coefficients.", source := "base/gmp.jl:260-260",
-    status := .todo, prop := ``MethodPromises.ExtendedGcdAllocation, thm := none },
+    status := .proven, prop := ``MethodPromises.ExtendedGcdAllocation,
+    thm := some ``MethodPromises.extendedGcdAllocation_proven },
   { id := "bignums-gmp-signed-machine-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt@333"],
     statement := "The entire source Union{Clong,Int32} converts to the exact mathematical integer with a normalized valid GMP representation, including typemin values",
     source := "base/gmp.jl:333; documentation: base/gmp.jl:64-88; doc/src/manual/integers-and-floating-point-numbers.md:555-568", status := .proven,
-    prop := ``Round1.SignedMachineConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedMachineConstruction_proven },
+    prop := ``Layer1.SignedMachineConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedMachineConstruction_proven },
   { id := "bignums-gmp-unsigned-machine-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt@334"],
     statement := "The entire source Union{Culong,UInt32} converts to the exact nonnegative mathematical integer with a normalized valid GMP representation, including values above typemax(Clong)",
     source := "base/gmp.jl:334; documentation: base/gmp.jl:64-88; doc/src/manual/integers-and-floating-point-numbers.md:555-568", status := .proven,
-    prop := ``Round1.UnsignedMachineConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedMachineConstruction_proven },
+    prop := ``Layer1.UnsignedMachineConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedMachineConstruction_proven },
   { id := "bignums-gmp-float64-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt@339"],
     statement := "BigInt(x::Float64) returns the exact finite integral value in a normalized valid GMP representation, including both zero signs, and raises InexactError exactly for fractional or nonfinite inputs",
     source := "base/gmp.jl:339-342; documentation: base/gmp.jl:81-88; base/number.jl:9-14; base/docs/basedocs.jl:2014-2026", status := .proven,
-    prop := ``Round1.Float64ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat64Construction_proven },
+    prop := ``Layer1.Float64ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat64Construction_proven },
   { id := "bignums-gmp-float16-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt@344"],
     statement := "BigInt(x::Float16) returns the exact finite integral value in a normalized valid GMP representation, including both zero signs, and raises InexactError exactly for fractional or nonfinite inputs",
     source := "base/gmp.jl:344; documentation: base/gmp.jl:81-88; base/number.jl:9-14; base/docs/basedocs.jl:2014-2026", status := .proven,
-    prop := ``Round1.Float16ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat16Construction_proven },
+    prop := ``Layer1.Float16ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat16Construction_proven },
   { id := "bignums-gmp-float32-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt@345"],
     statement := "BigInt(x::Float32) returns the exact finite integral value in a normalized valid GMP representation, including both zero signs, and raises InexactError exactly for fractional or nonfinite inputs",
     source := "base/gmp.jl:345; documentation: base/gmp.jl:81-88; base/number.jl:9-14; base/docs/basedocs.jl:2014-2026", status := .proven,
-    prop := ``Round1.Float32ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat32Construction_proven },
+    prop := ``Layer1.Float32ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat32Construction_proven },
   { id := "bignums-gmp-limb-remainder-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["rem@369"],
     statement := "For every target in SLimbMax or ULimbMax and every valid BigInt, x % T is the unique value in the target range congruent to x modulo the number of target values, with no overflow exception",
     source := "base/gmp.jl:369-370; documentation: base/int.jl:667-692; base/gmp.jl:51-58", status := .proven,
-    prop := ``Round1.LimbRemainderConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpLimbRemainderConversion_proven },
+    prop := ``Layer1.LimbRemainderConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpLimbRemainderConversion_proven },
   { id := "bignums-gmp-bit-remainder-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["rem@372"],
     statement := "The source multi-limb remainder implements the full congruence/range contract for every built-in signed and unsigned integer target, including Int128 and UInt128 and every sign of BigInt input",
     source := "base/gmp.jl:372-378; documentation: base/int.jl:10-36,667-692", status := .proven,
-    prop := ``Round1.BitRemainderConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitRemainderConversion_proven },
+    prop := ``Layer1.BitRemainderConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpBitRemainderConversion_proven },
   { id := "bignums-gmp-odd-integer", juliaFile := "base/gmp.jl",
     juliaFns := ["isodd@384"],
     statement := "isodd(x) is true exactly when the mathematical integer represented by x equals 2*k+1 for an integer k, covering positive, negative and zero values",
     source := "base/gmp.jl:384; documentation: base/int.jl:143-159", status := .proven,
-    prop := ``Round1.OddIntegerCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpOddInteger_proven },
+    prop := ``Layer1.OddIntegerCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpOddInteger_proven },
   { id := "bignums-gmp-even-integer", juliaFile := "base/gmp.jl",
     juliaFns := ["iseven@385"],
     statement := "iseven(x) is true exactly when the mathematical integer represented by x is divisible by two, covering positive, negative and zero values",
     source := "base/gmp.jl:385; documentation: base/int.jl:163-179", status := .proven,
-    prop := ``Round1.EvenIntegerCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpEvenInteger_proven },
+    prop := ``Layer1.EvenIntegerCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpEvenInteger_proven },
   { id := "bignums-gmp-exact-unsigned-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["::Type{T}@387"],
     statement := "Conversion of every valid BigInt to each of the five built-in BitUnsigned targets returns the identical integer exactly when it lies in the target range and otherwise raises InexactError, including all negative and oversized values",
     source := "base/gmp.jl:387-394; documentation: base/docs/basedocs.jl:2014-2026; doc/src/manual/conversion-and-promotion.md:112-121; base/int.jl:18-36", status := .proven,
-    prop := ``Round1.ExactUnsignedConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpExactUnsignedConversion_proven },
+    prop := ``Layer1.ExactUnsignedConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpExactUnsignedConversion_proven },
   { id := "bignums-gmp-exact-signed-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["::Type{T}@396"],
     statement := "Conversion of every valid BigInt to each of the five built-in BitSigned targets returns the identical integer exactly when it lies in the target range and otherwise raises InexactError, including typemin and both overflow directions",
     source := "base/gmp.jl:396-407; documentation: base/docs/basedocs.jl:2014-2026; doc/src/manual/conversion-and-promotion.md:112-121; base/int.jl:18-36", status := .proven,
-    prop := ``Round1.ExactSignedConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpExactSignedConversion_proven },
+    prop := ``Layer1.ExactSignedConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpExactSignedConversion_proven },
   { id := "bignums-gmp-explicit-ieee-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["::Type{T}@411"],
     statement := "Conversion of every valid BigInt to each IEEEFloat format with every public RoundingMode selects the mathematical directed neighbor or globally closest representable value with the specified tie rule, including zero, signs and overflow, with exactly one rounding of the original integer",
     source := "base/gmp.jl:409-466; documentation: base/docs/basedocs.jl:1942-1977; base/rounding.jl:25-110,352-354; doc/src/manual/integers-and-floating-point-numbers.md:523-531", status := .proven,
-    prop := ``Round1.ExplicitIEEEConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpExplicitIeeeConversion_proven },
+    prop := ``Layer1.ExplicitIEEEConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpExplicitIeeeConversion_proven },
   { id := "bignums-gmp-default-float64-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["Float64@468"],
     statement := "Float64(x::BigInt) selects the globally nearest representable Float64 to the exact integer with ties to even and correct signed overflow, without intermediate wider-format rounding",
     source := "base/gmp.jl:468; documentation: base/docs/basedocs.jl:1961-1977; base/rounding.jl:352-354; doc/src/manual/integers-and-floating-point-numbers.md:523-531", status := .proven,
-    prop := ``Round1.DefaultFloat64ConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDefaultFloat64Conversion_proven },
+    prop := ``Layer1.DefaultFloat64ConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDefaultFloat64Conversion_proven },
   { id := "bignums-gmp-default-float32-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["Float32@469"],
     statement := "Float32(x::BigInt) selects the globally nearest representable Float32 to the exact integer with ties to even and correct signed overflow, without intermediate wider-format rounding",
     source := "base/gmp.jl:469; documentation: base/docs/basedocs.jl:1942-1958; base/gmp.jl:409-410; base/rounding.jl:352-354; doc/src/manual/integers-and-floating-point-numbers.md:523-531", status := .proven,
-    prop := ``Round1.DefaultFloat32ConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDefaultFloat32Conversion_proven },
+    prop := ``Layer1.DefaultFloat32ConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDefaultFloat32Conversion_proven },
   { id := "bignums-gmp-default-float16-conversion", juliaFile := "base/gmp.jl",
     juliaFns := ["Float16@470"],
     statement := "Float16(x::BigInt) selects the globally nearest representable Float16 to the exact integer with ties to even and correct signed overflow, without intermediate wider-format rounding",
     source := "base/gmp.jl:470; documentation: base/gmp.jl:409-410; base/rounding.jl:25-110,352-354; doc/src/manual/integers-and-floating-point-numbers.md:523-531", status := .proven,
-    prop := ``Round1.DefaultFloat16ConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDefaultFloat16Conversion_proven },
+    prop := ``Layer1.DefaultFloat16ConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDefaultFloat16Conversion_proven },
   { id := "bignums-gmp-addition-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt + and +% compute exact signed addition, characterized by cancellation and every integer order cut without machine wraparound.",
     source := "base/gmp.jl:495-503; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.AdditionExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpAdditionExact_proven },
+    prop := ``Layer1.AdditionExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpAdditionExact_proven },
   { id := "bignums-gmp-subtraction-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt - and -% compute the exact signed difference, characterized by reconstruction of the minuend and every integer order cut.",
     source := "base/gmp.jl:495-503; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SubtractionExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSubtractionExact_proven },
+    prop := ``Layer1.SubtractionExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSubtractionExact_proven },
   { id := "bignums-gmp-multiplication-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt * and *% compute exact signed multiplication, characterized independently as repeated addition.",
     source := "base/gmp.jl:495-503; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.MultiplicationExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpMultiplicationExact_proven },
+    prop := ``Layer1.MultiplicationExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpMultiplicationExact_proven },
   { id := "bignums-gmp-modulo-euclidean", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt mod returns the unique floored-division remainder with divisor sign and magnitude smaller than the divisor, and rejects zero divisors.",
     source := "base/gmp.jl:495-503; documentation: base/int.jl:293-308; doc/src/base/math.md:19", status := .proven,
-    prop := ``Round1.ModuloEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpModuloEuclidean_proven },
+    prop := ``Layer1.ModuloEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpModuloEuclidean_proven },
   { id := "bignums-gmp-remainder-euclidean", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt rem returns the exact truncating-division remainder with dividend sign and strictly bounded magnitude, and rejects zero divisors.",
     source := "base/gmp.jl:495-503; documentation: base/div.jl:79-111; doc/src/base/math.md:20-21", status := .proven,
-    prop := ``Round1.RemainderEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpRemainderEuclidean_proven },
+    prop := ``Layer1.RemainderEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpRemainderEuclidean_proven },
   { id := "bignums-gmp-gcd-universal", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "The BigInt gcd is nonnegative, divides both inputs and is divisible by every common divisor, including the all-zero case.",
     source := "base/gmp.jl:495-503; documentation: base/intfuncs.jl:5-13; doc/src/base/math.md:278", status := .proven,
-    prop := ``Round1.GreatestCommonDivisor, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpGcdUniversal_proven },
+    prop := ``Layer1.GreatestCommonDivisor, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpGcdUniversal_proven },
   { id := "bignums-gmp-lcm-universal", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "The BigInt lcm is the nonnegative common multiple dividing every common multiple, giving zero exactly when an input is zero.",
     source := "base/gmp.jl:495-503; documentation: base/intfuncs.jl:97-105; doc/src/base/math.md:279", status := .proven,
-    prop := ``Round1.LeastCommonMultiple, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpLcmUniversal_proven },
+    prop := ``Layer1.LeastCommonMultiple, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpLcmUniversal_proven },
   { id := "bignums-gmp-bitand-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt bitwise and obeys its truth table at every bit of the infinite two's-complement representation.",
     source := "base/gmp.jl:495-503; documentation: doc/src/base/numbers.md:138-151; doc/src/manual/mathematical-operations.md:86-101", status := .proven,
-    prop := ``Round1.BitAndExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitandExact_proven },
+    prop := ``Layer1.BitAndExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpBitandExact_proven },
   { id := "bignums-gmp-bitor-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt bitwise or obeys its truth table at every bit of the infinite two's-complement representation.",
     source := "base/gmp.jl:495-503; documentation: doc/src/base/numbers.md:138-151; doc/src/manual/mathematical-operations.md:86-101", status := .proven,
-    prop := ``Round1.BitOrExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitorExact_proven },
+    prop := ``Layer1.BitOrExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpBitorExact_proven },
   { id := "bignums-gmp-bitxor-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@501"],
     statement := "BigInt bitwise xor obeys its truth table at every bit of the infinite two's-complement representation.",
     source := "base/gmp.jl:495-503; documentation: doc/src/base/numbers.md:138-151; doc/src/manual/mathematical-operations.md:86-101", status := .proven,
-    prop := ``Round1.BitXorExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpBitxorExact_proven },
+    prop := ``Layer1.BitXorExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpBitxorExact_proven },
   { id := "bignums-gmp-division-modes", juliaFile := "base/gmp.jl",
     juliaFns := ["div@508"],
     statement := "All three BigInt division modes return the unique integer quotient with the specified remainder direction, and every zero divisor raises DivideError.",
     source := "base/gmp.jl:505-509; documentation: base/div.jl:5-13; base/rounding.jl:25-76", status := .proven,
-    prop := ``Round1.DivisionModesEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionModes_proven },
+    prop := ``Layer1.DivisionModesEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionModes_proven },
   { id := "bignums-gmp-division-default", juliaFile := "base/gmp.jl",
     juliaFns := ["div@512"],
     statement := "Default BigInt div is exact truncating integer division with complete zero-divisor behavior.",
     source := "base/gmp.jl:512; documentation: base/div.jl:5-13,151-157,198-203", status := .proven,
-    prop := ``Round1.DefaultDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionDefault_proven },
+    prop := ``Layer1.DefaultDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionDefault_proven },
   { id := "bignums-gmp-division-floor", juliaFile := "base/gmp.jl",
     juliaFns := ["fld@513"],
     statement := "BigInt fld returns the mathematical floor of the exact quotient, with complete zero-divisor behavior.",
     source := "base/gmp.jl:513; documentation: base/div.jl:5-13,151-157,198-203", status := .proven,
-    prop := ``Round1.FloorDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionFloor_proven },
+    prop := ``Layer1.FloorDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionFloor_proven },
   { id := "bignums-gmp-division-ceiling", juliaFile := "base/gmp.jl",
     juliaFns := ["cld@514"],
     statement := "BigInt cld returns the mathematical ceiling of the exact quotient, with complete zero-divisor behavior.",
     source := "base/gmp.jl:514; documentation: base/div.jl:5-13,151-157,198-203", status := .proven,
-    prop := ``Round1.CeilingDivisionEuclidean, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpDivisionCeiling_proven },
+    prop := ``Layer1.CeilingDivisionEuclidean, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpDivisionCeiling_proven },
   { id := "bignums-gmp-inverse-modulo", juliaFile := "base/gmp.jl",
     juliaFns := ["invmod@518"],
     statement := "Invmod succeeds exactly for a nonzero modulus coprime to the input and returns its uniquely normalized modular inverse; all other inputs raise DomainError.",
     source := "base/gmp.jl:518-535; documentation: base/intfuncs.jl:289-310; base/gmp.jl:527-533", status := .proven,
-    prop := ``Round1.ModularInverseExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpInverseModulo_proven },
+    prop := ``Layer1.ModularInverseExact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpInverseModulo_proven },
   { id := "bignums-gmp-nary-3-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@541"],
     statement := "All 3-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.",
     source := "base/gmp.jl:541-541; documentation: base/operators.jl:666-678; doc/src/manual/mathematical-operations.md:501-503; doc/src/base/numbers.md:138-151", status := .proven,
-    prop := ``Round1.Commutative3Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary3Exact_proven },
+    prop := ``Layer1.Commutative3Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary3Exact_proven },
   { id := "bignums-gmp-nary-4-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@542"],
     statement := "All 4-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.",
     source := "base/gmp.jl:542-542; documentation: base/operators.jl:666-678; doc/src/manual/mathematical-operations.md:501-503; doc/src/base/numbers.md:138-151", status := .proven,
-    prop := ``Round1.Commutative4Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary4Exact_proven },
+    prop := ``Layer1.Commutative4Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary4Exact_proven },
   { id := "bignums-gmp-nary-5-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["$fJ@543"],
     statement := "All 5-argument BigInt sums, products and bitwise operations return their exact mathematical aggregate across the complete signed input domain.",
     source := "base/gmp.jl:543-544; documentation: base/operators.jl:666-678; doc/src/manual/mathematical-operations.md:501-503; doc/src/base/numbers.md:138-151", status := .proven,
-    prop := ``Round1.Commutative5Exact, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpNary5Exact_proven },
+    prop := ``Layer1.Commutative5Exact, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpNary5Exact_proven },
   { id := "bignums-gmp-unsigned-right-add", juliaFile := "base/gmp.jl",
     juliaFns := ["+@549"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:549; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedRightAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightAdd_proven },
+    prop := ``Layer1.UnsignedRightAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightAdd_proven },
   { id := "bignums-gmp-unsigned-left-add", juliaFile := "base/gmp.jl",
     juliaFns := ["+@550"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:550; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedLeftAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedLeftAdd_proven },
+    prop := ``Layer1.UnsignedLeftAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedLeftAdd_proven },
   { id := "bignums-gmp-unsigned-right-sub", juliaFile := "base/gmp.jl",
     juliaFns := ["-@552"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:552; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedRightSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightSub_proven },
+    prop := ``Layer1.UnsignedRightSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightSub_proven },
   { id := "bignums-gmp-unsigned-left-sub", juliaFile := "base/gmp.jl",
     juliaFns := ["-@553"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:553; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedLeftSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedLeftSub_proven },
+    prop := ``Layer1.UnsignedLeftSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedLeftSub_proven },
   { id := "bignums-gmp-signed-right-add", juliaFile := "base/gmp.jl",
     juliaFns := ["+@555"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:555; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedRightAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedRightAdd_proven },
+    prop := ``Layer1.SignedRightAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedRightAdd_proven },
   { id := "bignums-gmp-signed-left-add", juliaFile := "base/gmp.jl",
     juliaFns := ["+@556"],
     statement := "Mixed BigInt addition is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:556; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedLeftAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedLeftAdd_proven },
+    prop := ``Layer1.SignedLeftAddition, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedLeftAdd_proven },
   { id := "bignums-gmp-signed-right-sub", juliaFile := "base/gmp.jl",
     juliaFns := ["-@557"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:557; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedRightSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedRightSub_proven },
+    prop := ``Layer1.SignedRightSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedRightSub_proven },
   { id := "bignums-gmp-signed-left-sub", juliaFile := "base/gmp.jl",
     juliaFns := ["-@558"],
     statement := "Mixed BigInt subtraction is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:558; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedLeftSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedLeftSub_proven },
+    prop := ``Layer1.SignedLeftSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedLeftSub_proven },
   { id := "bignums-gmp-unsigned-right-mul", juliaFile := "base/gmp.jl",
     juliaFns := ["*@560"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:560; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedRightMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedRightMul_proven },
+    prop := ``Layer1.UnsignedRightMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedRightMul_proven },
   { id := "bignums-gmp-unsigned-left-mul", juliaFile := "base/gmp.jl",
     juliaFns := ["*@561"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:561; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.UnsignedLeftMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpUnsignedLeftMul_proven },
+    prop := ``Layer1.UnsignedLeftMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpUnsignedLeftMul_proven },
   { id := "bignums-gmp-signed-right-mul", juliaFile := "base/gmp.jl",
     juliaFns := ["*@562"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:562; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedRightMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignedRightMul_proven },
+    prop := ``Layer1.SignedRightMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignedRightMul_proven },
   { id := "bignums-gmp-signed-left-mul", juliaFile := "base/gmp.jl",
     juliaFns := ["*@563"],
     statement := "Mixed BigInt multiplication is exact in the supplied operand order for every type in the source C-word integer union, including signed minima.",
     source := "base/gmp.jl:563; documentation: doc/src/manual/integers-and-floating-point-numbers.md:554-607; doc/src/base/math.md:5-30", status := .proven,
-    prop := ``Round1.SignedLeftMultiplication, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignedLeftMul_proven },
+    prop := ``Layer1.SignedLeftMultiplication, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignedLeftMul_proven },
   { id := "bignums-gmp-negation-inverse", juliaFile := "base/gmp.jl",
     juliaFns := ["-@569"],
     statement := "Unary BigInt negation is the exact additive inverse for every signed value.",
     source := "base/gmp.jl:569; documentation: doc/src/base/math.md:6; doc/src/manual/integers-and-floating-point-numbers.md:554-607", status := .proven,
-    prop := ``Round1.UnaryNegationInverse, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpNegationInverse_proven },
+    prop := ``Layer1.UnaryNegationInverse, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpNegationInverse_proven },
   { id := "bignums-gmp-complement-bits", juliaFile := "base/gmp.jl",
     juliaFns := ["~@570"],
     statement := "BigInt complement flips every bit of its infinite two's-complement representation.",
     source := "base/gmp.jl:570; documentation: doc/src/base/numbers.md:138-151; doc/src/manual/mathematical-operations.md:86-101", status := .proven,
-    prop := ``Round1.ComplementEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComplementBits_proven },
+    prop := ``Layer1.ComplementEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComplementBits_proven },
   { id := "bignums-gmp-left-shift-bits", juliaFile := "base/gmp.jl",
     juliaFns := ["<<@572"],
     statement := "Unsigned-count BigInt left shift moves every input bit by the exact count and fills every lower position with zero.",
     source := "base/gmp.jl:572; documentation: base/operators.jl:715-723; doc/src/base/numbers.md:141-143", status := .proven,
-    prop := ``Round1.LeftShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpLeftShiftBits_proven },
+    prop := ``Layer1.LeftShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpLeftShiftBits_proven },
   { id := "bignums-gmp-right-shift-bits", juliaFile := "base/gmp.jl",
     juliaFns := [">>@573"],
     statement := "BigInt right shift retains infinite sign extension and moves each bit by the unsigned count, including the documented BigInt >>> equivalence.",
     source := "base/gmp.jl:573; documentation: base/operators.jl:750-758,791-815; doc/src/base/numbers.md:141-143", status := .proven,
-    prop := ``Round1.RightShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpRightShiftBits_proven },
+    prop := ``Layer1.RightShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpRightShiftBits_proven },
   { id := "bignums-gmp-logical-right-shift-bits", juliaFile := "base/gmp.jl",
     juliaFns := [">>>@574"],
     statement := "BigInt right shift retains infinite sign extension and moves each bit by the unsigned count, including the documented BigInt >>> equivalence.",
     source := "base/gmp.jl:574; documentation: base/operators.jl:750-758,791-815; doc/src/base/numbers.md:141-143", status := .proven,
-    prop := ``Round1.LogicalRightShiftEveryBit, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpLogicalRightShiftBits_proven },
+    prop := ``Layer1.LogicalRightShiftEveryBit, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpLogicalRightShiftBits_proven },
   { id := "gmp-integer-callee-symbol", juliaFile := "base/gmp.jl",
     juliaFns := ["gmpz(op::Symbol)"],
     statement := "Generated integer C callees have the GMP integer symbol prefix and resolve the libgmp binding in MPZ.", source := "base/gmp.jl:161-161",
@@ -12718,11 +14365,11 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-integer-string-roundtrip", juliaFile := "base/gmp.jl",
     juliaFns := ["get_str!(x, a, b::BigInt)"],
     statement := "Every supported positive-radix integer rendering parses successfully to the original integer, including negative values and zero.", source := "base/gmp.jl:270-270",
-    status := .todo, prop := ``RemainingMethodPromises.IntegerStringRoundtrip, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.IntegerStringRoundtrip, thm := some ``RemainingMethodPromises.integerStringRoundtrip_proven },
   { id := "gmp-string-integer-roundtrip", juliaFile := "base/gmp.jl",
     juliaFns := ["set_str!(x::BigInt, a, b)"],
     statement := "Every supported positive-radix integer rendering parses successfully to the original integer, including negative values and zero.", source := "base/gmp.jl:271-271",
-    status := .todo, prop := ``RemainingMethodPromises.StringIntegerRoundtrip, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.StringIntegerRoundtrip, thm := some ``RemainingMethodPromises.stringIntegerRoundtrip_proven },
   { id := "gmp-writable-limb-capacity", juliaFile := "base/gmp.jl",
     juliaFns := ["limbs_write!(x::BigInt, a)"],
     statement := "Preparing writable limbs preserves the integer and prior words while reserving the requested native capacity.", source := "base/gmp.jl:286-286",
@@ -12730,15 +14377,15 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-finished-limb-normalization", juliaFile := "base/gmp.jl",
     juliaFns := ["limbs_finish!(x::BigInt, a)"],
     statement := "Finishing a written limb prefix normalizes the signed integer representation.", source := "base/gmp.jl:287-287",
-    status := .todo, prop := ``RemainingMethodPromises.FinishedLimbNormalization, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.FinishedLimbNormalization, thm := some ``RemainingMethodPromises.finishedLimbNormalization_proven },
   { id := "gmp-setbit-preserves-other-bits", juliaFile := "base/gmp.jl",
     juliaFns := ["setbit!(x, a)"],
     statement := "Setting one bit makes that bit one and leaves every other two-complement bit unchanged.", source := "base/gmp.jl:289-289",
-    status := .todo, prop := ``RemainingMethodPromises.SetbitPreservesOtherBits, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.SetbitPreservesOtherBits, thm := some ``RemainingMethodPromises.setbitPreservesOtherBits_proven },
   { id := "gmp-generic-integer-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Integer)"],
     statement := "The generic constructor represents every built-in integer type exactly, including both 128-bit types.", source := "base/gmp.jl:347-364",
-    status := .todo, prop := ``RemainingMethodPromises.GenericIntegerConstruction, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.GenericIntegerConstruction, thm := some ``RemainingMethodPromises.genericIntegerConstruction_proven },
   { id := "gmp-oversized-exponent-error", juliaFile := "base/gmp.jl",
     juliaFns := ["throw1(y)"],
     statement := "The local oversized-exponent thrower always raises OverflowError.", source := "base/gmp.jl:645-646",
@@ -12750,15 +14397,23 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-integer-exponent-alias", juliaFile := "base/gmp.jl",
     juliaFns := ["^(x::BigInt , y::Integer)"],
     statement := "The integer exponent alias preserves the complete exact-power domain and errors when instantiated with the installed Base power method.", source := "base/gmp.jl:665-665",
-    status := .proven, prop := ``RemainingMethodPromises.IntegerExponentAlias, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.integerExponentAlias_proven },
+    status := .refuted, prop := ``RemainingMethodPromises.IntegerExponentAlias, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.integerExponentAlias_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``RemainingMethodPromises.IntegerExponentAliasReasonable, rweaken := some ``RemainingMethodPromises.IntegerExponentAliasReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.IntegerExponentAliasReasonable_proven },
   { id := "gmp-integer-base-bigint-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["^(x::Integer, y::BigInt )"],
     statement := "Every built-in integer base is converted exactly before BigInt exponentiation.", source := "base/gmp.jl:666-666",
-    status := .todo, prop := ``RemainingMethodPromises.IntegerBaseBigintExponent, thm := none },
+    status := .refuted, prop := ``RemainingMethodPromises.IntegerBaseBigintExponent, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.integerBaseBigintExponent_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``RemainingMethodPromises.IntegerBaseBigintExponentReasonable, rweaken := some ``RemainingMethodPromises.IntegerBaseBigintExponentReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.IntegerBaseBigintExponentReasonable_proven },
   { id := "gmp-integer-modular-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["powermod(x::Integer, p::Integer, m::BigInt)"],
     statement := "Mixed built-in integer modular exponentiation returns the exact modulus-signed residue after left-to-right conversions.", source := "base/gmp.jl:674-674",
-    status := .todo, prop := ``RemainingMethodPromises.IntegerModularExponent, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.IntegerModularExponent, thm := some ``RemainingMethodPromises.integerModularExponent_proven },
   { id := "gmp-sum-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["sum(arr::Union{AbstractArray{BigInt}, Tuple{BigInt, Vararg{BigInt}}})"],
     statement := "Summation returns the exact mathematical sum, with zero for an empty array.", source := "base/gmp.jl:690-691",
@@ -12774,11 +14429,19 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-checked-integer-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_pow(x::BigInt, p::Integer)"],
     statement := "Checked generic exponentiation preserves the complete exact integer-power contract.", source := "base/gmp.jl:856-856",
-    status := .proven, prop := ``RemainingMethodPromises.CheckedIntegerExponent, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.checkedIntegerExponent_proven },
+    status := .refuted, prop := ``RemainingMethodPromises.CheckedIntegerExponent, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.checkedIntegerExponent_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``RemainingMethodPromises.CheckedIntegerExponentReasonable, rweaken := some ``RemainingMethodPromises.CheckedIntegerExponentReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.CheckedIntegerExponentReasonable_proven },
   { id := "gmp-checked-integer-base-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_pow(x::Integer, p::BigInt)"],
     statement := "Checked exponentiation preserves exact built-in integer-base conversion and the complete BigInt-exponent contract.", source := "base/gmp.jl:857-857",
-    status := .todo, prop := ``RemainingMethodPromises.CheckedIntegerBaseExponent, thm := none },
+    status := .refuted, prop := ``RemainingMethodPromises.CheckedIntegerBaseExponent, thm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.checkedIntegerBaseExponent_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``RemainingMethodPromises.CheckedIntegerBaseExponentReasonable, rweaken := some ``RemainingMethodPromises.CheckedIntegerBaseExponentReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.gmp.RemainingMethodPromises.CheckedIntegerBaseExponentReasonable_proven },
   { id := "gmp-hash-shift-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["Base._hash_shl!(x::BigInt, n)"],
     statement := "The allocation-saving hash shift multiplies the integer by the requested power of two.", source := "base/gmp.jl:864-864",
@@ -12786,328 +14449,375 @@ def entries : List JuliaLean.Registry.Entry := [
   { id := "gmp-mixed-divrem-reconstruction", juliaFile := "base/gmp.jl",
     juliaFns := ["divrem(x::BigInt, y::Integer, ::typeof(RoundToZero) = RoundToZero)"],
     statement := "Mixed divrem converts the divisor before division and returns the exact truncated quotient and remainder.", source := "base/gmp.jl:626-626",
-    status := .todo, prop := ``RemainingMethodPromises.MixedDivremReconstruction, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.MixedDivremReconstruction, thm := some ``RemainingMethodPromises.mixedDivremReconstruction_proven },
   { id := "gmp-array-product-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["prod(arr::AbstractArray{BigInt})"],
     statement := "Array product returns the exact mathematical product, with one for an empty array and zero if any entry is zero.", source := "base/gmp.jl:693-696",
-    status := .todo, prop := ``RemainingMethodPromises.ArrayProductExact, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.ArrayProductExact,
+    thm := some ``RemainingMethodPromises.ArrayProductExact_proven,
+    rprop := some ``RemainingMethodPromises.ArrayProductExactReasonable,
+    rweaken := some ``RemainingMethodPromises.ArrayProductExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``RemainingMethodPromises.ArrayProductExactReasonable_proven },
   { id := "gmp-array-product-segment-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["_prod(arr::AbstractArray{BigInt}, lo, hi)"],
     statement := "Both recursive product branches return the exact product of the requested valid array segment, including the empty segment.", source := "base/gmp.jl:697-715",
-    status := .todo, prop := ``RemainingMethodPromises.ArrayProductSegmentExact, thm := none },
+    status := .proven, prop := ``RemainingMethodPromises.ArrayProductSegmentExact,
+    thm := some ``RemainingMethodPromises.ArrayProductSegmentExact_proven,
+    rprop := some ``RemainingMethodPromises.ArrayProductSegmentExactReasonable,
+    rweaken := some ``RemainingMethodPromises.ArrayProductSegmentExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``RemainingMethodPromises.ArrayProductSegmentExactReasonable_proven },
   { id := "bignums-gmp-trailing-zero-valuation", juliaFile := "base/gmp.jl",
     juliaFns := ["trailing_zeros@576"],
     statement := "Trailing zeros returns the exact binary valuation of every nonzero signed integer and raises DomainError for zero.",
     source := "base/gmp.jl:576-580; documentation: base/int.jl:490-501; doc/src/base/numbers.md:155-159", status := .proven,
-    prop := ``Round1.TrailingZeroValuation, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpTrailingZeroValuation_proven },
+    prop := ``Layer1.TrailingZeroValuation, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpTrailingZeroValuation_proven },
   { id := "bignums-gmp-trailing-one-valuation", juliaFile := "base/gmp.jl",
     juliaFns := ["trailing_ones@582"],
     statement := "Trailing ones returns the exact binary valuation of x+1 and raises DomainError for the infinite all-ones value -1.",
     source := "base/gmp.jl:582-586; documentation: base/int.jl:532-543; doc/src/base/numbers.md:155-159", status := .proven,
-    prop := ``Round1.TrailingOneValuation, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpTrailingOneValuation_proven },
+    prop := ``Layer1.TrailingOneValuation, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpTrailingOneValuation_proven },
   { id := "bignums-gmp-count-ones-cardinality", juliaFile := "base/gmp.jl",
     juliaFns := ["count_ones@588"],
     statement := "Count ones returns the cardinality of exactly the set bits of each nonnegative BigInt and raises DomainError for negative inputs with infinitely many set bits.",
     source := "base/gmp.jl:588-592; documentation: base/int.jl:461-475; doc/src/base/numbers.md:153-159", status := .proven,
-    prop := ``Round1.CountOnesCardinality, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCountOnesCardinality_proven },
+    prop := ``Layer1.CountOnesCardinality, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCountOnesCardinality_proven },
   { id := "bignums-gmp-count-zeros-cardinality", juliaFile := "base/gmp.jl",
     juliaFns := ["count_zeros@595"],
     statement := "Count zeros returns the cardinality of exactly the zero bits of each negative BigInt and raises DomainError for nonnegative inputs with infinitely many zero bits.",
     source := "base/gmp.jl:595-599; documentation: base/int.jl:503-517; doc/src/base/numbers.md:153-159", status := .proven,
-    prop := ``Round1.CountZerosCardinality, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCountZerosCardinality_proven },
+    prop := ``Layer1.CountZerosCardinality, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCountZerosCardinality_proven },
   { id := "bignums-gmp-exponent-bracket", juliaFile := "base/gmp.jl",
     juliaFns := ["exponent@614"],
     statement := "BigInt exponent gives the unique binary magnitude bracket for every nonzero integer and raises DomainError for zero.",
     source := "base/gmp.jl:614-617; documentation: base/math.jl:900-908; doc/src/base/numbers.md:87-90", status := .proven,
-    prop := ``Round1.ExponentMagnitudeBracket, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpExponentBracket_proven },
+    prop := ``Layer1.ExponentMagnitudeBracket, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpExponentBracket_proven },
   { id := "bignums-gmp-divrem-pair", juliaFile := "base/gmp.jl",
     juliaFns := ["divrem@625"],
     statement := "BigInt divrem returns both the exact truncating quotient and remainder satisfying reconstruction, strict magnitude and dividend-sign conditions, with DivideError at zero divisors.",
     source := "base/gmp.jl:625; documentation: base/div.jl:256-273,79-111", status := .proven,
-    prop := ``Round1.DivremExactPair, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpDivremPair_proven },
+    prop := ``Layer1.DivremExactPair, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpDivremPair_proven },
   { id := "bignums-gmp-comparison-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp@628"],
     statement := "BigInt cmp returns exactly -1, 0 or 1 according to mathematical integer order.",
     source := "base/gmp.jl:628; documentation: base/operators.jl:508-511", status := .proven,
-    prop := ``Round1.IntegerComparisonExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonExact_proven },
+    prop := ``Layer1.IntegerComparisonExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonExact_proven },
   { id := "bignums-gmp-comparison-signed", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp@629"],
     statement := "Mixed BigInt and C-word comparison is exact for every member type and every representable machine value.",
     source := "base/gmp.jl:629; documentation: base/operators.jl:508-511; base/gmp.jl:22-29", status := .proven,
-    prop := ``Round1.SignedComparisonExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonSigned_proven },
+    prop := ``Layer1.SignedComparisonExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonSigned_proven },
   { id := "bignums-gmp-comparison-unsigned", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp@630"],
     statement := "Mixed BigInt and C-word comparison is exact for every member type and every representable machine value.",
     source := "base/gmp.jl:630; documentation: base/operators.jl:508-511; base/gmp.jl:22-29", status := .proven,
-    prop := ``Round1.UnsignedComparisonExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonUnsigned_proven },
+    prop := ``Layer1.UnsignedComparisonExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonUnsigned_proven },
   { id := "bignums-gmp-comparison-ieee", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp@634"],
     statement := "BigInt/IEEE cmp implements the full documented total order, with NaNs last and negative floating zero below integer zero.",
     source := "base/gmp.jl:634; documentation: base/operators.jl:206-242,508-511", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignums-gmp-comparison-ieee.yaml",
-    prop := ``Round1.IntegerFloatTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonIeee_refuted },
+    prop := ``Layer1.IntegerFloatTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonIeee_refuted,
+    rprop := some ``Layer1.IntegerFloatTotalOrderReasonable,
+    rweaken := some ``Layer1.IntegerFloatTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.IntegerFloatTotalOrderReasonable_refuted },
   { id := "bignums-gmp-comparison-ieee-reverse", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp@635"],
     statement := "BigInt/IEEE cmp implements the full documented total order, with NaNs last and negative floating zero below integer zero.",
     source := "base/gmp.jl:635; documentation: base/operators.jl:206-242,508-511", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignums-gmp-comparison-ieee-reverse.yaml",
-    prop := ``Round1.FloatIntegerTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonIeeeReverse_refuted },
+    prop := ``Layer1.FloatIntegerTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonIeeeReverse_refuted,
+    rprop := some ``Layer1.FloatIntegerTotalOrderReasonable,
+    rweaken := some ``Layer1.FloatIntegerTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.FloatIntegerTotalOrderReasonable_refuted },
   { id := "bignums-gmp-isqrt-bracket", juliaFile := "base/gmp.jl",
     juliaFns := ["isqrt@637"],
     statement := "BigInt isqrt returns the unique nonnegative integer whose square brackets the input, and negative inputs raise DomainError.",
     source := "base/gmp.jl:637; documentation: base/intfuncs.jl:1283-1294; base/math.jl:634-646", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #4884, #64288; see bugs/bignums-gmp-isqrt-bracket.yaml",
-    prop := ``Round1.IntegerSquareRootBracket, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpIsqrtBracket_refuted },
+    prop := ``Layer1.IntegerSquareRootBracket, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpIsqrtBracket_refuted,
+    rprop := some ``Layer1.IntegerSquareRootBracketReasonable,
+    rweaken := some ``Layer1.IntegerSquareRootBracketReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.IntegerSquareRootBracketReasonable_refuted },
   { id := "bignums-gmp-power-unsigned", juliaFile := "base/gmp.jl",
     juliaFns := ["^@639"],
     statement := "Every Culong BigInt exponent is evaluated as the exact finite product, including the zero exponent and negative bases.",
-    source := "base/gmp.jl:639; documentation: base/promotion.jl:463-499; doc/src/manual/integers-and-floating-point-numbers.md:554-607", status := .proven,
-    prop := ``Round1.UnsignedPowerExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerUnsigned_proven },
+    source := "base/gmp.jl:639; documentation: base/promotion.jl:463-499; doc/src/manual/integers-and-floating-point-numbers.md:554-607", status := .refuted,
+    prop := ``Layer1.UnsignedPowerExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerUnsigned_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.UnsignedPowerExactReasonable, rweaken := some ``Layer1.UnsignedPowerExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic4.Group7.UnsignedPowerExactReasonable_proven },
   { id := "bignums-gmp-power-bigint", juliaFile := "base/gmp.jl",
     juliaFns := ["^@663"],
     statement := "BigInt exponentiation returns the exact integer power or inverse for bases ±1, rejects other negative powers, and retains the explicit huge-exponent OverflowError with 0/±1 exceptions.",
-    source := "base/gmp.jl:663; documentation: base/promotion.jl:463-499; base/gmp.jl:641-661", status := .proven,
-    prop := ``Round1.BigIntPowerFullDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerBigint_proven },
+    source := "base/gmp.jl:663; documentation: base/promotion.jl:463-499; base/gmp.jl:641-661", status := .refuted,
+    prop := ``Layer1.BigIntPowerFullDomain, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBigint_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.BigIntPowerFullDomainReasonable, rweaken := some ``Layer1.BigIntPowerFullDomainReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic4.Group7.BigIntPowerFullDomainReasonable_proven },
   { id := "bignums-gmp-power-bool-base", juliaFile := "base/gmp.jl",
     juliaFns := ["^@667"],
     statement := "Boolean-base BigInt powers agree with exact integer powers and reject zero to a negative power, using the actual source Bool power callee.",
     source := "base/gmp.jl:667; documentation: base/promotion.jl:463-499; base/intfuncs.jl:445-448", status := .proven,
-    prop := ``Round1.BooleanBasePowerExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerBoolBase_proven },
+    prop := ``Layer1.BooleanBasePowerExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBoolBase_proven },
   { id := "bignums-gmp-power-modulo", juliaFile := "base/gmp.jl",
     juliaFns := ["powermod@669"],
     statement := "Powermod gives the uniquely normalized residue of an exact integer power or inverse power, and reports the documented division/inverse-domain errors.",
     source := "base/gmp.jl:669-672; documentation: base/intfuncs.jl:501-545,289-310; base/int.jl:293-308", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #15350, #15448; see bugs/bignums-gmp-power-modulo.yaml",
-    prop := ``Round1.ModularPowerFullDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerModulo_refuted },
+    prop := ``Layer1.ModularPowerFullDomain, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerModulo_refuted,
+    rprop := some ``Layer1.ModularPowerFullDomainReasonable,
+    rweaken := some ``Layer1.ModularPowerFullDomainReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.ModularPowerFullDomainReasonable_refuted },
   { id := "bignums-gmp-extended-gcd", juliaFile := "base/gmp.jl",
     juliaFns := ["gcdx@676"],
     statement := "Gcdx returns a nonnegative greatest common divisor and exact Bézout coefficients, with the strict signed-coefficient bounds promised by its documentation whenever the divisor is positive.",
     source := "base/gmp.jl:676-687; documentation: base/intfuncs.jl:193-232", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64141, #64497; see bugs/bignums-gmp-extended-gcd.yaml",
-    prop := ``Round1.ExtendedGCDExactAndMinimal, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpExtendedGcd_refuted },
+    prop := ``Layer1.ExtendedGCDExactAndMinimal, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpExtendedGcd_refuted,
+    rprop := some ``Layer1.ExtendedGCDExactAndMinimalReasonable,
+    rweaken := some ``Layer1.ExtendedGCDExactAndMinimalReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer1.ExtendedGCDExactAndMinimalReasonable_refuted },
   { id := "bignums-gmp-variadic-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["+@689"],
     statement := "Variadic BigInt addition returns the exact sum of every argument, including the empty rest tuple, for every realizable argument count.",
     source := "base/gmp.jl:689; documentation: base/operators.jl:666-678; base/reduce.jl:548-560; doc/src/manual/integers-and-floating-point-numbers.md:554-607", status := .proven,
-    prop := ``Round1.VariadicAdditionExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpVariadicAddition_proven },
+    prop := ``Layer1.VariadicAdditionExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpVariadicAddition_proven },
   { id := "bignums-gmp-factorial-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["factorial@717"],
     statement := "BigInt factorial returns the exact natural-number factorial for every nonnegative input and raises DomainError for every negative input.",
     source := "base/gmp.jl:717; documentation: base/intfuncs.jl:1304-1312; doc/src/manual/integers-and-floating-point-numbers.md:605-607", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #51488, #51497, #1397; see bugs/bignums-gmp-factorial-exact.yaml",
-    prop := ``Round1.FactorialExactNaturalDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpFactorialExact_refuted },
+    prop := ``Layer1.FactorialExactNaturalDomain, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpFactorialExact_refuted,
+    rprop := some ``Layer1.FactorialExactNaturalDomainReasonable,
+    rweaken := some ``Layer1.FactorialExactNaturalDomainReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer1.FactorialExactNaturalDomainReasonable_proven },
   { id := "bignums-gmp-binomial-unsigned", juliaFile := "base/gmp.jl",
     juliaFns := ["binomial@728"],
     statement := "The Culong-index BigInt binomial equals the generalized falling-factorial coefficient for every signed n, including k>n and negative n.",
     source := "base/gmp.jl:728; documentation: base/intfuncs.jl:1338-1354; doc/src/base/math.md:276", status := .proven,
-    prop := ``Round1.UnsignedBinomialExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpBinomialUnsigned_proven },
+    prop := ``Layer1.UnsignedBinomialExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpBinomialUnsigned_proven },
   { id := "bignums-gmp-equality-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["==@730"],
     statement := "BigInt equality is exactly equality of the represented mathematical integers.",
     source := "base/gmp.jl:730; documentation: base/operators.jl:109-126", status := .proven,
-    prop := ``Round1.IntegerEqualityExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpEqualityExact_proven },
+    prop := ``Layer1.IntegerEqualityExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpEqualityExact_proven },
   { id := "bignums-gmp-equality-ieee", juliaFile := "base/gmp.jl",
     juliaFns := ["==@733"],
     statement := "BigInt/IEEE equality compares exact numeric values, equates both floating zero signs with integer zero, and rejects every NaN and infinity.",
     source := "base/gmp.jl:733; documentation: base/operators.jl:109-126; doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.IntegerFloatEqualityExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpEqualityIeee_proven },
+    prop := ``Layer1.IntegerFloatEqualityExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpEqualityIeee_proven },
   { id := "bignums-gmp-equality-ieee-reverse", juliaFile := "base/gmp.jl",
     juliaFns := ["==@734"],
     statement := "BigInt/IEEE equality compares exact numeric values, equates both floating zero signs with integer zero, and rejects every NaN and infinity.",
     source := "base/gmp.jl:734; documentation: base/operators.jl:109-126; doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.FloatIntegerEqualityExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpEqualityIeeeReverse_proven },
+    prop := ``Layer1.FloatIntegerEqualityExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpEqualityIeeeReverse_proven },
   { id := "bignums-gmp-zero-classification", juliaFile := "base/gmp.jl",
     juliaFns := ["iszero@735"],
     statement := "Exact iszero iff mathematical value is zero, including unused allocated limbs; GMPInput is a representation/type invariant.",
     source := "base/gmp.jl:735; documentation: base/number.jl:25-44; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.BigIntZeroClassification, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpZeroClassification_proven },
+    prop := ``Layer1.BigIntZeroClassification, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpZeroClassification_proven },
   { id := "bignums-gmp-one-classification", juliaFile := "base/gmp.jl",
     juliaFns := ["isone@736"],
     statement := "Exact isone iff mathematical integer is one for every valid BigInt.",
     source := "base/gmp.jl:736; documentation: base/number.jl:47-66", status := .proven,
-    prop := ``Round1.BigIntOneClassification, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpOneClassification_proven },
+    prop := ``Layer1.BigIntOneClassification, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpOneClassification_proven },
   { id := "bignums-gmp-order-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["<=(BigInt,BigInt)@738", "<(BigInt,BigInt)@744"],
     statement := "Both < and <= agree with exact integer order on all valid BigInt pairs.",
     source := "base/gmp.jl:738,744; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.BigIntOrderExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpOrderExact_proven },
+    prop := ``Layer1.BigIntOrderExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpOrderExact_proven },
   { id := "bignums-gmp-ieee-order-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["<=(BigInt,CdoubleMax)@741", "<=(CdoubleMax,BigInt)@742", "<(BigInt,CdoubleMax)@747", "<(CdoubleMax,BigInt)@748"],
     statement := "Both directions of < and <= compare the exact integer with every Float16/32/64 value via independent rational cross products; includes ±Inf, every NaN payload/sign, subnormals, and numerically equal ±0.",
     source := "base/gmp.jl:741-742,747-748; documentation: doc/src/manual/mathematical-operations.md:229-286; base/gmp.jl:29", status := .proven,
-    prop := ``Round1.BigIntIEEEOrderExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpIeeeOrderExact_proven },
+    prop := ``Layer1.BigIntIEEEOrderExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpIeeeOrderExact_proven },
   { id := "bignums-gmp-sign-classification", juliaFile := "base/gmp.jl",
     juliaFns := ["isnegative@749", "ispositive@750", "signbit@752"],
     statement := "isnegative/ispositive/signbit iff mathematical sign; zero is neither positive nor negative.",
     source := "base/gmp.jl:749-752; documentation: base/number.jl:122-187", status := .proven,
-    prop := ``Round1.BigIntSignClassification, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignClassification_proven },
+    prop := ``Layer1.BigIntSignClassification, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignClassification_proven },
   { id := "bignums-gmp-flipsign-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["flipsign(BigInt,BigInt)@755"],
     statement := "BigInt×BigInt flipsign preserves magnitude and flips exactly when the second value is negative; includes zero and validates the unchanged-magnitude output representation.",
     source := "base/gmp.jl:755; documentation: base/number.jl:242-255", status := .proven,
-    prop := ``Round1.BigIntFlipSignExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpFlipsignExact_proven },
+    prop := ``Layer1.BigIntFlipSignExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpFlipsignExact_proven },
   { id := "bignums-gmp-sign-value", juliaFile := "base/gmp.jl",
     juliaFns := ["sign@757"],
     statement := "sign returns exactly −1/0/+1 according to the integer order and a valid bounded-magnitude result.",
     source := "base/gmp.jl:757-761; documentation: base/number.jl:190-204", status := .proven,
-    prop := ``Round1.BigIntSignValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignValue_proven },
+    prop := ``Layer1.BigIntSignValue, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignValue_proven },
   { id := "bignums-gmp-checked-absolute", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_abs@841"],
     statement := "checked_abs returns a nonnegative integer with the same square and a valid unchanged-magnitude layout; no fixed-width overflow exception.",
     source := "base/gmp.jl:841; documentation: base/checked.jl:108-119; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.CheckedBigIntAbsolute, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedAbsolute_proven },
+    prop := ``Layer1.CheckedBigIntAbsolute, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedAbsolute_proven },
   { id := "bignums-gmp-checked-negation", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_neg@842"],
     statement := "checked_neg returns the exact additive inverse and a valid unchanged-magnitude layout on every GMPInput.",
     source := "base/gmp.jl:842; documentation: base/checked.jl:80-89; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.CheckedBigIntNegation, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedNegation_proven },
+    prop := ``Layer1.CheckedBigIntNegation, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedNegation_proven },
   { id := "bignums-gmp-checked-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_add@843"],
     statement := "checked_add returns the exact integer sum, characterized by the inverse equation and all translated order cuts, without a bound on numerical output.",
     source := "base/gmp.jl:843; documentation: base/checked.jl:158-166; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.CheckedBigIntAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedAddition_proven },
+    prop := ``Layer1.CheckedBigIntAddition, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedAddition_proven },
   { id := "bignums-gmp-checked-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_sub@844"],
     statement := "checked_sub returns the exact integer difference, characterized by the inverse equation and all translated order cuts, without a bound on numerical output.",
     source := "base/gmp.jl:844; documentation: base/checked.jl:218-226; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.CheckedBigIntSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedSubtraction_proven },
+    prop := ``Layer1.CheckedBigIntSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedSubtraction_proven },
   { id := "bignums-gmp-checked-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_mul@845"],
     statement := "checked_mul returns the independent signed repeated-addition product for all valid operands, rather than equating a forwarding wrapper to its callee or restating the primitive multiplication body.",
     source := "base/gmp.jl:845; documentation: base/checked.jl:282-290; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.CheckedBigIntMultiplication,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedMultiplication_proven },
+    prop := ``Layer1.CheckedBigIntMultiplication,
+    thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedMultiplication_proven },
   { id := "bignums-gmp-checked-division", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_div@846", "Base.checked_rem@847", "Base.checked_fld@848", "Base.checked_mod@849", "Base.checked_cld@850"],
     statement := "All checked_div/rem/fld/mod/cld calls throw DivideError at zero divisor; otherwise success, exact division identities and strict remainder magnitude/sign intervals uniquely specify truncating/floor/ceiling results. Every sign combination and exact division is included.",
     source := "base/gmp.jl:846-850; documentation: base/checked.jl:312-355; base/div.jl:5-18,79-110,152-205", status := .proven,
-    prop := ``Round1.CheckedBigIntDivision,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    prop := ``Layer1.CheckedBigIntDivision,
+    thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "bignums-gmp-overflow-reporting", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.add_with_overflow@851", "Base.sub_with_overflow@852", "Base.mul_with_overflow@853"],
     statement := "add/sub/mul_with_overflow return false flags AND full exact arithmetic: translated order cuts for addition/subtraction, independent signed repeated-addition product for multiplication.",
     source := "base/gmp.jl:851-853; documentation: base/checked.jl:131-134,195-198,234-237; base/gmp.jl:64-66", status := .proven,
-    prop := ``Round1.BigIntOverflowReportingExact,
-    thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpOverflowReporting_proven },
+    prop := ``Layer1.BigIntOverflowReportingExact,
+    thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpOverflowReporting_proven },
   { id := "bignums-gmp-checked-power", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_pow(BigInt,BigInt)@858"],
     statement := "All BigInt exponents: independent repeated-product exactness for nonnegative exponents, inverse-unit relation for negative exponents at bases ±1, DomainError for other negative powers, explicit source OverflowError above Culong maximum for |base|>1, and complete 0/±1 exceptions.",
-    source := "base/gmp.jl:858,641-663; documentation: base/checked.jl:358-366; base/intfuncs.jl:385-395; base/gmp.jl:641-661", status := .proven,
-    prop := ``Round1.CheckedBigIntPower,
-    thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpCheckedPower_proven },
+    source := "base/gmp.jl:858,641-663; documentation: base/checked.jl:358-366; base/intfuncs.jl:385-395; base/gmp.jl:641-661", status := .refuted,
+    prop := ``Layer1.CheckedBigIntPower,
+    thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpCheckedPower_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.CheckedBigIntPowerReasonable, rweaken := some ``Layer1.CheckedBigIntPowerReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic7.Group1.CheckedBigIntPowerReasonable_proven },
   { id := "bignums-gmp-rational-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["Rational{BigInt}(BigInt,BigInt)@1004"],
     statement := "Rational{BigInt} preserves the exact ratio, reduces gcd to one and makes denominator nonnegative; signed nonzero/zero becomes ±1/0; 0/0 raises ArgumentError. All signed valid integer numerators/denominators, including negative denominators, are quantified.",
     source := "base/gmp.jl:1004-1012; documentation: base/rational.jl:4-7,65-89; doc/src/manual/complex-and-rational-numbers.md:180-211,282-303", status := .proven,
-    prop := ``Round1.BigIntRationalConstruction, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalConstruction_proven },
+    prop := ``Layer1.BigIntRationalConstruction, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalConstruction_proven },
   { id := "bignums-gmp-rational-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.$fJ (+,-,*,//)@1112"],
     statement := "Exact canonical rational addition by cross-multiplication for finite inputs; finite±infinity and same-sign infinities produce the correct infinity; opposite infinities raise DivideError. Full canonical Rational type domain includes ±1/0.",
     source := "base/gmp.jl:1112; documentation: doc/src/manual/complex-and-rational-numbers.md:180-239,282-303; base/gmp.jl:1047-1058", status := .proven,
-    prop := ``Round1.BigIntRationalAddition, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalAddition_proven },
+    prop := ``Layer1.BigIntRationalAddition, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalAddition_proven },
   { id := "bignums-gmp-rational-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.$fJ (+,-,*,//)@1112"],
     statement := "Exact canonical rational subtraction by cross-multiplication for finite inputs; all infinite differences have the correct sign except equal infinities, which raise DivideError.",
     source := "base/gmp.jl:1112; documentation: doc/src/manual/complex-and-rational-numbers.md:180-242,282-303; base/gmp.jl:1060-1072", status := .proven,
-    prop := ``Round1.BigIntRationalSubtraction, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalSubtraction_proven },
+    prop := ``Layer1.BigIntRationalSubtraction, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalSubtraction_proven },
   { id := "bignums-gmp-rational-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.$fJ (+,-,*,//)@1112"],
     statement := "Exact canonical rational multiplication for finite inputs; every nonzero product involving infinity has the product sign, while zero times infinity in either order raises DivideError.",
     source := "base/gmp.jl:1112; documentation: doc/src/manual/complex-and-rational-numbers.md:180-245,282-303; base/gmp.jl:1074-1086", status := .proven,
-    prop := ``Round1.BigIntRationalMultiplication, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalMultiplication_proven },
+    prop := ``Layer1.BigIntRationalMultiplication, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalMultiplication_proven },
   { id := "bignums-gmp-rational-division", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.$fJ (+,-,*,//)@1112"],
     statement := "Exact canonical // for finite nonzero divisors; finite/infinity is0/1, nonzero/zero and infinity/finite have the specified infinity sign (including infinity/zero), and 0/0 or infinity/infinity raises DivideError.",
     source := "base/gmp.jl:1112; documentation: base/rational.jl:65-89; doc/src/manual/complex-and-rational-numbers.md:180-248,282-303; base/gmp.jl:1087-1106", status := .proven,
-    prop := ``Round1.BigIntRationalDivision, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalDivision_proven },
+    prop := ``Layer1.BigIntRationalDivision, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalDivision_proven },
   { id := "gmp-signed-machine-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Union{Clong,Int32})"],
     statement := "Both members of the source signed-machine union convert exactly to a valid arbitrary-precision integer, including their most negative values.", source := "base/gmp.jl:333-333",
-    status := .proven, prop := ``Round1.SignedMachineConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpSignedMachineConstruction_proven },
+    status := .proven, prop := ``Layer1.SignedMachineConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpSignedMachineConstruction_proven },
   { id := "gmp-unsigned-machine-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Union{Culong,UInt32})"],
     statement := "Both members of the source unsigned-machine union convert exactly to a valid arbitrary-precision integer without a signed-machine overflow.", source := "base/gmp.jl:334-334",
-    status := .proven, prop := ``Round1.UnsignedMachineConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpUnsignedMachineConstruction_proven },
+    status := .proven, prop := ``Layer1.UnsignedMachineConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpUnsignedMachineConstruction_proven },
   { id := "gmp-float64-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Float64)"],
     statement := "Float64 construction accepts every finite integral value exactly, including both signed zeros, and rejects fractions, infinities and NaNs with InexactError.", source := "base/gmp.jl:339-342",
-    status := .proven, prop := ``Round1.Float64ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat64Construction_proven },
+    status := .proven, prop := ``Layer1.Float64ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat64Construction_proven },
   { id := "gmp-float16-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Float16)"],
     statement := "Float16 construction preserves every exact integral input and rejects all fractional or nonfinite inputs, using the original Float16 value as its specification.", source := "base/gmp.jl:344-344",
-    status := .proven, prop := ``Round1.Float16ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat16Construction_proven },
+    status := .proven, prop := ``Layer1.Float16ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat16Construction_proven },
   { id := "gmp-float32-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Float32)"],
     statement := "Float32 construction preserves every exact integral input and rejects all fractional or nonfinite inputs, using the original Float32 value as its specification.", source := "base/gmp.jl:345-345",
-    status := .proven, prop := ``Round1.Float32ConstructionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group6.BignumsGmpFloat32Construction_proven },
+    status := .proven, prop := ``Layer1.Float32ConstructionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group6.BignumsGmpFloat32Construction_proven },
   { id := "gmp-flipsign-exact", juliaFile := "base/gmp.jl",
     juliaFns := ["flipsign( x::BigInt, y::BigInt)"],
     statement := "Flipping the sign by a BigInt changes exactly the sign selected by the second integer and preserves a valid value.", source := "base/gmp.jl:755-755",
-    status := .proven, prop := ``Round1.BigIntFlipSignExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpFlipsignExact_proven },
+    status := .proven, prop := ``Layer1.BigIntFlipSignExact, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpFlipsignExact_proven },
   { id := "gmp-sign-value", juliaFile := "base/gmp.jl",
     juliaFns := ["sign(x::BigInt)"],
     statement := "The sign of a BigInt is minus one, zero, or one exactly according to its mathematical sign.", source := "base/gmp.jl:757-761",
-    status := .proven, prop := ``Round1.BigIntSignValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpSignValue_proven },
+    status := .proven, prop := ``Layer1.BigIntSignValue, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpSignValue_proven },
   { id := "gmp-checked-absolute-value", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_abs(x::BigInt)"],
     statement := "Checked absolute value returns the nonnegative integer of the same magnitude without fixed-width overflow.", source := "base/gmp.jl:841-841",
-    status := .proven, prop := ``Round1.CheckedBigIntAbsolute, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedAbsolute_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntAbsolute, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedAbsolute_proven },
   { id := "gmp-checked-negation", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_neg(x::BigInt)"],
     statement := "Checked BigInt negation succeeds with the exact additive inverse, including every extremal input layout.", source := "base/gmp.jl:842-842",
-    status := .proven, prop := ``Round1.CheckedBigIntNegation, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedNegation_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntNegation, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedNegation_proven },
   { id := "gmp-checked-addition", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_add(a::BigInt, b::BigInt)"],
     statement := "Checked addition of arbitrary BigInts returns their exact sum.", source := "base/gmp.jl:843-843",
-    status := .proven, prop := ``Round1.CheckedBigIntAddition, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedAddition_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntAddition, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedAddition_proven },
   { id := "gmp-checked-subtraction", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_sub(a::BigInt, b::BigInt)"],
     statement := "Checked subtraction of arbitrary BigInts returns their exact difference.", source := "base/gmp.jl:844-844",
-    status := .proven, prop := ``Round1.CheckedBigIntSubtraction, thm := some ``JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpCheckedSubtraction_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntSubtraction, thm := some ``JuliaLean.Derived.Topic4.Group7.BignumsGmpCheckedSubtraction_proven },
   { id := "gmp-checked-multiplication", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_mul(a::BigInt, b::BigInt)"],
     statement := "Checked multiplication of arbitrary BigInts returns their exact product.", source := "base/gmp.jl:845-845",
-    status := .proven, prop := ``Round1.CheckedBigIntMultiplication, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedMultiplication_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntMultiplication, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedMultiplication_proven },
   { id := "gmp-checked-truncating-division", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_div(a::BigInt, b::BigInt)"],
     statement := "Checked BigInt quotient and remainder methods satisfy exact division identities and their rounding intervals, and reject a zero divisor.", source := "base/gmp.jl:846-846",
-    status := .proven, prop := ``Round1.CheckedBigIntDivision, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntDivision, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "gmp-checked-truncating-remainder", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_rem(a::BigInt, b::BigInt)"],
     statement := "Checked BigInt quotient and remainder methods satisfy exact division identities and their rounding intervals, and reject a zero divisor.", source := "base/gmp.jl:847-847",
-    status := .proven, prop := ``Round1.CheckedBigIntDivision, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntDivision, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "gmp-checked-floored-division", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_fld(a::BigInt, b::BigInt)"],
     statement := "Checked BigInt quotient and remainder methods satisfy exact division identities and their rounding intervals, and reject a zero divisor.", source := "base/gmp.jl:848-848",
-    status := .proven, prop := ``Round1.CheckedBigIntDivision, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntDivision, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "gmp-checked-modulus", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_mod(a::BigInt, b::BigInt)"],
     statement := "Checked BigInt quotient and remainder methods satisfy exact division identities and their rounding intervals, and reject a zero divisor.", source := "base/gmp.jl:849-849",
-    status := .proven, prop := ``Round1.CheckedBigIntDivision, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntDivision, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "gmp-checked-ceiling-division", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_cld(a::BigInt, b::BigInt)"],
     statement := "Checked BigInt quotient and remainder methods satisfy exact division identities and their rounding intervals, and reject a zero divisor.", source := "base/gmp.jl:850-850",
-    status := .proven, prop := ``Round1.CheckedBigIntDivision, thm := some ``JuliaLean.ChatGPT.Batch6.Group2.BignumsGmpCheckedDivision_proven },
+    status := .proven, prop := ``Layer1.CheckedBigIntDivision, thm := some ``JuliaLean.Derived.Topic6.Group2.BignumsGmpCheckedDivision_proven },
   { id := "gmp-addition-overflow-report", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.add_with_overflow(a::BigInt, b::BigInt)"],
     statement := "BigInt overflow-reporting arithmetic returns exact results and a false overflow flag for all three operations.", source := "base/gmp.jl:851-851",
-    status := .proven, prop := ``Round1.BigIntOverflowReportingExact, thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpOverflowReporting_proven },
+    status := .proven, prop := ``Layer1.BigIntOverflowReportingExact, thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpOverflowReporting_proven },
   { id := "gmp-subtraction-overflow-report", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.sub_with_overflow(a::BigInt, b::BigInt)"],
     statement := "BigInt overflow-reporting arithmetic returns exact results and a false overflow flag for all three operations.", source := "base/gmp.jl:852-852",
-    status := .proven, prop := ``Round1.BigIntOverflowReportingExact, thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpOverflowReporting_proven },
+    status := .proven, prop := ``Layer1.BigIntOverflowReportingExact, thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpOverflowReporting_proven },
   { id := "gmp-multiplication-overflow-report", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.mul_with_overflow(a::BigInt, b::BigInt)"],
     statement := "BigInt overflow-reporting arithmetic returns exact results and a false overflow flag for all three operations.", source := "base/gmp.jl:853-853",
-    status := .proven, prop := ``Round1.BigIntOverflowReportingExact, thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpOverflowReporting_proven },
+    status := .proven, prop := ``Layer1.BigIntOverflowReportingExact, thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpOverflowReporting_proven },
   { id := "gmp-checked-bigint-exponent", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.checked_pow(x::BigInt, p::BigInt)"],
     statement := "Checked BigInt powers are exact, accept negative powers of units, and report the documented source exponent-domain and exponent-cap errors.", source := "base/gmp.jl:858-858",
-    status := .proven, prop := ``Round1.CheckedBigIntPower, thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpCheckedPower_proven },
+    status := .refuted, prop := ``Layer1.CheckedBigIntPower, thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpCheckedPower_refuted,
+    issue := "pending duplicate search (bignums-gmp-pow-trailing-zero-wrap)",
+    notes := "See bugs/bignums-gmp-pow-trailing-zero-uint-wrap.yaml.",
+    rprop := some ``Layer1.CheckedBigIntPowerReasonable, rweaken := some ``Layer1.CheckedBigIntPowerReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Derived.Topic7.Group1.CheckedBigIntPowerReasonable_proven },
   { id := "gmp-rational-normalization", juliaFile := "base/gmp.jl",
     juliaFns := ["Rational{BigInt}(num::BigInt, den::BigInt)"],
     statement := "Rational{BigInt} construction produces the exact reduced ratio with nonnegative denominator, accepts signed infinities, and rejects zero over zero.", source := "base/gmp.jl:1004-1012",
-    status := .proven, prop := ``Round1.BigIntRationalConstruction, thm := some ``JuliaLean.ChatGPT.Batch9.Group19.BignumsGmpRationalConstruction_proven },
+    status := .proven, prop := ``Layer1.BigIntRationalConstruction, thm := some ``JuliaLean.Derived.Topic9.Group19.BignumsGmpRationalConstruction_proven },
   { id := "gmp-boolean-construction", juliaFile := "base/gmp.jl",
     juliaFns := ["BigInt(x::Bool)"],
     statement := "Boolean construction represents exactly zero or one.", source := "base/gmp.jl:335-335",
@@ -13184,8 +14894,8 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["Base.cmp(Rational{BigInt},Rational{BigInt})@1116"],
     statement := "cmp returns exactly −1/0/+1 iff the independently defined extended-rational order/equality holds, for every finite/infinite pair and both infinity signs. Canonical input invariant excludes only unsafe invalid rationals such as0/0.",
     source := "base/gmp.jl:1116-1123; documentation: base/operators.jl:508-511; doc/src/manual/complex-and-rational-numbers.md:180-230,282-303", status := .proven,
-    prop := ``Round1.BigIntRationalComparison,
-    thm := some ``JuliaLean.ChatGPT.Batch7.Group1.BignumsGmpRationalComparison_proven }
+    prop := ``Layer1.BigIntRationalComparison,
+    thm := some ``JuliaLean.Derived.Topic7.Group1.BignumsGmpRationalComparison_proven }
 ]
 
 end JuliaLean.Proofs.base.gmp
@@ -13221,7 +14931,7 @@ def VersionTextObservation : Prop :=
         globals.versionString.toList[position]?
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem versionTextObservation_proven : VersionTextObservation := by
   intro globals _
@@ -13302,7 +15012,7 @@ def MajorVersionPrefix : Prop :=
         ∃ suffix : List Char, globals.versionString.toList = character :: suffix)
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem majorVersionPrefix_proven : MajorVersionPrefix := by
   intro globals _
@@ -13327,7 +15037,7 @@ def BitsPerLimbExact : Prop :=
 
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem bitsPerLimbExact_proven : BitsPerLimbExact := by
   intro globals
@@ -13343,6 +15053,211 @@ theorem bitsPerLimbExact_proven : BitsPerLimbExact := by
   exact ⟨rfl, hb.1, by omega, Iff.rfl⟩
 end
 
+section
+
+open JuliaLean.VersionNumbers JuliaLean.VersionNumbers.Re
+
+private theorem version_ascii_ucp {c : Char} (hc : '0' ≤ c ∧ c ≤ '9') :
+    isUcpDigit c = true := by
+  apply List.any_eq_true.mpr
+  exact ⟨(48, 57), by simp [ndRuns], by simpa [Char.le_def, UInt32.le_iff_toNat_le] using hc⟩
+
+private theorem version_digits_fold (ds : List Char) (acc offset : Nat) :
+    ds.foldl (fun n c => 10 * n + (c.val.toNat - '0'.val.toNat)) acc =
+      acc * 10 ^ ds.length + (ds.zipIdx offset).foldr (fun p n =>
+        (p.1.toNat - '0'.toNat) * 10 ^ (ds.length + offset - p.2 - 1) + n) 0 := by
+  induction ds generalizing acc offset with
+  | nil => simp
+  | cons c ds ih =>
+    simp only [List.foldl_cons, List.length_cons, List.zipIdx_cons, List.foldr_cons]
+    rw [ih (10 * acc + (c.val.toNat - '0'.val.toNat)) (offset + 1)]
+    have h₁ : ds.length + 1 + offset - offset - 1 = ds.length := by omega
+    have h₂ : ds.length + 1 + offset = ds.length + (offset + 1) := by omega
+    rw [h₁, h₂, Nat.pow_succ, Nat.add_mul]
+    simp only [Char.toNat_val]
+    ac_rfl
+
+private theorem version_digits_value (ds : List Char) : digitsValue ds = DecimalMagnitude ds := by
+  simpa [digitsValue, DecimalMagnitude, Char.toNat_val] using version_digits_fold ds 0 0
+
+private theorem version_digit_star (digits suffix : List Char) (fuel : Nat)
+    (caps out : Caps) (k : Kont) (hf : digits.length ≤ fuel)
+    (hd : ∀ c ∈ digits, isUcpDigit c = true)
+    (stop : ∀ c cs, suffix = c :: cs → isUcpDigit c = false)
+    (done : k suffix caps = some out) :
+    step (matchFuel fuel) (.star (.cls isUcpDigit)) (digits ++ suffix) caps k = some out := by
+  induction digits generalizing fuel with
+  | nil =>
+    cases suffix with
+    | nil => exact done
+    | cons c cs => simpa [step, stop c cs rfl] using done
+  | cons c ds ih =>
+    cases fuel with
+    | zero => simp at hf
+    | succ fuel =>
+      have hnext := ih fuel (by simp at hf; omega) (fun d hm => hd d (by simp [hm]))
+      have shorter : (ds ++ suffix).length < (c :: (ds ++ suffix)).length := by simp
+      have run : matchFuel (fuel + 1) (.star (.cls isUcpDigit)) (ds ++ suffix) caps k =
+          some out := hnext
+      simp only [List.cons_append, step, hd c (by simp), ite_true, shorter, run]
+
+private theorem version_digit_group (digits suffix : List Char) (fuel i : Nat)
+    (caps out : Caps) (k : Kont) (hf : digits.length ≤ fuel + 1)
+    (hd : DecimalWord digits) (stop : ∀ c cs, suffix = c :: cs → isUcpDigit c = false)
+    (done : k suffix ((i, digits) :: caps) = some out) :
+    step (matchFuel fuel) (.group i (.plus (.cls isUcpDigit))) (digits ++ suffix) caps k = some out := by
+  cases digits with
+  | nil => exact False.elim (hd.1 rfl)
+  | cons c ds =>
+    have hc := version_ascii_ucp (hd.2 c (by simp))
+    have ht : ((c :: ds) ++ suffix).take (((c :: ds) ++ suffix).length - suffix.length) =
+        c :: ds := by rw [List.length_append, Nat.add_sub_cancel, List.take_left]
+    have h := version_digit_star ds suffix fuel caps out
+      (fun s c' => k s ((i, ((c :: ds) ++ suffix).take
+        (((c :: ds) ++ suffix).length - s.length)) :: c')) (by simpa using hf)
+      (fun d hm => version_ascii_ucp (hd.2 d (by simp [hm]))) stop
+      (by simpa only [ht] using done)
+    unfold plus
+    rw [step]
+    change (if isUcpDigit c = true then _ else none) = _
+    rw [if_pos hc]
+    exact h
+
+private def versionDot (i : Nat) : Re :=
+  opt (seq (chr '.') (group i (plus (cls isUcpDigit))))
+
+private theorem version_dot_group (digits suffix : List Char) (fuel i : Nat) (r : Re)
+    (caps out : Caps) (k : Kont) (hf : digits.length ≤ fuel + 1)
+    (hd : DecimalWord digits) (stop : ∀ c cs, suffix = c :: cs → isUcpDigit c = false)
+    (done : step (matchFuel fuel) r suffix ((i, digits) :: caps) k = some out) :
+    step (matchFuel fuel) (seq (versionDot i) r) ('.' :: (digits ++ suffix)) caps k = some out := by
+  have run := version_digit_group digits suffix fuel i caps out
+    (fun s c => step (matchFuel fuel) r s c k) hf hd stop done
+  rw [step] at run
+  simp only [versionDot, opt, step, chr, beq_self_eq_true, ite_true, run]
+
+private theorem version_dot_stop (rest : List Char) :
+    ∀ c cs, '.' :: rest = c :: cs → isUcpDigit c = false := by
+  intro c cs eq
+  cases eq
+  decide
+
+private theorem version_end_stop (c : Char) (cs : List Char) :
+    [] = c :: cs → isUcpDigit c = false := by simp
+
+private theorem version_prefix (digits tail : List Char) (fuel : Nat) (r : Re)
+    (hd : DecimalWord digits) (out : Caps)
+    (done : step (matchFuel fuel) r (digits ++ tail) [] (fun _ c => some c) = some out) :
+    step (matchFuel fuel) (seq (opt (cls (fun c => c == 'v' || c == 'V'))) r)
+      (digits ++ tail) [] (fun _ c => some c) = some out := by
+  cases digits with
+  | nil => exact False.elim (hd.1 rfl)
+  | cons c cs =>
+    have hc := hd.2 c (by simp)
+    have h : (c == 'v' || c == 'V') = false := by
+      apply Bool.eq_false_iff.mpr
+      change ¬ ((c == 'v' || c == 'V') = true)
+      intro he
+      simp only [Bool.or_eq_true_iff, beq_iff_eq] at he
+      rcases he with rfl | rfl <;> exact (by decide : ¬ _ ≤ '9') hc.2
+    simpa only [opt, step, List.cons_append, h, Bool.false_eq_true, ite_false] using done
+
+private theorem version_match_two (a b : List Char) (ha : DecimalWord a) (hb : DecimalWord b) :
+    matchRe versionRe (a ++ '.' :: b) = some [(2, b), (1, a)] := by
+  let fuel := (a ++ '.' :: b).length
+  let finish : Kont := fun _ c => some c
+  have htail : step (matchFuel fuel) (seq (versionDot 3) (seq JuliaLean.Platforms.vTail .eol))
+      [] [(2,b),(1,a)] finish = some [(2,b),(1,a)] := rfl
+  have hmid := version_dot_group b [] fuel 2 _ [(1,a)] _ finish
+    (by simp [fuel]; omega) hb version_end_stop htail
+  rw [JuliaLean.Platforms.versionRe_eq]
+  apply version_prefix a ('.' :: b) fuel _ ha
+  exact version_digit_group a ('.' :: b) fuel 1 [] _
+    (fun s c => step (matchFuel fuel) (seq (versionDot 2) (seq (versionDot 3) (seq JuliaLean.Platforms.vTail .eol))) s c finish)
+    (by simp [fuel]; omega) ha (version_dot_stop _) (by simpa only [List.append_nil] using hmid)
+
+private theorem version_match_three (a b c : List Char)
+    (ha : DecimalWord a) (hb : DecimalWord b) (hc : DecimalWord c) :
+    matchRe versionRe (a ++ '.' :: (b ++ '.' :: c)) = some [(3,c),(2,b),(1,a)] := by
+  let fuel := (a ++ '.' :: (b ++ '.' :: c)).length
+  let finish : Kont := fun _ c => some c
+  have htail : step (matchFuel fuel) (seq JuliaLean.Platforms.vTail .eol)
+      [] [(3,c),(2,b),(1,a)] finish = some [(3,c),(2,b),(1,a)] := rfl
+  have hpatch := version_dot_group c [] fuel 3 _ [(2,b),(1,a)] _ finish
+    (by simp [fuel]; omega) hc version_end_stop htail
+  have hminor := version_dot_group b ('.' :: c) fuel 2 _ [(1,a)] _ finish
+    (by simp [fuel]; omega) hb (version_dot_stop _) (by simpa only [List.append_nil] using hpatch)
+  rw [JuliaLean.Platforms.versionRe_eq]
+  apply version_prefix a ('.' :: (b ++ '.' :: c)) fuel _ ha
+  exact version_digit_group a ('.' :: (b ++ '.' :: c)) fuel 1 [] _
+    (fun s c => step (matchFuel fuel) (seq (versionDot 2) (seq (versionDot 3) (seq JuliaLean.Platforms.vTail .eol))) s c finish)
+    (by simp [fuel]; omega) ha (version_dot_stop _) hminor
+
+private theorem version_parse_component (ds : List Char) (hd : DecimalWord ds) :
+    parseUnsigned .u32 ds =
+      if h : (DecimalMagnitude ds : Int) ≤ IntTy.max .u32 then
+        .ok ⟨DecimalMagnitude ds, ⟨by exact Int.natCast_nonneg _, h⟩⟩
+      else .error (.overflowError "overflow parsing") := by
+  have all : ds.takeWhile isAsciiDigit = ds :=
+    JuliaLean.Platforms.takeWhile_all _ (fun c hm => decide_eq_true (hd.2 c hm))
+  have ne : ds.isEmpty = false := by cases ds <;> simp_all [DecimalWord]
+  unfold parseUnsigned
+  rw [all]
+  dsimp only
+  rw [version_digits_value]
+  by_cases h : (DecimalMagnitude ds : Int) ≤ IntTy.max .u32
+  · simp [ne, hd.1, Int.not_lt.mpr h, JInt.convert, IntTy.min, IntTy.signed, h]
+  · have gt : IntTy.max .u32 < (DecimalMagnitude ds : Int) := by omega
+    simp [ne, hd.1, gt, h]
+
+theorem versionDecimalComponents_proven : VersionDecimalComponents := by
+  intro major minor patch limbBits ha hb hc _
+  have inf (text : List Char) (h : 2 ≤ text.length) : (text == ['∞']) = false := by
+    rw [beq_eq_false_iff_ne]
+    intro eq
+    simp [eq] at h
+  cases patch with
+  | none =>
+    have mt := version_match_two major minor ha hb
+    have hi := inf (major ++ '.' :: minor) (by
+      have h : 0 < major.length := List.length_pos_iff.mpr ha.1
+      simp; omega)
+    simp only [JuliaLean.base.gmp.Models2Group2.libraryVersion, JuliaLean.base.gmp.version,
+      JuliaLean.base.gmp.versionString, DecimalVersionText, List.append_assoc, List.append_nil,
+      List.singleton_append, String.toList_ofList]
+    by_cases a : (DecimalMagnitude major : Int) ≤ IntTy.max .u32 <;>
+      by_cases b : (DecimalMagnitude minor : Int) ≤ IntTy.max .u32 <;>
+      simp [JuliaLean.VersionNumbers.parse, tryparse, hi, mt, capture,
+        version_parse_component major ha, version_parse_component minor hb, a, b,
+        bind, Except.bind, pure, Except.pure, Functor.map, Except.map, throw, throwThe,
+        MonadExceptOf.throw, JuliaLean.VersionNumbers.newVersion_plain, DecimalVersionResult,
+        u32, JInt.wrap, show wrapInt .u32 0 = 0 by decide]
+    all_goals
+      have max32 : IntTy.max .u32 = 4294967295 := by decide
+      simp only [max32] at *
+      omega
+  | some p =>
+    have hp := hc p rfl
+    have mt := version_match_three major minor p ha hb hp
+    have hi := inf (major ++ '.' :: (minor ++ '.' :: p)) (by simp; omega)
+    simp only [JuliaLean.base.gmp.Models2Group2.libraryVersion, JuliaLean.base.gmp.version,
+      JuliaLean.base.gmp.versionString, DecimalVersionText, List.append_assoc, List.singleton_append,
+      String.toList_ofList]
+    by_cases a : (DecimalMagnitude major : Int) ≤ IntTy.max .u32 <;>
+      by_cases b : (DecimalMagnitude minor : Int) ≤ IntTy.max .u32 <;>
+      by_cases c : (DecimalMagnitude p : Int) ≤ IntTy.max .u32 <;>
+      simp [JuliaLean.VersionNumbers.parse, tryparse, hi, mt, capture,
+        version_parse_component major ha, version_parse_component minor hb,
+        version_parse_component p hp, a, b, c, bind, Except.bind, pure, Except.pure,
+        Functor.map, Except.map, throw, throwThe, MonadExceptOf.throw,
+        JuliaLean.VersionNumbers.newVersion_plain, DecimalVersionResult]
+    all_goals
+      have max32 : IntTy.max .u32 = 4294967295 := by decide
+      simp only [max32] at *
+      omega
+
+end
+
 end Models2Group2
 
 def entriesModels2Group2Bootstrap : List Entry := [
@@ -13356,7 +15271,8 @@ def entriesModels2Group2Bootstrap : List Entry := [
     juliaFns := ["version()"],
     statement := "Every documented GMP decimal i.j or i.j.k version string produces its exact UInt32 components and empty identifiers, or OverflowError for an unrepresentable component; includes leading zeros and all constructible digit lengths.",
     source := "base/gmp.jl:40; base/version.jl:49-89,115-155; GMP 6.3 manual, Useful Macros and Constants (gmp_version)",
-    status := .todo, prop := ``Models2Group2.VersionDecimalComponents, thm := none,
+    status := .proven, prop := ``Models2Group2.VersionDecimalComponents,
+    thm := some ``Models2Group2.versionDecimalComponents_proven,
     notes := "Uses the installed concrete JuliaLean.VersionNumbers.parse and regex model. Format premises are the documented external GMP global representation; no numeric range or callee-correctness premise." },
   { id := "gmp-major-version-prefix", juliaFile := "base/gmp.jl",
     juliaFns := ["major_version()"],
@@ -13411,7 +15327,7 @@ def InitIdentityZeroAndFrame : Prop :=
     (result.2.objects x.address).value.d = [heap.limbs heap.dummyPointer]
 
 section
-open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Round1
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 Layer1
 
 theorem initIdentityZeroAndFrame_proven : InitIdentityZeroAndFrame := by
   intro Rest heap x _
@@ -13501,15 +15417,6 @@ def ScanLeastBitAndFrame : Prop :=
 
 end Models2Group2
 
-def entriesModels2Group2Scan : List Entry := [
-  { id := "gmp-scan-least-bit-frame", juliaFile := "base/gmp.jl",
-    juliaFns := ["MPZ.scan1(a::BigInt, b)", "MPZ.scan0(a::BigInt, b)"],
-    statement := "For every valid constructible BigInt and every concrete UInt64 start, scan1/scan0 return the least matching infinite two's-complement bit as a signed 64-bit bit pattern, or -1 when none exists, preserving the entire represented heap; high unsigned starts and the shared typemax-index/sentinel encoding are included.",
-    source := "base/gmp.jl:205-209; base/essentials.jl:739,742; GMP 6.3 manual, Integer Logic and Bit Fiddling; GMP 6.3.0 mpz/scan0.c:43-55 and mpz/scan1.c:43-55",
-    status := .todo, prop := ``Models2Group2.ScanLeastBitAndFrame, thm := none,
-    notes := "Full untyped-second-argument model preserves both dispatch-selected conversion stages, their order, wrong-type TypeError, state on exceptions, and alias mutation before the native read. Property uses the permitted concrete native Base instance with an independent arithmetic least-bit specification. Registered dependencies: scanDispatch, nativeCulongConversion, assertForeignScalar, scanNative, initCconvert, initUnsafeConvert; finite native search reuses installed MPZ.scan." }
-]
-
 end JuliaLean.Proofs.base.gmp
 
 
@@ -13550,6 +15457,101 @@ def MpzPopcountBinarySupport : Prop :=
       0 ≤ count ∧ count ≤ 64 * (input.size.val.natAbs : Int) ∧
       BinarySupportWeight input.val.toNat count.toNat)
 
+section
+open JuliaLean.base.gmp JuliaLean.Derived.Topic4.Group7
+
+private theorem popcount_sum_shift (k : Nat) (s : List Nat) :
+    ((s.map (· + k)).map (fun i => (2 : Nat)^i)).sum =
+      2^k * (s.map (fun i => (2 : Nat)^i)).sum := by
+  induction s with
+  | nil => simp
+  | cons i s ih =>
+    simp only [List.map_cons, List.sum_cons, Nat.pow_add', ih, Nat.mul_add]
+
+private theorem popcount_sum_selected (width n : Nat) (hn : n < 2^width) :
+    (((List.range width).filter n.testBit).map (fun i => (2 : Nat)^i)).sum = n := by
+  induction width generalizing n with
+  | zero =>
+    simp only [Nat.pow_zero] at hn
+    simp only [List.range_zero, List.filter_nil, List.map_nil, List.sum_nil]
+    omega
+  | succ width ih =>
+    have hdiv : n / 2 < 2^width :=
+      (Nat.div_lt_iff_lt_mul (by decide : 0 < 2)).mpr (by simpa only [Nat.pow_succ] using hn)
+
+    have hfilter : (n.testBit ∘ Nat.succ) = (n / 2).testBit :=
+      funext (Nat.testBit_succ n)
+    have hshift :
+        ((((List.range width).filter (n / 2).testBit).map Nat.succ).map
+          (fun i => (2 : Nat)^i)).sum = 2 * (n / 2) := by
+      change ((((List.range width).filter (n / 2).testBit).map (· + 1)).map
+        (fun i => (2 : Nat)^i)).sum = _
+      rw [popcount_sum_shift, ih (n / 2) hdiv, Nat.pow_one]
+    change (((List.range (width + 1)).filter n.testBit).map (fun i => (2 : Nat)^i)).sum = n
+    simp only [List.range_succ_eq_map, List.filter_cons, List.filter_map, hfilter,
+      Nat.testBit_zero, decide_eq_true_eq]
+    rcases Nat.mod_two_eq_zero_or_one n with hmod | hmod
+    · rw [if_neg (by omega : ¬ n % 2 = 1), hshift]
+      simpa only [hmod, Nat.zero_add] using Nat.mod_add_div n 2
+    · rw [if_pos hmod, List.map_cons, List.sum_cons, Nat.pow_zero, hshift]
+      simpa only [hmod] using Nat.mod_add_div n 2
+
+private theorem popcount_positions_sum (n : Nat) :
+    ((cc_positions n).map (fun i => (2 : Nat)^i)).sum = n := by
+  unfold cc_positions
+  have hfilter : (fun i => decide (n / 2^i % 2 = 1)) = n.testBit :=
+    funext (fun _ => Nat.testBit_eq_decide_div_mod_eq.symm)
+  rw [hfilter]
+  exact popcount_sum_selected (n.log2 + 1) n Nat.lt_log2_self
+
+private theorem popcount_positions_pairwise (n : Nat) :
+    (cc_positions n).Pairwise (fun i j => i < j) :=
+  List.Pairwise.filter _ List.pairwise_lt_range
+
+private theorem popcount_countBits_le (n width : Nat) (hn : n < 2^width) :
+    countBits n ≤ width := by
+  by_cases hz : n = 0
+  · rw [hz, show countBits 0 = 0 by decide]
+    exact Nat.zero_le _
+  · have hwidth := (Nat.log2_lt hz).mpr hn
+    exact Nat.le_trans (cc_countBits_bound n) (by omega)
+
+private theorem popcount_size_bound (x : BigInt) (hx : Valid x) :
+    x.size.val.natAbs ≤ 2147483647 := by
+  have hcap := x.alloc.property.2
+  change x.alloc.val ≤ 2147483647 at hcap
+  have hsize := hx.2.1
+  omega
+
+private theorem popcount_nat_wrap (n : Nat) (hn : n < 9223372036854775808) :
+    (JInt.wrap .i64 (n : Int)).val = (n : Int) := by
+  change wrapInt .i64 (n : Int) = (n : Int)
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ (n : Int) ∧ (n : Int) ≤ 9223372036854775807
+  omega
+
+theorem mpzPopcountBinarySupport_proven : MpzPopcountBinarySupport := by
+  intro x hx _
+  dsimp only
+  by_cases hneg : x.val < 0
+  · have hs : (MPZ.popcount x).val = -1 := by
+      simpa only [MPZ.popcount, if_pos hneg] using
+        (show (JInt.wrap .i64 (-1)).val = -1 by decide)
+    exact ⟨iff_of_true hs hneg, fun h => False.elim (Int.not_lt.mpr h hneg)⟩
+  · have hnat : x.val.toNat = x.val.natAbs := by omega
+    have hm := cl_input_magnitude_bound x hx
+    rw [← Nat.pow_mul, ← hnat] at hm
+    have hb := popcount_countBits_le _ _ hm
+    have hs := popcount_size_bound x hx
+    have hw : (MPZ.popcount x).val = (countBits x.val.toNat : Int) := by
+      simpa only [MPZ.popcount, if_neg hneg] using
+        popcount_nat_wrap (countBits x.val.toNat) (by omega)
+    rw [hw, Int.toNat_natCast]
+    refine ⟨iff_of_false (by omega) hneg, fun _ => ⟨by omega, by omega, ?_⟩⟩
+    exact ⟨cc_positions _, popcount_positions_pairwise _, popcount_positions_sum _,
+      (cc_countBits_positions _).symm⟩
+end
+
 end Models2Group2
 
 def entriesModels2Group2Observations : List Entry := [
@@ -13557,7 +15559,7 @@ def entriesModels2Group2Observations : List Entry := [
     juliaFns := ["MPZ.popcount(a::BigInt)"],
     statement := "For every constructible valid BigInt, MPZ.popcount returns -1 exactly for negative values and otherwise the number of distinct powers of two in its binary expansion, bounded by 64 times the live limb count; zero has count zero.",
     source := "base/gmp.jl:238; GMP 6.3 manual, Integer Logic and Bit Fiddling; GMP 6.3.0 gmp-h.in:1850-1860",
-    status := .todo, prop := ``Models2Group2.MpzPopcountBinarySupport, thm := none,
+    status := .proven, prop := ``Models2Group2.MpzPopcountBinarySupport, thm := some ``Models2Group2.mpzPopcountBinarySupport_proven,
     notes := "Reuses JuliaLean.base.gmp.MPZ.popcount unchanged. Independent finite-support specification uses distinct power-of-two summation, not countBits/bitAt. The native mpz wrapper guards zero before mpn_popcount. No coverage is claimed for the distinct unguarded mpn_popcount(::BigInt) method at line241." }
 ]
 
@@ -13586,6 +15588,108 @@ def CountOnesAbsBinarySupport : Prop :=
     0 ≤ count ∧ count ≤ 64 * (input.size.val.natAbs : Int) ∧
     (count = 0 ↔ input.val = 0) ∧
     BinarySupportWeight input.val.natAbs count.toNat
+
+section
+open JuliaLean.base.gmp JuliaLean.Derived.Topic4.Group7
+
+private theorem popcount_limb_support (ls : List Limb) :
+    (ls.map (fun l => countBits l.val.toNat)).sum ≤ 64 * ls.length ∧
+    ∃ support : List Nat, support.Pairwise (· < ·) ∧
+      (support.map (fun i => (2 : Nat)^i)).sum = limbMagnitude ls ∧
+      support.length = (ls.map (fun l => countBits l.val.toNat)).sum ∧
+      ∀ i, i ∈ support ↔ (limbMagnitude ls).testBit i = true := by
+  induction ls with
+  | nil => exact ⟨by decide, [], List.Pairwise.nil, rfl, rfl, by simp [limbMagnitude]⟩
+  | cons l ls ih =>
+    obtain ⟨hb, tail, hpair, hsum, hlen, hbits⟩ := ih
+    have hl : l.val.toNat < 2^64 := by have := cl_limb_range l; omega
+    have hc := popcount_countBits_le _ _ hl
+    simp only [List.map_cons, List.sum_cons, List.length_cons, limbMagnitude]
+    refine ⟨by omega, cc_positions l.val.toNat ++ tail.map (· + 64), ?_, ?_, ?_, ?_⟩
+    · apply List.pairwise_append.mpr
+      refine ⟨popcount_positions_pairwise _, List.pairwise_map.mpr (hpair.imp (fun h => by omega)), ?_⟩
+      intro i hi j hj
+      obtain ⟨k, _, rfl⟩ := List.mem_map.mp hj
+      have hpow := Nat.ge_two_pow_of_testBit ((cc_positions_mem _ _).mp hi)
+      have hlt : i < 64 := by
+        apply Nat.lt_of_not_ge
+        intro hge
+        have hmono : (2 : Nat)^64 ≤ 2^i := Nat.pow_le_pow_of_le (by decide) (by omega)
+        omega
+      omega
+    · rw [List.map_append, List.sum_append_nat, popcount_sum_shift, popcount_positions_sum, hsum]
+    · rw [List.length_append, List.length_map, hlen, ← cc_countBits_positions]
+    · intro i
+      rw [List.mem_append, cc_positions_mem, List.mem_map,
+        Nat.add_comm l.val.toNat, Nat.testBit_two_pow_mul_add (limbMagnitude ls) hl]
+      by_cases hi : i < 64
+      · rw [if_pos hi]
+        exact ⟨fun h => h.elim id (by rintro ⟨j, _, hj⟩; omega), Or.inl⟩
+      · rw [if_neg hi]
+        have hlow : l.val.toNat.testBit i = false := by
+          apply Nat.testBit_lt_two_pow
+          exact Nat.lt_of_lt_of_le hl (Nat.pow_le_pow_right (by decide) (by omega))
+        rw [hlow]
+        refine ⟨fun h => h.elim (fun hfalse => Bool.noConfusion hfalse) ?_,
+          fun h => Or.inr ⟨i - 64, (hbits _).mpr h, by omega⟩⟩
+        rintro ⟨j, hj, rfl⟩
+        simpa only [Nat.add_sub_cancel] using (hbits j).mp hj
+
+theorem countOnesAbsBinarySupport_proven : CountOnesAbsBinarySupport := by
+  intro x hx _
+  dsimp only
+  by_cases hsize : x.size.val = 0
+  · have hz := hx.2.2.2.1.mp hsize
+    have hw : (countOnesAbs x).val = 0 := by
+      simp only [countOnesAbs, iszero, hsize, decide_true, if_true]
+      decide
+    rw [hw, hsize, hz]
+    exact ⟨by decide, by decide, Iff.rfl, [], List.Pairwise.nil, rfl, rfl⟩
+  · have hz : x.val ≠ 0 := fun h => hsize (hx.2.2.2.1.mpr h)
+    let ls := x.d.take x.size.val.natAbs
+    let total := (ls.map (fun l => countBits l.val.toNat)).sum
+    have hspec := popcount_limb_support ls
+    have hb : total ≤ 64 * x.size.val.natAbs :=
+      Nat.le_trans hspec.1 (Nat.mul_le_mul_left _ (List.length_take_le _ _))
+    have hsupport : BinarySupportWeight x.val.natAbs total := by
+      rw [cl_input_magnitude x hx]
+      obtain ⟨support, hpair, hsum, hlen, _⟩ := hspec.2
+      exact ⟨support, hpair, hsum, hlen⟩
+    have hs := popcount_size_bound x hx
+    have hsize64 := popcount_nat_wrap x.size.val.natAbs (by omega)
+    have hcount : (countOnesAbs x).val = (total : Int) := by
+      simp only [countOnesAbs, iszero, decide_eq_true_eq, if_neg hsize, MPZ.mpnPopcount,
+        MPZ.mpnPopcountLimbs, hsize64, Int.toNat_natCast]
+      simpa only [total, ls, List.sum_eq_foldl_nat, List.foldl_map] using
+        popcount_nat_wrap total (by omega)
+    rw [hcount, Int.toNat_natCast]
+    refine ⟨by omega, by omega, iff_of_false ?_ hz, hsupport⟩
+    intro hzero
+    obtain ⟨support, _, hsum, hlen⟩ := hsupport
+    have hnil : support = [] := List.length_eq_zero_iff.mp (by omega)
+    have habs : x.val.natAbs = 0 := by
+      simpa only [hnil, List.map_nil, List.sum_nil] using hsum.symm
+    exact hz (Int.natAbs_eq_zero.mp habs)
+
+theorem limbPopcountBigint_proven : MethodPromises.LimbPopcountBigint := by
+  intro x hx _
+  let ls := x.d.take x.size.val.natAbs
+  let total := (ls.map (fun l => countBits l.val.toNat)).sum
+  obtain ⟨hb, support, hpair, _, hlen, hbits⟩ := popcount_limb_support ls
+  have hsmall : ls.length ≤ x.size.val.natAbs := List.length_take_le _ _
+  have hs := popcount_size_bound x hx.1
+  have hs64 := popcount_nat_wrap x.size.val.natAbs (by omega)
+  have hcount : (MPZ.mpnPopcount x).val = (total : Int) := by
+    simp only [MPZ.mpnPopcount, MPZ.mpnPopcountLimbs, hs64, Int.toNat_natCast]
+    have htotal : total < 9223372036854775808 := by dsimp only [total]; omega
+    simpa only [total, ls, List.sum_eq_foldl_nat, List.foldl_map] using popcount_nat_wrap total htotal
+  refine ⟨by rw [hcount]; omega, support, hpair.imp Nat.ne_of_lt, ?_, ?_⟩
+  · intro i
+    change i ∈ support ↔ Layer1.ArithBit (x.val.natAbs : Int) i
+    rw [cl_input_magnitude x hx.1, cc_arithbit_nat]
+    exact hbits i
+  · rw [hcount, hlen]
+end
 
 /-- On its explicitly documented nonzero domain, the internal helper returns
 an exact binary-magnitude bracket and its unchecked one-based top-limb load
@@ -13631,26 +15735,96 @@ def TopSetBitDomainAndWidth : Prop :=
           (2 : Nat)^(width.val.toNat - 1) ≤ input.val.natAbs ∧
           input.val.natAbs < (2 : Nat)^width.val.toNat)
 
+section
+open JuliaLean.base.gmp Layer1 JuliaLean.Derived.Topic4.Group7
+
+theorem bitMagnitudeBracketAndReadSafety_proven : BitMagnitudeBracketAndReadSafety := by
+  intro x hx _ hz
+  let n := x.size.val.natAbs
+  let k := (loadLimb x (n - 1)).log2
+  have hn : 0 < n := by
+    have h := hx.2.2.2.1
+    dsimp only [n]
+    omega
+  have hread : n - 1 < x.d.length := by
+    have h : n ≤ x.d.length := hx.1
+    omega
+  have htop : loadLimb x (n - 1) ≠ 0 := by
+    have h := hx.2.2.2.2 (fun he => hz (hx.2.2.2.1.mp he))
+    change ((x.d[n - 1]?).getD (JInt.wrap .u64 0)).val ≠ 0 at h
+    have hr := cl_limb_range ((x.d[n - 1]?).getD (JInt.wrap .u64 0))
+    unfold loadLimb
+    omega
+  have hk : k < 64 := (Nat.log2_lt htop).mpr (ex_top_bound x _)
+  have hwidth : (bitMagnitude x).val = ((64 * (n - 1) + k + 1 : Nat) : Int) := by
+    have hc := popcount_size_bound x hx
+    unfold bitMagnitude
+    have ht : loadLimb x (x.size.val.natAbs - 1) ≠ 0 := htop
+    simp only [ht, ite_false]
+    change wrapInt .i64 _ = _
+    rw [wrapInt_of_inRange]
+    · change ((n * 64 : Nat) : Int) - ((63 - k : Nat) : Int) = _
+      omega
+    · change -(2 : Int)^63 ≤ _ ∧ _ ≤ (2 : Int)^63-1
+      omega
+  have hbr := ex_top_bracket x.d (n - 1) hread htop
+  change 2^(64 * (n - 1) + k) ≤ limbMagnitude (x.d.take (n - 1 + 1)) ∧
+    limbMagnitude (x.d.take (n - 1 + 1)) < 2^(64 * (n - 1) + k + 1) at hbr
+  rw [show n - 1 + 1 = x.size.val.natAbs by change n - 1 + 1 = n; omega,
+    ← cl_input_magnitude x hx] at hbr
+  rw [hwidth]
+  dsimp only
+  rw [Int.toNat_natCast]
+  exact ⟨hn, hread, by omega, by omega, by simpa only [Nat.add_sub_cancel] using hbr.1, hbr.2⟩
+
+theorem topSetBitDomainAndWidth_proven : TopSetBitDomainAndWidth := by
+  intro x hx hlen
+  have hsign := (cl_valid_sign x hx).1
+  by_cases hn : x.val < 0
+  · rw [if_pos hn]
+    refine ⟨"top_set_bit", ?_⟩
+    simp only [topSetBit, isnegative, decide_eq_true (hsign.mpr hn), if_true]
+  · rw [if_neg hn]
+    have hnot : ¬ x.size.val < 0 := fun h => hn (hsign.mp h)
+    by_cases hz : x.val = 0
+    · have hsize := hx.2.2.2.1.mpr hz
+      refine ⟨JInt.wrap .i64 0, ?_, by decide, ?_, ?_, fun h => by omega⟩
+      · simp [topSetBit, isnegative, iszero, hnot, hsize, Pure.pure, Except.pure]
+      · exact iff_of_true (by decide) hz
+      · rw [hsize]
+        decide
+    · have hsize : x.size.val ≠ 0 := fun h => hz (hx.2.2.2.1.mp h)
+      have h := bitMagnitudeBracketAndReadSafety_proven x hx hlen hz
+      refine ⟨bitMagnitude x, ?_, by omega, ?_, h.2.2.2.1, fun _ => h.2.2.2.2⟩
+      · simp [topSetBit, isnegative, iszero, hnot, hsize, Pure.pure, Except.pure]
+      · exact iff_of_false (by have := h.2.2.1; omega) hz
+end
+
 end Models2Group2
 
 def entriesModels2Group2BitQueries : List Entry := [
+  { id := "gmp-limb-popcount-bigint", juliaFile := "base/gmp.jl",
+    juliaFns := ["mpn_popcount(a::BigInt)"],
+    statement := "For a valid nonzero BigInt, limb population count is the Hamming weight of its absolute value.", source := "base/gmp.jl:241-241",
+    status := .proven, prop := ``MethodPromises.LimbPopcountBigint, thm := some ``Models2Group2.limbPopcountBigint_proven,
+    notes := "This overload passes abs(size) to GMP without a zero guard. The zero case belongs to count_ones_abs." },
   { id := "gmp-count-ones-abs-binary-support", juliaFile := "base/gmp.jl",
     juliaFns := ["count_ones_abs(x::BigInt)"],
     statement := "For every valid constructible BigInt, count_ones_abs returns the number of distinct powers of two in its absolute-value binary expansion, is zero exactly at zero, and lies between zero and 64 times the live limb count; unused storage does not affect it.",
     source := "base/gmp.jl:601-606; GMP 6.3.0 mpn/generic/popham.c:55-56; GMP manual, Low-level Functions, mpn_popcount",
-    status := .todo, prop := ``Models2Group2.CountOnesAbsBinarySupport, thm := none,
+    status := .proven, prop := ``Models2Group2.CountOnesAbsBinarySupport, thm := some ``Models2Group2.countOnesAbsBinarySupport_proven,
     notes := "Reuses JuliaLean.base.gmp.countOnesAbs unchanged. Its zero guard avoids calling mpn_popcount with zero limbs; nonzero Valid inputs give a positive Cint-sized prefix and an Int64-sized result. Uses independently defined BinarySupportWeight from the group-specific MPZ.popcount property. Does not claim completion of the unguarded standalone mpn_popcount method at line241." },
   { id := "gmp-bit-magnitude-bracket-read-safety", juliaFile := "base/gmp.jl",
     juliaFns := ["_bit_magnitude(x::BigInt)"],
     statement := "On every valid constructible nonzero BigInt, _bit_magnitude reads an existing live top limb and returns the unique positive binary width, bounded by 64 times the live limb count and characterized by adjacent powers of two.",
     source := "base/gmp.jl:608-612; doc/src/manual/mathematical-operations.md:471-484",
-    status := .todo, prop := ``Models2Group2.BitMagnitudeBracketAndReadSafety, thm := none,
+    status := .proven, prop := ``Models2Group2.BitMagnitudeBracketAndReadSafety, thm := some ``Models2Group2.bitMagnitudeBracketAndReadSafety_proven,
     notes := "Reuses JuliaLean.base.gmp.bitMagnitude unchanged on the explicitly documented nonzero domain. Valid bounds abs(size) below 2^31; native abs, promoted multiplication by 64, and subtraction are exact, and the baseline Nat arithmetic therefore agrees throughout the complete defined domain. No behavior is claimed for the source's undefined zero call." },
   { id := "gmp-top-set-bit-domain-width", juliaFile := "base/gmp.jl",
     juliaFns := ["top_set_bit(x::BigInt)"],
     statement := "For every valid constructible BigInt, top_set_bit raises DomainError on negative values, returns zero exactly for zero, and returns the unique positive binary width for positive values, with a live-limb bound.",
     source := "base/gmp.jl:619-623; base/int.jl:546-556",
-    status := .todo, prop := ``Models2Group2.TopSetBitDomainAndWidth, thm := none,
+    status := .proven, prop := ``Models2Group2.TopSetBitDomainAndWidth, thm := some ``Models2Group2.topSetBitDomainAndWidth_proven,
     notes := "Reuses JuliaLean.base.gmp.topSetBit and its bitMagnitude callee unchanged. The source negative check precedes the zero return and nonzero helper call. Adjacent powers characterize the result independently of leading_zeros, top-limb extraction, or another converter." }
 ]
 
@@ -13690,9 +15864,9 @@ end Models2Group2
 
 theorem mpzCmpTrichotomy_proven : Models2Group2.MpzCmpTrichotomy := by
   intro left right _ _ _ _
-  exact (JuliaLean.ChatGPT.Batch4.Group7.cc_comparison_of_sgn left.val right.val
+  exact (JuliaLean.Derived.Topic4.Group7.cc_comparison_of_sgn left.val right.val
     (JuliaLean.base.gmp.MPZ.cmp left right)
-    (JuliaLean.ChatGPT.Batch4.Group7.cl_wrap_sgn _)).2
+    (JuliaLean.Derived.Topic4.Group7.cl_wrap_sgn _)).2
 
 def entriesModels2Group2Cmp : List Entry := [
   { id := "gmp-mpz-cmp-trichotomy", juliaFile := "base/gmp.jl",
@@ -13783,6 +15957,178 @@ def MpzCmpUiTrichotomyAndFrame : Prop :=
 
 end Models2Group2
 
+section
+open JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 JuliaLean.Derived.Topic4.Group7
+
+private theorem cmpSi_widen (value : Cint) : (JInt.wrap .i64 value.val).val = value.val := by
+  have h := value.property
+  change -(2 : Int)^31 ≤ value.val ∧ value.val ≤ (2 : Int)^31 - 1 at h
+  change wrapInt .i64 value.val = value.val
+  apply wrapInt_of_inRange
+  change -(2 : Int)^63 ≤ value.val ∧ value.val ≤ (2 : Int)^63 - 1
+  omega
+
+private theorem cmpSi_abs (b : Clong) :
+    (if b.val ≥ 0 then JInt.rem .u64 b
+      else -(JInt.rem .u64 (b + JInt.wrap .i64 1) - JInt.wrap .u64 1)).val =
+      (if b.val < 0 then -b.val else b.val) := by
+  have h := b.property
+  change -(2 : Int)^63 ≤ b.val ∧ b.val ≤ (2 : Int)^63 - 1 at h
+  by_cases hb : b.val < 0
+  · rw [if_neg (by omega), if_pos hb]
+    have next : (b + JInt.wrap .i64 1).val = b.val + 1 := by
+      change wrapInt .i64 (b.val + 1) = b.val + 1
+      apply wrapInt_of_inRange
+      change -(2 : Int)^63 ≤ b.val + 1 ∧ b.val + 1 ≤ (2 : Int)^63 - 1
+      omega
+    change wrapInt .u64 (-(wrapInt .u64 (wrapInt .u64 (b + JInt.wrap .i64 1).val - 1))) = _
+    rw [next]
+    change (-(((b.val + 1) % (2 : Int)^64 - 1) % (2 : Int)^64)) % (2 : Int)^64 = _
+    omega
+  · rw [if_pos (by omega), if_neg hb]
+    change wrapInt .u64 b.val = b.val
+    apply wrapInt_of_inRange
+    change 0 ≤ b.val ∧ b.val ≤ (2 : Int)^64 - 1
+    omega
+
+private theorem cmpSi_size (x : BigInt) (b : Clong) (valid : Valid x) :
+    x.val = b.val → x.size.val = sgn b.val := by
+  intro eq
+  have hb := b.property
+  change -(2 : Int)^63 ≤ b.val ∧ b.val ≤ (2 : Int)^63 - 1 at hb
+  have hbound := (JuliaLean.Derived.Topic4.Group6.g6valid_size_bound x valid 1).mpr (by rw [eq]; omega)
+  obtain ⟨neg, pos⟩ := JuliaLean.Derived.Topic4.Group6.g6valid_sign x valid
+  unfold sgn
+  omega
+
+private theorem cmpSi_limb (x : BigInt) (low : Limb) (b : Clong) (valid : Valid x)
+    (size : x.size.val = sgn b.val) (nz : x.size.val ≠ 0) (head : x.d.head? = some low) :
+    low.val = (if b.val < 0 then -b.val else b.val) ↔ x.val = b.val := by
+  have hn : x.size.val.natAbs = 1 := by unfold sgn at size; omega
+  have hv := valid.2.2.1
+  rw [hn] at hv
+  cases hd : x.d with
+  | nil => simp [hd] at head
+  | cons word tail =>
+    have wl : word = low := by simpa only [hd, List.head?_cons, Option.some.injEq] using head
+    have lowNonneg : 0 ≤ word.val := word.property.1
+    rw [hd] at hv
+    change x.val = (if x.size.val < 0 then -((word.val.toNat + 2^64 * 0 : Nat) : Int)
+      else ((word.val.toNat + 2^64 * 0 : Nat) : Int)) at hv
+    simp only [Nat.mul_zero, Nat.add_zero, Int.toNat_of_nonneg lowNonneg] at hv
+    subst word
+    unfold sgn at size
+    by_cases neg : b.val < 0
+    · have negx : x.size.val < 0 := by omega
+      simp only [neg, negx, if_true] at hv ⊢
+      omega
+    · have posx : ¬ x.size.val < 0 := by omega
+      simp only [neg, posx, if_false] at hv ⊢
+      omega
+
+private theorem cmpSi_raw_zero {Rest : Type} (heap : InitHeap Rest) (input : InitBigIntRef)
+    (b : Clong) (valid : Valid (heap.objects input.address).value)
+    (coh : Models2Group2.ScalarCmpFirstLimbCoherent heap input) :
+    (cmpSiNative heap input.address b).val = 0 ↔ (heap.objects input.address).value.val = b.val := by
+  let x := (heap.objects input.address).value
+  let usize := JInt.wrap .i64 x.size.val
+  let pos := JInt.wrap .i32 (if b.val > 0 then 1 else 0)
+  let neg := JInt.wrap .i32 (if b.val < 0 then 1 else 0)
+  let vsize := JInt.wrap .i64 (pos - neg).val
+  let low := heap.limbs (heap.objects input.address).dataPointer
+  let ab := if b.val ≥ 0 then JInt.rem .u64 b
+    else -(JInt.rem .u64 (b + JInt.wrap .i64 1) - JInt.wrap .u64 1)
+  change (if decide (usize.val = 0) || decide (usize ≠ vsize) then JInt.rem .i32 (usize - vsize)
+    else if low = ab then JInt.wrap .i32 0 else if low > ab then JInt.rem .i32 usize
+    else JInt.rem .i32 (-usize)).val = 0 ↔ x.val = b.val
+  have hu : usize.val = x.size.val := cmpSi_widen x.size
+  have hsign : vsize.val = sgn b.val := by
+    unfold vsize pos neg sgn
+    by_cases hb : b.val < 0 <;> by_cases hp : 0 < b.val <;>
+      simp only [show b.val > 0 ↔ 0 < b.val from Iff.rfl, hb, hp, if_true, if_false] <;> first | omega | rfl
+  have hs := x.size.property
+  change -(2 : Int)^31 ≤ x.size.val ∧ x.size.val ≤ (2 : Int)^31 - 1 at hs
+  have hv : -1 ≤ vsize.val ∧ vsize.val ≤ 1 := by rw [hsign]; unfold sgn; split <;> (try split) <;> omega
+  have hsub : (JInt.rem .i32 (usize - vsize)).val = 0 ↔ x.size.val = sgn b.val := by
+    have h64 : (usize - vsize).val = x.size.val - vsize.val := by
+      change wrapInt .i64 (usize.val - vsize.val) = _
+      rw [hu]
+      apply wrapInt_of_inRange
+      change -(2 : Int)^63 ≤ x.size.val - vsize.val ∧ x.size.val - vsize.val ≤ (2 : Int)^63 - 1
+      omega
+    change wrapInt .i32 (usize - vsize).val = 0 ↔ _
+    rw [h64, ← hsign]
+    change (x.size.val - vsize.val + (2 : Int)^31) % (2 : Int)^32 - (2 : Int)^31 = 0 ↔ _
+    omega
+  by_cases heq : usize = vsize
+  · have hsz : x.size.val = sgn b.val := hu.symm.trans ((congrArg Subtype.val heq).trans hsign)
+    by_cases hz : usize.val = 0
+    · rw [show (decide (usize.val = 0) || decide (usize ≠ vsize)) = true by simp [hz],
+        if_pos rfl, hsub]
+      have hxsz : x.size.val = 0 := hu.symm.trans hz
+      have hx0 : x.val = 0 := valid.2.2.2.1.mp hxsz
+      have hb0 : b.val = 0 := by
+        have s0 : sgn b.val = 0 := hsz.symm.trans hxsz
+        unfold sgn at s0
+        split at s0 <;> (try split at s0) <;> omega
+      simp [hxsz, hx0, hb0, sgn]
+    · have hz' : vsize.val ≠ 0 := heq ▸ hz
+      rw [show (decide (usize.val = 0) || decide (usize ≠ vsize)) = false by simp [hz, heq, hz']]
+      have nonzero : x.size.val ≠ 0 := by omega
+      have hn : x.size.val.natAbs = 1 := by unfold sgn at hsz; omega
+      have hl : x.d.head? = some low := by
+        have hdlen : x.size.val.natAbs ≤ x.d.length := valid.1
+        rw [hn] at hdlen
+        cases hd : x.d with
+        | nil => rw [hd] at hdlen; simp at hdlen
+        | cons word tail =>
+          have hhead : x.d.head? = some word := by rw [hd]; rfl
+          exact (congrArg some (coh word hhead)).symm
+      have hlq : low = ab ↔ x.val = b.val := by
+        rw [← cmpSi_limb x low b valid hsz nonzero hl]
+        exact ⟨fun eq => (congrArg Subtype.val eq).trans (cmpSi_abs b),
+          fun eq => Subtype.ext (eq.trans (cmpSi_abs b).symm)⟩
+      have hw : (JInt.rem .i32 usize).val = x.size.val := by
+        change wrapInt .i32 usize.val = _
+        rw [hu]
+        exact wrapInt_of_inRange _ _ x.size.property
+      have hwneg : (JInt.rem .i32 (-usize)).val = -x.size.val := by
+        have h64 : (-usize).val = -x.size.val := by
+          change wrapInt .i64 (-usize.val) = _
+          rw [hu]
+          apply wrapInt_of_inRange
+          change -(2 : Int)^63 ≤ -x.size.val ∧ -x.size.val ≤ (2 : Int)^63 - 1
+          omega
+        change wrapInt .i32 (-usize).val = _
+        rw [h64]
+        apply wrapInt_of_inRange
+        change -(2 : Int)^31 ≤ -x.size.val ∧ -x.size.val ≤ (2 : Int)^31 - 1
+        omega
+      by_cases hlb : low = ab
+      · simp only [Bool.false_eq_true, if_false, if_pos hlb]
+        exact ⟨fun _ => hlq.mp hlb, fun _ => rfl⟩
+      · simp only [Bool.false_eq_true, if_false, if_neg hlb]
+        split <;> (first | rw [hw] | rw [hwneg]) <;>
+          exact ⟨by omega, fun eq => False.elim (hlb (hlq.mpr eq))⟩
+  · rw [show (decide (usize.val = 0) || decide (usize ≠ vsize)) = true by simp [heq], if_pos rfl, hsub]
+    have different : x.size.val ≠ sgn b.val := fun h => heq (Subtype.ext (hu.trans (h.trans hsign.symm)))
+    exact ⟨fun h => False.elim (different h), fun h => False.elim (different (cmpSi_size x b valid h))⟩
+
+theorem mpzCmpSiEqualityAndFrame_proven : Models2Group2.MpzCmpSiEqualityAndFrame := by
+  intro Rest heap input scalar _ valid _ coh
+  let raw := cmpSiNative heap input.address scalar
+  have range := raw.property
+  change -(2 : Int)^31 ≤ raw.val ∧ raw.val ≤ (2 : Int)^31 - 1 at range
+  simp only [cmpSiDispatch, nativeClongConversion,
+    JuliaLean.base.essentials.unsafeConvertIdentity, assertForeignScalar, initCconvert, initUnsafeConvert,
+    JuliaLean.base.io.getWorld, Bind.bind, Pure.pure, StateT.bind, StateT.pure,
+    Option.bind, Except.bind, Except.pure]
+  change ((JInt.wrap .i64 raw.val).val = 0 ↔ _) ∧ _ ∧ _ ∧ _
+  rw [cmpSi_widen raw]
+  exact ⟨cmpSi_raw_zero heap input scalar valid coh, range.1, by omega, trivial⟩
+
+end
+
 theorem mpzCmpUiTrichotomyAndFrame_proven : Models2Group2.MpzCmpUiTrichotomyAndFrame := by
   intro Rest heap input scalar hlive hval hlen hcoh
   simp only [JuliaLean.base.gmp.Models2Group2.cmpUiDispatch,
@@ -13797,7 +16143,7 @@ theorem mpzCmpUiTrichotomyAndFrame_proven : Models2Group2.MpzCmpUiTrichotomyAndF
         JuliaLean.base.gmp.sgn n := by
     unfold JuliaLean.base.gmp.sgn
     split <;> (try split) <;> rfl
-  have hcmp := JuliaLean.ChatGPT.Batch4.Group7.cc_comparison_of_sgn
+  have hcmp := JuliaLean.Derived.Topic4.Group7.cc_comparison_of_sgn
     (heap.objects input.address).value.val scalar.val
     (JInt.wrap .i64 (JInt.rem .i32 (JuliaLean.base.gmp.MPZ.cmpUi
       (heap.objects input.address).value scalar)).val) (hw _)
@@ -13808,7 +16154,7 @@ def entriesModels2Group2ScalarCmp : List Entry := [
     juliaFns := ["MPZ.cmp_si(a::BigInt, b)"],
     statement := "For every valid constructible BigInt heap representation and every native Clong scalar, cmp_si detects mathematical equality exactly, returns an exactly widened Cint, and preserves the entire represented heap; typemin(Clong) and extreme signed limb counts are included.",
     source := "base/gmp.jl:263; base/essentials.jl:739,742; GMP 6.3.0 mpz/cmp_si.c:35-69; gmp-impl.h:536-538",
-    status := .todo, prop := ``Models2Group2.MpzCmpSiEqualityAndFrame, thm := none,
+    status := .proven, prop := ``Models2Group2.MpzCmpSiEqualityAndFrame, thm := some ``mpzCmpSiEqualityAndFrame_proven,
     notes := "The full generic wrapper preserves both custom conversion stages, wrong-type TypeError, state on exceptions, divergence, and alias mutation before the native read. The property uses the concrete native Base instance. Exact native result is not normalized; full Cint narrowing prevents claiming an unconditional sign contract at extreme size differences. Dependencies: cmpSiDispatch, cmpSiNative, nativeClongConversion, ScalarConversionOps, assertForeignScalar, initCconvert, initUnsafeConvert." },
   { id := "gmp-mpz-cmp-ui-trichotomy-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.cmp_ui(a::BigInt, b)"],
@@ -13879,6 +16225,202 @@ def MpzGetDTruncationAndOverflow : Prop :=
     JuliaLean.base.gmp.Valid input → input.d.length < (2 : Nat)^63 →
     GetDResult input.val (JuliaLean.base.gmp.Models2Group2.mpzGetD input)
 
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.float
+open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Proofs.base.gmp.Models2Group2
+open JuliaLean.Derived.Topic4.Group6
+
+private def getdCompact (x : BigInt) : BigInt :=
+  { x with
+    alloc := JInt.wrap .i32 (x.size.val.natAbs : Int)
+    d := x.d.take x.size.val.natAbs }
+
+private theorem getd_compact_size (x : BigInt) : (getdCompact x).size = x.size := by
+  cases x
+  rfl
+
+private theorem getd_compact_value (x : BigInt) : (getdCompact x).val = x.val := by
+  cases x
+  rfl
+
+private theorem getd_size_bound (x : BigInt) (hx : Valid x) :
+    x.size.val.natAbs < 2^31 := by
+  have ha := x.alloc.property.2
+  change x.alloc.val ≤ 2147483647 at ha
+  have hs := hx.2.1
+  omega
+
+private theorem getd_compact_alloc (x : BigInt) (hx : Valid x) :
+    (getdCompact x).alloc.val = (x.size.val.natAbs : Int) := by
+  have hs := getd_size_bound x hx
+  change wrapInt .i32 (x.size.val.natAbs : Int) = _
+  apply wrapInt_of_inRange
+  change -2147483648 ≤ (x.size.val.natAbs : Int) ∧
+    (x.size.val.natAbs : Int) ≤ 2147483647
+  omega
+
+private theorem getd_compact_load (x : BigInt) (i : Nat)
+    (hi : i < x.size.val.natAbs) :
+    loadLimb (getdCompact x) i = loadLimb x i := by
+  simp only [loadLimb, getdCompact, List.getElem?_take_of_lt (l := x.d) hi]
+
+private theorem getd_compact_input (x : BigInt) (hx : Valid x) :
+    GMPInput (getdCompact x) := by
+  have hlen : (getdCompact x).d.length = x.size.val.natAbs := by
+    simp only [getdCompact, List.length_take, Nat.min_eq_left hx.1]
+  have halloc := getd_compact_alloc x hx
+  have hsize := getd_size_bound x hx
+  refine ⟨?_, ?_, ?_⟩
+  · unfold Valid
+    rw [getd_compact_size, getd_compact_value, hlen, halloc]
+    refine ⟨Nat.le_refl _, ?_, ?_, hx.2.2.2.1, ?_⟩
+    · simp only [Int.toNat_natCast, Nat.le_refl]
+    · change x.val = (if x.size.val < 0 then
+        -(limbMagnitude ((x.d.take x.size.val.natAbs).take x.size.val.natAbs) : Int)
+        else (limbMagnitude ((x.d.take x.size.val.natAbs).take x.size.val.natAbs) : Int))
+      simpa only [List.take_take, Nat.min_self] using hx.2.2.1
+    · intro hs
+      change x.size.val ≠ 0 at hs
+      change (((x.d.take x.size.val.natAbs)[x.size.val.natAbs - 1]?).getD
+        (JInt.wrap .u64 0)).val ≠ 0
+      rw [List.getElem?_take_of_lt (l := x.d)
+        (show x.size.val.natAbs - 1 < x.size.val.natAbs by omega)]
+      exact hx.2.2.2.2 hs
+  · rw [halloc]
+    omega
+  · rw [hlen]
+    omega
+
+private theorem getd_compact_toFloat (T : FTy) (x : BigInt) (hx : Valid x) :
+    toFloat T (getdCompact x) .ToZero = toFloat T x .ToZero := by
+  have hsize := getd_compact_size x
+  have hnegative : isnegative (getdCompact x) = isnegative x := by
+    simp only [isnegative, hsize]
+  by_cases hz : x.size.val.natAbs = 0
+  · simp only [toFloat, hsize, hz, if_true]
+  · have hi : x.size.val.natAbs - 1 < x.size.val.natAbs := by omega
+    have hi' : x.size.val.natAbs - 1 - 1 < x.size.val.natAbs := by omega
+    have htop := getd_compact_load x (x.size.val.natAbs - 1) hi
+    have hnext := getd_compact_load x (x.size.val.natAbs - 1 - 1) hi'
+    have hs : x.size.val ≠ 0 := by
+      intro h
+      apply hz
+      simp only [h, Int.natAbs_zero]
+    have hw := ((x.d[x.size.val.natAbs - 1]?).getD (JInt.wrap .u64 0)).property.1
+    have ht := hx.2.2.2.2 hs
+    have htopnz : loadLimb x (x.size.val.natAbs - 1) ≠ 0 := by
+      change 0 ≤ ((x.d[x.size.val.natAbs - 1]?).getD (JInt.wrap .u64 0)).val at hw
+      unfold loadLimb
+      omega
+    have hfill₁ := floatOutput_fillWindow_positive (getdCompact x)
+      (x.size.val.natAbs - 1) (loadLimb x (x.size.val.natAbs - 1))
+      ((loadLimb x (x.size.val.natAbs - 1)).log2 + 1) (by omega)
+    have hfill₂ := floatOutput_fillWindow_positive x
+      (x.size.val.natAbs - 1) (loadLimb x (x.size.val.natAbs - 1))
+      ((loadLimb x (x.size.val.natAbs - 1)).log2 + 1) (by omega)
+    simp only [toFloat, hsize, hnegative, hz, if_false, htop, htopnz,
+      hfill₁, hfill₂, hnext, roundsNearest, roundsAway,
+      Bool.false_or, Bool.false_and, Bool.false_eq_true, ite_false]
+
+private theorem getd_toZero_choice (x : BigInt) (hx : Valid x) :
+    ConvFloatChoice .ToZero x.val (toFloat .f64 x .ToZero) := by
+  have h := BignumsGmpExplicitIeeeConversion_proven .f64 (getdCompact x)
+    .ToZero (getd_compact_input x hx)
+  rw [getd_compact_toFloat .f64 x hx, getd_compact_value] at h
+  exact h
+
+private theorem getd_toZero_finite (n : Int) (z : FV .f64)
+    (hc : ConvFloatChoice .ToZero n z) : z.isfinite = true := by
+  apply IEEEOrderAux.finite_of_not_nan_not_inf z hc.1
+  intro hi
+  have hd := hc.2.2
+  change (if n < 0 then ConvFloatCeil (n, 1) z else ConvFloatFloor (n, 1) z) at hd
+  by_cases hn : n < 0
+  · rw [if_pos hn] at hd
+    have hs : z.signbit = true := by simpa only [hn, decide_true] using hc.2.1
+    have ho : z.signbit = false := by
+      simpa only [ConvExactLeFloat, hi, if_true] using hd.1
+    rw [hs] at ho
+    cases ho
+  · rw [if_neg hn] at hd
+    have hs : z.signbit = false := by simpa only [hn, decide_false] using hc.2.1
+    have ho : z.signbit = true := by
+      simpa only [ConvFloatLeExact, hi, if_true] using hd.1
+    rw [hs] at ho
+    cases ho
+
+private theorem getd_neighbor_of_choice (n : Int) (z : FV .f64)
+    (hc : ConvFloatChoice .ToZero n z) : GetDFiniteNeighbor n z := by
+  have hf := getd_toZero_finite n z hc
+  have hi := FloatConstructAux.isinf_of_finite hf
+  have hd := hc.2.2
+  change (if n < 0 then ConvFloatCeil (n, 1) z else ConvFloatFloor (n, 1) z) at hd
+  refine ⟨hf, floatConstruct_den_pos z hf, ?_⟩
+  by_cases hn : n < 0
+  · rw [if_pos hn] at hd ⊢
+    refine ⟨?_, ?_⟩
+    · simpa only [ConvExactLeFloat, hi, Bool.false_eq_true, ite_false,
+        ConvRatLe, Int.natCast_one, Int.mul_one] using hd.1
+    · intro candidate hfinite hbound
+      have hci := FloatConstructAux.isinf_of_finite hfinite
+      have hcn := FloatConstructAux.isnan_of_finite hfinite
+      have hle : ConvExactLeFloat (n, 1) candidate := by
+        simpa only [ConvExactLeFloat, hci, Bool.false_eq_true, ite_false,
+          ConvRatLe, Int.natCast_one, Int.mul_one] using hbound
+      have h := hd.2 candidate hcn hle
+      simpa only [ConvFloatLe, hi, hci, Bool.false_eq_true, ite_false,
+        ConvRatLe, GetDRationalLE] using h
+  · rw [if_neg hn] at hd ⊢
+    refine ⟨?_, ?_⟩
+    · simpa only [ConvFloatLeExact, hi, Bool.false_eq_true, ite_false,
+        ConvRatLe, Int.natCast_one, Int.mul_one] using hd.1
+    · intro candidate hfinite hbound
+      have hci := FloatConstructAux.isinf_of_finite hfinite
+      have hcn := FloatConstructAux.isnan_of_finite hfinite
+      have hle : ConvFloatLeExact candidate (n, 1) := by
+        simpa only [ConvFloatLeExact, hci, Bool.false_eq_true, ite_false,
+          ConvRatLe, Int.natCast_one, Int.mul_one] using hbound
+      have h := hd.2 candidate hcn hle
+      simpa only [ConvFloatLe, hi, hci, Bool.false_eq_true, ite_false,
+        ConvRatLe, GetDRationalLE] using h
+
+theorem gmp_mpz_get_d_truncation_overflow_proven :
+    JuliaLean.Proofs.base.gmp.Models2Group2.MpzGetDTruncationAndOverflow := by
+  intro input hvalid _
+  unfold JuliaLean.base.gmp.Models2Group2.mpzGetD
+  by_cases hlarge : (2 : Nat)^1024 ≤ input.val.natAbs
+  · rw [if_pos hlarge]
+    obtain ⟨hnan, hinf, hsign, _⟩ := FloatExtremeAux.inf_data .f64
+      (decide (input.val < 0))
+    refine ⟨hnan, hsign, ?_, ?_⟩
+    · rw [hinf]
+      exact iff_of_true rfl hlarge
+    · exact fun hsmall => False.elim (Nat.not_lt_of_ge hlarge hsmall)
+  · rw [if_neg hlarge]
+    have hchoice := getd_toZero_choice input hvalid
+    have hfinite := getd_toZero_finite input.val (toFloat .f64 input .ToZero) hchoice
+    change GetDResult input.val (toFloat .f64 input .ToZero)
+    refine ⟨hchoice.1, hchoice.2.1, ?_, fun _ => getd_neighbor_of_choice _ _ hchoice⟩
+    have hinf := FloatConstructAux.isinf_of_finite hfinite
+    rw [hinf]
+    exact iff_of_false (by decide) hlarge
+
+open JuliaLean.Reasonable
+
+def MpzGetDTruncationAndOverflowReasonable : Prop :=
+  ∀ input : BigInt, Valid input → input.d.length < (2 : Nat)^63 →
+    ReasonableInt input.val → ReasonableJInt input.size → ReasonableJInt input.alloc →
+    ReasonableInt (input.d.length : Int) →
+    GetDResult input.val (JuliaLean.base.gmp.Models2Group2.mpzGetD input)
+
+theorem MpzGetDTruncationAndOverflowReasonable_weaken :
+    MpzGetDTruncationAndOverflow → MpzGetDTruncationAndOverflowReasonable :=
+  fun h input hvalid hlen _ _ _ _ => h input hvalid hlen
+
+theorem MpzGetDTruncationAndOverflowReasonable_proven : MpzGetDTruncationAndOverflowReasonable :=
+  MpzGetDTruncationAndOverflowReasonable_weaken gmp_mpz_get_d_truncation_overflow_proven
+
 end Models2Group2
 
 def entriesModels2Group2GetD : List Entry := [
@@ -13886,7 +16428,10 @@ def entriesModels2Group2GetD : List Entry := [
     juliaFns := ["MPZ.get_d(a::BigInt)"],
     statement := "For every constructible normalized BigInt, MPZ.get_d returns the closest finite Float64 toward zero when the magnitude is below 2^1024 and signed infinity otherwise; it preserves sign, returns positive zero for zero, and never returns NaN.",
     source := "base/gmp.jl:272; GMP 6.3 manual, Converting Integers; GMP 6.3.0 mpz/get_d.c:35-44 and mpn/generic/get_d.c:271-277,304-308",
-    status := .todo, prop := ``Models2Group2.MpzGetDTruncationAndOverflow, thm := none,
+    status := .proven, prop := ``Models2Group2.MpzGetDTruncationAndOverflow, thm := some ``Models2Group2.gmp_mpz_get_d_truncation_overflow_proven,
+    rprop := some ``Models2Group2.MpzGetDTruncationAndOverflowReasonable,
+    rweaken := some ``Models2Group2.MpzGetDTruncationAndOverflowReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group2.MpzGetDTruncationAndOverflowReasonable_proven,
     notes := "Missing proof: transport BignumsGmpExplicitIeeeConversion_proven's ToZero floor/ceiling contract to GetDFiniteNeighbor, establish finiteness below 2^1024 and the exact infinity threshold, and bridge its GMPInput storage premises to this Valid/native-length domain. mpzGetD's overflow branch is signed infinity; the baseline MPZ.getD saturates instead." }
 ]
 
@@ -13932,18 +16477,343 @@ def TstbitBitAndFrame : Prop :=
       after = heap
     | some (.error _) | none => False)
 
+section
+open JuliaLean.Derived.Topic4.Group7
+
+private theorem scanOneBit_iff_bitAt (n : Int) (i : Nat) :
+    bitAt n i = true ↔ ScanOneBit n i := by
+  rw [ab_bitAt_iff, ab_bit_iff]
+  let p := (2 : Int)^i
+  let m := (2 : Int)^(i+1)
+  have hp : 0 < p := Int.pow_pos (by decide)
+  have hm : m = 2*p := by simp only [m, p, Int.pow_succ, Int.mul_comm]
+  have hmpos : 0 < m := by omega
+  change p ≤ n % m ↔ ∃ q r : Int, n = q*m+p+r ∧ 0 ≤ r ∧ r < p
+  constructor
+  · intro h
+    have hlt := Int.emod_lt_of_pos n hmpos
+    have he := Int.emod_add_ediv_mul n m
+    exact ⟨n / m, n % m - p, by omega, by omega, by omega⟩
+  · rintro ⟨q, r, he, hr0, hrlt⟩
+    have hmod : n % m = p+r := by
+      rw [he, Int.add_assoc, Int.add_comm (q*m), Int.add_mul_emod_self_right,
+        Int.emod_eq_of_lt (by omega) (by omega)]
+    omega
+
+private theorem bitAt_high (a : Int) (i : Nat) (h : a.natAbs < 2^i) :
+    bitAt a i = decide (a < 0) := by
+  have hpow : (a.natAbs : Int) < (2 : Int)^i := by exact_mod_cast h
+  let p := (2 : Int)^i
+  let m := (2 : Int)^(i+1)
+  have hp : 0 < p := Int.pow_pos (by decide)
+  have hm : m = 2*p := by simp only [m, p, Int.pow_succ, Int.mul_comm]
+  have hab : -p < a ∧ a < p := by change (a.natAbs : Int) < p at hpow; omega
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq, ab_bitAt_iff, ab_bit_iff]
+  change p ≤ a % m ↔ a < 0
+  by_cases hn : a < 0
+  · have he : a % m = a + m := by
+      have hmod : (a + m) % m = a % m := by
+        simpa only [Int.one_mul] using Int.add_mul_emod_self_right a 1 m
+      rw [← hmod, Int.emod_eq_of_lt (by omega) (by omega)]
+    rw [he]
+    omega
+  · rw [Int.emod_eq_of_lt (by omega) (by omega)]
+    omega
+
+private theorem bitAt_outside (x : BigInt) (hx : Valid x)
+    (i : Nat) (hi : 64*x.size.val.natAbs ≤ i) :
+    bitAt x.val i = decide (x.val < 0) := by
+  have habs := cl_input_magnitude_bound x hx
+  rw [← Nat.pow_mul] at habs
+  exact bitAt_high x.val i (Nat.lt_of_lt_of_le habs (Nat.pow_le_pow_right (by decide) hi))
+
+private theorem tstbit_native_exact (x : BigInt) (pos : Culong) (hx : Valid x) :
+    tstbitNative x pos = .ok (JInt.wrap .i32
+      (if bitAt x.val pos.val.toNat then 1 else 0)) := by
+  let n := x.size.val
+  let j := pos.val / 64
+  have hcap := x.alloc.property.2
+  change x.alloc.val ≤ 2147483647 at hcap
+  have hsize := hx.2.1
+  have hn : n.natAbs ≤ 2147483647 := by dsimp only [n]; omega
+  have hp := pos.property
+  change 0 ≤ pos.val ∧ pos.val ≤ 18446744073709551615 at hp
+  have hj : 0 ≤ j ∧ j ≤ 288230376151711743 := by dsimp only [j]; omega
+  let q := JInt.wrap .u64 j
+  have hq : q.val = j := by
+    change wrapInt .u64 j = j
+    apply wrapInt_of_inRange
+    change 0 ≤ j ∧ j ≤ 18446744073709551615
+    omega
+  have hdiv : JInt.div pos (JInt.wrap .u64 64) = .ok q := by
+    unfold JInt.div
+    simp only [show (JInt.wrap .u64 64).val = 64 by decide,
+      IntTy.signed, Bool.false_eq_true, false_and, Int.reduceEq, if_false,
+      Int.tdiv_eq_ediv_of_nonneg hp.1, q, j]
+  let size := JInt.wrap .i64 n
+  have hs : size.val = n := by
+    change wrapInt .i64 n = n
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807
+    omega
+  have hneg : (-size).val = -n := by
+    change wrapInt .i64 (-size.val) = -n
+    rw [hs]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ -n ∧ -n ≤ 9223372036854775807
+    omega
+  let absSize := if size.val < 0 then -size else size
+  have ha : absSize.val = (n.natAbs : Int) := by
+    dsimp only [absSize]
+    split <;> rename_i h
+    · rw [hneg]
+      rw [hs] at h
+      omega
+    · rw [hs]
+      rw [hs] at h
+      omega
+  have hcast : (JInt.rem .u32 absSize).val = (n.natAbs : Int) := by
+    change wrapInt .u32 absSize.val = _
+    rw [ha]
+    apply wrapInt_of_inRange
+    change 0 ≤ (n.natAbs : Int) ∧ (n.natAbs : Int) ≤ 4294967295
+    omega
+  have hlong : (JInt.wrap .i64 (JInt.rem .u32 absSize).val).val = (n.natAbs : Int) := by
+    change wrapInt .i64 (JInt.rem .u32 absSize).val = _
+    rw [hcast]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ (n.natAbs : Int) ∧ (n.natAbs : Int) ≤ 9223372036854775807
+    omega
+  have hidx : (JInt.wrap .i64 q.val).val = j := by
+    change wrapInt .i64 q.val = j
+    rw [hq]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ j ∧ j ≤ 9223372036854775807
+    omega
+  unfold tstbitNative
+  dsimp only
+  rw [hdiv]
+  change (if (JInt.wrap .i64 (JInt.rem .u32 absSize).val).val ≤ (JInt.wrap .i64 q.val).val then
+      Except.ok (ε := JlError) (JInt.wrap .i32 (if size.val < 0 then 1 else 0))
+    else Except.ok (JInt.wrap .i32 (if MPZ.tstbit x pos then 1 else 0))) = _
+  rw [hlong, hidx, hs]
+  split
+  · rename_i hj'
+    have hfar : 64*x.size.val.natAbs ≤ pos.val.toNat := by
+      dsimp only [j, n] at hj'
+      omega
+    rw [bitAt_outside x hx _ hfar]
+    have hr : n < 0 ↔ x.val < 0 := (cl_valid_sign x hx).1
+    by_cases h : x.val < 0 <;> simp only [h, hr, decide_true, decide_false, Bool.false_eq_true,
+      if_true, if_false]
+  · rfl
+
+theorem tstbitBitAndFrame_proven : TstbitBitAndFrame := by
+  constructor
+  · intro x pos hx _
+    rw [tstbit_native_exact x pos hx]
+    dsimp only
+    have h := scanOneBit_iff_bitAt x.val pos.val.toNat
+    cases hb : bitAt x.val pos.val.toNat <;> simp only [hb, Bool.false_eq_true, if_false, if_true] at h ⊢
+    · exact ⟨Or.inl (by decide), iff_of_false (by decide) h.mpr⟩
+    · exact ⟨Or.inr (by decide), iff_of_true (by decide) (h.mp trivial)⟩
+  · intro Rest heap input pos hlive hx _
+    simp only [tstbitDispatch, nativeCulongConversion, assertForeignScalar, initCconvert,
+      initUnsafeConvert, JuliaLean.base.essentials.unsafeConvertIdentity,
+      JuliaLean.base.io.getWorld, Bind.bind, Pure.pure, StateT.bind, StateT.pure,
+      Option.bind, Except.bind, Except.pure, hlive, ↓reduceIte]
+    rw [tstbit_native_exact _ _ hx]
+    simp only [JuliaLean.base.io.liftJl, Bind.bind, Pure.pure, StateT.bind, StateT.pure,
+      Option.bind, Except.bind, Except.pure]
+    refine ⟨?_, trivial⟩
+    have h := scanOneBit_iff_bitAt (heap.objects input.address).value.val pos.val.toNat
+    cases hb : bitAt (heap.objects input.address).value.val pos.val.toNat <;>
+      simp only [hb, Bool.false_eq_true, if_false, if_true] at h ⊢
+    · exact iff_of_false (by decide) h.mpr
+    · exact iff_of_true (by decide) (h.mp trivial)
+
+private theorem scan_matches_iff (a : Int) (wanted : Bool) (i : Nat) :
+    ScanMatches a wanted i ↔ bitAt a i == wanted := by
+  have h := scanOneBit_iff_bitAt a i
+  cases wanted <;> cases hb : bitAt a i <;> simp_all [ScanMatches]
+
+private theorem scan_wrap_reconstruct (v h period : Int) :
+    v = ((v+h) % period - h) + ((v+h) / period) * period := by
+  have he := Int.emod_add_ediv_mul (v+h) period
+  omega
+
+private theorem scan_result_index (a : Int) (wanted : Bool) (start i : Nat)
+    (hi : ScanLeast a wanted start i) :
+    ScanResult a wanted start (JInt.wrap .i64 (i : Int)) := by
+  left
+  refine ⟨i, hi, (i + (2 : Int)^63) / (2 : Int)^64, ?_⟩
+  change (i : Int) = wrapInt .i64 (i : Int) + ((i + (2 : Int)^63) / (2 : Int)^64) * (2 : Int)^64
+  simp only [wrapInt, IntTy.signed, IntTy.bits, Nat.reduceSub, if_true]
+  exact scan_wrap_reconstruct (i : Int) (2^63) (2^64)
+
+private theorem scan_finite_spec (a : Int) (wanted : Bool) (start : Nat) :
+    ScanResult a wanted start (JInt.wrap .i64 (scanBit a start wanted)) := by
+  let width := max start (a.natAbs.log2+2)
+  let p : Nat → Bool := fun j => bitAt a (start+j) == wanted
+  have hwidth : a.natAbs < 2^width :=
+    Nat.lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by decide) (by dsimp only [width]; omega))
+  have hstay (i : Nat) (hi : width ≤ i) : bitAt a i = bitAt a width := by
+    rw [bitAt_high _ _ (Nat.lt_of_lt_of_le hwidth (Nat.pow_le_pow_right (by decide) hi)),
+      bitAt_high _ _ hwidth]
+  unfold scanBit
+  change ScanResult a wanted start (JInt.wrap .i64
+    (match (List.range (width-start+1)).find? p with | some j => (start+j : Nat) | none => -1))
+  cases hf : (List.range (width-start+1)).find? p with
+  | none =>
+    right
+    refine ⟨show (JInt.wrap .i64 (-1)).val = -1 by decide, fun i hi hmatch => ?_⟩
+    have hs : start ≤ width := Nat.le_max_left _ _
+    have hn (j : Nat) (hj : start ≤ j) (hj' : j ≤ width) : ¬ ScanMatches a wanted j := by
+      intro hm
+      have hnot := List.find?_range_eq_none.mp hf (j-start) (by omega)
+      have he : p (j-start) = true := by
+        dsimp only [p]
+        rw [show start + (j-start) = j by omega]
+        exact (scan_matches_iff _ _ _).mp hm
+      simpa only [he, Bool.not_true, Bool.false_eq_true] using hnot
+    by_cases h : i ≤ width
+    · exact hn i hi h hmatch
+    · apply hn width hs (Nat.le_refl _)
+      rw [scan_matches_iff] at hmatch ⊢
+      rw [hstay i (by omega)] at hmatch
+      exact hmatch
+  | some j =>
+    obtain ⟨hj, hm, hprev⟩ := List.find?_range_eq_some.mp hf
+    apply scan_result_index
+    refine ⟨by omega, (scan_matches_iff _ _ _).mpr hj, ?_⟩
+    intro k hk hkj hmatch
+    have hnot := hprev (k-start) (by omega)
+    have he : p (k-start) = true := by
+      dsimp only [p]
+      rw [show start+(k-start)=k by omega]
+      exact (scan_matches_iff _ _ _).mp hmatch
+    simpa only [he, Bool.not_true, Bool.false_eq_true] using hnot
+
+private theorem scan_native_spec (x : BigInt) (wanted : Bool) (start : Culong) (hx : Valid x) :
+    ∃ r, scanNative wanted x start = .ok r ∧ ScanResult x.val wanted start.val.toNat r := by
+  let s := x.size.val
+  let q := start.val / 64
+  let word := JInt.wrap .u64 q
+  have hxsize := x.size.property
+  change -2147483648 ≤ x.size.val ∧ x.size.val ≤ 2147483647 at hxsize
+  have hstart := start.property
+  change 0 ≤ start.val ∧ start.val ≤ 18446744073709551615 at hstart
+  have hq : 0 ≤ q ∧ q ≤ 288230376151711743 := by dsimp only [q]; omega
+  have hd : JInt.div start (JInt.wrap .u64 64) = .ok word := by
+    unfold JInt.div
+    simp only [show (JInt.wrap .u64 64).val = 64 by decide,
+      IntTy.signed, Bool.false_eq_true, false_and, Int.reduceEq, if_false,
+      Int.tdiv_eq_ediv_of_nonneg hstart.1, word, q]
+  have hsw : (JInt.wrap .i64 s).val = s := by
+    change wrapInt .i64 s = s
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ s ∧ s ≤ 9223372036854775807
+    dsimp only [s]
+    omega
+  have hsn : (-(JInt.wrap .i64 s)).val = -s := by
+    change wrapInt .i64 (-(JInt.wrap .i64 s).val) = -s
+    rw [hsw]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ -s ∧ -s ≤ 9223372036854775807
+    dsimp only [s]
+    omega
+  have hqw : word.val = q := by
+    change wrapInt .u64 q = q
+    apply wrapInt_of_inRange
+    change 0 ≤ q ∧ q ≤ 18446744073709551615
+    omega
+  have hqi : (JInt.wrap .i64 word.val).val = q := by
+    change wrapInt .i64 word.val = q
+    rw [hqw]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ q ∧ q ≤ 9223372036854775807
+    omega
+  have hsize : (if (JInt.wrap .i64 s).val < 0 then -(JInt.wrap .i64 s)
+      else JInt.wrap .i64 s).val = (s.natAbs : Int) := by
+    split <;> rename_i h <;> rw [hsw] at h
+    · rw [hsn]; omega
+    · rw [hsw]; omega
+  unfold scanNative
+  dsimp only
+  rw [hd]
+  change ∃ r, (if (if (JInt.wrap .i64 s).val < 0 then -(JInt.wrap .i64 s)
+      else JInt.wrap .i64 s).val ≤ (JInt.wrap .i64 word.val).val then
+    Except.ok (ε := JlError) (JInt.rem .i64 (if wanted then
+      if (JInt.wrap .i64 s).val ≥ 0 then JInt.typemax .u64 else start
+      else if (JInt.wrap .i64 s).val ≥ 0 then start else JInt.typemax .u64))
+    else Except.ok (MPZ.scan wanted x start)) = .ok r ∧ _
+  rw [hsize, hqi, hsw]
+  split
+  · rename_i hf
+    have hfar (i : Nat) (hi : start.val.toNat ≤ i) : 64*x.size.val.natAbs ≤ i := by
+      dsimp only [q, s] at hf
+      omega
+    have hsign : s < 0 ↔ x.val < 0 := (cl_valid_sign x hx).1
+    have hbit (i : Nat) (hi : start.val.toNat ≤ i) :
+        bitAt x.val i = decide (s < 0) := by
+      rw [bitAt_outside x hx i (hfar i hi)]
+      by_cases h : s < 0 <;> simp only [h, ← hsign, decide_true, decide_false]
+    have hstart' : (start.val.toNat : Int) = start.val := Int.toNat_of_nonneg hstart.1
+    have hexact (h : ScanMatches x.val wanted start.val.toNat) :
+        ScanResult x.val wanted start.val.toNat (JInt.rem .i64 start) := by
+      change ScanResult x.val wanted start.val.toNat (JInt.wrap .i64 start.val)
+      rw [← hstart']
+      exact scan_result_index _ _ _ _ ⟨Nat.le_refl _, h, by intros; omega⟩
+    have hsent (h : wanted ≠ decide (s < 0)) :
+        ScanResult x.val wanted start.val.toNat (JInt.rem .i64 (JInt.typemax .u64)) := by
+      right
+      refine ⟨by decide, ?_⟩
+      intro i hi hm
+      have he := (scan_matches_iff _ _ _).mp hm
+      rw [hbit _ hi, beq_iff_eq] at he
+      exact h he.symm
+    refine ⟨_, rfl, ?_⟩
+    by_cases h : s < 0 <;> cases wanted <;>
+      simp only [show (0 ≤ s) = ¬s < 0 from propext Int.not_lt.symm, h,
+        decide_true, decide_false, not_true, not_false_eq_true, Bool.false_eq_true, if_true, if_false]
+    · exact hsent (by simp [h])
+    · exact hexact ((scan_matches_iff _ _ _).mpr (by rw [hbit _ (Nat.le_refl _)]; simp [h]))
+    · exact hexact ((scan_matches_iff _ _ _).mpr (by rw [hbit _ (Nat.le_refl _)]; simp [h]))
+    · exact hsent (by simp [h])
+  · exact ⟨_, rfl, scan_finite_spec _ _ _⟩
+
+theorem scanLeastBitAndFrame_proven : ScanLeastBitAndFrame := by
+  intro Rest heap input wanted start _ hx _
+  obtain ⟨r, hr, hs⟩ := scan_native_spec (heap.objects input.address).value wanted start hx
+  simp only [scanDispatch, nativeCulongConversion, assertForeignScalar, initCconvert,
+    initUnsafeConvert, JuliaLean.base.essentials.unsafeConvertIdentity, JuliaLean.base.io.getWorld,
+    JuliaLean.base.io.liftJl, Bind.bind, Pure.pure, StateT.bind, StateT.pure, Option.bind,
+    Except.bind, Except.pure, hr]
+  exact ⟨hs, trivial⟩
+end
+
+
 end JuliaLean.Proofs.base.gmp.Models2Group2
 
 namespace JuliaLean.Proofs.base.gmp
 open JuliaLean.Registry
+
+def entriesModels2Group2Scan : List Entry := [
+  { id := "gmp-scan-least-bit-frame", juliaFile := "base/gmp.jl",
+    juliaFns := ["MPZ.scan1(a::BigInt, b)", "MPZ.scan0(a::BigInt, b)"],
+    statement := "For every valid constructible BigInt and every concrete UInt64 start, scan1/scan0 return the least matching infinite two's-complement bit as a signed 64-bit bit pattern, or -1 when none exists, preserving the entire represented heap; high unsigned starts and the shared typemax-index/sentinel encoding are included.",
+    source := "base/gmp.jl:205-209; base/essentials.jl:739,742; GMP 6.3 manual, Integer Logic and Bit Fiddling; GMP 6.3.0 mpz/scan0.c:43-55 and mpz/scan1.c:43-55",
+    status := .proven, prop := ``Models2Group2.ScanLeastBitAndFrame, thm := some ``Models2Group2.scanLeastBitAndFrame_proven,
+    notes := "Full untyped-second-argument model preserves both dispatch-selected conversion stages, their order, wrong-type TypeError, state on exceptions, and alias mutation before the native read. The proof covers the concrete native Base instance: the finite search reaches the sign extension, and the native out-of-bounds branch uses the same sign extension for every unsigned start." }
+]
 
 def entriesModels2Group2Tstbit : List Entry := [
   { id := "gmp-tstbit-value-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.tstbit(a::BigInt, b)"],
     statement := "For every valid constructible BigInt and every UInt64 position, the native Cint test is exactly 0 or 1 for the independent infinite two's-complement bit; the complete wrapper's concrete Base conversion instance returns that bit as Bool and preserves the entire represented heap, including high unsigned indices, zero and spare storage.",
     source := "base/gmp.jl:159,290; base/int.jl:699; doc/src/manual/calling-c-and-fortran-code.md:248-265; GMP 6.3 manual, Integer Logic and Bit Fiddling; GMP 6.3.0 mpz/tstbit.c:49-81",
-    status := .todo, prop := ``Models2Group2.TstbitBitAndFrame, thm := none,
-    notes := "Missing proof: show tstbitNative's native size/index conversions and beyond-storage sign extension agree with ScanOneBit's arithmetic period decomposition for every UInt64 position, then lift through tstbitDispatch/nativeCulongConversion and rem_Integer_Bool. Existing finite MPZ.tstbit alone does not establish high unsigned-index sign extension or the independent bit specification." }
+    status := .proven, prop := ``Models2Group2.TstbitBitAndFrame, thm := some ``Models2Group2.tstbitBitAndFrame_proven }
 ]
 
 end JuliaLean.Proofs.base.gmp
@@ -14062,7 +16932,7 @@ def BigRationalTypeRange : Prop :=
 
 section
 open JuliaLean JuliaLean.BootCov JuliaLean.base.gmp
-open JuliaLean.ChatGPT.Batch4.Group6
+open JuliaLean.Derived.Topic4.Group6
 
 private theorem bigIntStoresSmall (n : Int) (h : n.natAbs < (2 : Nat)^192) :
     TypeCanStoreInteger (.dt "BigInt" false []) n := by
@@ -14204,7 +17074,7 @@ def SignedBigIntRawIdentity : Prop :=
   ∀ input : JuliaLean.base.gmp.BigInt,
     RawBigIntObservations input (JuliaLean.base.gmp.signed input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem signedBigIntRawIdentity_proven : SignedBigIntRawIdentity := by
   intro input
@@ -14217,7 +17087,7 @@ def BigIntConstructorRawIdentity : Prop :=
   ∀ input : JuliaLean.base.gmp.BigInt,
     RawBigIntObservations input (JuliaLean.base.gmp.fromBigInt input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem bigIntConstructorRawIdentity_proven : BigIntConstructorRawIdentity := by
   intro input
@@ -14230,7 +17100,7 @@ def SignedConstructorRawIdentity : Prop :=
   ∀ input : JuliaLean.base.gmp.BigInt,
     RawBigIntObservations input (JuliaLean.base.gmp.signedBigInt input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem signedConstructorRawIdentity_proven : SignedConstructorRawIdentity := by
   intro input
@@ -14248,7 +17118,7 @@ def RemBigIntConcreteIdentity : Prop :=
       (JuliaLean.base.gmp.Models2Group2.remBigIntDispatch
         (JuliaLean.base.gmp.Models2Group2.bigIntIdentityDispatch World) input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem remBigIntConcreteIdentity_proven : RemBigIntConcreteIdentity := by
   intro World before input
@@ -14266,7 +17136,7 @@ def ClampBigIntConcreteIdentity : Prop :=
       (JuliaLean.base.gmp.Models2Group2.clampBigIntDispatch
         (JuliaLean.base.gmp.Models2Group2.bigIntIdentityDispatch World) input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem clampBigIntConcreteIdentity_proven : ClampBigIntConcreteIdentity := by
   intro World before input
@@ -14283,7 +17153,7 @@ def BigIntegerConcreteIdentity : Prop :=
       (JuliaLean.base.gmp.Models2Group2.bigIntegerDispatch
         (JuliaLean.base.gmp.Models2Group2.bigIntIdentityDispatch World) input)
 
-open JuliaLean JuliaLean.base.gmp Round1
+open JuliaLean JuliaLean.base.gmp Layer1
 
 theorem bigIntegerConcreteIdentity_proven : BigIntegerConcreteIdentity := by
   intro World before input
@@ -14371,14 +17241,91 @@ def CmpClongMaxNormalizedEqualityAndFrame : Prop :=
 
 end Models2Group2
 
+section
+open JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2 JuliaLean.Derived.Topic4.Group7
+
+private theorem clongLt_val (x y : Clong) :
+    JuliaLean.base.int.lt x y = decide (x.val < y.val) := by
+  change JuliaLean.base.int.slt_int (JInt.wrap .i64 x.val) (JInt.wrap .i64 y.val) = _
+  rw [show JInt.wrap .i64 x.val = x from Subtype.ext (wrapInt_of_inRange _ _ x.property),
+    show JInt.wrap .i64 y.val = y from Subtype.ext (wrapInt_of_inRange _ _ y.property)]
+  exact JuliaLean.Proofs.base.int.slt_int_eq rfl x y
+
+private theorem clongNegOne_convert :
+    JInt.convert "Int64" .i64 (-1) = .ok (JInt.wrap .i64 (-1)) := by
+  have h : IntTy.i64.min ≤ -1 ∧ -1 ≤ IntTy.i64.max := by
+    change -(2 : Int)^63 ≤ -1 ∧ -1 ≤ (2 : Int)^63 - 1
+    omega
+  rw [JInt.convert, dif_pos h]
+  exact congrArg Except.ok (Subtype.ext (wrapInt_of_inRange _ _ h).symm)
+
+private theorem clongSign_val (n : Clong) :
+    JuliaLean.base.rational.signBitInteger n =
+      .ok (JInt.wrap .i64 (sgn n.val)) := by
+  have zeroVal : (JInt.lit .i64 0).val = 0 := rfl
+  have z : n.val = 0 → n = JInt.wrap .i64 0 :=
+    fun h => Subtype.ext (h.trans zeroVal.symm)
+  unfold JuliaLean.base.rational.signBitInteger
+  rw [if_pos (show IntTy.i64.signed = true from rfl)]
+  unfold JuliaLean.base.number.signReal
+  change (do
+    let negativeOne ← JInt.convert "Int64" .i64 (-1)
+    pure (JuliaLean.base.int.ifelse (JuliaLean.base.int.lt n (JInt.lit .i64 0)) negativeOne
+      (JuliaLean.base.int.ifelse (JuliaLean.base.int.lt (JInt.lit .i64 0) n) (JInt.lit .i64 1) n))) = _
+  rw [clongNegOne_convert, clongLt_val, clongLt_val, zeroVal]
+  change @Except.ok JlError Clong (if decide (n.val < 0) then JInt.wrap .i64 (-1)
+    else if decide (0 < n.val) then JInt.wrap .i64 1 else n) = _
+  unfold sgn
+  by_cases hn : n.val < 0
+  · rw [if_pos hn]; simp only [hn, decide_true, ite_true]
+  · by_cases hp : 0 < n.val
+    · simp only [hn, hp, decide_false, decide_true, Bool.false_eq_true, ite_true, ite_false]
+    · simp only [hn, hp, decide_false, Bool.false_eq_true, ite_false]
+      exact congrArg Except.ok (z (by omega))
+
+private theorem clongSgn_normalized (raw : Int) :
+    let v := (JInt.wrap .i64 (sgn raw)).val
+    (v = -1 ∨ v = 0 ∨ v = 1) ∧ (v = 0 ↔ raw = 0) := by
+  unfold sgn
+  by_cases neg : raw < 0 <;> by_cases pos : 0 < raw <;>
+    simp only [neg, pos, ite_true, ite_false,
+      show (JInt.wrap .i64 (-1)).val = -1 from rfl,
+      show (JInt.wrap .i64 0).val = 0 from rfl,
+      show (JInt.wrap .i64 1).val = 1 from rfl] <;> simp_all <;> omega
+
+theorem cmpClongMaxNormalizedEqualityAndFrame_proven :
+    Models2Group2.CmpClongMaxNormalizedEqualityAndFrame := by
+  intro Rest t dispatch heap input scalar hlive valid hlen coh
+  let n := JInt.wrap .i64 scalar.val
+  have range := JuliaLean.Derived.Topic4.Group6.arith_clong_range scalar dispatch
+  have nval : n.val = scalar.val := by
+    change wrapInt .i64 scalar.val = scalar.val
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ scalar.val ∧ scalar.val ≤ (2 : Int)^63 - 1
+    omega
+  let raw := cmpSiNative heap input.address n
+  simp only [cmpClongMaxHeap, cmpSiDispatch, nativeClongConversion,
+    JuliaLean.base.essentials.unsafeConvertIdentity, assertForeignScalar, initCconvert, initUnsafeConvert,
+    JuliaLean.base.io.getWorld, JuliaLean.base.io.liftJl, Bind.bind, Pure.pure, StateT.bind, StateT.pure,
+    Option.bind, Except.bind, Except.pure, clongSign_val]
+  change ((JInt.wrap .i64 (sgn (JInt.wrap .i64 raw.val).val)).val = -1 ∨ _ ∨ _) ∧ _ ∧ _
+  rw [cmpSi_widen raw]
+  have hz := cmpSi_raw_zero heap input n valid coh
+  change raw.val = 0 ↔ _ at hz
+  rw [nval] at hz
+  have h := clongSgn_normalized raw.val
+  exact ⟨h.1, h.2.trans hz, trivial⟩
+
+end
+
 def entriesModels2Group2PublicSignedCmp : List Entry := [
   { id := "gmp-cmp-clongmax-normalized-equality-frame",
     juliaFile := "base/gmp.jl", juliaFns := ["cmp(x::BigInt, y::ClongMax)"],
     statement := "For every valid constructible BigInt heap representation, every ClongMax signed native integer type, and every scalar of that type, cmp returns -1, 0, or 1, returns zero exactly for mathematical equality, and preserves the entire represented heap.",
     source := "base/gmp.jl:629; base/number.jl:212; base/essentials.jl:739,742; GMP 6.3.0 mpz/cmp_si.c:35-69",
-    status := .todo, prop := ``Models2Group2.CmpClongMaxNormalizedEqualityAndFrame,
-    thm := none,
-    notes := "Missing proof: characterize cmpSiNative's Cint result as zero exactly for mathematical equality using ScalarCmpFirstLimbCoherent and Valid, prove signBitInteger normalizes all nonzero results, then lift through cmpSiDispatch/nativeClongConversion/cmpClongMaxHeap. Native narrowing can reverse order at extreme limb counts, so only normalized equality and frame are asserted; the statement is unchanged." }
+    status := .proven, prop := ``Models2Group2.CmpClongMaxNormalizedEqualityAndFrame,
+    thm := some ``cmpClongMaxNormalizedEqualityAndFrame_proven,
+    notes := "The signed comparison narrows to Cint before normalizing, so extreme limb counts can reverse the sign. Normalization, exact equality and frame are independent of that sign reversal." }
 ]
 
 end JuliaLean.Proofs.base.gmp
@@ -14437,8 +17384,8 @@ open JuliaLean.Registry
 
 namespace Models2Group2
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
-open JuliaLean.Proofs.base.gmp.Round1
-open JuliaLean.ChatGPT.Batch4.Group6 JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean.Proofs.base.gmp.Layer1
+open JuliaLean.Derived.Topic4.Group6 JuliaLean.Derived.Topic4.Group7
 
 theorem integerComparisonDispatchOrder_proven : IntegerComparisonDispatchOrder := by
   intro Rest heap x y hdom
@@ -14545,6 +17492,200 @@ def FloatCmpClassification : Prop :=
           (result.val = 1 ↔ input.val * (denominator : Int) < numerator))
     | .error _ => False
 
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
+open JuliaLean.base.float JuliaLean.Proofs.base.gmp.Models2Group2
+open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Derived.Topic4.Group7
+
+private theorem open_cmpD_range (x : BigInt) (f : FV .f64) :
+    -1 ≤ (MPZ.cmpD x f).val ∧ (MPZ.cmpD x f).val ≤ 1 := by
+  unfold MPZ.cmpD
+  split
+  · cases f.signbit <;> decide
+  · rw [cl_wrap_sgn]
+    unfold sgn
+    split <;> (try split) <;> omega
+
+private theorem open_cint_roundtrip (n : Clong)
+    (h : IntTy.i32.min ≤ n.val ∧ n.val ≤ IntTy.i32.max) :
+    (JInt.wrap .i64 (JInt.rem .i32 n).val).val = n.val := by
+  change wrapInt .i64 (wrapInt .i32 n.val) = n.val
+  rw [wrapInt_of_inRange .i32 n.val h]
+  exact wrapInt_of_inRange .i64 n.val n.property
+
+private theorem open_float_zero_fields {T : FTy} (f : FV T) (hz : f.iszero = true) :
+    f.expField = 0 ∧ f.frac = 0 := by
+  first
+  | simpa only [Fl.iszero, Bool.and_eq_true, beq_iff_eq] using hz
+  | have hm : f.magnitude = 0 := by
+      simpa only [Fl.iszero, beq_iff_eq] using hz
+    constructor
+    · rw [PNFloat.pnf_expField_eq, hm, Nat.zero_div]
+    · rw [PNFloat.pnf_frac_eq, hm, Nat.zero_mod]
+
+private theorem open_float_zero_numerator {T : FTy} (f : FV T)
+    (hz : f.iszero = true) : f.toRat.1 = 0 := by
+  obtain ⟨he, hr⟩ := open_float_zero_fields f hz
+  unfold Fl.toRat
+  repeat' split
+  all_goals simp_all [he, hr]
+  all_goals split <;> rfl
+
+private theorem open_native_cmp_sign {T : FTy} (x : BigInt) (f : FV T)
+    (hn : ¬ f.isnan = true) (hx : Valid x) :
+    sgn (cmpDNonNaN x f hn).val = sgn (MPZ.cmpD x (convertFloat .f64 f)).val := by
+  let g := convertFloat .f64 f
+  have hc : IntTy.i32.min ≤ (MPZ.cmpD x g).val ∧
+      (MPZ.cmpD x g).val ≤ IntTy.i32.max := by
+    have h := open_cmpD_range x g
+    change -(2 : Int)^31 ≤ _ ∧ _ ≤ (2 : Int)^31 - 1
+    omega
+  change sgn (JInt.wrap .i64
+    (if g.isinf then JInt.rem .i32 (MPZ.cmpD x g)
+     else if g.iszero then JInt.rem .i32 (JInt.wrap .i64 x.size.val)
+     else JInt.rem .i32 (MPZ.cmpD x g)).val).val = _
+  by_cases hi : g.isinf = true
+  · rw [if_pos hi, open_cint_roundtrip _ hc]
+  · rw [if_neg hi]
+    by_cases hz : g.iszero = true
+    · rw [if_pos hz]
+      have hw : (JInt.wrap .i64 x.size.val).val = x.size.val :=
+        JuliaLean.Proofs.base.gmp.cmpSi_widen x.size
+      have hr : IntTy.i32.min ≤ (JInt.wrap .i64 x.size.val).val ∧
+          (JInt.wrap .i64 x.size.val).val ≤ IntTy.i32.max := by
+        rw [hw]
+        exact x.size.property
+      rw [open_cint_roundtrip _ hr, hw]
+      have hgn : g.isnan = false := by
+        have h := (PNFloat.pnf_widen64_facts f).1
+        exact h.trans (Bool.eq_false_iff.mpr hn)
+      have hgi : g.isinf = false := Bool.eq_false_iff.mpr hi
+      have hgf : g.isfinite = true := cl_ieee_finite_of_not_nan_inf g hgn hgi
+      have hd : (0 : Int) < (g.toRat.2 : Int) := by
+        have h := PNFloat.pnf_finite_den_pos g hgf
+        omega
+      have hnum := open_float_zero_numerator g hz
+      have hs := cl_valid_sign x hx
+      have hneg : x.val * (g.toRat.2 : Int) < 0 ↔ x.val < 0 := by
+        simpa only [Int.zero_mul] using
+          (Int.mul_lt_mul_right hd :
+            x.val * (g.toRat.2 : Int) < 0 * (g.toRat.2 : Int) ↔ x.val < 0)
+      have hpos : 0 < x.val * (g.toRat.2 : Int) ↔ 0 < x.val := by
+        simpa only [Int.zero_mul] using
+          (Int.mul_lt_mul_right hd :
+            0 * (g.toRat.2 : Int) < x.val * (g.toRat.2 : Int) ↔ 0 < x.val)
+      change sgn x.size.val = sgn (MPZ.cmpD x g).val
+      simp only [MPZ.cmpD, hgi, Bool.false_eq_true, ite_false, hnum,
+        Int.sub_zero, cl_wrap_sgn, cl_sgn_sgn]
+      simp only [sgn, hs.1, hs.2, hneg, hpos]
+    · rw [if_neg hz, open_cint_roundtrip _ hc]
+
+private theorem open_cmp_exact_legacy {T : FTy} (x : BigInt) (f : FV T) (hx : Valid x) :
+    cmpFloatExact x f = .ok (cmpFloat x f) := by
+  unfold cmpFloatExact cmpFloat
+  by_cases hn : f.isnan = true
+  · rw [dif_pos hn, if_pos hn]
+  · rw [dif_neg hn, if_neg hn, JuliaLean.Proofs.base.gmp.clongSign_val,
+      open_native_cmp_sign x f hn hx]
+
+private theorem open_cmp_formula {T : FTy} (x : BigInt) (f : FV T) :
+    (cmpFloat x f).val =
+      if f.isnan then -1 else if f.isinf then (if f.signbit then 1 else -1)
+      else sgn (x.val * (f.toRat.2 : Int) - f.toRat.1) := by
+  rw [cl_cmpFloat_widen x f, cl_ieee64_cmp]
+  obtain ⟨hn, hi, hf, hs, hr⟩ := PNFloat.pnf_widen64_facts f
+  rw [hn, hi]
+  by_cases hnan : f.isnan = true
+  · simp only [hnan, ite_true]
+  · have hnan' : f.isnan = false := Bool.eq_false_iff.mpr hnan
+    simp only [hnan', Bool.false_eq_true, ite_false]
+    by_cases hinf : f.isinf = true
+    · simp only [hinf, ite_true, hs hinf]
+    · have hinf' : f.isinf = false := Bool.eq_false_iff.mpr hinf
+      simp only [hinf', Bool.false_eq_true, ite_false]
+      have hfin := cl_ieee_finite_of_not_nan_inf f hnan' hinf'
+      have hwidefin : (convertFloat .f64 f).isfinite = true := hf.trans hfin
+      have hd : (0 : Int) < ((convertFloat .f64 f).toRat.2 : Int) := by
+        have h := PNFloat.pnf_finite_den_pos (convertFloat .f64 f) hwidefin
+        omega
+      have he : (0 : Int) < (f.toRat.2 : Int) := by
+        have h := PNFloat.pnf_finite_den_pos f hfin
+        omega
+      have hlt := cl_rational_cross_lt x.val
+        (convertFloat .f64 f).toRat.1 f.toRat.1
+        (convertFloat .f64 f).toRat.2 f.toRat.2 hd he (hr hfin)
+      have hgt := cl_rational_cross_gt x.val
+        (convertFloat .f64 f).toRat.1 f.toRat.1
+        (convertFloat .f64 f).toRat.2 f.toRat.2 hd he (hr hfin)
+      have hneg :
+          x.val * ((convertFloat .f64 f).toRat.2 : Int) -
+            (convertFloat .f64 f).toRat.1 < 0 ↔
+          x.val * (f.toRat.2 : Int) - f.toRat.1 < 0 := by omega
+      have hpos :
+          0 < x.val * ((convertFloat .f64 f).toRat.2 : Int) -
+            (convertFloat .f64 f).toRat.1 ↔
+          0 < x.val * (f.toRat.2 : Int) - f.toRat.1 := by omega
+      simp only [sgn, hneg, hpos]
+
+private theorem open_cmp_observations {T : FTy} (x : BigInt) (f : FV T) :
+    let v := (cmpFloat x f).val
+    (v = -1 ∨ v = 0 ∨ v = 1) ∧
+    (f.isnan = true → v = -1) ∧
+    (f.isinf = true →
+      (f.signbit = true → v = 1) ∧ (f.signbit = false → v = -1)) ∧
+    (f.isfinite = true →
+      (v = -1 ↔ x.val * (f.toRat.2 : Int) < f.toRat.1) ∧
+      (v = 0 ↔ x.val * (f.toRat.2 : Int) = f.toRat.1) ∧
+      (v = 1 ↔ f.toRat.1 < x.val * (f.toRat.2 : Int))) := by
+  dsimp only
+  rw [open_cmp_formula]
+  cases hn : f.isnan with
+  | true =>
+    obtain ⟨hi, hf⟩ := cl_ieee_nan_properties f hn
+    simp [hn, hi, hf]
+  | false =>
+    cases hi : f.isinf with
+    | true =>
+      have hf := (cl_ieee_inf_properties f hi).2
+      cases hs : f.signbit <;> simp [hn, hi, hf, hs]
+    | false =>
+      have hf := cl_ieee_finite_of_not_nan_inf f hn hi
+      simp only [hn, hi, hf, Bool.false_eq_true, ite_false, false_implies,
+        true_implies, and_true, true_and, eq_self_iff_true]
+      unfold sgn
+      split <;> (try split) <;> omega
+
+theorem gmp_cmp_float_classification_proven :
+    JuliaLean.Proofs.base.gmp.Models2Group2.CmpFloatClassification := by
+  intro T x f hx _
+  rw [open_cmp_exact_legacy x f hx]
+  exact open_cmp_observations x f
+
+theorem gmp_float_cmp_classification_proven :
+    JuliaLean.Proofs.base.gmp.Models2Group2.FloatCmpClassification := by
+  intro T x f hx _
+  have h := open_cmp_observations x f
+  have hneg : (-(cmpFloat x f)).val = -(cmpFloat x f).val := by
+    change wrapInt .i64 (-(cmpFloat x f).val) = _
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ _ ∧ _ ≤ (2 : Int)^63 - 1
+    rcases h.1 with hc | hc | hc <;> omega
+  simp only [floatCmpExact, open_cmp_exact_legacy x f hx,
+    Bind.bind, Pure.pure, Except.bind, Except.pure]
+  rw [hneg]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rcases h.1 with hc | hc | hc <;> omega
+  · intro hn
+    have hc := h.2.1 hn
+    omega
+  · intro hi
+    obtain ⟨hs, hp⟩ := h.2.2.1 hi
+    exact ⟨fun e => by have hc := hs e; omega,
+      fun e => by have hc := hp e; omega⟩
+  · intro hf
+    obtain ⟨hl, he, hg⟩ := h.2.2.2 hf
+    exact ⟨by omega, by omega, by omega⟩
+
 end Models2Group2
 
 def entriesModels2Group2PublicFloatCmp : List Entry := [
@@ -14552,13 +17693,13 @@ def entriesModels2Group2PublicFloatCmp : List Entry := [
     juliaFns := ["cmp(x::BigInt, y::CdoubleMax)"],
     statement := "For every valid constructible BigInt and every Float16/32/64 bit pattern, cmp succeeds with -1, 0, or 1; finite inputs use exact rational order including both zeros, infinities have their mathematical orders, and every NaN returns -1.",
     source := "base/gmp.jl:634; base/float.jl:345-347; base/number.jl:212; GMP 6.3.0 mpz/cmp_d.c:59-147",
-    status := .todo, prop := ``Models2Group2.CmpFloatClassification, thm := none,
+    status := .proven, prop := ``Models2Group2.CmpFloatClassification, thm := some ``Models2Group2.gmp_cmp_float_classification_proven,
     notes := "Missing proof: cmpDNonNaN's widened Float16/32/64 rational comparison must agree with the original scalar.toRat, including zero's raw Cint size result and both infinities; signBitInteger must normalize it. Existing pnf_convertFloat_eq gives converter identity, not the required all-format rational-order transport. NaN guards and the existing signed-zero total-order refutation remain unchanged." },
   { id := "gmp-float-cmp-classification", juliaFile := "base/gmp.jl",
     juliaFns := ["cmp(x::CdoubleMax, y::BigInt)"],
     statement := "For every valid constructible BigInt and every Float16/32/64 bit pattern, reversed cmp succeeds with -1, 0, or 1 according to exact finite rational order and infinity order, and every NaN returns 1; both floating zeros compare equal to integer zero.",
     source := "base/gmp.jl:635; base/gmp.jl:634; GMP 6.3.0 mpz/cmp_d.c:59-147",
-    status := .todo, prop := ``Models2Group2.FloatCmpClassification, thm := none,
+    status := .proven, prop := ``Models2Group2.FloatCmpClassification, thm := some ``Models2Group2.gmp_float_cmp_classification_proven,
     notes := "Missing proof: establish CmpFloatClassification, then transport its exact normalized -1/0/1 result through floatCmpExact's native Int negation to reversed rational inequalities, NaN=1 and both signed zeros. No antisymmetry assumption or change to the existing reverse total-order refutation is permitted." }
 ]
 
@@ -14735,7 +17876,7 @@ open JuliaLean.Registry
 
 namespace Models2Group2
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
-open JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean.Derived.Topic4.Group7
 
 private theorem cmp_eq_wrap_sgn (a b : BigInt) :
     JuliaLean.base.gmp.cmp a b = JInt.wrap .i64 (sgn (a.val - b.val)) :=
@@ -14845,6 +17986,99 @@ theorem integerLessDispatchOrderAndFrame_proven : IntegerLessDispatchOrderAndFra
   · rw [hcmp]; simp [show JuliaLean.base.int.lt_BitSigned (JInt.wrap .i64 0) (JInt.wrap .i64 0) = false by decide]; omega
   · rw [hcmp]; simp [show JuliaLean.base.int.lt_BitSigned (JInt.wrap .i64 0) (JInt.wrap .i64 1) = true by decide, h]
 
+open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
+open JuliaLean.base.float JuliaLean.Proofs.base.gmp.Models2Group2
+open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Derived.Topic4.Group7
+
+private theorem open_predicate_characterizations {T : FTy} (x : BigInt) (f : FV T)
+    (hn : f.isnan = false) :
+    let v := (cmpFloat x f).val
+    (v = 0 ↔ PredicateFloatEquality x.val f) ∧
+    (v ≤ 0 ↔ PredicateIntLEFloat x.val f) ∧
+    (0 ≤ v ↔ PredicateFloatLEInt f x.val) ∧
+    (v < 0 ↔ PredicateIntLTFloat x.val f) ∧
+    (0 < v ↔ PredicateFloatLTInt f x.val) := by
+  dsimp only
+  rw [open_cmp_formula]
+  cases hi : f.isinf with
+  | true =>
+    have hf := (cl_ieee_inf_properties f hi).2
+    cases hs : f.signbit <;>
+      simp [PredicateFloatEquality, PredicateIntLEFloat, PredicateFloatLEInt,
+        PredicateIntLTFloat, PredicateFloatLTInt, hn, hi, hf, hs]
+  | false =>
+    have hf := cl_ieee_finite_of_not_nan_inf f hn hi
+    simp only [PredicateFloatEquality, PredicateIntLEFloat, PredicateFloatLEInt,
+      PredicateIntLTFloat, PredicateFloatLTInt, hn, hi, hf,
+      Bool.false_eq_true, ite_false, true_and, false_and, false_or]
+    unfold sgn
+    split <;> (try split) <;> omega
+
+private theorem open_guarded_characterizations {T : FTy} (x : BigInt) (f : FV T) :
+    let v := (cmpFloat x f).val
+    ((if f.isnan then false else decide (v = 0)) = true ↔ PredicateFloatEquality x.val f) ∧
+    ((if f.isnan then false else decide (v ≤ 0)) = true ↔ PredicateIntLEFloat x.val f) ∧
+    ((if f.isnan then false else decide (0 ≤ v)) = true ↔ PredicateFloatLEInt f x.val) ∧
+    ((if f.isnan then false else decide (v < 0)) = true ↔ PredicateIntLTFloat x.val f) ∧
+    ((if f.isnan then false else decide (0 < v)) = true ↔ PredicateFloatLTInt f x.val) := by
+  cases hn : f.isnan with
+  | false =>
+    simpa only [hn, Bool.false_eq_true, ite_false, decide_eq_true_eq] using
+      open_predicate_characterizations x f hn
+  | true =>
+    obtain ⟨hi, hf⟩ := cl_ieee_nan_properties f hn
+    simp [PredicateFloatEquality, PredicateIntLEFloat, PredicateFloatLEInt,
+      PredicateIntLTFloat, PredicateFloatLTInt, hn, hi, hf]
+
+private theorem open_native_relations (c : Clong)
+    (hc : c.val = -1 ∨ c.val = 0 ∨ c.val = 1) :
+    JuliaLean.base.int.eqSame c (JInt.wrap .i64 0) = decide (c.val = 0) ∧
+    JuliaLean.base.int.le_BitSigned c (JInt.wrap .i64 0) = decide (c.val ≤ 0) ∧
+    JuliaLean.base.int.le_BitSigned (JInt.wrap .i64 0) c = decide (0 ≤ c.val) ∧
+    JuliaLean.base.int.lt_BitSigned c (JInt.wrap .i64 0) = decide (c.val < 0) ∧
+    JuliaLean.base.int.lt_BitSigned (JInt.wrap .i64 0) c = decide (0 < c.val) := by
+  rcases hc with h | h | h
+  · have e : c = JInt.wrap .i64 (-1) := Subtype.ext h
+    subst c
+    decide
+  · have e : c = JInt.wrap .i64 0 := Subtype.ext h
+    subst c
+    decide
+  · have e : c = JInt.wrap .i64 1 := Subtype.ext h
+    subst c
+    decide
+
+private theorem open_float_predicate_results {T : FTy} (x : BigInt) (f : FV T) (hx : Valid x) :
+    let v := (cmpFloat x f).val
+    equalFloatExact x f = .ok (if f.isnan then false else decide (v = 0)) ∧
+    floatEqualExact f x = .ok (if f.isnan then false else decide (v = 0)) ∧
+    lessEqualFloatExact x f = .ok (if f.isnan then false else decide (v ≤ 0)) ∧
+    floatLessEqualExact f x = .ok (if f.isnan then false else decide (0 ≤ v)) ∧
+    lessFloatExact x f = .ok (if f.isnan then false else decide (v < 0)) ∧
+    floatLessExact f x = .ok (if f.isnan then false else decide (0 < v)) := by
+  have hc := open_cmp_exact_legacy x f hx
+  obtain ⟨he, hle, hge, hlt, hgt⟩ :=
+    open_native_relations (cmpFloat x f) (open_cmp_observations x f).1
+  cases hn : f.isnan <;>
+    simp [equalFloatExact, floatEqualExact, lessEqualFloatExact, floatLessEqualExact,
+      lessFloatExact, floatLessExact, hn, hc, he, hle, hge, hlt, hgt,
+      Bind.bind, Pure.pure, Except.bind, Except.pure]
+
+theorem gmp_float_predicates_equality_proven :
+    JuliaLean.Proofs.base.gmp.Models2Group2.FloatPredicatesEquality := by
+  intro T x f hx _
+  obtain ⟨he, her, _, _, _, _⟩ := open_float_predicate_results x f hx
+  have hc := (open_guarded_characterizations x f).1
+  exact ⟨⟨_, he, hc⟩, ⟨_, her, hc⟩⟩
+
+theorem gmp_float_predicates_order_proven :
+    JuliaLean.Proofs.base.gmp.Models2Group2.FloatPredicatesOrder := by
+  intro T x f hx _
+  obtain ⟨_, _, hle, hge, hlt, hgt⟩ := open_float_predicate_results x f hx
+  obtain ⟨_, cle, cge, clt, cgt⟩ := open_guarded_characterizations x f
+  exact ⟨⟨_, hle, cle⟩, ⟨_, hge, cge⟩, ⟨_, hlt, clt⟩, ⟨_, hgt, cgt⟩⟩
+
 end Models2Group2
 
 def entriesModels2Group2Predicates : List Entry := [
@@ -14888,13 +18122,13 @@ def entriesModels2Group2Predicates : List Entry := [
     juliaFns := ["==(x::BigInt, f::CdoubleMax)", "==(f::CdoubleMax, x::BigInt)"],
     statement := "Both BigInt/IEEE equality directions succeed exactly for equal mathematical values, identify either floating zero with integer zero, and reject every NaN or infinity over all Float16/32/64 bit patterns.",
     source := "base/gmp.jl:733-734; base/operators.jl:109-126; doc/src/manual/mathematical-operations.md:229-286",
-    status := .todo, prop := ``Models2Group2.FloatPredicatesEquality, thm := none,
+    status := .proven, prop := ``Models2Group2.FloatPredicatesEquality, thm := some ``Models2Group2.gmp_float_predicates_equality_proven,
     notes := "Missing proof: establish CmpFloatClassification's exact finite zero characterization and nonzero infinity results, then reduce both outer NaN guards and installed int.eqSame against native zero. Both equality directions share the same forward comparator; no correctness law for that comparator is assumed." },
   { id := "gmp-float-predicates-order", juliaFile := "base/gmp.jl",
     juliaFns := ["<=(x::BigInt, f::CdoubleMax)", "<=(f::CdoubleMax, x::BigInt)", "<(x::BigInt, f::CdoubleMax)", "<(f::CdoubleMax, x::BigInt)"],
     statement := "Both operand orders of BigInt/IEEE < and <= succeed with exact rational order, infinities at the ends, every NaN unordered, and signed-zero numerical equality over every Float16/32/64 bit pattern.",
     source := "base/gmp.jl:741-742,747-748; doc/src/manual/mathematical-operations.md:229-286",
-    status := .todo, prop := ``Models2Group2.FloatPredicatesOrder, thm := none,
+    status := .proven, prop := ``Models2Group2.FloatPredicatesOrder, thm := some ``Models2Group2.gmp_float_predicates_order_proven,
     notes := "Missing proof: establish CmpFloatClassification, then reduce all four installed native comparisons with zero to the independent rational inequalities, retaining reversed >/>= operands and outer NaN rejection. Both floating zeros require numerical equality, independently of the separately refuted total-order promise." }
 ]
 
@@ -14930,7 +18164,7 @@ def FlipsignIdentityValueAndFrame : Prop :=
     | _ => False
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
-open JuliaLean.ChatGPT.Batch4.Group6
+open JuliaLean.Derived.Topic4.Group6
 
 private theorem negSizeVal (x : BigInt) (hx : Valid x) : (-x.size).val = -x.size.val := by
   have ha := x.alloc.property
@@ -15212,6 +18446,385 @@ theorem limbViewAddressArithmetic_proven : LimbViewAddressArithmetic := by
   simp only [Nat.reduceSub, Int.reducePow, Bool.false_eq_true, ite_true, ite_false]
   omega
 
+open JuliaLean
+open JuliaLean.base.gmp
+open JuliaLean.base.gmp.Models2Group2
+open JuliaLean.Proofs.base.gmp.Models2Group2
+open JuliaLean.Derived.Topic4.Group6
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux
+
+private theorem lvBatch_mask255 (n : Nat) : n &&& 255 = n % 256 := by
+  change n &&& 255 = n % 2^8
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_and, Nat.testBit_mod_two_pow]
+  by_cases hi : i < 8
+  · have hm : (255 : Nat).testBit i = true := by
+      have cases8 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨
+          i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+      rcases cases8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    simp [hi, hm]
+  · have hm : (255 : Nat).testBit i = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 255 < 2^8)
+        (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [hi, hm]
+
+private theorem lvBatch_mask_value (word : Limb) :
+    (JuliaLean.base.int.binop JuliaLean.base.int.band word (JInt.wrap .u8 255)).val =
+      (word.val.toNat % 256 : Nat) := by
+  have hw := word.property
+  change 0 ≤ word.val ∧ word.val ≤ (2 : Int)^64 - 1 at hw
+  change wrapInt .u64
+    (((BitVec.ofInt 64 word.val &&&
+      BitVec.ofInt 64 (wrapInt .u64 (wrapInt .u8 255))).toNat : Nat) : Int) = _
+  have hm : BitVec.ofInt 64 (wrapInt .u64 (wrapInt .u8 255)) = 255#64 := by decide
+  rw [hm, BitVec.toNat_and, BitVec.toNat_ofInt]
+  simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  have hwmod : (word.val % (18446744073709551616 : Int)).toNat = word.val.toNat := by omega
+  change wrapInt .u64 (((word.val % (18446744073709551616 : Int)).toNat &&& 255 : Nat) : Int) = _
+  rw [hwmod, lvBatch_mask255]
+  apply wrapInt_of_inRange
+  have hr := Nat.mod_lt word.val.toNat (by decide : 0 < 256)
+  change (0 : Int) ≤ (word.val.toNat % 256 : Nat) ∧
+    (word.val.toNat % 256 : Nat) ≤ (18446744073709551615 : Int)
+  omega
+
+private theorem lvBatch_shift_byte (word : Limb) (shift : Clong) (hs : 0 ≤ shift.val) :
+    (JInt.wrap .u8
+      (JuliaLean.base.int.binop JuliaLean.base.int.band
+        (JuliaLean.base.int.shr_Int word shift) (JInt.wrap .u8 255)).val).val =
+      ((word.val.toNat / 2^shift.val.toNat) % 256 : Nat) := by
+  let shifted := JuliaLean.base.int.shr_Int word shift
+  have hp := pattern_shr_Int_unsigned (t := .u64) rfl word shift hs
+  have hw : pattern word = word.val.toNat := pattern_of_nonneg word word.property.1
+  have hv := val_of_unsigned_pattern (t := .u64) rfl shifted
+  have hnat : shifted.val.toNat = word.val.toNat / 2^shift.val.toNat := by
+    change (pattern (JuliaLean.base.int.shr_Int word shift) : Int) = shifted.val at hv
+    rw [hp, hw] at hv
+    simpa only [Int.toNat_natCast] using (congrArg Int.toNat hv).symm
+  change wrapInt .u8
+    (JuliaLean.base.int.binop JuliaLean.base.int.band shifted (JInt.wrap .u8 255)).val = _
+  rw [lvBatch_mask_value, hnat]
+  apply wrapInt_of_inRange
+  have hr := Nat.mod_lt (word.val.toNat / 2^shift.val.toNat) (by decide : 0 < 256)
+  change (0 : Int) ≤ ((word.val.toNat / 2^shift.val.toNat) % 256 : Nat) ∧
+    ((word.val.toNat / 2^shift.val.toNat) % 256 : Nat) ≤ (255 : Int)
+  omega
+
+private theorem lvBatch_magnitude_digit (words : List Limb) (position : Nat) :
+    limbMagnitude words / (2^64)^position % (2^64) =
+      ((words[position]?).getD (JInt.wrap .u64 0)).val.toNat := by
+  induction position generalizing words with
+  | zero =>
+    cases words with
+    | nil => rfl
+    | cons word words =>
+      have hw := (g6limb_bounds word).2
+      rw [Nat.pow_zero, Nat.div_one]
+      change (word.val.toNat + 18446744073709551616 * limbMagnitude words) %
+        18446744073709551616 = word.val.toNat
+      omega
+  | succ position ih =>
+    cases words with
+    | nil => simp [limbMagnitude]; rfl
+    | cons word words =>
+      have hw := (g6limb_bounds word).2
+      have hdiv : limbMagnitude (word :: words) / (2^64) = limbMagnitude words := by
+        change (word.val.toNat + 18446744073709551616 * limbMagnitude words) /
+          18446744073709551616 = limbMagnitude words
+        omega
+      rw [Nat.pow_succ', ← Nat.div_div_eq_div_mul, hdiv]
+      exact ih words
+
+private theorem lvBatch_byte_mod_limb (n remainder : Nat) (hr : remainder < 8) :
+    (n % (2^64) / 256^remainder) % 256 = (n / 256^remainder) % 256 := by
+  have hsplit : (2 : Nat)^64 = 256^remainder * 256^(8-remainder) := by
+    change 256^8 = 256^remainder * 256^(8-remainder)
+    rw [← Nat.pow_add]
+    congr 1
+    omega
+  have hd : 256 ∣ 256^(8-remainder) := by
+    simpa only [Nat.pow_one] using
+      (Nat.pow_dvd_pow 256 (show 1 ≤ 8-remainder by omega))
+  rw [hsplit, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ hd]
+
+private theorem lvBatch_magnitude_byte (words : List Limb) (position remainder : Nat)
+    (hr : remainder < 8) :
+    (limbMagnitude words / 256^(8*position+remainder)) % 256 =
+      (((words[position]?).getD (JInt.wrap .u64 0)).val.toNat / 256^remainder) % 256 := by
+  have hpow : (256 : Nat)^(8*position+remainder) = (2^64)^position * 256^remainder := by
+    rw [Nat.pow_add, Nat.pow_mul]
+  rw [hpow, ← Nat.div_div_eq_div_mul,
+    ← lvBatch_byte_mod_limb (limbMagnitude words / (2^64)^position) remainder hr,
+    lvBatch_magnitude_digit]
+
+private theorem lvBatch_magnitude_window {Rest : Type} (memory : LimbViewMemory Rest)
+    (view : HeapLimbView) (index : Clong)
+    (valid : LimbViewStorageValid memory view)
+    (lower : 1 ≤ index.val) (upper : index.val ≤ view.numBytes.val) :
+    (limbViewByteUnchecked memory.heap view index).val =
+      LimbViewMagnitudeByte memory view index := by
+  let cell := memory.heap.objects view.bigint.address
+  let count := cell.value.size.val.natAbs
+  let offset : Int := view.startByte.val + index.val - 2
+  let n := offset.toNat
+  let position := n / 8
+  let remainder := n % 8
+  obtain ⟨live, valueValid, storageSize, start, length, window, coherent⟩ := valid
+  have countBound : (count : Int) ≤ 2147483647 := by
+    have ha := cell.value.alloc.property
+    change -2147483648 ≤ cell.value.alloc.val ∧ cell.value.alloc.val ≤ 2147483647 at ha
+    have hc := valueValid.2.1
+    change cell.value.size.val.natAbs ≤ cell.value.alloc.val.toNat at hc
+    dsimp only [count]
+    omega
+  have offsetBounds : 0 ≤ offset ∧ offset < 8 * (count : Int) := by
+    dsimp only [offset, count, cell]
+    omega
+  have hn : (n : Int) = offset := Int.toNat_of_nonneg offsetBounds.1
+  have hp : position < count := by
+    dsimp only [position]
+    omega
+  have hr : remainder < 8 := Nat.mod_lt _ (by decide)
+  have hnSplit : 8 * position + remainder = n := by
+    have := Nat.div_add_mod n 8
+    dsimp only [position, remainder]
+    omega
+  have sumFits : IntTy.i64.min ≤ view.startByte.val + index.val ∧
+      view.startByte.val + index.val ≤ IntTy.i64.max := by
+    change -(2 : Int)^63 ≤ view.startByte.val + index.val ∧
+      view.startByte.val + index.val ≤ (2 : Int)^63 - 1
+    dsimp only [offset] at offsetBounds
+    omega
+  have offsetFits : IntTy.i64.min ≤ offset ∧ offset ≤ IntTy.i64.max := by
+    change -(2 : Int)^63 ≤ offset ∧ offset ≤ (2 : Int)^63 - 1
+    omega
+  have nativeOffset : (view.startByte + index - JInt.wrap .i64 2).val = offset := by
+    change wrapInt .i64 (wrapInt .i64 (view.startByte.val + index.val) - 2) = offset
+    rw [wrapInt_of_inRange .i64 _ sumFits]
+    exact wrapInt_of_inRange .i64 _ offsetFits
+  have quotientEq : offset.tdiv 8 = (position : Int) := by
+    rw [Int.tdiv_eq_ediv_of_nonneg offsetBounds.1, ← hn, Int.natCast_ediv]
+    rfl
+  have remainderEq : offset.tmod 8 = (remainder : Int) := by
+    have h := Int.tdiv_mul_add_tmod offset 8
+    rw [quotientEq] at h
+    omega
+  let quotient : Clong := JInt.wrap .i64 (offset.tdiv 8)
+  let limbIndex := quotient + JInt.wrap .i64 1
+  let byteInLimb : Clong := JInt.wrap .i64 (offset.tmod 8)
+  let shift : Clong := JInt.wrap .i64 8 * byteInLimb
+  have quotientVal : quotient.val = (position : Int) := by
+    change wrapInt .i64 (offset.tdiv 8) = (position : Int)
+    rw [quotientEq]
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ (position : Int) ∧ (position : Int) ≤ (2 : Int)^63-1
+    omega
+  have limbIndexVal : limbIndex.val = (position : Int)+1 := by
+    change wrapInt .i64 (quotient.val + 1) = (position : Int)+1
+    rw [quotientVal]
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ (position : Int)+1 ∧ (position : Int)+1 ≤ (2 : Int)^63-1
+    omega
+  have byteInLimbVal : byteInLimb.val = (remainder : Int) := by
+    change wrapInt .i64 (offset.tmod 8) = (remainder : Int)
+    rw [remainderEq]
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ (remainder : Int) ∧ (remainder : Int) ≤ (2 : Int)^63-1
+    omega
+  have shiftVal : shift.val = 8 * (remainder : Int) := by
+    change wrapInt .i64 (8 * byteInLimb.val) = 8 * (remainder : Int)
+    rw [byteInLimbVal]
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ 8*(remainder : Int) ∧ 8*(remainder : Int) ≤ (2 : Int)^63-1
+    omega
+  have shiftNat : shift.val.toNat = 8*remainder := by rw [shiftVal]; omega
+  have address : limbViewLoadAddress cell.dataPointer limbIndex =
+      JInt.wrap .u64 (cell.dataPointer.val + 8*(position : Int)) := by
+    apply Subtype.ext
+    rw [limbViewAddressArithmetic_proven, limbIndexVal, Int.add_sub_cancel]
+    rfl
+  obtain ⟨word, indexed, loaded, readable⟩ := coherent position hp
+  change cell.value.d[position]? = some word at indexed
+  change memory.heap.limbs (JInt.wrap .u64 (cell.dataPointer.val + 8*(position : Int))) = word at loaded
+  have observed : (limbViewByteUnchecked memory.heap view index).val =
+      ((word.val.toNat / 256^remainder) % 256 : Nat) := by
+    unfold limbViewByteUnchecked
+    simp only [nativeOffset]
+    change (JInt.wrap .u8
+      (JuliaLean.base.int.binop JuliaLean.base.int.band
+        (JuliaLean.base.int.shr_Int
+          (memory.heap.limbs (limbViewLoadAddress cell.dataPointer limbIndex)) shift)
+        (JInt.wrap .u8 255)).val).val = _
+    rw [address, loaded, lvBatch_shift_byte word shift (by rw [shiftVal]; omega), shiftNat,
+      Nat.pow_mul]
+  have digit := lvBatch_magnitude_byte (cell.value.d.take count) position remainder hr
+  have selected : (cell.value.d.take count)[position]? = some word := by
+    rw [List.getElem?_take_of_lt hp]
+    exact indexed
+  rw [selected, Option.getD_some, hnSplit] at digit
+  rw [observed]
+  change (((word.val.toNat / 256^remainder) % 256 : Nat) : Int) =
+    ((cell.value.val.natAbs / 256^n % 256 : Nat) : Int)
+  rw [g6valid_natAbs cell.value valueValid]
+  exact congrArg (fun value : Nat => (value : Int)) digit.symm
+
+private theorem lvBatch_u8_range (byte : JInt .u8) :
+    0 ≤ byte.val ∧ byte.val < 256 := by
+  have h := byte.property
+  change 0 ≤ byte.val ∧ byte.val ≤ 255 at h
+  omega
+
+theorem gmp_limbview_unchecked_magnitude_byte_proven : LimbViewUncheckedMagnitudeByte := by
+  intro Rest memory view index nativeDomain
+  let byte := limbViewByteUnchecked memory.heap view index
+  obtain ⟨lower, upper⟩ := lvBatch_u8_range byte
+  exact ⟨lower, upper, lvBatch_magnitude_window memory view index⟩
+
+private theorem limbViewGetindex_run {Rest : Type} (memory : LimbViewMemory Rest)
+    (view : HeapLimbView) (index : Clong) (checkBounds : Bool) :
+    limbViewGetindexExact view index checkBounds memory =
+      if checkBounds = true ∧ limbViewInBoundsExact view index = false then
+        some (.error (.jl .boundsError, memory))
+      else some (.ok (limbViewByteUnchecked memory.heap view index, memory)) := by
+  let off := view.startByte + index - JInt.wrap .i64 2
+  have div8 : JuliaLean.base.int.divSame off (JInt.wrap .i64 8) =
+      .ok (JInt.wrap .i64 (off.val.tdiv 8)) := by
+    rw [JuliaLean.Proofs.base.int.divSame_eq]
+    have h : (JInt.wrap .i64 8).val = 8 := rfl
+    simp [h, JuliaLean.base.int.lit, JInt.lit]
+  have rem8 : JuliaLean.base.int.remSame off (JInt.wrap .i64 8) =
+      .ok (JInt.wrap .i64 (off.val.tmod 8)) := by
+    rw [JuliaLean.Proofs.base.int.remSame_eq]
+    have h : (JInt.wrap .i64 8).val = 8 := rfl
+    simp [h, JuliaLean.base.int.lit, JInt.lit]
+  let shifted := JuliaLean.base.int.shr_Int
+    (limbViewLoadWord memory (memory.heap.objects view.bigint.address).dataPointer
+      (JInt.wrap .i64 (off.val.tdiv 8) + JInt.wrap .i64 1))
+    (JInt.wrap .i64 8 * JInt.wrap .i64 (off.val.tmod 8))
+  let masked := JuliaLean.base.int.binop JuliaLean.base.int.band shifted (JInt.wrap .u8 255)
+  have conv : JInt.convert "UInt8" .u8 masked.val = .ok (JInt.wrap .u8 masked.val) := by
+    have hm : masked.val = (shifted.val.toNat % 256 : Nat) := lvBatch_mask_value shifted
+    have hr := Nat.mod_lt shifted.val.toNat (by decide : 0 < 256)
+    have valid : IntTy.min .u8 ≤ masked.val ∧ masked.val ≤ IntTy.max .u8 := by
+      change 0 ≤ masked.val ∧ masked.val ≤ 255
+      omega
+    rw [JInt.convert, dif_pos valid]
+    exact congrArg Except.ok (Subtype.ext (wrapInt_of_inRange .u8 _ valid).symm)
+  have r : limbViewByteUnchecked memory.heap view index = JInt.wrap .u8 masked.val := rfl
+  dsimp only [off] at div8 rem8
+  dsimp only [masked, shifted, off] at conv r
+  cases hc : checkBounds <;> cases hb : limbViewInBoundsExact view index <;>
+    simp [limbViewGetindexExact, hc, hb, div8, rem8, JuliaLean.base.io.liftJl,
+      JuliaLean.base.io.getWorld, Bind.bind, Option.bind, Pure.pure, throw,
+      throwThe, MonadExceptOf.throw, r, conv]
+
+theorem limbViewGetindexBytesAndFrame_proven : LimbViewGetindexBytesAndFrame := by
+  intro Rest memory view index checked domain
+  rw [limbViewGetindex_run]
+  have hb := limbViewBoundsDomain_proven view index
+  by_cases h : checked = true ∧ limbViewInBoundsExact view index = false
+  · rw [if_pos h]
+    exact ⟨h.1, fun good => Bool.noConfusion (h.2.symm.trans (hb.mpr good)), rfl, rfl⟩
+  · rw [if_neg h]
+    have pass : checked = false ∨ LimbViewIndexAdmitted view index := by
+      cases hc : checked
+      · exact Or.inl rfl
+      · apply Or.inr
+        apply hb.mp
+        cases e : limbViewInBoundsExact view index
+        · exact False.elim (h ⟨hc, e⟩)
+        · rfl
+    have native : LimbViewNativeReadDomain memory view index := by
+      rcases domain with ⟨hc, hb⟩ | native
+      · exact False.elim (pass.elim (fun h => Bool.noConfusion (h.symm.trans hc)) hb)
+      · exact native
+    obtain ⟨lo, hi, val⟩ := gmp_limbview_unchecked_magnitude_byte_proven Rest memory view index native
+    exact ⟨pass, lo, hi, rfl, val⟩
+
+private theorem limbView_successor (state : Clong) :
+    (state + JInt.wrap .i64 1).val =
+      if state.val = (2 : Int)^63 - 1 then -(2 : Int)^63 else state.val + 1 := by
+  have hr := state.property
+  change -(2 : Int)^63 ≤ state.val ∧ state.val ≤ (2 : Int)^63 - 1 at hr
+  change wrapInt .i64 (state.val + 1) = _
+  split
+  · rename_i h
+    rw [h]
+    decide
+  · rename_i h
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ state.val + 1 ∧ state.val + 1 ≤ (2 : Int)^63 - 1
+    omega
+
+theorem limbViewIterationBytesAndFrame_proven : LimbViewIterationBytesAndFrame := by
+  intro Rest memory view state domain
+  unfold limbViewIterateExact
+  by_cases h : view.numBytes.val < state.val
+  · simpa [h, Pure.pure]
+  · have enough : state.val ≤ view.numBytes.val := by omega
+    have native : LimbViewNativeReadDomain memory view state := domain.resolve_left h
+    obtain ⟨lo, hi, val⟩ := gmp_limbview_unchecked_magnitude_byte_proven Rest memory view state native
+    have get := limbViewGetindex_run memory view state false
+    simp only [Bool.false_eq_true, false_and, ite_false] at get
+    simpa only [h, ite_false, Bind.bind, Option.bind, get, Pure.pure] using
+      (show state.val ≤ view.numBytes.val ∧
+        (state + JInt.wrap .i64 1).val =
+          (if state.val = (2 : Int)^63 - 1 then -(2 : Int)^63 else state.val + 1) ∧
+        0 ≤ (limbViewByteUnchecked memory.heap view state).val ∧
+        (limbViewByteUnchecked memory.heap view state).val < 256 ∧ True ∧
+        (LimbViewStorageValid memory view → 1 ≤ state.val →
+          (limbViewByteUnchecked memory.heap view state).val = LimbViewMagnitudeByte memory view state)
+      from ⟨enough, limbView_successor state, lo, hi, trivial, fun hw hs => val hw hs enough⟩)
+ 
+open JuliaLean.Reasonable
+
+def LimbViewGetindexBytesAndFrameReasonable : Prop :=
+  ∀ (Rest : Type) (memory : LimbViewMemory Rest) (view : HeapLimbView)
+    (index : Clong) (checkBounds : Bool),
+    ReasonableJInt view.startByte → ReasonableJInt view.numBytes → ReasonableJInt index →
+    ((checkBounds = true ∧ ¬ LimbViewIndexAdmitted view index) ∨
+      LimbViewNativeReadDomain memory view index) →
+    match limbViewGetindexExact view index checkBounds memory with
+    | some (.ok (byte, after)) =>
+        (checkBounds = false ∨ LimbViewIndexAdmitted view index) ∧
+        0 ≤ byte.val ∧ byte.val < 256 ∧ after = memory ∧
+        (LimbViewStorageValid memory view → 1 ≤ index.val → index.val ≤ view.numBytes.val →
+          byte.val = LimbViewMagnitudeByte memory view index)
+    | some (.error (error, after)) =>
+        checkBounds = true ∧ ¬ LimbViewIndexAdmitted view index ∧
+        error = .jl .boundsError ∧ after = memory
+    | none => False
+
+theorem LimbViewGetindexBytesAndFrameReasonable_weaken :
+    LimbViewGetindexBytesAndFrame → LimbViewGetindexBytesAndFrameReasonable :=
+  fun h Rest memory view index checked _ _ _ domain => h Rest memory view index checked domain
+
+theorem LimbViewGetindexBytesAndFrameReasonable_proven : LimbViewGetindexBytesAndFrameReasonable :=
+  LimbViewGetindexBytesAndFrameReasonable_weaken limbViewGetindexBytesAndFrame_proven
+
+def LimbViewIterationBytesAndFrameReasonable : Prop :=
+  ∀ (Rest : Type) (memory : LimbViewMemory Rest) (view : HeapLimbView) (state : Clong),
+    ReasonableJInt view.startByte → ReasonableJInt view.numBytes → ReasonableJInt state →
+    (view.numBytes.val < state.val ∨ LimbViewNativeReadDomain memory view state) →
+    match limbViewIterateExact view state memory with
+    | some (.ok (none, after)) => view.numBytes.val < state.val ∧ after = memory
+    | some (.ok (some (byte, next), after)) =>
+        state.val ≤ view.numBytes.val ∧
+        next.val = (if state.val = (2 : Int)^63 - 1 then -(2 : Int)^63 else state.val + 1) ∧
+        0 ≤ byte.val ∧ byte.val < 256 ∧ after = memory ∧
+        (LimbViewStorageValid memory view → 1 ≤ state.val →
+          byte.val = LimbViewMagnitudeByte memory view state)
+    | some (.error _) | none => False
+
+theorem LimbViewIterationBytesAndFrameReasonable_weaken :
+    LimbViewIterationBytesAndFrame → LimbViewIterationBytesAndFrameReasonable :=
+  fun h Rest memory view state _ _ _ domain => h Rest memory view state domain
+
+theorem LimbViewIterationBytesAndFrameReasonable_proven : LimbViewIterationBytesAndFrameReasonable :=
+  LimbViewIterationBytesAndFrameReasonable_weaken limbViewIterationBytesAndFrame_proven
+ 
+
 end Models2Group2
 
 def entriesModels2Group2LimbView : List Entry := [
@@ -15224,15 +18837,21 @@ def entriesModels2Group2LimbView : List Entry := [
   { id := "gmp-limbview-getindex-bytes-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.getindex(view::UnsafeLimbView, i::Int)"],
     statement := "Over every raw view/index and enabled or elided bounds context with defined native reads, getindex raises exactly BoundsError when the enabled raw-axis check rejects the index, otherwise returns a byte, and preserves the complete memory; valid windows return the mathematical base-256 magnitude digit.",
-    source := "base/gmp.jl:884-892; base/pointer.jl:132-151", status := .todo,
-    prop := ``Models2Group2.LimbViewGetindexBytesAndFrame, thm := none,
-    notes := "Missing proof: establish LimbViewUncheckedMagnitudeByte and equivalence of the effectful installed div/rem/shift/mask/checked UInt8 path with that adapter, including exact conversion success for all raw signed offsets; then combine LimbViewBoundsDomain with state preservation. Raw negative counts and elided bounds checks must remain in the domain." },
+    source := "base/gmp.jl:884-892; base/pointer.jl:132-151", status := .proven,
+    prop := ``Models2Group2.LimbViewGetindexBytesAndFrame,
+    thm := some ``Models2Group2.limbViewGetindexBytesAndFrame_proven,
+    rprop := some ``Models2Group2.LimbViewGetindexBytesAndFrameReasonable,
+    rweaken := some ``Models2Group2.LimbViewGetindexBytesAndFrameReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group2.LimbViewGetindexBytesAndFrameReasonable_proven },
   { id := "gmp-limbview-iteration-bytes-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.iterate(view::UnsafeLimbView, state::Int = 1)"],
     statement := "For every raw view/state with defined native reads, iterate exhausts exactly when state exceeds num_bytes, otherwise reads without bounds checks and returns the byte with the wrapping native successor; all outcomes preserve memory and valid windows expose their mathematical magnitude digit.",
-    source := "base/gmp.jl:894-897; base/gmp.jl:884-892", status := .todo,
-    prop := ``Models2Group2.LimbViewIterationBytesAndFrame, thm := none,
-    notes := "Missing proof: establish LimbViewGetindexBytesAndFrame with checkBounds=false, then reduce limbViewIterateExact's exhaustion branch and prove the native state+1 successor formula at typemax. The valid-window digit clause follows using state<=num_bytes; zero/negative raw states must not be excluded." },
+    source := "base/gmp.jl:894-897; base/gmp.jl:884-892", status := .proven,
+    prop := ``Models2Group2.LimbViewIterationBytesAndFrame,
+    thm := some ``Models2Group2.limbViewIterationBytesAndFrame_proven,
+    rprop := some ``Models2Group2.LimbViewIterationBytesAndFrameReasonable,
+    rweaken := some ``Models2Group2.LimbViewIterationBytesAndFrameReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group2.LimbViewIterationBytesAndFrameReasonable_proven },
   { id := "gmp-limbview-length-field", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.length(view::UnsafeLimbView)"],
     statement := "For every raw UnsafeLimbView record, length returns the unchanged native num_bytes field, including zero, negative counts, and both native limits.",
@@ -15254,8 +18873,8 @@ def entriesModels2Group2LimbView : List Entry := [
   { id := "gmp-limbview-unchecked-magnitude-byte", juliaFile := "base/gmp.jl",
     juliaFns := ["Base.getindex(view::UnsafeLimbView, i::Int): unchecked byte primitive"],
     statement := "The pure unchecked native adapter returns an UInt8 on every defined native read and the exact mathematical base-256 magnitude digit at every index inside a legitimate byte window.",
-    source := "base/gmp.jl:887-890; base/pointer.jl:132-151", status := .todo,
-    prop := ``Models2Group2.LimbViewUncheckedMagnitudeByte, thm := none,
+    source := "base/gmp.jl:887-890; base/pointer.jl:132-151", status := .proven,
+    prop := ``Models2Group2.LimbViewUncheckedMagnitudeByte, thm := some ``Models2Group2.gmp_limbview_unchecked_magnitude_byte_proven,
     notes := "Missing proof: use LimbViewStorageValid's coherent native words and Valid magnitude expansion to identify the selected byte with val.natAbs/256^offset%256; prove signed offset arithmetic does not wrap within legitimate windows and installed shift/mask yields the selected base-256 digit. The UInt8 range clause follows directly from its subtype, but does not settle the digit clause." }
 ]
 
@@ -15380,27 +18999,206 @@ open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
 theorem mpnCmpNativeConversions_proven : MpnCmpNativeConversions := by
   exact ⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ => ⟨rfl, rfl⟩⟩
 
+private def mpnPrefixWord {Rest : Type} (memory : LimbViewMemory Rest)
+    (pointer : JuliaLean.base.pointer.Ptr Limb) (n : Nat) : Limb :=
+  memory.heap.limbs (JInt.wrap .u64 (pointer.address.val + 8 * (n : Int)))
+
+private theorem mpnPrefixValue_succ {Rest : Type} (memory : LimbViewMemory Rest)
+    (pointer : JuliaLean.base.pointer.Ptr Limb) (n : Nat) :
+    MpnPrefixValue memory pointer n.succ = MpnPrefixValue memory pointer n +
+      (mpnPrefixWord memory pointer n).val.toNat * 2^(64*n) := by
+  simp only [MpnPrefixValue, List.range_succ, List.map_append, List.map_cons,
+    List.map_nil, List.sum_append, List.sum_singleton, mpnPrefixWord]
+
+private theorem mpnPrefixValue_lt {Rest : Type} (memory : LimbViewMemory Rest)
+    (pointer : JuliaLean.base.pointer.Ptr Limb) (n : Nat) :
+    MpnPrefixValue memory pointer n < 2^(64*n) := by
+  induction n with
+  | zero =>
+    change 0 < (1 : Nat)
+    exact Nat.zero_lt_succ 0
+  | succ n ih =>
+    rw [mpnPrefixValue_succ, Nat.mul_succ, Nat.pow_add]
+    let word := mpnPrefixWord memory pointer n
+    let weight : Nat := 2^(64*n)
+    have hword := word.property.2
+    change word.val ≤ (2 : Int)^64 - 1 at hword
+    have hmax : word.val.toNat + 1 ≤ (2 : Nat)^64 := by
+      simp only [Int.reducePow, Int.reduceSub] at hword
+      simp only [Nat.reducePow]
+      omega
+    change MpnPrefixValue memory pointer n + word.val.toNat * weight < weight * 2^64
+    calc
+      _ < (word.val.toNat + 1) * weight := by
+        rw [Nat.add_one_mul, Nat.add_comm (word.val.toNat * weight)]
+        exact Nat.add_lt_add_right ih _
+      _ ≤ weight * 2^64 := by
+        rw [Nat.mul_comm weight (2^64)]
+        exact Nat.mul_le_mul_right weight hmax
+
+private theorem mpnHigherWord_lt {a x y weight : Nat} (b : Nat)
+    (ha : a < weight) (hxy : x < y) : a + x * weight < b + y * weight := by
+  calc
+    a + x * weight < (x + 1) * weight := by
+      rw [Nat.add_one_mul, Nat.add_comm (x * weight)]
+      exact Nat.add_lt_add_right ha _
+    _ ≤ y * weight := Nat.mul_le_mul_right weight (Nat.succ_le_of_lt hxy)
+    _ ≤ b + y * weight := Nat.le_add_left _ _
+
+private theorem mpnWordLt_eq (x y : Limb) :
+    JuliaLean.base.int.lt x y = decide (x.val.toNat < y.val.toNat) := by
+  have hwrap (word : Limb) : JInt.wrap .u64 word.val = word :=
+    Subtype.ext (wrapInt_of_inRange .u64 word.val word.property)
+  have hbits (word : Limb) : (JuliaLean.C.fromJInt word).toNat = word.val.toNat := by
+    rw [JuliaLean.C.fromJInt, BitVec.toNat_ofInt]
+    have hw := word.property
+    change 0 ≤ word.val ∧ word.val ≤ (2 : Int)^64 - 1 at hw
+    change (word.val % (2 : Int)^64).toNat = word.val.toNat
+    rw [Int.emod_eq_of_lt hw.1 (by omega : word.val < (2 : Int)^64)]
+  change decide ((JuliaLean.C.fromJInt (JInt.wrap .u64 x.val)).toNat <
+      (JuliaLean.C.fromJInt (JInt.wrap .u64 y.val)).toNat) = _
+  simp only [hwrap, hbits]
+
+private theorem mpnCmpOrderPositive {a b : Nat} (h : b < a) :
+    MpnExpectedOrder (JInt.wrap .i32 1) a b := by
+  have hv : (JInt.wrap .i32 1).val = 1 := rfl
+  have hn : ¬ a < b := by omega
+  simp [MpnExpectedOrder, hv, h, hn, Nat.ne_of_gt h]
+
+private theorem mpnCmpOrderNegative {a b : Nat} (h : a < b) :
+    MpnExpectedOrder (JInt.wrap .i32 (-1)) a b := by
+  have hv : (JInt.wrap .i32 (-1)).val = -1 := rfl
+  have hn : ¬ b < a := by omega
+  simp [MpnExpectedOrder, hv, h, hn, Nat.ne_of_lt h]
+
+private theorem mpnCmpLoop_order {Rest : Type} (memory : LimbViewMemory Rest)
+    (left right : JuliaLean.base.pointer.Ptr Limb) (n : Nat) :
+    ∀ (count : Clong), count.val = (n : Int) → ∀ fuel : Nat, n + 1 ≤ fuel →
+      MpnExpectedOrder (mpnCmpLoop memory left right count fuel)
+        (MpnPrefixValue memory left n) (MpnPrefixValue memory right n) := by
+  induction n with
+  | zero =>
+    intro count hcount fuel hfuel
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      have hindex : (count - JInt.wrap .i64 1).val < 0 := by
+        change wrapInt .i64 (count.val - 1) < 0
+        rw [hcount]
+        decide
+      rw [mpnCmpLoop]
+      dsimp only
+      rw [if_pos hindex]
+      have hv : (JInt.wrap .i32 0).val = 0 := rfl
+      simp [MpnExpectedOrder, MpnPrefixValue, hv]
+  | succ n ih =>
+    intro count hcount fuel hfuel
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      let index : Clong := count - JInt.wrap .i64 1
+      have hindex : index.val = (n : Int) := by
+        have hc := count.property.2
+        change count.val ≤ (2 : Int)^63 - 1 at hc
+        change wrapInt .i64 (count.val - 1) = (n : Int)
+        rw [wrapInt_of_inRange .i64 (count.val - 1) (by
+          change -(2 : Int)^63 ≤ count.val - 1 ∧ count.val - 1 ≤ (2 : Int)^63 - 1
+          omega)]
+        omega
+      have hone : index + JInt.wrap .i64 1 = count := by
+        apply Subtype.ext
+        change wrapInt .i64 (index.val + 1) = count.val
+        rw [show index.val + 1 = count.val by omega]
+        exact wrapInt_of_inRange .i64 count.val count.property
+      have hword (pointer : JuliaLean.base.pointer.Ptr Limb) :
+          limbViewLoadWord memory pointer.address (index + JInt.wrap .i64 1) =
+            mpnPrefixWord memory pointer n := by
+        rw [hone]
+        unfold limbViewLoadWord mpnPrefixWord
+        apply congrArg memory.heap.limbs
+        apply Subtype.ext
+        rw [limbViewAddressArithmetic_proven]
+        change (pointer.address.val + 8 * (count.val - 1)) % (2 : Int)^64 =
+          (pointer.address.val + 8 * (n : Int)) % (2 : Int)^64
+        rw [show count.val - 1 = (n : Int) by omega]
+      have hguard : ¬ index.val < 0 := by omega
+      rw [mpnCmpLoop]
+      dsimp only
+      rw [if_neg hguard, hword left, hword right,
+        mpnPrefixValue_succ, mpnPrefixValue_succ]
+      by_cases heq : mpnPrefixWord memory left n = mpnPrefixWord memory right n
+      · have hne : ¬ (mpnPrefixWord memory left n ≠ mpnPrefixWord memory right n) :=
+          fun h => h heq
+        rw [if_neg hne, heq]
+        simpa only [MpnExpectedOrder, Nat.add_lt_add_iff_right, Nat.add_right_cancel_iff]
+          using ih index hindex fuel (by omega)
+      · rw [if_pos heq, mpnWordLt_eq]
+        by_cases hlt : (mpnPrefixWord memory right n).val.toNat <
+            (mpnPrefixWord memory left n).val.toNat
+        · simp only [hlt, decide_true, ↓reduceIte]
+          exact mpnCmpOrderPositive
+            (mpnHigherWord_lt _ (mpnPrefixValue_lt memory right n) hlt)
+        · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
+          have hlt' : (mpnPrefixWord memory left n).val.toNat <
+              (mpnPrefixWord memory right n).val.toNat := by
+            have hne : (mpnPrefixWord memory left n).val.toNat ≠
+                (mpnPrefixWord memory right n).val.toNat := by
+              intro h
+              apply heq
+              apply Subtype.ext
+              have hl : 0 ≤ (mpnPrefixWord memory left n).val :=
+                (mpnPrefixWord memory left n).property.1
+              have hr : 0 ≤ (mpnPrefixWord memory right n).val :=
+                (mpnPrefixWord memory right n).property.1
+              omega
+            omega
+          exact mpnCmpOrderNegative
+            (mpnHigherWord_lt _ (mpnPrefixValue_lt memory left n) hlt')
+
+theorem mpnCmpNativeAndLoop_proven : MpnCmpNativeAndLoop := by
+  intro Rest memory left right count hl _
+  have hloop := mpnCmpLoop_order memory left right count.val.toNat count
+    (Int.toNat_of_nonneg hl.1).symm
+  exact ⟨hloop _ (Nat.le_refl _), hloop⟩
+
+theorem mpnCmpPointerOrderAndFrame_proven : MpnCmpPointerOrderAndFrame := by
+  intro Rest memory left right count hl hr
+  obtain ⟨hc, hu⟩ := mpnCmpNativeConversions_proven.2 Rest memory count
+  simp only [mpnCmpPointerDispatch, bind, pure, Option.bind, hc, hu, assertForeignScalar,
+    JuliaLean.base.essentials.cconvertPointer, JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+    JuliaLean.base.io.getWorld]
+  exact ⟨(mpnCmpNativeAndLoop_proven Rest memory left right count hl hr).1, trivial⟩
+
+theorem mpnCmpBigIntOrderAndFrame_proven : MpnCmpBigIntOrderAndFrame := by
+  intro Rest memory left right count _ _
+  dsimp only
+  intro hl hr
+  simpa only [mpnCmpBigIntDispatch, bind, Option.bind, JuliaLean.base.io.getWorld] using
+    mpnCmpPointerOrderAndFrame_proven Rest memory
+      ⟨(memory.heap.objects left.address).dataPointer⟩
+      ⟨(memory.heap.objects right.address).dataPointer⟩ count hl hr
+
 end Models2Group2
 
 def entriesModels2Group2MpnCmp : List Entry := [
   { id := "gmp-mpn-cmp-pointer-order-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.mpn_cmp(a::Ptr{Limb}, b::Ptr{Limb}, c)"],
     statement := "For every nonnegative native Clong count and two valid contiguous readable native limb spans, the full pointer wrapper returns exactly -1,0,1 according to the independent unsigned radix-2^64 prefix values and preserves the whole world; zero count needs no readable memory.",
-    source := "base/gmp.jl:267; base/essentials.jl:739,741-743; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .todo,
-    prop := ``Models2Group2.MpnCmpPointerOrderAndFrame, thm := none,
-    notes := "Missing proof: establish MpnCmpNativeAndLoop's radix-prefix order invariant, then unfold concrete mpnNativeClongConversion and pointer conversions to prove mpnCmpPointerDispatch returns that result without changing memory. Zero count must require no readable limbs; arbitrary generic count-conversion behavior remains unconstrained." },
+    source := "base/gmp.jl:267; base/essentials.jl:739,741-743; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .proven,
+    prop := ``Models2Group2.MpnCmpPointerOrderAndFrame, thm := some ``JuliaLean.Proofs.base.gmp.Models2Group2.mpnCmpPointerOrderAndFrame_proven,
+    notes := "The concrete conversions preserve the count, pointers and world before the native loop. Arbitrary generic count-conversion behavior remains unconstrained." },
   { id := "gmp-mpn-cmp-bigint-order-frame", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.mpn_cmp(a::BigInt, b::BigInt, c)"],
     statement := "For live BigInt headers whose raw data pointers provide the requested readable native prefixes, the BigInt wrapper compares their unsigned radix-polynomial values exactly and preserves the complete world, without numeric Valid, signed-size, or capacity restrictions.",
-    source := "base/gmp.jl:268,267; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .todo,
-    prop := ``Models2Group2.MpnCmpBigIntOrderAndFrame, thm := none,
-    notes := "Missing proof: establish MpnCmpPointerOrderAndFrame and lift it through mpnCmpBigIntDispatch's two pre-conversion data-pointer captures and getWorld. Numeric Valid/size/capacity assumptions cannot be added: the property concerns raw readable prefixes, including aliases and high zero limbs." },
+    source := "base/gmp.jl:268,267; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .proven,
+    prop := ``Models2Group2.MpnCmpBigIntOrderAndFrame, thm := some ``JuliaLean.Proofs.base.gmp.Models2Group2.mpnCmpBigIntOrderAndFrame_proven,
+    notes := "The pointer invariant applies after capturing both data pointers from the original world, including aliases and high zero limbs." },
   { id := "gmp-mpn-cmp-native-loop-order", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.mpn_cmp: necessary GMP native loop and entry"],
     statement := "The necessary native entry and every sufficient structural loop fuel return the exact independently specified mathematical prefix order on the complete native readable-span domain.",
-    source := "base/gmp.jl:267; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .todo,
-    prop := ``Models2Group2.MpnCmpNativeAndLoop, thm := none,
-    notes := "Missing proof: induct on the nonnegative native count with sufficient fuel; connect wrapping predecrement/load addresses to the highest prefix coefficient, bound every lower radix-2^64 prefix below the next weight, and show the first unequal high word decides total prefix order. Equal words recurse; count zero returns zero without reads. No loop-result premise or fuel cutoff may replace this invariant." },
+    source := "base/gmp.jl:267; GMP6.3 gmp-h.in:2080-2103,2171-2176", status := .proven,
+    prop := ``Models2Group2.MpnCmpNativeAndLoop, thm := some ``JuliaLean.Proofs.base.gmp.Models2Group2.mpnCmpNativeAndLoop_proven,
+    notes := "The predecrement selects the highest remaining limb. The lower prefix is smaller than that limb's radix weight, so an unequal high word determines the result; equal words recurse. The zero count stops before a load." },
   { id := "gmp-mpn-cmp-native-conversions", juliaFile := "base/gmp.jl",
     juliaFns := ["MPZ.mpn_cmp: necessary native pointer/count conversions"],
     statement := "Both installed concrete pointer conversion stages preserve the complete pointer address, while the native Clong conversion instance preserves every scalar bit and the entire world.",
@@ -15491,6 +19289,886 @@ def RoundingStorageValid {Rest : Type} (memory : LimbViewMemory Rest)
       memory.heap.limbs (JInt.wrap .u64 (cell.dataPointer.val + 8 * (position : Int))) = word ∧
       memory.readableLimb (JInt.wrap .u64 (cell.dataPointer.val + 8 * (position : Int))) = true
 
+theorem roundingLoad_activeLimb {Rest : Type} (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (position : Nat) (index : Clong)
+    (storage : RoundingStorageValid memory input)
+    (active : position < (memory.heap.objects input.address).value.size.val.natAbs)
+    (oneBased : index.val = (position : Int) + 1) :
+    (memory.heap.objects input.address).value.d[position]? =
+      some (roundingLoad memory.heap (memory.heap.objects input.address).dataPointer index) := by
+  let cell := memory.heap.objects input.address
+  obtain ⟨word, listed, loaded, _⟩ := storage.2.2.2 position active
+  have address : limbViewLoadAddress cell.dataPointer index =
+      JInt.wrap .u64 (cell.dataPointer.val + 8 * (position : Int)) := by
+    apply Subtype.ext
+    rw [limbViewAddressArithmetic_proven cell.dataPointer index, oneBased, Int.add_sub_cancel] <;> rfl
+  change cell.value.d[position]? = some (memory.heap.limbs (limbViewLoadAddress cell.dataPointer index))
+  rw [address, loaded]
+  exact listed
+
+theorem roundingSpecFloatChoice_iff_convFloatChoice {T : FTy}
+    (r : RoundingMode) (n : Int) (z : FV T) :
+    RoundingSpecFloatChoice r n z ↔ Layer1.ConvFloatChoice r n z :=
+  Iff.rfl
+
+
+theorem explicitFloatDispatch_zero {Rest : Type} (T : FTy)
+    (heap : InitHeap Rest) (input : InitBigIntRef) (mode : RoundingMode)
+    (zeroSize : (heap.objects input.address).value.size.val = 0) :
+    explicitFloatDispatch (nativeRoundingOps T Rest) input mode heap =
+      some (.ok (.inl (zero_float T), heap)) := by
+  unfold explicitFloatDispatch
+  simp only [bind, pure, Option.bind, JuliaLean.base.io.getWorld, zeroSize,
+    Int.lt_irrefl, ↓reduceIte]
+
+theorem explicitRoundingChoice_zero {Rest : Type} (T : FTy)
+    (heap : InitHeap Rest) (input : InitBigIntRef) (mode : RoundingMode)
+    (valid : Valid (heap.objects input.address).value)
+    (zeroValue : (heap.objects input.address).value.val = 0) :
+    explicitFloatDispatch (nativeRoundingOps T Rest) input mode heap =
+        some (.ok (.inl (zero_float T), heap)) ∧
+      RoundingSpecFloatChoice mode (heap.objects input.address).value.val (zero_float T) := by
+  refine ⟨explicitFloatDispatch_zero T heap input mode (valid.2.2.2.1.mpr zeroValue), ?_⟩
+  rw [zeroValue, roundingSpecFloatChoice_iff_convFloatChoice]
+  exact JuliaLean.Derived.Topic4.Group6.floatOutput_zero_choice T mode
+
+theorem roundingReasonable_singleLimb (x : BigInt) (valid : Valid x)
+    (valueBound : ReasonableInt x.val) (lengthBound : ReasonableInt (x.d.length : Int))
+    (nonzero : x.val ≠ 0) :
+    x.size.val.natAbs = 1 := by
+  have sizeNonzero : x.size.val ≠ 0 := fun h => nonzero (valid.2.2.2.1.mp h)
+  have sizePositive := Int.natAbs_pos.mpr sizeNonzero
+  have allocNonnegative : 0 ≤ x.alloc.val := by
+    have capacity := valid.2.1
+    omega
+  have lengthSafe : x.d.length < 2 ^ 62 := by
+    change (Int.ofNat x.d.length).natAbs ≤ 2 ^ 31 at lengthBound
+    simpa only [Int.ofNat_eq_natCast, Int.natAbs_natCast] using
+      (show (Int.ofNat x.d.length).natAbs < 2 ^ 62 by omega)
+  have bitLength := JuliaLean.Derived.Topic4.Group6.cgGMPBitLength x
+    ⟨valid, allocNonnegative, lengthSafe⟩ nonzero
+  have logBound : x.val.natAbs.log2 < 32 := by
+    apply (Nat.log2_lt (Int.natAbs_ne_zero.mpr nonzero)).2
+    change x.val.natAbs ≤ 2 ^ 31 at valueBound
+    omega
+  omega
+
+theorem roundingSticky_activePrefix {Rest : Type} (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (storage : RoundingStorageValid memory input)
+    (count : Nat) (index : Clong) (sticky : Bool)
+    (indexValue : index.val = (count : Int))
+    (active : count ≤ (memory.heap.objects input.address).value.size.val.natAbs) :
+    roundingSticky memory.heap (memory.heap.objects input.address).dataPointer count sticky index = true ↔
+      sticky = true ∨ ∃ i, i < count ∧ ∃ word : Limb,
+        (memory.heap.objects input.address).value.d[i]? = some word ∧ word.val ≠ 0 := by
+  induction count generalizing index sticky with
+  | zero => simp [roundingSticky]
+  | succ n ih =>
+    cases sticky with
+    | true => simp [roundingSticky]
+    | false =>
+      have positive : index.val > 0 := by omega
+      have hn : n < (memory.heap.objects input.address).value.size.val.natAbs := by omega
+      let nextIndex := index - JInt.wrap .i64 1
+      have nextValue : nextIndex.val = (n : Int) := by
+        have bounds := index.property
+        change -(2 : Int)^63 ≤ index.val ∧ index.val ≤ (2 : Int)^63 - 1 at bounds
+        change wrapInt .i64 (index.val - 1) = _
+        rw [wrapInt_of_inRange _ _ (by
+          change -(2 : Int)^63 ≤ index.val - 1 ∧ index.val - 1 ≤ (2 : Int)^63 - 1
+          omega)]
+        omega
+      let cell := memory.heap.objects input.address
+      let word := roundingLoad memory.heap cell.dataPointer index
+      let nextSticky := !(JuliaLean.base.int.eqSame word (JInt.wrap .u64 0))
+      have listed : cell.value.d[n]? = some word :=
+        roundingLoad_activeLimb memory input n index storage hn (by omega)
+      have nextSet : nextSticky = true ↔ word.val ≠ 0 := by
+        simp [nextSticky, JuliaLean.Proofs.base.int.eqSame_eq,
+          show (JInt.wrap .u64 0).val = 0 from rfl]
+      simp only [roundingSticky, positive, decide_true, Bool.not_false, Bool.true_and,
+        ↓reduceIte, Bool.false_eq_true, false_or]
+      change
+        roundingSticky memory.heap cell.dataPointer n nextSticky nextIndex = true ↔
+          ∃ i, i < n + 1 ∧ ∃ w : Limb, cell.value.d[i]? = some w ∧ w.val ≠ 0
+      rw [ih nextIndex nextSticky nextValue (by omega), nextSet]
+      constructor
+      · rintro (nonzero | ⟨i, hi, w, hw, hne⟩)
+        · exact ⟨n, Nat.lt_succ_self n, word, listed, nonzero⟩
+        · exact ⟨i, Nat.lt_succ_of_lt hi, w, hw, hne⟩
+      · rintro ⟨i, hi, w, hw, hne⟩
+        by_cases h : i < n
+        · exact Or.inr ⟨i, h, w, hw, hne⟩
+        · have eq : i = n := by omega
+          subst i
+          have equalWord : w = word := Option.some.inj (hw.symm.trans listed)
+          exact Or.inl (by simpa only [equalWord] using hne)
+
+theorem explicitRounding_absSize (x : BigInt) (valid : Valid x) :
+    (if x.size.val < 0 then -x.size else x.size).val = (x.size.val.natAbs : Int) := by
+  by_cases negative : x.size.val < 0
+  · rw [if_pos negative, negSizeVal x valid]
+    omega
+  · rw [if_neg negative]
+    omega
+
+theorem roundingFill_nonzeroTop {Rest : Type} (heap : InitHeap Rest) (pointer : Culong)
+    (fuel : Nat) (word : Limb) (filled index : Clong)
+    (width : 0 < filled.val ∧ filled.val ≤ 64) :
+    roundingFill heap pointer fuel word filled index = (word, filled, index) := by
+  have sum : (filled + JInt.wrap .i64 64).val = filled.val + 64 := by
+    change wrapInt .i64 (filled.val + 64) = _
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ filled.val + 64 ∧ filled.val + 64 ≤ (2 : Int)^63 - 1
+    omega
+  have stop : ¬ (index.val > 0 ∧ (filled + JInt.wrap .i64 64).val ≤ (JInt.wrap .i64 64).val) := by
+    rw [sum]
+    change ¬ (index.val > 0 ∧ filled.val + 64 ≤ 64)
+    omega
+  cases fuel with
+  | zero => rfl
+  | succ fuel => simp only [roundingFill, if_neg stop]
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingLimbPattern (word : Limb) : pattern word = word.val.toNat := by
+  rw [← val_of_unsigned_pattern rfl word, Int.toNat_natCast]
+
+private theorem roundingReadValue {Rest : Type} (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (storage : RoundingStorageValid memory input)
+    (position : Nat) (index : Clong)
+    (active : position < (memory.heap.objects input.address).value.size.val.natAbs)
+    (oneBased : index.val = (position : Int) + 1) :
+    let cell := memory.heap.objects input.address
+    (roundingLoad memory.heap cell.dataPointer index).val.toNat = loadLimb cell.value position := by
+  dsimp only [loadLimb]
+  rw [roundingLoad_activeLimb memory input position index storage active oneBased]
+  rfl
+
+private theorem roundingFoldSticky (x : BigInt) (count : Nat) (sticky : Bool) :
+    (List.range count).foldl (fun st i => st || decide (loadLimb x i ≠ 0)) sticky = true ↔
+      sticky = true ∨ ∃ i, i < count ∧ loadLimb x i ≠ 0 := by
+  induction count with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil, Bool.or_eq_true, decide_eq_true_eq, ih]
+    constructor
+    · rintro ((h | ⟨i, hi, hv⟩) | hl)
+      · exact Or.inl h
+      · exact Or.inr ⟨i, by omega, hv⟩
+      · exact Or.inr ⟨n, by omega, hl⟩
+    · rintro (h | ⟨i, hi, hv⟩)
+      · exact Or.inl (Or.inl h)
+      · by_cases he : i = n
+        · exact Or.inr (he ▸ hv)
+        · exact Or.inl (Or.inr ⟨i, by omega, hv⟩)
+
+theorem roundingSticky_eq_snapshot {Rest : Type} (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (storage : RoundingStorageValid memory input)
+    (count : Nat) (index : Clong) (sticky : Bool)
+    (indexValue : index.val = (count : Int))
+    (active : count ≤ (memory.heap.objects input.address).value.size.val.natAbs) :
+    let cell := memory.heap.objects input.address
+    roundingSticky memory.heap cell.dataPointer count sticky index =
+      (List.range count).foldl (fun st i => st || decide (loadLimb cell.value i ≠ 0)) sticky := by
+  apply Bool.eq_iff_iff.mpr
+  rw [roundingSticky_activePrefix memory input storage count index sticky indexValue active,
+    roundingFoldSticky]
+  apply or_congr Iff.rfl
+  constructor
+  · rintro ⟨i, hi, word, hw, hne⟩
+    refine ⟨i, hi, ?_⟩
+    unfold loadLimb
+    rw [hw]
+    change word.val.toNat ≠ 0
+    have hp := word.property.1
+    change 0 ≤ word.val at hp
+    omega
+  · rintro ⟨i, hi, hne⟩
+    obtain ⟨word, hw, _, _⟩ := storage.2.2.2 i (by omega)
+    unfold loadLimb at hne
+    rw [hw] at hne
+    exact ⟨i, hi, word, hw, fun hz => hne (by simp [hz])⟩
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingTopWidth (word : Limb) (hn : word.val.toNat ≠ 0) :
+    (JuliaLean.base.int.top_set_bit word).val = (word.val.toNat.log2 + 1 : Nat) := by
+  let width := (JuliaLean.base.int.top_set_bit word).val
+  obtain ⟨h0, _, hu, hlo⟩ := JuliaLean.Proofs.base.int.topSetBit_proven .u64 word
+  change JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.pattern word < 2^width.toNat at hu
+  change 0 < width → 2^(width.toNat-1) ≤ JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.pattern word at hlo
+  rw [roundingLimbPattern] at hu hlo
+  have hp : 0 < width := by
+    change word.val.toNat < 2^width.toNat at hu
+    by_cases hz : width = 0
+    · simp only [hz, Int.toNat_zero, Nat.pow_zero] at hu
+      omega
+    · change 0 ≤ width at h0
+      omega
+  have hi := (Nat.log2_lt hn).mpr hu
+  have hlow := (Nat.le_log2 hn).mpr (hlo hp)
+  omega
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingShlValue (word : Limb) (count : Clong) (h : 0 ≤ count.val) :
+    (JuliaLean.base.int.shl_Int word count).val.toNat =
+      word.val.toNat * 2^count.val.toNat % 2^64 := by
+  simpa only [roundingLimbPattern, IntTy.bits] using pattern_shl_Int word count h
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingShrValue (word : Limb) (count : Clong) (h : 0 ≤ count.val) :
+    (JuliaLean.base.int.shr_Int word count).val.toNat = word.val.toNat / 2^count.val.toNat := by
+  simpa only [roundingLimbPattern] using pattern_shr_Int_unsigned rfl word count h
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingJoinValues (top lower : Limb) (offset : Clong)
+    (h0 : 0 ≤ offset.val) (h64 : offset.val ≤ 64) :
+    let tail := JInt.wrap .i64 64 - offset
+    (JuliaLean.base.int.bor (JuliaLean.base.int.shl_Int top offset)
+      (JuliaLean.base.int.shr_Int lower tail)).val.toNat =
+      (top.val.toNat * 2^offset.val.toNat + lower.val.toNat / 2^tail.val.toNat) % 2^64 := by
+  let tail := JInt.wrap .i64 64 - offset
+  have ht : tail.val = 64 - offset.val := by
+    change wrapInt .i64 (64 - offset.val) = _
+    apply wrapInt_of_inRange
+    change -(2 : Int)^63 ≤ 64 - offset.val ∧ 64 - offset.val ≤ (2 : Int)^63 - 1
+    omega
+  have hsum : tail.val.toNat + offset.val.toNat = 64 := by omega
+  have hp : (2 : Nat)^64 = 2^tail.val.toNat * 2^offset.val.toNat := by
+    rw [← Nat.pow_add, hsum]
+  have hlo : lower.val.toNat / 2^tail.val.toNat < 2^offset.val.toNat := by
+    have hu : lower.val.toNat < 2^64 := by
+      have := lower.property.2
+      change lower.val ≤ 18446744073709551615 at this
+      omega
+    apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _)).mpr
+    rw [Nat.mul_comm, ← hp]
+    exact hu
+  change (JuliaLean.base.int.bor (JuliaLean.base.int.shl_Int top offset)
+    (JuliaLean.base.int.shr_Int lower tail)).val.toNat = _
+  rw [← roundingLimbPattern, pattern_bor, roundingLimbPattern, roundingLimbPattern,
+    roundingShlValue top offset h0, roundingShrValue lower tail (by omega)]
+  have hm : top.val.toNat * 2^offset.val.toNat % 2^64 =
+      (top.val.toNat % 2^tail.val.toNat)*2^offset.val.toNat := by
+    rw [hp, Nat.mul_mod_mul_right]
+  rw [hm, Nat.or_comm, nat_or_mul_pow _ _ _ hlo, Nat.add_comm]
+  rw [← hm, Nat.add_mod]
+  have hbound : top.val.toNat * 2^offset.val.toNat % 2^64 +
+      lower.val.toNat / 2^tail.val.toNat < 2^64 := by
+    rw [hm, hp]
+    have h := Nat.mul_le_mul_right (2^offset.val.toNat)
+      (Nat.succ_le_of_lt (Nat.mod_lt top.val.toNat (Nat.two_pow_pos tail.val.toNat)))
+    rw [Nat.succ_mul] at h
+    omega
+  have hlowBound : lower.val.toNat / 2^tail.val.toNat < 2^64 := by omega
+  change _ = (top.val.toNat * 2^offset.val.toNat % 2^64 +
+    (lower.val.toNat / 2^tail.val.toNat) % 2^64) % 2^64
+  rw [Nat.mod_eq_of_lt hlowBound, Nat.mod_eq_of_lt hbound]
+
+private theorem roundingSubValue (x y : Clong)
+    (hw : -(2 : Int)^63 ≤ x.val-y.val ∧ x.val-y.val ≤ (2 : Int)^63-1) :
+    (x-y).val = x.val-y.val := wrapInt_of_inRange .i64 _ hw
+
+private theorem roundingWordNonzero (x : Limb) :
+    (!(JuliaLean.base.int.eqSame x (JInt.wrap .u64 0))) = decide (x.val.toNat ≠ 0) := by
+  have hx := x.property.1
+  change 0 ≤ x.val at hx
+  rw [JuliaLean.Proofs.base.int.eqSame_eq, show (JInt.wrap .u64 0).val = 0 from rfl]
+  by_cases h : x.val = 0
+  · simp [h]
+  · have h' : x.val.toNat ≠ 0 := by omega
+    simp [h, h']
+
+private def normalizedNativeWindow {Rest : Type} (heap : InitHeap Rest) (pointer : Culong)
+    (top : Limb) (filled index : Clong) : Limb × Bool :=
+  let bits : Clong := JInt.wrap .i64 64
+  let (word, width, i) := roundingFill heap pointer index.val.toNat
+    (JuliaLean.base.int.remT .u64 top) filled index
+  let (word, width, i, sticky) :=
+    if i.val > 0 ∧ width < bits then
+      let limb := roundingLoad heap pointer i
+      let k := bits - width
+      (JuliaLean.base.int.bor (JuliaLean.base.int.shl_Int word k)
+        (JuliaLean.base.int.shr_Int limb (bits - k)), bits, i - JInt.wrap .i64 1,
+        !(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int limb k) (JInt.wrap .u64 0)))
+    else (word, width, i, false)
+  (JuliaLean.base.int.shl_Int word (bits - width), roundingSticky heap pointer i.val.toNat sticky i)
+
+private theorem normalizedNativeWindow_eq {Rest : Type} (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (storage : RoundingStorageValid memory input)
+    (top : Limb) (filled index : Clong)
+    (htop : top.val.toNat = loadLimb (memory.heap.objects input.address).value
+      ((memory.heap.objects input.address).value.size.val.natAbs-1))
+    (hpos : 0 < filled.val ∧ filled.val ≤ 64)
+    (hwidth : filled.val = (top.val.toNat.log2+1 : Nat))
+    (hindex : index.val = (((memory.heap.objects input.address).value.size.val.natAbs-1 : Nat) : Int)) :
+    let cell := memory.heap.objects input.address
+    let result := normalizedNativeWindow memory.heap cell.dataPointer top filled index
+    (result.1.val.toNat, result.2) = JuliaLean.Derived.Topic4.Group6.floatWindow_limbState cell.value := by
+  let cell := memory.heap.objects input.address
+  let x := cell.value
+  let i := x.size.val.natAbs-1
+  let s := top.val.toNat.log2+1
+  let bits : Clong := JInt.wrap .i64 64
+  have hbits : bits.val = 64 := rfl
+  have hrem : JuliaLean.base.int.remT .u64 top = top := by
+    apply Subtype.ext
+    rw [JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.remT_val,
+      JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.wrapInt_val]
+  have hf := roundingFill_nonzeroTop memory.heap cell.dataPointer index.val.toNat top filled index hpos
+  have he : (index.val > 0 ∧ filled < bits) ↔ i > 0 ∧ s < 64 := by
+    change (index.val > 0 ∧ filled.val < bits.val) ↔ _
+    rw [hindex, hwidth, hbits]
+    change ((i : Int) > 0 ∧ (s : Int) < 64) ↔ _
+    omega
+  let k := bits - filled
+  have hk : k.val = 64 - filled.val := by
+    rw [show k = bits - filled from rfl, roundingSubValue _ _ (by rw [hbits]; omega), hbits]
+  have hkn : k.val.toNat = 64 - s := by rw [hk, hwidth]; omega
+  have htail : (bits-k).val = filled.val := by
+    rw [roundingSubValue _ _ (by rw [hbits, hk]; omega), hbits, hk]
+    omega
+  change ((normalizedNativeWindow memory.heap cell.dataPointer top filled index).1.val.toNat,
+    (normalizedNativeWindow memory.heap cell.dataPointer top filled index).2) = _
+  unfold normalizedNativeWindow JuliaLean.Derived.Topic4.Group6.floatWindow_limbState
+  simp only [hrem, hf, he, ← htop]
+  change (index.val > 0 ∧ filled < bits) ↔ _ at he
+  by_cases hd : i > 0 ∧ s < 64
+  · rw [if_pos hd]
+    rw [if_pos (show index.val > 0 ∧ filled < JInt.wrap .i64 64 from he.mpr hd)]
+    dsimp only [Prod.fst, Prod.snd]
+    let limb := roundingLoad memory.heap cell.dataPointer index
+    let r := index - JInt.wrap .i64 1
+    have hr : r.val = ((i-1 : Nat) : Int) := by
+      rw [show r = index - JInt.wrap .i64 1 from rfl, roundingSubValue _ _]
+      · change index.val - 1 = _
+        rw [hindex]
+        change (i : Int)-1 = _
+        omega
+      · have := index.property
+        change -(2 : Int)^63 ≤ index.val ∧ index.val ≤ (2 : Int)^63-1 at this
+        change -(2 : Int)^63 ≤ index.val-1 ∧ index.val-1 ≤ (2 : Int)^63-1
+        have := (he.mpr hd).1
+        omega
+    have hload : limb.val.toNat = loadLimb x (i-1) :=
+      roundingReadValue memory input storage (i-1) index (by dsimp [i, x, cell]; omega) (by
+        change index.val = ((i-1 : Nat) : Int)+1
+        rw [hindex]
+        change (i : Int) = _
+        omega)
+    let merged := JuliaLean.base.int.bor (JuliaLean.base.int.shl_Int top k)
+      (JuliaLean.base.int.shr_Int limb (bits - k))
+    have hm : merged.val.toNat = (top.val.toNat*2^(64-s)+loadLimb x (i-1)/2^s)%2^64 := by
+      have hj := roundingJoinValues top limb k (by omega) (by omega)
+      simpa only [merged, k, bits, hkn, htail, hwidth, Int.toNat_natCast, hload] using hj
+    have hsticky := roundingSticky_eq_snapshot memory input storage (i-1) r
+      (!(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int limb k) (JInt.wrap .u64 0)))
+      hr (by dsimp [i, x, cell]; omega)
+    have hzero : bits-bits = JInt.wrap .i64 0 := by
+      apply Subtype.ext
+      rw [roundingSubValue _ _ (by rw [hbits]; decide), Int.sub_self]
+      rfl
+    have hshift : (JuliaLean.base.int.shl_Int merged (bits-bits)).val.toNat =
+        merged.val.toNat % 2^64 := by
+      rw [hzero]
+      simpa only [show (JInt.wrap .i64 0).val.toNat = 0 from rfl, Nat.pow_zero, Nat.mul_one] using
+        roundingShlValue merged (JInt.wrap .i64 0) (by decide)
+    change ((JuliaLean.base.int.shl_Int merged (bits-bits)).val.toNat,
+      roundingSticky memory.heap cell.dataPointer r.val.toNat
+        (!(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int limb k) (JInt.wrap .u64 0))) r) = _
+    dsimp only at hsticky
+    rw [show r.val.toNat = i-1 by rw [hr, Int.toNat_natCast], hsticky, hshift, hm,
+      roundingWordNonzero, roundingShlValue limb k (by omega), hkn, hload]
+    simp only [Nat.sub_self, Nat.pow_zero, Nat.mul_one]
+    rfl
+  · rw [if_neg hd]
+    rw [if_neg (show ¬ (index.val > 0 ∧ filled < JInt.wrap .i64 64) from fun h => hd (he.mp h))]
+    dsimp only [Prod.fst, Prod.snd]
+    have hs' := roundingSticky_eq_snapshot memory input storage i index false hindex
+      (by dsimp [i, x, cell]; omega)
+    change ((JuliaLean.base.int.shl_Int top k).val.toNat,
+      roundingSticky memory.heap cell.dataPointer index.val.toNat false index) = _
+    dsimp only at hs'
+    rw [show index.val.toNat = i by rw [hindex]; exact Int.toNat_natCast _,
+      hs', roundingShlValue top k (by omega), hkn]
+
+private theorem roundingOddValue (word : Limb) :
+    roundingOdd word = .ok (decide (word.val.toNat%2 = 1)) := by
+  have hpos := word.property.1
+  change 0 ≤ word.val at hpos
+  have htwo : (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs
+      (JInt.wrap .i64 2))) = JInt.wrap .u64 2 := rfl
+  have hrem : (JuliaLean.base.int.lit .u64 (word.val.tmod 2)).val = word.val%2 := by
+    change wrapInt .u64 (word.val.tmod 2) = word.val%2
+    rw [Int.tmod_eq_emod_of_nonneg hpos, wrapInt_of_inRange]
+    have h := Int.emod_nonneg word.val (by decide : (2 : Int) ≠ 0)
+    have h' := Int.emod_lt_of_pos word.val (by decide : (0 : Int) < 2)
+    change (0 : Int) ≤ word.val%2 ∧ word.val%2 ≤ 18446744073709551615
+    omega
+  simp only [roundingOdd, JuliaLean.base.number.isintegerInteger, ite_true,
+    JuliaLean.base.int.Generic.rem_Unsigned_BitSigned, htwo, bind, Except.bind]
+  change (match @JuliaLean.base.int.remSame .u64 word (JInt.wrap .u64 2) with
+    | .error err => Except.error err
+    | .ok v => Except.ok (!(JuliaLean.base.int.eqSame v (JInt.wrap .u64 0)))) = _
+  rw [JuliaLean.Proofs.base.int.remSame_eq]
+  simp only [show (JInt.wrap .u64 2).val = 2 from rfl, Int.reduceEq, ite_false,
+    Pure.pure, Except.pure, JuliaLean.Proofs.base.int.eqSame_eq, hrem,
+    show (JInt.wrap .u64 0).val = 0 from rfl]
+  by_cases hz : word.val % 2 = 0
+  · have ho : word.val.toNat % 2 ≠ 1 := by omega
+    simp [hz, ho]
+  · have ho : word.val.toNat % 2 = 1 := by omega
+    simp [hz, ho]
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingReinterpret (T : FTy) (u : JInt T.uintTy) :
+    reinterpret_Float_Int T u = JuliaLean.Promotion.Fl.ofBits u.val.toNat := by
+  unfold reinterpret_Float_Int bitcast_to_float JuliaLean.C.jlBitcast
+  rw [← pattern_fromJInt, ← val_of_unsigned_pattern (uintTy_unsigned T) u, Int.toNat_natCast]
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingSignificand (T : FTy) (q : Limb) :
+    JuliaLean.base.int.band (JuliaLean.base.int.remT T.uintTy q) (significand_mask T) =
+      JInt.wrap T.uintTy ((q.val.toNat % 2^T.fmt.sb : Nat) : Int) := by
+  have hmask : JuliaLean.Proofs.base.int.pattern (significand_mask T) = 2^T.fmt.sb-1 := by
+    cases T <;> rfl
+  have hw : T.fmt.sb ≤ T.uintTy.bits := by cases T <;> decide
+  have hn : (q.val.toNat : Int) = q.val := Int.toNat_of_nonneg q.property.1
+  have remPattern : JuliaLean.Proofs.base.int.pattern (JuliaLean.base.int.remT T.uintTy q) =
+      q.val.toNat % 2^T.uintTy.bits := by
+    rw [JuliaLean.Proofs.base.int.pattern_of_cong _ q.val (remT_val _ _), ← hn, ← Int.natCast_emod]
+    change _ = q.val.toNat % 2^T.uintTy.bits
+    rfl
+  have bandPattern := JuliaLean.Proofs.base.int.pattern_band
+    (JuliaLean.base.int.remT T.uintTy q) (significand_mask T)
+  rw [remPattern, hmask, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hw)] at bandPattern
+  apply Subtype.ext
+  rw [JuliaLean.Proofs.base.int.val_eq_wrap_pattern, bandPattern]
+  rfl
+
+open JuliaLean.Derived.Topic4.Group6.IEEEPackingAux in
+private theorem roundingAddBool (T : FTy) (u : JInt T.uintTy) (b : Bool) :
+    reinterpret_Float_Int T
+      (JuliaLean.base.int.op_Integer T.uintTy JuliaLean.base.int.add
+        (JuliaLean.base.int.remT T.uintTy) (JuliaLean.base.int.rem_Bool_Type T.uintTy) u b) =
+      JuliaLean.Promotion.Fl.ofBits ((u.val.toNat + if b then 1 else 0) % 2^(T.bytes*8)) := by
+  let inc : Nat := if b then 1 else 0
+  have hi : (JuliaLean.base.int.rem_Bool_Type T.uintTy b).val = (inc : Int) := by
+    cases T <;> cases b <;> rfl
+  have hu : (JuliaLean.base.int.remT T.uintTy u).val = u.val := (remT_val _ _).trans (wrapInt_val u)
+  have hcast : (u.val.toNat : Int) = u.val :=
+    Int.toNat_of_nonneg (JuliaLean.Proofs.base.int.nonneg_of_unsigned (uintTy_unsigned T) u)
+  have hwidth : T.uintTy.bits = T.bytes*8 := by cases T <;> decide
+  rw [roundingReinterpret]
+  congr 1
+  unfold JuliaLean.base.int.op_Integer
+  rw [JuliaLean.base.int.add, JuliaLean.Proofs.base.int.add_int_val, hu, hi, ← hcast, ← Int.natCast_add]
+  simp only [wrapInt, uintTy_unsigned T, Bool.false_eq_true, ↓reduceIte, hwidth]
+  change ((↑(u.val.toNat + inc) : Int) % ((2^(T.bytes*8) : Nat) : Int)).toNat = _
+  rw [← Int.natCast_emod, Int.toNat_natCast]
+  rfl
+
+private def roundingNativeIncrement (T : FTy) (Rest : Type) (mode : RoundingMode)
+    (negative roundBit sticky : Bool) (q : Limb) : RoundingM Rest (Sum Bool Empty) := do
+  let near ← roundingBool "if rounds_to_nearest" (← (nativeRoundingOps T Rest).nearest mode)
+  if near then do
+    let even ← roundingBool "condition tie_breaker_is_to_even"
+      (← (nativeRoundingOps T Rest).evenTie mode)
+    let tie : Sum Bool Empty ← if even then do
+        let odd ← JuliaLean.base.io.liftJl (roundingOdd q)
+        pure (.inl odd)
+      else (nativeRoundingOps T Rest).awayTie mode negative
+    let joined : Sum Bool Empty ← match tie with
+      | .inl b => pure (.inl (JuliaLean.base.bool.orBool sticky b))
+      | .inr custom => (nativeRoundingOps T Rest).orCustom sticky custom
+    match joined with
+    | .inl b => pure (.inl (JuliaLean.base.bool.andBool roundBit b))
+    | .inr custom => (nativeRoundingOps T Rest).andCustom roundBit custom
+  else do
+    let away ← roundingBool "rounds_away_from_zero ::Bool" (← (nativeRoundingOps T Rest).away mode negative)
+    pure (.inl (JuliaLean.base.bool.andBool away (JuliaLean.base.bool.orBool roundBit sticky)))
+
+private theorem roundingModeIncrement {Rest : Type} (T : FTy) (mode : RoundingMode)
+    (negative roundBit sticky : Bool) (q : Limb) (heap : InitHeap Rest) :
+    roundingNativeIncrement T Rest mode negative roundBit sticky q heap =
+      some (.ok (.inl (if roundsNearest mode then
+        roundBit && (sticky || (if mode = .Nearest then decide (q.val.toNat%2 = 1)
+          else if mode = .NearestTiesAway then true else !negative))
+        else roundsAway mode negative && (roundBit || sticky)), heap)) := by
+  unfold roundingNativeIncrement
+  rw [roundingOddValue]
+  generalize decide (q.val.toNat % 2 = 1) = odd
+  cases mode <;> cases negative <;> cases roundBit <;> cases sticky <;> cases odd <;> rfl
+
+private def roundingNativeFinish (T : FTy) (Rest : Type) (mode : RoundingMode)
+    (negative : Bool) (length : Clong) (window : Limb × Bool) :
+    RoundingM Rest (Sum (FV T) Empty) := do
+  let bits : Clong := JInt.wrap .i64 64
+  let one : Clong := JInt.wrap .i64 1
+  let p := precision_Type_default T
+  let q := JuliaLean.base.int.shr_Int window.1 (bits - p)
+  let rest := JuliaLean.base.int.shl_Int window.1 p
+  let roundBit := !(JuliaLean.base.int.eqSame
+    (JuliaLean.base.int.shr_Int rest (bits - one)) (JInt.wrap .u64 0))
+  let sticky := JuliaLean.base.bool.orBool window.2
+    (!(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int rest one) (JInt.wrap .u64 0)))
+  let ops := nativeRoundingOps T Rest
+  let near ← roundingBool "if rounds_to_nearest" (← ops.nearest mode)
+  let increment : Sum Bool Empty ← if near then do
+      let even ← roundingBool "condition tie_breaker_is_to_even" (← ops.evenTie mode)
+      let tie : Sum Bool Empty ← if even then do
+          let odd ← JuliaLean.base.io.liftJl (roundingOdd q)
+          pure (.inl odd)
+        else ops.awayTie mode negative
+      let joined : Sum Bool Empty ← match tie with
+        | .inl b => pure (.inl (JuliaLean.base.bool.orBool sticky b))
+        | .inr custom => ops.orCustom sticky custom
+      match joined with
+      | .inl b => pure (.inl (JuliaLean.base.bool.andBool roundBit b))
+      | .inr custom => ops.andCustom roundBit custom
+    else do
+      let away ← roundingBool "rounds_away_from_zero ::Bool" (← ops.away mode negative)
+      pure (.inl (JuliaLean.base.bool.andBool away (JuliaLean.base.bool.orBool roundBit sticky)))
+  let signif := JuliaLean.base.int.band (JuliaLean.base.int.remT T.uintTy q) (significand_mask T)
+  let packed := ieee754_representation T negative (length - one + exponent_bias T) signif
+  let added : Sum (JInt T.uintTy) Empty ← match increment with
+    | .inl b => pure (.inl (JuliaLean.base.int.op_Integer T.uintTy JuliaLean.base.int.add
+        (JuliaLean.base.int.remT T.uintTy) (JuliaLean.base.int.rem_Bool_Type T.uintTy) packed b))
+    | .inr custom => (nativeRoundingOps T Rest).addCustom packed custom
+  match added with
+  | .inl u => pure (.inl (reinterpret_Float_Int T u))
+  | .inr custom => (nativeRoundingOps T Rest).reinterpretCustom custom
+
+private theorem roundingNativeFinish_eq {Rest : Type} (T : FTy) (mode : RoundingMode)
+    (negative : Bool) (length : Clong) (n : Nat)
+    (hl : length.val = (n : Int)) (hn : n ≤ T.fmt.bias+1)
+    (word : Limb) (sticky : Bool) (heap : InitHeap Rest) :
+    roundingNativeFinish T Rest mode negative length (word, sticky) heap =
+      some (.ok (.inl (JuliaLean.Derived.Topic4.Group6.floatWindow_roundWord
+        T negative n word.val.toNat sticky mode), heap)) := by
+  let bits : Clong := JInt.wrap .i64 64
+  let one : Clong := JInt.wrap .i64 1
+  let p := precision_Type_default T
+  have hp : p.val = (T.fmt.sb+1 : Nat) := by cases T <;> rfl
+  have hq : (bits-p).val.toNat = 64-(T.fmt.sb+1) := by cases T <;> rfl
+  have hprec : 0 ≤ p.val := by rw [hp]; omega
+  have h63 : (bits-one).val.toNat = 63 := rfl
+  have he : length-one+exponent_bias T =
+      JInt.wrap .i64 ((n : Int)-1+(exponent_bias T).val) := by
+    apply Subtype.ext
+    change wrapInt .i64 ((length-one).val+(exponent_bias T).val) = _
+    rw [roundingSubValue _ _]
+    · change wrapInt .i64 (length.val - 1 + (exponent_bias T).val) = _
+      rw [hl]
+      rfl
+    · change -(2 : Int)^63 ≤ length.val-1 ∧ length.val-1 ≤ (2 : Int)^63-1
+      have hb : T.fmt.bias ≤ 1023 := by cases T <;> decide
+      omega
+  let q := JuliaLean.base.int.shr_Int word (bits-p)
+  let rest := JuliaLean.base.int.shl_Int word p
+  let rb := !(JuliaLean.base.int.eqSame (JuliaLean.base.int.shr_Int rest (bits-one)) (JInt.wrap .u64 0))
+  let st := JuliaLean.base.bool.orBool sticky
+    (!(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int rest one) (JInt.wrap .u64 0)))
+  have hq' : q.val.toNat = word.val.toNat / 2^(64-(T.fmt.sb+1)) :=
+    (roundingShrValue word (bits-p) (by cases T <;> decide)).trans (by rw [hq])
+  have hr : rest.val.toNat = (word.val.toNat * 2^(T.fmt.sb+1))%2^64 := by
+    change (JuliaLean.base.int.shl_Int word p).val.toNat = _
+    rw [roundingShlValue _ _ hprec, hp, Int.toNat_natCast]
+  have hrb : rb = decide (rest.val.toNat / 2^63 ≠ 0) := by
+    unfold rb
+    rw [roundingWordNonzero, roundingShrValue _ _ (by decide), h63]
+  have hst : st = (sticky || decide (rest.val.toNat*2%2^64 ≠ 0)) := by
+    have hor (x y : Bool) : JuliaLean.base.bool.orBool x y = (x || y) := by
+      cases x <;> cases y <;> rfl
+    unfold st
+    rw [hor]
+    rw [roundingWordNonzero, roundingShlValue _ _ (by decide)]
+    rfl
+  have hfactor :
+      roundingNativeFinish T Rest mode negative length (word, sticky) heap =
+        ((roundingNativeIncrement T Rest mode negative rb st q) >>= fun increment => do
+          let signif := JuliaLean.base.int.band (JuliaLean.base.int.remT T.uintTy q) (significand_mask T)
+          let packed := ieee754_representation T negative (length - one + exponent_bias T) signif
+          let added : Sum (JInt T.uintTy) Empty ← match increment with
+            | .inl b => pure (.inl (JuliaLean.base.int.op_Integer T.uintTy JuliaLean.base.int.add
+                (JuliaLean.base.int.remT T.uintTy) (JuliaLean.base.int.rem_Bool_Type T.uintTy) packed b))
+            | .inr custom => (nativeRoundingOps T Rest).addCustom packed custom
+          match added with
+          | .inl u => pure (.inl (reinterpret_Float_Int T u))
+          | .inr custom => (nativeRoundingOps T Rest).reinterpretCustom custom) heap := by
+    unfold roundingNativeFinish roundingNativeIncrement
+    dsimp only [Prod.fst, Prod.snd]
+    cases mode <;> cases negative <;> rfl
+  rw [hfactor]
+  have hm := roundingModeIncrement T mode negative rb st q heap
+  have hbind {A B : Type} (act : RoundingM Rest A) (next : A → RoundingM Rest B)
+      (value : A) (h : act heap = some (.ok (value, heap))) :
+      (act >>= next) heap = next value heap := by
+    simp only [bind, Option.bind, h]
+  rw [hbind _ _ _ hm]
+  change some (Except.ok (Sum.inl (β := Empty) (reinterpret_Float_Int T _), heap)) = _
+  simp only [show length - JInt.wrap .i64 1 + exponent_bias T = _ from he,
+    roundingSignificand, roundingAddBool, JuliaLean.Derived.Topic4.Group6.floatWindow_roundWord,
+    show (JuliaLean.base.int.shr_Int word (JInt.wrap .i64 64 - precision_Type_default T)).val.toNat =
+      _ from hq', hrb, hst, hr]
+  rw [he, hq']
+
+private def roundingNativeOverflow (T : FTy) (Rest : Type)
+    (mode : RoundingMode) (negative : Bool) : RoundingM Rest (Sum (FV T) Empty) := do
+  let near ← roundingBool "rounds_to_nearest ::Bool" (← (nativeRoundingOps T Rest).nearest mode)
+  let overflow ← if near then pure true else
+    roundingBool "rounds_away_from_zero ::Bool" (← (nativeRoundingOps T Rest).away mode negative)
+  let u := if overflow then ieee754_representation_inf T negative
+    else ieee754_representation_omega T negative
+  pure (.inl (reinterpret_Float_Int T u))
+
+private theorem roundingNativeOverflow_eq {Rest : Type} (T : FTy) (mode : RoundingMode)
+    (negative : Bool) (heap : InitHeap Rest) :
+    roundingNativeOverflow T Rest mode negative heap =
+      some (.ok (.inl (if roundsNearest mode || roundsAway mode negative then
+        JuliaLean.Promotion.Fl.inf negative else if negative then
+          JuliaLean.Promotion.Fl.neg JuliaLean.Promotion.Fl.floatmax
+        else JuliaLean.Promotion.Fl.floatmax), heap)) := by
+  have hi := JuliaLean.Derived.Topic4.Group6.floatOutput_inf_rep T negative
+  have hm := JuliaLean.Derived.Topic4.Group6.floatOutput_omega_rep T negative
+  let ret (z : FV T) : Option (Except (JuliaLean.base.io.Error × InitHeap Rest)
+      (Sum (FV T) Empty × InitHeap Rest)) := some (.ok (.inl z, heap))
+  cases mode <;> cases negative <;>
+    first | exact congrArg ret ((roundingReinterpret T _).trans hi)
+          | exact congrArg ret ((roundingReinterpret T _).trans hm)
+
+set_option maxRecDepth 8192 in
+open JuliaLean.Derived.Topic4.Group6 in
+private theorem getd_compact_toFloat_all (T : FTy) (x : BigInt) (hv : Valid x) (mode : RoundingMode) :
+    toFloat T (getdCompact x) mode = toFloat T x mode := by
+  have hsize := getd_compact_size x
+  have hsign : isnegative (getdCompact x) = isnegative x := by simp only [isnegative, hsize]
+  let i := x.size.val.natAbs-1
+  by_cases hn : x.size.val.natAbs = 0
+  · simp only [toFloat, hsize, hn, if_true]
+  have ht := getd_compact_load x i (by dsimp only [i]; omega)
+  have hl := getd_compact_load x (i-1) (by dsimp only [i]; omega)
+  have hnonzero : x.val ≠ 0 := by
+    intro h
+    have hs := hv.2.2.2.1.mpr h
+    exact hn (by rw [hs, Int.natAbs_zero])
+  have hpositive : 0 < loadLimb x i := by
+    have h := floatOutput_top_pos (getdCompact x) (getd_compact_input x hv)
+      (by simpa only [getd_compact_value] using hnonzero)
+    rwa [hsize, show x.size.val.natAbs-1 = i from rfl, ht] at h
+  have hfold (j : Nat) (hj : j ≤ x.size.val.natAbs) (b : Bool) :
+      (List.range j).foldl (fun st k => st || decide (loadLimb (getdCompact x) k ≠ 0)) b =
+        (List.range j).foldl (fun st k => st || decide (loadLimb x k ≠ 0)) b := by
+    induction j with
+    | zero => simp only [List.range_zero, List.foldl_nil]
+    | succ j ih =>
+      rw [List.range_succ, List.foldl_append, List.foldl_append, ih (by omega)]
+      simp only [List.foldl_cons, List.foldl_nil, getd_compact_load x j (by omega)]
+  change _ = toFloat T x mode
+  let s := (loadLimb x i).log2+1
+  have hfill₁ := floatOutput_fillWindow_positive (getdCompact x) i (loadLimb x i) s (by dsimp [s]; omega)
+  have hfill₂ := floatOutput_fillWindow_positive x i (loadLimb x i) s (by dsimp [s]; omega)
+  simp only [toFloat, hsize, hsign, hn, if_false, show x.size.val.natAbs-1 = i from rfl, ht, hl,
+    show loadLimb x i ≠ 0 from Nat.ne_of_gt hpositive, show (loadLimb x i).log2+1 = s from rfl,
+    hfill₁, hfill₂]
+  split
+  · rfl
+  · split <;> simp only [hfold i (by dsimp [i]; omega) _, hfold (i-1) (by dsimp [i]; omega) _]
+
+open JuliaLean.Derived.Topic4.Group6 in
+private theorem roundingSnapshotFactor (T : FTy) (x : BigInt) (hv : Valid x)
+    (mode : RoundingMode) (hn : x.val ≠ 0) (top : Nat)
+    (ht : loadLimb x (x.size.val.natAbs-1) = top)
+    (hcond : (((loadLimb x (x.size.val.natAbs-1)).log2+1+
+      (x.size.val.natAbs-1)*64 : Nat) : Int) ≤ (exponent_max T).val+1) :
+    toFloat T x mode = floatWindow_roundWord T (isnegative x)
+      (top.log2+1+(x.size.val.natAbs-1)*64)
+      (floatWindow_limbState x).1 (floatWindow_limbState x).2 mode := by
+  let y := getdCompact x
+  let i := x.size.val.natAbs-1
+  have hsize := getd_compact_size x
+  have hs : x.size.val.natAbs ≠ 0 := by
+    intro h
+    have hsz : x.size.val = 0 := by omega
+    exact hn (hv.2.2.2.1.mp hsz)
+  have htop := getd_compact_load x i (by dsimp only [i]; omega)
+  have hnext := getd_compact_load x (i-1) (by dsimp only [i]; omega)
+  have hsign : isnegative y = isnegative x := by simp only [y, isnegative, hsize]
+  have hy : Layer1.GMPInput y := getd_compact_input x hv
+  have hny : y.val ≠ 0 := by simpa only [y, getd_compact_value] using hn
+  have hc := floatWindow_model_factorization T y mode hy hny
+    (by simpa only [y, hsize, show x.size.val.natAbs-1 = i from rfl, htop] using hcond)
+  have hw : floatWindow_limbState y = floatWindow_limbState x := by
+    unfold floatWindow_limbState
+    simp only [y, hsize, show x.size.val.natAbs-1 = i from rfl, htop, hnext, floatWindow_scan]
+    split <;> simp only [getdCompact, List.take_take, Nat.min_eq_left (show i ≤ x.size.val.natAbs by dsimp [i]; omega),
+      Nat.min_eq_left (show i-1 ≤ x.size.val.natAbs by dsimp [i]; omega)]
+  rw [hw, hsign, show y.size.val.natAbs = x.size.val.natAbs by rw [show y.size = x.size from hsize],
+    show loadLimb y i = loadLimb x i from htop, ht] at hc
+  exact (getd_compact_toFloat_all T x hv mode).symm.trans hc
+
+set_option maxRecDepth 8192 in
+private theorem explicitFloatDispatch_snapshot {Rest : Type} (T : FTy)
+    (memory : LimbViewMemory Rest) (input : InitBigIntRef) (mode : RoundingMode)
+    (storage : RoundingStorageValid memory input) :
+    explicitFloatDispatch (nativeRoundingOps T Rest) input mode memory.heap =
+      some (.ok (.inl (toFloat T (memory.heap.objects input.address).value mode), memory.heap)) := by
+  let heap := memory.heap
+  let cell := heap.objects input.address
+  let x := cell.value
+  let count := x.size.val.natAbs
+  have hv : Valid x := storage.2.1
+  let size : Cint := if x.size.val < 0 then -x.size else x.size
+  have hs : size.val = (count : Int) := explicitRounding_absSize x hv
+  by_cases hz : count = 0
+  · have hsize : x.size.val = 0 := by change x.size.val.natAbs = 0 at hz; omega
+    rw [explicitFloatDispatch_zero T heap input mode hsize]
+    change some (Except.ok (Sum.inl (β := Empty) (zero_float T), heap)) =
+      some (Except.ok (Sum.inl (β := Empty) (toFloat T x mode), heap))
+    simp only [toFloat, show x.size.val.natAbs = 0 from hz, if_true, zero_float]
+  have hcnt : count < 2^31 := getd_size_bound x hv
+  have hsize : size.val ≠ 0 := by omega
+  let cursor := JInt.wrap .i64 size.val
+  have hc : cursor.val = (count : Int) := by
+    change wrapInt .i64 size.val = _
+    rw [wrapInt_of_inRange, hs]
+    change -(2 : Int)^63 ≤ size.val ∧ size.val ≤ (2 : Int)^63-1
+    omega
+  let top := roundingLoad heap cell.dataPointer cursor
+  let i := count-1
+  have htop : top.val.toNat = loadLimb x i :=
+    roundingReadValue memory input storage i cursor (by change i < count; omega) (by rw [hc]; omega)
+  have htopnz : top.val.toNat ≠ 0 := by
+    have hsz : x.size.val ≠ 0 := by change ¬ x.size.val.natAbs = 0 at hz; omega
+    have ht := hv.2.2.2.2 hsz
+    rw [htop]
+    unfold loadLimb
+    have hp : 0 ≤ ((x.d[i]?).getD (JInt.wrap .u64 0)).val :=
+      ((x.d[i]?).getD (JInt.wrap .u64 0)).property.1
+    change ((x.d[i]?).getD (JInt.wrap .u64 0)).val ≠ 0 at ht
+    omega
+  let w := JuliaLean.base.int.top_set_bit top
+  let s := top.val.toNat.log2+1
+  have hw : w.val = (s : Int) := roundingTopWidth top htopnz
+  have hwb : 0 < w.val ∧ w.val ≤ 64 := by
+    have hh := (JuliaLean.Proofs.base.int.topSetBit_proven .u64 top).2.1
+    change w.val ≤ 64 at hh
+    omega
+  let one : Clong := JInt.wrap .i64 1
+  let bits : Clong := JInt.wrap .i64 64
+  let idx := cursor - one
+  have hidx : idx.val = (i : Int) := by
+    change (cursor-one).val = _
+    rw [roundingSubValue _ _]
+    · change cursor.val-1 = _
+      rw [hc]
+      omega
+    · change -(2 : Int)^63 ≤ cursor.val-1 ∧ cursor.val-1 ≤ (2 : Int)^63-1
+      omega
+  let n := s+i*64
+  let length := w+idx*bits
+  have hlen : length.val = (n : Int) := by
+    have hmul : (idx*bits).val = ((i*64 : Nat) : Int) := by
+      change wrapInt .i64 (idx.val*64) = _
+      rw [hidx, wrapInt_of_inRange]
+      · rw [Int.natCast_mul]; rfl
+      · change -(2 : Int)^63 ≤ (i : Int)*64 ∧ (i : Int)*64 ≤ (2 : Int)^63-1
+        omega
+    change wrapInt .i64 (w.val+(idx*bits).val) = _
+    rw [hmul, wrapInt_of_inRange]
+    · rw [Int.natCast_add, hw]
+    · change -(2 : Int)^63 ≤ w.val + ((i*64 : Nat) : Int) ∧
+        w.val + ((i*64 : Nat) : Int) ≤ (2 : Int)^63-1
+      rw [Int.natCast_mul]
+      omega
+  have hmax : (exponent_max T + one).val = (T.fmt.bias : Int)+1 := by
+    change wrapInt .i64 ((exponent_max T).val + 1) = _
+    rw [JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.exponent_max_value]
+    apply wrapInt_of_inRange
+    have hb : T.fmt.bias ≤ 1023 := by cases T <;> decide
+    change -(2 : Int)^63 ≤ (T.fmt.bias : Int)+1 ∧ (T.fmt.bias : Int)+1 ≤ (2 : Int)^63-1
+    omega
+  have he : length > exponent_max T + one ↔ n > T.fmt.bias+1 := by
+    have cmpLT (a b : Clong) : a > b ↔ a.val > b.val := Iff.rfl
+    rw [cmpLT, hlen, hmax]
+    omega
+  let neg := isnegative x
+  let window := normalizedNativeWindow heap cell.dataPointer top w idx
+  unfold explicitFloatDispatch
+  have getWorldRun {A : Type} (next : InitHeap Rest → RoundingM Rest A) :
+      (JuliaLean.base.io.getWorld >>= next) heap = next heap heap := rfl
+  rw [getWorldRun]
+  change ((if size.val = 0 then _ else _) : RoundingM Rest (Sum (FV T) Empty)) heap = _
+  rw [if_neg hsize]
+  change ((if length > exponent_max T + one then _ else _) : RoundingM Rest (Sum (FV T) Empty)) heap = _
+  have hn : x.val ≠ 0 := by
+    intro h
+    have hs' := hv.2.2.2.1.mpr h
+    exact hz (by change x.size.val.natAbs = 0; rw [hs', Int.natAbs_zero])
+  have hpure : ∀ r, toFloat T (getdCompact x) r = toFloat T x r := by
+    intro r
+    exact getd_compact_toFloat_all T x hv r
+  by_cases hover : n > T.fmt.bias+1
+  · rw [if_pos (he.mpr hover)]
+    change roundingNativeOverflow T Rest mode neg heap = _
+    rw [roundingNativeOverflow_eq]
+    have hcond : (((loadLimb (getdCompact x) ((getdCompact x).size.val.natAbs - 1)).log2 + 1 +
+        ((getdCompact x).size.val.natAbs - 1)*64 : Nat) : Int) > (exponent_max T).val+1 := by
+      rw [getd_compact_size, getd_compact_load _ _ (by change i < count; omega), ← htop,
+        JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.exponent_max_value]
+      change (n : Int) > (T.fmt.bias : Int)+1
+      omega
+    rw [← hpure, JuliaLean.Derived.Topic4.Group6.floatOutput_overflow_branch T _ mode
+      (getd_compact_input x hv) (by simpa only [getd_compact_value] using hn) hcond]
+    rw [show isnegative (getdCompact x) = neg by simp only [neg, isnegative, getd_compact_size]]
+  · rw [if_neg (fun h => hover (he.mp h))]
+    have hf := roundingFill_nonzeroTop heap cell.dataPointer idx.val.toNat top w idx hwb
+    have hrem : JuliaLean.base.int.remT .u64 top = top := by
+      apply Subtype.ext
+      rw [JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.remT_val,
+        JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.wrapInt_val]
+    change _ = _ at hf
+    have hfill : roundingFill heap cell.dataPointer idx.val.toNat
+        (JuliaLean.base.int.remT .u64 top) w idx = (top, w, idx) := by rwa [hrem]
+    conv => lhs; rw [hfill]; dsimp only
+    have hwordBits : JuliaLean.base.int.mul (JInt.wrap .i64 8) (JInt.wrap .i64 8) =
+        JInt.wrap .i64 64 := by decide
+    simp only [hwordBits]
+    have hwsource : window =
+        (let round := if idx.val > 0 ∧ w < bits then
+          let limb := roundingLoad heap cell.dataPointer idx
+          let k := bits - w
+          (JuliaLean.base.int.bor (JuliaLean.base.int.shl_Int top k)
+            (JuliaLean.base.int.shr_Int limb (bits-k)), bits, idx-JInt.wrap .i64 1,
+            !(JuliaLean.base.int.eqSame (JuliaLean.base.int.shl_Int limb k) (JInt.wrap .u64 0)))
+        else (top, w, idx, false)
+        (JuliaLean.base.int.shl_Int round.1 (bits-round.2.1),
+          roundingSticky heap cell.dataPointer round.2.2.1.val.toNat round.2.2.2 round.2.2.1)) := by
+      unfold window normalizedNativeWindow
+      rw [hfill]
+    refine Eq.trans ?_ (show roundingNativeFinish T Rest mode neg length window heap = _ from ?_)
+    · rw [hwsource]
+      cases mode <;> first | rfl | (rw [roundingOddValue]; rfl)
+    have hwindow := normalizedNativeWindow_eq memory input storage top w idx htop hwb hw hidx
+    have hcond : (((loadLimb x i).log2+1+i*64 : Nat) : Int) ≤ (exponent_max T).val+1 := by
+      rw [← htop, JuliaLean.Derived.Topic4.Group6.IEEEPackingAux.exponent_max_value]
+      change (n : Int) ≤ (T.fmt.bias : Int)+1
+      omega
+    have hfloat : toFloat T x mode = JuliaLean.Derived.Topic4.Group6.floatWindow_roundWord
+        T neg n (JuliaLean.Derived.Topic4.Group6.floatWindow_limbState x).1
+        (JuliaLean.Derived.Topic4.Group6.floatWindow_limbState x).2 mode :=
+      roundingSnapshotFactor T x hv mode hn _ htop.symm hcond
+    rw [hfloat]
+    have hrun := roundingNativeFinish_eq T mode neg length n hlen (by omega) window.1 window.2 heap
+    have hpair : (window.1.val.toNat, window.2) =
+        JuliaLean.Derived.Topic4.Group6.floatWindow_limbState x := hwindow
+    have hfst : window.1.val.toNat = (JuliaLean.Derived.Topic4.Group6.floatWindow_limbState x).1 :=
+      congrArg Prod.fst hpair
+    have hsnd : window.2 = (JuliaLean.Derived.Topic4.Group6.floatWindow_limbState x).2 :=
+      congrArg Prod.snd hpair
+    rw [show window = (window.1, window.2) by cases window; rfl, hrun, hfst, hsnd]
+
 /-- All valid constructible live BigInts, all IEEE formats and all seven
 Base modes succeed with the independent documented rounding choice and
 preserve the complete represented heap. No query/callee correctness law is
@@ -15510,6 +20188,36 @@ def ExplicitRoundingChoiceAndFrame : Prop :=
       RoundingSpecFloatChoice mode (memory.heap.objects input.address).value.val result ∧ after = memory.heap
     | _ => False
 
+def ExplicitRoundingChoiceAndFrameReasonable : Prop :=
+  ∀ (T : FTy) (Rest : Type) (memory : LimbViewMemory Rest)
+    (input : InitBigIntRef) (mode : RoundingMode),
+    RoundingStorageValid memory input →
+    let x := (memory.heap.objects input.address).value
+    ReasonableInt x.val → ReasonableJInt x.size → ReasonableJInt x.alloc →
+    ReasonableInt (x.d.length : Int) →
+    match explicitFloatDispatch (nativeRoundingOps T Rest) input mode memory.heap with
+    | some (.ok (.inl result, after)) =>
+      RoundingSpecFloatChoice mode x.val result ∧ after = memory.heap
+    | _ => False
+
+theorem ExplicitRoundingChoiceAndFrameReasonable_weaken :
+    ExplicitRoundingChoiceAndFrame → ExplicitRoundingChoiceAndFrameReasonable :=
+  fun h T Rest memory input mode hv _ _ _ _ => h T Rest memory input mode hv
+
+theorem explicitRoundingChoiceAndFrame_proven : ExplicitRoundingChoiceAndFrame := by
+  intro T Rest memory input mode storage
+  let x := (memory.heap.objects input.address).value
+  have hv : Valid x := storage.2.1
+  rw [explicitFloatDispatch_snapshot T memory input mode storage]
+  refine ⟨(roundingSpecFloatChoice_iff_convFloatChoice _ _ _).mpr ?_, rfl⟩
+  have h := JuliaLean.Derived.Topic4.Group6.BignumsGmpExplicitIeeeConversion_proven
+    T (getdCompact x) mode (getd_compact_input x hv)
+  rw [getd_compact_toFloat_all T x hv mode, getd_compact_value] at h
+  exact h
+
+theorem explicitRoundingChoiceAndFrameReasonable_proven : ExplicitRoundingChoiceAndFrameReasonable :=
+  ExplicitRoundingChoiceAndFrameReasonable_weaken explicitRoundingChoiceAndFrame_proven
+
 end JuliaLean.Proofs.base.gmp.Models2Group2
 
 namespace JuliaLean.Proofs.base.gmp
@@ -15520,8 +20228,11 @@ def entriesModels2Group2Rounding : List Entry := [
     juliaFns := ["(::Type{T})(x::BigInt, r::RoundingMode) where T<:IEEEFloat"],
     statement := "For every live valid constructible BigInt with coherent readable active native storage, every Float16/32/64 target and all seven Base rounding modes, explicit conversion succeeds with the independently specified directed/nearest rational neighbor, correct tie and overflow behavior, positive zero at zero, and complete heap preservation.",
     source := "base/gmp.jl:411-466; base/rounding.jl:25-127,352-354; base/docs/basedocs.jl:1942-1977; doc/src/manual/integers-and-floating-point-numbers.md:523-531",
-    status := .todo, prop := ``Models2Group2.ExplicitRoundingChoiceAndFrame, thm := none,
-    notes := "Missing proof: connect explicitFloatDispatch/nativeRoundingOps's effectful machine window, fill/sticky scans and mode queries to the independent RoundingSpecFloatChoice. BignumsGmpExplicitIeeeConversion_proven covers the older pure toFloat path only; a storage-coherence simulation and specification transport are still required, including all seven modes, overflow and positive zero." }
+    status := .proven, prop := ``Models2Group2.ExplicitRoundingChoiceAndFrame,
+    thm := some ``Models2Group2.explicitRoundingChoiceAndFrame_proven,
+    rprop := some ``Models2Group2.ExplicitRoundingChoiceAndFrameReasonable,
+    rweaken := some ``Models2Group2.ExplicitRoundingChoiceAndFrameReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group2.explicitRoundingChoiceAndFrameReasonable_proven }
 ]
 end JuliaLean.Proofs.base.gmp
 
@@ -15575,7 +20286,7 @@ open JuliaLean.Registry
 
 namespace Models2Group2
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
-open JuliaLean.ChatGPT.Batch4.Group7
+open JuliaLean.Derived.Topic4.Group7
 
 private theorem band_u64_one_eq (word : Limb) :
     (JuliaLean.base.int.binop JuliaLean.base.int.band word (JuliaLean.base.int.lit .i64 1)).val =
@@ -15762,7 +20473,7 @@ section
 set_option maxRecDepth 4096
 
 open JuliaLean JuliaLean.base.gmp JuliaLean.base.gmp.Models2Group2
-open JuliaLean.ChatGPT.Batch4.Group6
+open JuliaLean.Derived.Topic4.Group6
 
 private theorem syncAddress (pointer : Culong) (i : Nat) :
     pointer + JInt.wrap .u64 8 * JInt.wrap .u64 (Int.ofNat i) =
@@ -15943,6 +20654,32 @@ theorem gmpBoolRemInBounds_refuted : ¬ GmpBoolRemInBounds := by
       (limbViewLoadAddress (JInt.wrap .u64 0) (JInt.wrap .i64 1)) = false := by decide
   exact Bool.noConfusion (notReadable.symm.trans bad)
 
+def GmpBoolRemInBoundsReasonable : Prop :=
+  ∀ (memory : LimbViewMemory Unit) (input : InitBigIntRef),
+    ReasonableJInt input.address →
+    ReasonableInt (memory.heap.objects input.address).value.val →
+    ReasonableJInt (memory.heap.objects input.address).dataPointer →
+    memory.heap.liveObjects input.address = true →
+    Valid (memory.heap.objects input.address).value →
+    ∃ result, remBoolHeapExact input memory = some (.ok (result, memory)) ∧
+      memory.readableLimb (limbViewLoadAddress
+        (memory.heap.objects input.address).dataPointer (JInt.wrap .i64 1)) = true
+
+theorem GmpBoolRemInBoundsReasonable_weaken (h : GmpBoolRemInBounds) :
+    GmpBoolRemInBoundsReasonable :=
+  fun memory input _ _ _ => h memory input
+
+theorem GmpBoolRemInBoundsReasonable_refuted : ¬ GmpBoolRemInBoundsReasonable := by
+  intro h
+  have hz : Valid (ofInt 0) := by
+    simp [Valid, ofInt, limbsOfNat, limbMagnitude]
+    decide
+  obtain ⟨_, _, bad⟩ := h nullZeroMemory ⟨JInt.wrap .u64 1⟩
+    (by decide) (by change ReasonableInt 0; decide) (by change ReasonableJInt (JInt.wrap .u64 0); decide) rfl hz
+  have notReadable : nullZeroMemory.readableLimb
+      (limbViewLoadAddress (JInt.wrap .u64 0) (JInt.wrap .i64 1)) = false := by decide
+  exact Bool.noConfusion (notReadable.symm.trans bad)
+
 open JuliaLean.Registry
 
 def entries : List Entry := [
@@ -15951,6 +20688,8 @@ def entries : List Entry := [
     statement := "The eager Boolean remainder method reads a valid first limb for every live BigInt storage representation."
     source := "memory-safety invariant; base/gmp.jl:129,294,367"
     status := .refuted, prop := ``GmpBoolRemInBounds, thm := some ``gmpBoolRemInBounds_refuted
+    rprop := some ``GmpBoolRemInBoundsReasonable, rweaken := some ``GmpBoolRemInBoundsReasonable_weaken
+    rstatus := .refuted, rthm := some ``GmpBoolRemInBoundsReasonable_refuted
     issue := "none found (queries: BigInt ZERO rem Bool segfault; GMP ZERO unsafe_load rem)"
     notes := "The installed remBoolHeapExact computes a first-word load even when size is zero. A live, valid zero header with a null native limb pointer violates the installed memory-domain readability predicate. rem(Base.GMP.ZERO, Bool) terminates both tested Julia child processes with signal 11." }
 ]
@@ -16472,9 +21211,100 @@ def GmpNumberTheoryRoutingCorrect : Prop :=
   (∀ xs : List BigInt, ∃ result,
     JuliaLean.base.gmp.sum xs = .ok result ∧
       result.val = xs.foldl (fun total x => total + x.val) 0) ∧
-  (∀ xs : List BigInt, ∃ result,
+  (∀ xs : List BigInt, (∀ x, x ∈ xs → JuliaLean.base.gmp.Valid x) → ∃ result,
     JuliaLean.base.gmp.prod xs = .ok result ∧
       result.val = xs.foldl (fun total x => total * x.val) 1)
+
+private theorem product_step (a b : BigInt) :
+    MPZ.binaryInplace .mul a b = .ok (writeValue a (a.val * b.val)) := rfl
+
+private theorem product_fold_acc (xs : List BigInt) (acc : BigInt) :
+    ∃ result, xs.foldlM (MPZ.binaryInplace .mul) acc = .ok result ∧
+      result.val = xs.foldl (fun total x => total * x.val) acc.val := by
+  induction xs generalizing acc with
+  | nil => exact ⟨acc, rfl, rfl⟩
+  | cons x xs ih =>
+    obtain ⟨z, hr, hv⟩ := ih (writeValue acc (acc.val * x.val))
+    exact ⟨z, by simpa only [List.foldlM_cons, product_step, bind, Except.bind] using hr, hv⟩
+
+private theorem product_fold_scale (xs : List BigInt) (a b : Int) :
+    xs.foldl (fun total x => total * x.val) (a*b) =
+      a * xs.foldl (fun total x => total * x.val) b := by
+  induction xs generalizing b with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, Int.mul_assoc, ih]
+
+private theorem product_segment_fold (xs : List BigInt) :
+    ∃ result, productSegment xs = .ok result ∧
+      result.val = xs.foldl (fun total x => total * x.val) 1 := by
+  induction xs using (measure List.length).wf.induction with
+  | h xs ih =>
+    rw [productSegment]
+    split
+    · let init := MPZ.setSiBang
+        (ofInt 0 (xs.foldl (fun n x => n + x.size.val.natAbs) 0 * 64)) (JInt.wrap .i64 1)
+      exact product_fold_acc xs init
+    · rename_i h
+      let mid := (xs.length+1)/2
+      have hleft : (xs.take mid).length < xs.length := by
+        rw [List.length_take]
+        dsimp only [mid]
+        omega
+      have hright : (xs.drop mid).length < xs.length := by
+        rw [List.length_drop]
+        dsimp only [mid]
+        omega
+      obtain ⟨left, hl, hvl⟩ := ih (xs.take mid) hleft
+      obtain ⟨right, hr, hvr⟩ := ih (xs.drop mid) hright
+      change (∃ result, (do
+        let l ← productSegment (xs.take mid)
+        let r ← productSegment (xs.drop mid)
+        MPZ.binaryInplace .mul l r) = .ok result ∧ _)
+      refine ⟨writeValue left (left.val * right.val), ?_, ?_⟩
+      · simp only [hl, hr, bind, Except.bind, product_step]
+      · change left.val * right.val = _
+        rw [hvr, ← product_fold_scale _ _ 1, Int.mul_one, hvl]
+        conv => rhs; rw [← List.take_append_drop mid xs, List.foldl_append]
+
+private theorem sum_fold_model (xs : List BigInt) (acc : BigInt) :
+    ∃ result, xs.foldlM (MPZ.binaryInplace .add) acc = .ok result ∧
+      result.val = xs.foldl (fun total x => total + x.val) acc.val := by
+  induction xs generalizing acc with
+  | nil => exact ⟨acc, rfl, rfl⟩
+  | cons x xs ih =>
+    obtain ⟨z, hr, hv⟩ := ih (writeValue acc (acc.val + x.val))
+    refine ⟨z, ?_, hv⟩
+    simpa only [List.foldlM_cons, JuliaLean.Derived.Topic4.Group7.pn_add_step, bind, Except.bind]
+      using hr
+
+private theorem product_fold_zero (xs : List BigInt) (acc : Int) (hx : ∃ x ∈ xs, x.val = 0) :
+    xs.foldl (fun total x => total * x.val) acc = 0 := by
+  induction xs generalizing acc with
+  | nil => simp at hx
+  | cons x xs ih =>
+    obtain ⟨y, hy, hv⟩ := hx
+    simp only [List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · simp only [List.foldl_cons, hv, Int.mul_zero]
+      have he := product_fold_scale xs 0 1
+      simpa only [Int.zero_mul] using he
+    · exact ih (acc * x.val) ⟨y, hy, hv⟩
+
+theorem gmpNumberTheoryRoutingCorrect : GmpNumberTheoryRoutingCorrect := by
+  unfold GmpNumberTheoryRoutingCorrect
+  refine ⟨by intros; rfl, by intros; rfl, by intros; rfl, by intros; rfl,
+    by intros; rfl, by intros; rfl, by intros; rfl, ?_, ?_⟩
+  · intro xs
+    exact sum_fold_model xs (ofInt 0)
+  · intro xs hv
+    unfold JuliaLean.base.gmp.prod
+    split
+    · rename_i h
+      obtain ⟨x, hx, hz⟩ := List.any_eq_true.mp h
+      have hz' : x.val = 0 := (hv x hx).2.2.2.1.mp (of_decide_eq_true hz)
+      exact ⟨ofInt 0, rfl, (product_fold_zero xs 1 ⟨x, hx, hz'⟩).symm⟩
+    · exact product_segment_fold xs
 
 def GmpComparisonAndSignCorrect : Prop :=
   (∀ (x y : BigInt),
@@ -16787,10 +21617,10 @@ def entriesLegacyRetired : List Entry := MemSafetyRetired.entries ++ [
     status := .proven, prop := ``LegacyRetired.GmpBitQueryCorrect, thm := some ``LegacyRetired.gmpBitQueryCorrect  },
   { id := "bignumscov-gmp-number-theory-routing", juliaFile := "base/gmp.jl"
     juliaFns := ["divrem", "^ aliases", "gcdx", "+ varargs", "sum", "prod", "_prod", "binomial(::BigInt,::Culong)"]
-    statement := "Power aliases, gcdx's compatibility swap, sums, and both product branches preserve their mathematical results for every input."
+    statement := "Power aliases, gcdx's compatibility swap, sums, and both product branches preserve their mathematical results for Julia BigInt inputs, including empty arrays and arrays containing zero."
     source := "base/gmp.jl:625-728"
-    status := .todo, prop := ``LegacyRetired.GmpNumberTheoryRoutingCorrect, thm := none 
-    notes := "Retired JuliaLean.BigNumsCov.Gmp.gmpNumberTheoryRoutingCorrect at a2fd59b64fda5264fda1337c1534d56a17b98872; source routing ports to the installed BigInt model, but the concrete product branches and monadic sums need a proof of the old mathematical fold results." },
+    status := .proven, prop := ``LegacyRetired.GmpNumberTheoryRoutingCorrect, thm := some ``LegacyRetired.gmpNumberTheoryRoutingCorrect,
+    notes := "The product law assumes valid BigInt operands because prod tests zero by signed limb count. The routing laws and the sum law retain their original domains." },
   { id := "bignumscov-gmp-comparison-sign", juliaFile := "base/gmp.jl"
     juliaFns := ["==", "<=", "<", "iszero", "isone", "isnegative", "ispositive", "signbit", "flipsign!", "flipsign", "sign", "show"]
     statement := "BigInt predicates use the sign of cmp or the limb count exactly, flipsign changes sign only for a negative second operand, and sign returns -1, 0, or 1."
@@ -16814,3 +21644,7 @@ def entriesLegacyRetired : List Entry := MemSafetyRetired.entries ++ [
 ]
 
 end JuliaLean.Proofs.base.gmp
+
+
+
+

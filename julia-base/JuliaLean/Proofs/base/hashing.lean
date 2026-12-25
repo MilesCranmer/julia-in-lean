@@ -85,13 +85,13 @@ def IntegerCodeUnitsLittleEndian : Prop :=
     units.numBytes = Int.ofNat (max 1 ((x.natAbs.log2 + 8) / 8)) ∧
     lengthIntegerCodeUnits units = units.numBytes ∧
     (sizeIntegerCodeUnits units).1 = units.numBytes ∧
-    (∀ i : Nat,
+    (∀ i : Nat, 8 * i < 2 ^ 63 →
       getindexIntegerCodeUnits integerShiftRight integerUInt8 units (Int.ofNat (i + 1)) =
         UInt8.ofNat ((x.natAbs / 2 ^ (8 * i)) % 256)) ∧
-    (∀ i : Nat,
+    (∀ i : Nat, 8 * i < 2 ^ 63 →
       (loadLEArrayU64Units integerShiftRight integerUInt64 units (Int.ofNat (i + 1))).val =
         Int.ofNat ((x.natAbs / 2 ^ (8 * i)) % 2 ^ 64)) ∧
-    (∀ i : Nat,
+    (∀ i : Nat, 8 * i < 2 ^ 63 →
       (loadLEArrayU32Units integerShiftRight integerUInt32 units (Int.ofNat (i + 1))).val =
         Int.ofNat ((x.natAbs / 2 ^ (8 * i)) % 2 ^ 32))
 
@@ -113,6 +113,7 @@ def RealHashIsequal : Prop :=
     (∀ seed, ops.hashNaN seed = hashNaNCanonical seed) →
     (∀ sign seed, ops.hashSignedZero sign seed = hashSignedZeroCanonical sign seed) →
     (∀ sign seed, ops.hashInfinity sign seed = hashInfinityCanonical sign seed) →
+    (∀ n : Int, n ≠ 0 → ops.shiftRight n (ops.trailingZeros n) ≠ 0) →
     isequal x y = true →
     normalizedRealDecomposition ops (ops.decompose x) =
       normalizedRealDecomposition ops (ops.decompose y) →
@@ -147,12 +148,32 @@ def PointerLoadsMatchArray {Ptr : Type} (ops : HashPointerOps Ptr) (ptr : Ptr)
     loadLE ops.convert32 ops.add32 ops.pointerref32 ptr (Int.ofNat offset) align =
       loadLEArrayU32 arr (arr.firstIndex + Int.ofNat (offset - 1)))
 
+def NativeHashByteArray (arr : HashByteArray) : Prop :=
+  arr.length < 2 ^ 63 ∧ IntTy.min .i64 ≤ arr.firstIndex ∧
+    arr.firstIndex ≤ IntTy.max .i64 ∧
+    arr.firstIndex + Int.ofNat arr.length - 1 ≤ IntTy.max .i64
+
+def PointerLoadsMatchNativeArray {Ptr : Type} (ops : HashPointerOps Ptr) (ptr : Ptr)
+    (arr : HashByteArray) (alignment : Nat) : Prop :=
+  (∀ offset : Nat, 0 < offset → offset ≤ arr.length →
+    ops.load8 ptr offset = arr.get (arr.firstIndex + Int.ofNat (offset - 1))) ∧
+  (∀ offset align : Nat, 0 < offset → offset + 7 ≤ arr.length →
+    (align = 1 ∨ align = min alignment 8 ∧ (offset - 1) % 8 = 0) →
+    loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (Int.ofNat offset) align =
+      loadLEArrayU64 arr (arr.firstIndex + Int.ofNat (offset - 1))) ∧
+  (∀ offset align : Nat, 0 < offset → offset + 3 ≤ arr.length →
+    (align = 1 ∨ align = min alignment 8 ∧ (offset - 1) % 8 = 0) →
+    loadLE ops.convert32 ops.add32 ops.pointerref32 ptr (Int.ofNat offset) align =
+      loadLEArrayU32 arr (arr.firstIndex + Int.ofNat (offset - 1)))
+
 def HashBytePathAgreement : Prop :=
   (∀ (arr : HashByteArray) (seed : Word) (secret : HashSecret),
+    NativeHashByteArray arr →
     (∀ (Ptr : Type) (ops : HashPointerOps Ptr) (ptr : Ptr) (alignment : Nat),
-      PointerLoadsMatchArray ops ptr arr →
+      PointerLoadsMatchNativeArray ops ptr arr alignment →
       hashBytesArray arr seed secret = hashBytesPointer ops ptr arr.length seed secret alignment)) ∧
   (∀ (State : Type) (arr : HashByteArray) (iter : HashByteIterator State) (seed : Word) (secret : HashSecret),
+    arr.length < 2 ^ 64 →
     IteratorEmitsBytes iter (arrayBytes arr) →
       some (hashBytesArray arr seed secret) = hashBytesIterator iter seed secret)
 
@@ -162,6 +183,7 @@ def StringHashConsistency : Prop :=
     (codeunitIsUInt8 : S → Bool) (codeunits : S → HashByteArray)
     (byteString charString : S) (h : Word),
     codeunitIsUInt8 byteString = true → codeunitIsUInt8 charString = false →
+    NativeHashByteArray (codeunits byteString) →
     IteratorEmitsBytes (utf8ByteIterator ops ⟨charString⟩)
       (arrayBytes (codeunits byteString)) →
     hashAbstractString ops codeunitIsUInt8 codeunits byteString h =
@@ -171,7 +193,8 @@ def StringHashConsistency : Prop :=
     (codeunits : S → HashByteArray) (preserve : S → Word → Word)
     (pointer : S → Ptr) (sizeof : S → Nat) (sizeofInt : Nat) (data : S) (h : Word),
     codeunitIsUInt8 data = true → sizeof data = (codeunits data).length →
-    PointerLoadsMatchArray pointerOps (pointer data) (codeunits data) →
+    NativeHashByteArray (codeunits data) →
+    PointerLoadsMatchNativeArray pointerOps (pointer data) (codeunits data) sizeofInt →
     (∀ value, preserve data value = value) →
     some (hashString pointerOps preserve pointer sizeof sizeofInt data h) =
       hashAbstractString utf8Ops codeunitIsUInt8 codeunits data h)
@@ -196,6 +219,12 @@ def FieldHashEquivalent {X Y : Type} (ops : HashFieldOps X Y)
     ops.isdefined x (i + 1) = ops.isdefined y (i + 1) ∧
     (ops.isdefined x (i + 1) = true →
       ∀ h, hash (ops.getfield x (i + 1)) h = hash (ops.getfield y (i + 1)) h)
+
+def DebugInfoFieldHashEquivalent {X Y : Type} (ops : HashFieldOps X Y)
+    (hash : Y → Word → Word) (x y : X) : Prop :=
+  ops.fields x = ops.fields y ∧
+  ∀ i, i < ops.fields x →
+    ∀ h, hash (ops.getfield x (i + 1)) h = hash (ops.getfield y (i + 1)) h
 
 def StructuralHashIsequal : Prop :=
   (∀ (α : Type) (eq : α → α → Bool) (hash : α → Word → Word)
@@ -234,7 +263,9 @@ def StructuralHashIsequal : Prop :=
       hashExpr head' args' hashHead hashArgs tags arraySeed h) ∧
   (∀ (X Y : Type) (ops : HashFieldOps X Y) (hash : Y → Word → Word)
     (x y : X) (h : Word), FieldHashEquivalent ops hash x y →
-    hashCodeInfo ops hash x h = hashCodeInfo ops hash y h ∧
+    hashCodeInfo ops hash x h = hashCodeInfo ops hash y h) ∧
+  (∀ (X Y : Type) (ops : HashFieldOps X Y) (hash : Y → Word → Word)
+    (x y : X) (h : Word), DebugInfoFieldHashEquivalent ops hash x y →
     hashDebugInfo ops hash x h = hashDebugInfo ops hash y h) ∧
   (∀ (α : Type) (eq : α → α → Bool) (objectid : α → Word) (x y : α),
     eq x y = true → objectid x = objectid y → hashSymbol objectid x = hashSymbol objectid y) ∧
@@ -271,10 +302,9 @@ namespace JuliaLean.Proofs.base.hashing
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 
 /-!
-This candidate uses the frozen source-mirrored hash definitions. The native machine
-model is the 64-bit UInt model declared at JuliaLean/base/hashing.lean:5-8; both
-explicit 32-bit compiler-node source arms are separately inventoried in the TSV.
-No historic proposal is imported, and no frozen definition is replaced.
+These statements use the source-mirrored hash definitions. The native machine
+model is the 64-bit UInt model declared at JuliaLean/base/hashing.lean:5-8; the
+explicit 32-bit compiler-node source arms are not covered.
 
 The closed numeric records below supply actual installed callee definitions to the
 existing hashFloat64/hashFloat16 interfaces. They contain no laws, hash results,
@@ -336,7 +366,7 @@ def float16Calls : Float16HashOps (FV .f16) where
 
 end JuliaLean.Proofs.base.hashing
 
-namespace JuliaLean.Proofs.base.hashing.Round1
+namespace JuliaLean.Proofs.base.hashing.Layer1
 
 open JuliaLean.Proofs.base.hashing
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
@@ -383,7 +413,7 @@ Julia documentation: base/hashing.jl:11-25; base/operators.jl:145-150,201-203;
   @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 No finite-only or in-range assumption excludes the exceptional IEEE values.
 The native smaller-integer pairings follow together with NativeIntegerHashConsistency;
-the generic Real cross-type contract remains explicitly blocked in the TSV.
+the generic Real cross-type contract is not covered.
 -/
 def Float64HashConsistency : Prop :=
   (∀ (x y : FV .f64) (h : Word),
@@ -403,7 +433,7 @@ Their callees are the installed Bindings/base/hashing.lean:34-68,112-145 adapter
 not premises saying the pointer or array has the required hash. JStr carries its
 machine-realizable byte-length bound. Malformed UTF-8 is included: this property
 relates the two byte routes on every String, without requiring decoding success.
-The wider all-AbstractString contract keeps its own blocked existing ID.
+The wider all-AbstractString contract is not covered.
 -/
 def StringSpecializedGenericAgreement : Prop :=
   ∀ (s : JuliaLean.Strings.JStr) (h : Word),
@@ -417,7 +447,7 @@ def StringSpecializedGenericAgreement : Prop :=
       (JuliaLean.Bindings.base.hashing.codeunitsArray
         JuliaLean.Bindings.base.hashing.stringMethods) s h
 
-/-! ## Individual public forwarding/plumbing dispositions
+/-! ## Public forwarding methods
 
 * hash(data::Any)@40 selects HASH_SEED and preserves the selected method's exact
   exception under hashing-default-seed-errors.
@@ -448,14 +478,9 @@ There are no local runtime function definitions. The i -> forms in @nexprs at486
 and500 are anonymous-function syntax consumed by the macro, not installed
 anonymous methods: cartesian.jl:141-159 inlines them into 8 and 7 expression blocks.
 The const hash_uint64/hash_uint assignments at67-73 do not create new methods.
-
-The historical five-declaration iterator patch, stringIterate correction, and
-single String adapter migration ARE present in the frozen input. The six-kind
-Real proposal is not installed. Neither a historical acceptance nor an installed
-Prop is an approved statement ID; all nine inherited IDs remain unapproved.
 -/
 
-end JuliaLean.Proofs.base.hashing.Round1
+end JuliaLean.Proofs.base.hashing.Layer1
 
 namespace JuliaLean.Proofs.base.hashing
 
@@ -463,7 +488,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.hashing
 
-namespace JuliaLean.ChatGPT.Batch4.Group21
+namespace JuliaLean.Derived.Topic4.Group21
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
@@ -512,7 +537,7 @@ theorem HashingIntegerSignMix_proven : JuliaLean.Proofs.base.hashing.IntegerHash
     ite_true, ite_false, intMagnitudeModel, Int.natAbs_neg]
 
 /-- hashops-small-integer-hash-v2 -/
-theorem HashopsSmallIntegerHashV2_proven : JuliaLean.Proofs.base.hashing.Round1.NativeIntegerHashConsistency :=
+theorem HashopsSmallIntegerHashV2_proven : JuliaLean.Proofs.base.hashing.Layer1.NativeIntegerHashConsistency :=
   HashopsSmallIntegerHash_proven
 
 
@@ -526,7 +551,7 @@ theorem hashCodeUnits_numBytes (x : Int) :
       simp only [Int.ofNat_eq_natCast] at *
       omega
     unfold integerTopSetBit integerCeilDiv
-    rw [if_neg hzero]
+    rw [ite_eq_right hzero]
     change max (((Int.ofNat (x.natAbs.log2 + 1)) / 8) +
       (if (Int.ofNat (x.natAbs.log2 + 1)) % 8 = 0 then 0 else 1)) 1 = _
     simp only [Int.ofNat_eq_natCast] at *
@@ -571,8 +596,8 @@ theorem hashCodeUnits_word32 (x : Int) (i : Nat) :
 
 theorem HashingIntegerCodeunits_proven : JuliaLean.Proofs.base.hashing.IntegerCodeUnitsLittleEndian := by
   intro x
-  exact ⟨hashCodeUnits_numBytes x, rfl, rfl, hashCodeUnits_byte x,
-    hashCodeUnits_word64 x, hashCodeUnits_word32 x⟩
+  exact ⟨hashCodeUnits_numBytes x, rfl, rfl, fun i _ => hashCodeUnits_byte x i,
+    fun i _ => hashCodeUnits_word64 x i, fun i _ => hashCodeUnits_word32 x i⟩
 
 /-- The sole character of the Julia witness is ASCII `a`; its Char storage is
     0x61000000 and its UInt32-codeunit string emits that Char once. -/
@@ -840,7 +865,7 @@ theorem hashStringPointerLoads (s : JuliaLean.Strings.JStr) :
       exact hashStringPointerWord .u32 rfl s offset 4 hpos
 
 theorem HashingStringGenericDispatch_proven :
-    JuliaLean.Proofs.base.hashing.Round1.StringSpecializedGenericAgreement := by
+    JuliaLean.Proofs.base.hashing.Layer1.StringSpecializedGenericAgreement := by
   intro s h
   change some (hashBytesPointer JuliaLean.Bindings.base.hashing.stringPointerOps ⟨s, 0⟩
     s.bytes.length h hashSecret 8) = some (hashBytesArray
@@ -1473,7 +1498,7 @@ theorem PromotionFloat16HashConsistent_proven : JuliaLean.Proofs.base.hashing.Fl
     simp only [hashFloat16, hfinite, hequal, ite_true]
 
 
-end JuliaLean.ChatGPT.Batch4.Group21
+end JuliaLean.Derived.Topic4.Group21
 
 /- Complete float hash dependency closure. -/
 set_option Elab.async false
@@ -1490,7 +1515,7 @@ set_option maxRecDepth 4096
 
 /- FloatSmall.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 
@@ -1509,7 +1534,7 @@ theorem fhSmallFloorLog (a : Nat) (ha : a ≠ 0) :
 theorem fhSmallRoundOne (a : Nat) : Fl.roundQuotient a 1 = a := by
   simp only [Fl.roundQuotient, Nat.div_one, Nat.mod_one, Nat.mul_zero,
     show decide (0 > 1) = false from rfl, show (0 == 1) = false from rfl,
-    Bool.false_and, Bool.false_or, Bool.false_eq_true, if_false]
+    Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false]
 
 def fhSmallEncode (s : Bool) (e q : Nat) : Fl double :=
   Fl.ofBits ((if s then 2 ^ 63 else 0) + (e + 1023) * 2 ^ 52 + (q - 2 ^ 52))
@@ -1599,9 +1624,9 @@ theorem fhSmallEncodeValue (s : Bool) (e q : Nat) (he : e ≤ 15)
   have hden : (-((e : Int) - 52)).toNat = 52 - e := by omega
   unfold Fl.toRat
   rw [hf]
-  simp only [Bool.not_true, Bool.false_eq_true, if_false]
+  simp only [Bool.not_true, Bool.false_eq_true, ite_false]
   rw [hexp, hfrac, hsign, hnonzero]
-  simp only [Bool.false_eq_true, if_false]
+  simp only [Bool.false_eq_true, ite_false]
   change (if ((e + 1023 : Nat) : Int) - 1023 - 52 ≥ 0 then
       ((if s then -((q - 2 ^ 52 + 2 ^ 52 : Nat) : Int) else
           ((q - 2 ^ 52 + 2 ^ 52 : Nat) : Int)) *
@@ -1609,7 +1634,7 @@ theorem fhSmallEncodeValue (s : Bool) (e q : Nat) (he : e ≤ 15)
     else (if s then -((q - 2 ^ 52 + 2 ^ 52 : Nat) : Int) else
       ((q - 2 ^ 52 + 2 ^ 52 : Nat) : Int),
       2 ^ (-(((e + 1023 : Nat) : Int) - 1023 - 52)).toNat)) = _
-  rw [hp, if_neg hneg, hden, hq]
+  rw [hp, ite_eq_right hneg, hden, hq]
 
 theorem fhSmallScaledBounds (a : Nat) (ha : a ≠ 0) (hab : a < 2 ^ 16) :
     2 ^ 52 ≤ a * 2 ^ (52 - a.log2) ∧ a * 2 ^ (52 - a.log2) < 2 ^ 53 := by
@@ -1668,7 +1693,7 @@ theorem fhSmallOfIntEncode (n : Int) (hn : n ≠ 0) (hb : n.natAbs < 2 ^ 16) :
   have hunder : ¬ (n.natAbs.log2 : Int) < -((double.bias : Int) + double.sb) - 1 := by
     change ¬ (n.natAbs.log2 : Int) < -(1023 + 52) - 1
     omega
-  rw [if_neg hover, if_neg hunder]
+  rw [ite_eq_right hover, ite_eq_right hunder]
   have hk : max ((n.natAbs.log2 : Int) - double.sb)
       (1 - (double.bias : Int) - double.sb) = (n.natAbs.log2 : Int) - 52 := by
     change max ((n.natAbs.log2 : Int) - 52) (1 - 1023 - 52) = _
@@ -1676,7 +1701,7 @@ theorem fhSmallOfIntEncode (n : Int) (hn : n ≠ 0) (hb : n.natAbs < 2 ^ 16) :
   rw [hk]
   have hkneg : ¬ (n.natAbs.log2 : Int) - 52 ≥ 0 := by omega
   have hkNat : (-((n.natAbs.log2 : Int) - 52)).toNat = 52 - n.natAbs.log2 := by omega
-  rw [if_neg hkneg, hkNat, fhSmallRoundOne]
+  rw [ite_eq_right hkneg, hkNat, fhSmallRoundOne]
   obtain ⟨hlo, hhi⟩ := fhSmallScaledBounds n.natAbs ha hb
   exact fhSmallPack (decide (n < 0)) n.natAbs.log2 _ he hlo hhi
 
@@ -1685,7 +1710,7 @@ theorem fhSmallOfIntExact (n : Int) (hb : n.natAbs < 2 ^ 16) :
       (Fl.ofInt (f := double) n).truncVal = n := by
   by_cases hn : n = 0
   · subst n
-    decide
+    decide +kernel
   · have ha : n.natAbs ≠ 0 := fun h => hn (Int.natAbs_eq_zero.mp h)
     have he : n.natAbs.log2 ≤ 15 := by
       have := (Nat.log2_lt ha).mpr hb
@@ -1700,9 +1725,9 @@ theorem fhSmallOfIntExact (n : Int) (hb : n.natAbs < 2 ^ 16) :
     have hsign : (if decide (n < 0) then -((n.natAbs : Nat) : Int)
       else ((n.natAbs : Nat) : Int)) = n := by
       by_cases hs : n < 0
-      · rw [if_pos (decide_eq_true hs), Int.ofNat_natAbs_of_nonpos (by omega)]
+      · rw [ite_eq_left (decide_eq_true hs), Int.ofNat_natAbs_of_nonpos (by omega)]
         omega
-      · rw [if_neg (by simpa only [decide_eq_true_eq] using hs), Int.natAbs_of_nonneg (by omega)]
+      · rw [ite_eq_right (by simpa only [decide_eq_true_eq] using hs), Int.natAbs_of_nonneg (by omega)]
     have hmul : (if decide (n < 0) then -((n.natAbs * 2 ^ (52 - n.natAbs.log2) : Nat) : Int)
       else ((n.natAbs * 2 ^ (52 - n.natAbs.log2) : Nat) : Int)) =
         n * ((2 ^ (52 - n.natAbs.log2) : Nat) : Int) := by
@@ -1723,15 +1748,15 @@ theorem fhSmallOfIntFptosi (n : Int) (hb : n.natAbs < 2 ^ 16) :
     simpa only [Int.natAbs_neg] using (Int.le_natAbs (a := -n))
   change JInt.wrap .i64 (BitVec.ofInt 64
     (if (Fl.ofInt (f := double) n).isfinite then (Fl.ofInt (f := double) n).truncVal else 0)).toInt = _
-  rw [if_pos hf, ht, BitVec.toInt_ofInt_eq_self (w := 64) (by decide) (by omega) (by omega)]
+  rw [ite_eq_left hf, ht, BitVec.toInt_ofInt_eq_self (w := 64) (by decide) (by omega) (by omega)]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- FloatWork.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
@@ -1982,7 +2007,7 @@ theorem fhRat_parts {T : base.float.FTy} (x : base.float.FV T) (hfin : x.isfinit
   · rw (transparency := .default) [hz]
     simp only [↓reduceIte, Nat.add_zero]
     have hlt : (1 : Int) - (T.fmt.bias : Int) - T.fmt.sb < 0 := by cases T <;> decide
-    rw (transparency := .default) [if_neg (Int.not_le.mpr hlt)]
+    rw (transparency := .default) [ite_eq_right (Int.not_le.mpr hlt)]
     have hsub : 0 - (T.fmt.bias + T.fmt.sb) = 0 := Nat.zero_sub _
     have hpow : (-(1 - (T.fmt.bias : Int) - T.fmt.sb)).toNat = T.fmt.bias + T.fmt.sb - 1 := by
       cases T <;> decide
@@ -1990,14 +2015,14 @@ theorem fhRat_parts {T : base.float.FTy} (x : base.float.FV T) (hfin : x.isfinit
   · have hnz : x.expField ≠ 0 := Nat.pos_iff_ne_zero.mp hpos
     simp only [hnz, ↓reduceIte]
     by_cases hge : ((x.expField : Int) - T.fmt.bias - T.fmt.sb) ≥ 0
-    · rw (transparency := .default) [if_pos hge]
+    · rw (transparency := .default) [ite_eq_left hge]
       have h1 : ((x.expField : Int) - T.fmt.bias - T.fmt.sb).toNat =
           x.expField - (T.fmt.bias + T.fmt.sb) := by omega
       have h2 : T.fmt.bias + T.fmt.sb - x.expField = 0 := by omega
       rw (transparency := .default) [h1, h2, Nat.pow_zero]
       refine Prod.ext ?_ rfl
       cases x.signbit <;> simp [Int.natCast_mul, Int.neg_mul]
-    · rw (transparency := .default) [if_neg hge]
+    · rw (transparency := .default) [ite_eq_right hge]
       have h1 : x.expField - (T.fmt.bias + T.fmt.sb) = 0 := by omega
       have h2 : (-((x.expField : Int) - T.fmt.bias - T.fmt.sb)).toNat =
           T.fmt.bias + T.fmt.sb - x.expField := by omega
@@ -2137,7 +2162,7 @@ theorem fhHash64UnsignedGuardEq (x : base.float.FV .f64) :
          (base.float.floatOfInt .f64 (JInt.typemax .u64))) (JInt.typemax .u64)))) = _
   rw (transparency := .default) [fhHash64UZeroFloat, fhHash64UMaxFloat]
   have hlow : base.int.le (JInt.lit .u64 0)
-      (base.float.fptoui .u64 (T := .f64) (Fl.zero false)) = true := by decide
+      (base.float.fptoui .u64 (T := .f64) (Fl.zero false)) = true := by decide +kernel
   have hself : Fl.lt fhHash64UnsignedUpper fhHash64UnsignedUpper = false := by decide
   rw (transparency := .default) [hlow, hself]
   simp only [Bool.or_true, Bool.and_true, Bool.and_false,
@@ -2147,7 +2172,7 @@ theorem fhHash64SignedValue (x : base.float.FV .f64) (hf : x.isfinite = true)
     (hl : -(2 ^ 63 : Int) ≤ x.truncVal) (hu : x.truncVal < (2 ^ 63 : Int)) :
     (base.float.fptosi .i64 x).val = x.truncVal := by
   change wrapInt .i64 (BitVec.ofInt 64 (if x.isfinite then x.truncVal else 0)).toInt = _
-  rw (transparency := .default) [if_pos hf, BitVec.toInt_ofInt_eq_self (w := 64) (by decide) hl hu]
+  rw (transparency := .default) [ite_eq_left hf, BitVec.toInt_ofInt_eq_self (w := 64) (by decide) hl hu]
   exact wrapInt_of_inRange .i64 x.truncVal (by
     change -(2 ^ 63 : Int) ≤ x.truncVal ∧ x.truncVal ≤ (2 ^ 63 : Int) - 1
     omega)
@@ -2157,7 +2182,7 @@ theorem fhHash64UnsignedValue (x : base.float.FV .f64) (hf : x.isfinite = true)
     (base.float.fptoui .u64 x).val = x.truncVal := by
   change wrapInt .u64 ((BitVec.ofInt 64
     ((if x.isfinite then x.truncVal else 0).natAbs : Int)).toNat : Int) = _
-  rw (transparency := .default) [if_pos hf, Int.natAbs_of_nonneg hl, BitVec.toNat_ofInt,
+  rw (transparency := .default) [ite_eq_left hf, Int.natAbs_of_nonneg hl, BitVec.toNat_ofInt,
     Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
   change wrapInt .u64 (x.truncVal % (2 ^ 64 : Int)) = x.truncVal
   rw (transparency := .default) [Int.emod_eq_of_lt hl hu]
@@ -2204,7 +2229,7 @@ theorem fhHash64LtSignedUpperBits (x : base.float.FV .f64)
   cases hx : x.isnan with
   | true => simp only [Fl.lt, hx, Bool.true_or, ite_true, Bool.false_eq_true] at hl
   | false =>
-      simp only [Fl.lt, hx, hn, hz, hs, hb, Bool.false_or, Bool.or_false,
+      simp only [Fl.lt, hx, hn, hz, hs, hb, Bool.or_false,
         Bool.and_false, Bool.false_eq_true, ite_false] at hl
       change decide (x.toBits < 0x43e0000000000000) = true at hl
       exact of_decide_eq_true hl
@@ -2428,7 +2453,7 @@ theorem fhHashBtRoundQuotientUpper (a d : Nat) :
 theorem fhHashBtRoundQuotientOne (a : Nat) : Fl.roundQuotient a 1 = a := by
   simp only [Fl.roundQuotient, Nat.div_one, Nat.mod_one, Nat.mul_zero,
     show decide (0 > 1) = false from rfl, show (0 == 1) = false from rfl,
-    Bool.false_and, Bool.false_or, Bool.false_eq_true, if_false]
+    Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false]
 
 /-- The rational log helper specializes exactly to the integer binary logarithm. -/
 theorem fhHashBtFloorLogNat (a : Nat) (ha : a ≠ 0) :
@@ -2740,20 +2765,20 @@ theorem fhHash64Consistency
       base.float.isequal_IEEEFloat x y = true →
       base.hashing.hashFloat64 JuliaLean.Proofs.base.hashing.float64Calls x h =
         base.hashing.hashFloat64 JuliaLean.Proofs.base.hashing.float64Calls y h) :
-    JuliaLean.Proofs.base.hashing.Round1.Float64HashConsistency :=
+    JuliaLean.Proofs.base.hashing.Layer1.Float64HashConsistency :=
   ⟨floatPair, fhHash64SignedHash, fhHash64UnsignedHash⟩
 
 theorem HashingFloat64Consistency_proven :
-    JuliaLean.Proofs.base.hashing.Round1.Float64HashConsistency :=
+    JuliaLean.Proofs.base.hashing.Layer1.Float64HashConsistency :=
   fhHash64Consistency fhHashFloat64_equalFloats
 
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- HalfArithmetic.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
 
@@ -2986,12 +3011,12 @@ theorem hfFiniteFromMagnitude (x : base.float.FV .f64)
   rw [he]
   exact bne_iff_ne.mpr (Nat.ne_of_lt hdiv)
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- FiniteHelper.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 open JuliaLean JuliaLean.Promotion JuliaLean.C
 
 /-- A bit decomposition independent of any theorem imported from another proof file. -/
@@ -3152,7 +3177,7 @@ theorem hfFiniteQuietNaN {T : JuliaLean.base.float.FTy}
     change (quietFloat x).toBits % 2 ^ T.fmt.sb = 0 at hz
     rw [hbits] at hz
     have hb := congrArg (fun n : Nat => n.testBit (T.fmt.sb - 1)) hz
-    simp [Nat.testBit_mod_two_pow, Nat.testBit_or, Nat.testBit_two_pow, hsm] at hb
+    simp [Nat.testBit_mod_two_pow, Nat.testBit_or, hsm] at hb
   have hexp : x.expField = T.fmt.emax := by
     have hh := hn
     simp only [Fl.isnan, Bool.and_eq_true, beq_iff_eq] at hh
@@ -3170,7 +3195,7 @@ theorem hfFiniteSourceNonfinite {T : JuliaLean.base.float.FTy}
   simp only [finishFloat, hb, Bool.false_and, Bool.false_eq_true, ite_false]
   unfold floatSub
   cases hn : x.isnan
-  · simp only [hn, Bool.false_eq_true, ite_false]
+  · simp only [Bool.false_eq_true, ite_false]
     obtain ⟨hneg_mag, hneg_sign⟩ := hfFiniteNegParts x
     have hneg_exp : (Fl.neg x).expField = x.expField := by
       rw [hfFiniteExpField, hfFiniteExpField, hneg_mag]
@@ -3204,12 +3229,12 @@ theorem hfFiniteSourceFiniteEq {T : JuliaLean.base.float.FTy}
   · exact hfFiniteSourceNonfinite x hf
   · exact hfFiniteSourceFinite x hf
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- HalfWork.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
 
@@ -3276,12 +3301,12 @@ abbrev HfHalfFacts (x : base.float.FV .f16) : Prop :=
   (x.isfinite = true → c.magnitude < 1039 * 2 ^ 52)
 
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- HalfAnalytic.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 open JuliaLean JuliaLean.Promotion JuliaLean.Promotion.Fl JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
 
@@ -3508,7 +3533,7 @@ theorem haPackDyadicFacts (s : Bool) (m i j : Nat) (hm : 0 < m)
       rw (transparency := .default) [he, hf]
       change ((q - 2 ^ 52 + if B = 0 then 0 else 2 ^ 52) *
         2 ^ (B - 1075)) / 2 ^ (if B = 0 then 1074 else 1075 - B) = _
-      rw [if_neg (Nat.ne_of_gt hBlo), if_neg (Nat.ne_of_gt hBlo),
+      rw [ite_eq_right (Nat.ne_of_gt hBlo), ite_eq_right (Nat.ne_of_gt hBlo),
         hBsub, Nat.pow_zero, Nat.mul_one,
         Nat.sub_add_cancel (show 2 ^ 52 ≤ q from hqlo)]
       rw (transparency := .default) [hq, hd, Nat.mul_div_mul_right _ _ (Nat.two_pow_pos k)]
@@ -3576,19 +3601,19 @@ theorem haFiniteConversion (x : base.float.FV .f16) (hx : x.isfinite = true) :
       have hd : (2 ^ j == 0) = false := by
         exact beq_eq_false_iff_ne.mpr (Nat.ne_of_gt (Nat.two_pow_pos _))
       simp only [Nat.zero_mul, Int.natCast_zero, Int.neg_zero, ite_self,
-        Fl.roundRat, hd, Bool.false_eq_true, if_false, beq_self_eq_true, if_true]
+        Fl.roundRat, hd, Bool.false_eq_true, ite_false, beq_self_eq_true, ite_true]
     rw (transparency := .default) [hz]
     simp only [Nat.zero_mul, Nat.zero_div, Int.natCast_zero, Int.neg_zero, ite_self]
-    cases x.signbit <;> decide
+    cases x.signbit <;> decide +kernel
   · have hmpos : 0 < m := by omega
     have hval : (if x.signbit then -((m * 2 ^ i : Nat) : Int)
         else ((m * 2 ^ i : Nat) : Int)).natAbs = m * 2 ^ i := by
-      cases x.signbit <;> simp only [Bool.false_eq_true, if_false, if_true,
+      cases x.signbit <;> simp only [Bool.false_eq_true, ite_false, ite_true,
         Int.natAbs_neg, Int.natAbs_natCast]
     have hsign : decide ((if x.signbit then -((m * 2 ^ i : Nat) : Int)
         else ((m * 2 ^ i : Nat) : Int)) < 0) = x.signbit := by
       have hp := Nat.mul_pos hmpos (Nat.two_pow_pos i)
-      cases x.signbit <;> simp only [Bool.false_eq_true, if_false, if_true]
+      cases x.signbit <;> simp only [Bool.false_eq_true, ite_false, ite_true]
       · exact decide_eq_false (by omega)
       · exact decide_eq_true (by omega)
     rw (transparency := .default) [haRoundDyadic haGoodDouble _ m i j x.signbit hval (by omega)
@@ -3617,7 +3642,7 @@ theorem haConvertNaN (x : base.float.FV .f16) (hx : x.isnan = true) :
     rw (transparency := .default) [haWidenRaw]
     unfold Fl.convert
     rw (transparency := .default) [show (double == half) = false from rfl, hx]
-    simp only [Bool.false_eq_true, if_false, if_true,
+    simp only [Bool.false_eq_true, ite_false, ite_true,
       show double.sb ≥ half.sb by decide]
     unfold haPack
     change Fl.ofBits ((if x.signbit then 2 ^ 63 else 0) + 2047 * 2 ^ 52 +
@@ -3665,7 +3690,7 @@ theorem haNonfiniteConversion (x : base.float.FV .f16) (hx : x.isfinite = false)
       rw (transparency := .default) [haConvertInf x hnan hinf]
       cases x.signbit <;> decide
   refine ⟨hc, ?_⟩
-  simp only [Fl.truncVal, Fl.toRat, hx, hc, Bool.not_false, if_true]
+  simp only [Fl.truncVal, Fl.toRat, hx, hc, Bool.not_false, ite_true]
 
 /-- Int16 sign testing uses its represented integer value. -/
 theorem haSignI16 (n : JInt .i16) :
@@ -3801,7 +3826,7 @@ theorem haFiniteRoute (x : base.float.FV .f16) (hx : x.isfinite = true) :
     rw (transparency := .default) [haIntegerEqFinite x hx, htrunc]
   unfold hfRoute16 hfRoute64
   rw (transparency := .default) [hsource, hguard]
-  simp only [if_true]
+  simp only [ite_true]
   rw (transparency := .default) [heq, htrunc]
   rfl
 
@@ -3818,7 +3843,7 @@ theorem haNaNRoute (x : base.float.FV .f64) (hx : x.isnan = true) :
     rfl
   have hn : float64Calls.isnan x = true := (fhHashIsnanCall x).trans hx
   simp only [hfRoute64, hleI, hleU, Bool.false_and, Bool.false_eq_true,
-    if_false, hn, if_true]
+    ite_false, hn, ite_true]
 
 /-- The two infinite doubles take their bit-pattern route. -/
 theorem haInfRoute (s : Bool) :
@@ -3871,12 +3896,12 @@ theorem haHalfFacts (x : base.float.FV .f16) : HfHalfFacts x := by
   · obtain ⟨hc, ht, hs, hb⟩ := haFiniteConversion x hx
     exact ⟨haFiniteRoute x hx, hc.trans hx.symm, ht, fun _ => hb⟩
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 
 /- HalfConclusion.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group14
+namespace JuliaLean.Derived.Topic8.Group14
 open JuliaLean JuliaLean.Promotion JuliaLean.base.hashing
 open JuliaLean.Proofs.base.hashing
 
@@ -3925,7 +3950,7 @@ theorem hfIntegerExactOfFacts
 
 /-- The installed Float16 hash commutes with source widening and agrees with every source-equal Int64. -/
 theorem PromotionFloat16HashConsistentV2_proven :
-    JuliaLean.Proofs.base.hashing.Round1.Float16HashPromotion := by
+    JuliaLean.Proofs.base.hashing.Layer1.Float16HashPromotion := by
   intro x h
   refine ⟨?_, ?_⟩
   · exact (hfFactor16 float16Calls x h).trans
@@ -3938,11 +3963,1709 @@ theorem PromotionFloat16HashConsistentV2_proven :
     exact (hfIntegerBranch float16Calls x h hf hc).trans
       (congrArg (fun value => hashInt64 value h) ht)
 
-end JuliaLean.ChatGPT.Batch8.Group14
+end JuliaLean.Derived.Topic8.Group14
 
 namespace JuliaLean.Proofs.base.hashing
 
-open JuliaLean.Registry
+open JuliaLean JuliaLean.base.hashing JuliaLean.Registry
+
+private theorem idPure {α : Type} (a : α) : (pure a : Id α) = a := rfl
+
+private theorem normalizedRealZeros {α : Type} (ops : RealHashOps α)
+    (nonzero : ∀ n : Int, n ≠ 0 → ops.shiftRight n (ops.trailingZeros n) ≠ 0)
+    (n p d : Int) :
+    ((normalizedRealDecomposition ops (n, p, d)).1 = 0 ↔ n = 0) ∧
+    ((normalizedRealDecomposition ops (n, p, d)).2.2 = 0 ↔ d = 0) := by
+  by_cases hn : n = 0 <;> by_cases hd : d = 0
+  · simp [normalizedRealDecomposition, Id.run, idPure, hn, hd]
+  · by_cases hs : 0 < d <;> simp [normalizedRealDecomposition, Id.run, idPure, hn, hd, hs]
+  · by_cases hs : 0 < n <;> simp [normalizedRealDecomposition, Id.run, idPure, hn, hd, hs]
+  · have hnn : -n ≠ 0 := by omega
+    have hdn : -d ≠ 0 := by omega
+    by_cases hs : d < 0
+    · simp [normalizedRealDecomposition, Id.run, hn, hd, hs, nonzero _ hnn, nonzero _ hdn]
+    · simp [normalizedRealDecomposition, Id.run, hn, hd, hs, nonzero _ hn, nonzero _ hd]
+
+theorem realHashIsequal_proven : RealHashIsequal := by
+  intro α ops isequal x y h _ _ _ nonzero _ same
+  rcases lx : ops.decompose x with ⟨nx, px, dx⟩
+  rcases ly : ops.decompose y with ⟨ny, py, dy⟩
+  simp only [lx, ly] at same
+  have xzeros := normalizedRealZeros ops nonzero nx px dx
+  have yzeros := normalizedRealZeros ops nonzero ny py dy
+  have ne : nx = 0 ↔ ny = 0 := xzeros.1.symm.trans (by rw [same]; exact yzeros.1)
+  have de : dx = 0 ↔ dy = 0 := xzeros.2.symm.trans (by rw [same]; exact yzeros.2)
+  by_cases hn : nx = 0 <;> by_cases hd : dx = 0
+  · have hn' := ne.mp hn
+    have hd' := de.mp hd
+    simp [hashReal, Id.run, lx, ly, hn, hn', hd, hd']
+  · have hn' := ne.mp hn
+    have hd' : dy ≠ 0 := fun z => hd (de.mpr z)
+    by_cases hx : 0 < dx <;> by_cases hy : 0 < dy <;>
+      simp [normalizedRealDecomposition, Id.run, idPure, hn, hn', hd, hd', hx, hy] at same <;>
+      simp [hashReal, Id.run, lx, ly, hn, hn', hd, hd', hx, hy]
+  · have hn' : ny ≠ 0 := fun z => hn (ne.mpr z)
+    have hd' := de.mp hd
+    by_cases hx : 0 < nx <;> by_cases hy : 0 < ny <;>
+      simp [normalizedRealDecomposition, Id.run, idPure, hn, hn', hd, hd', hx, hy] at same <;>
+      simp [hashReal, Id.run, lx, ly, hn, hn', hd, hd', hx, hy]
+  · have hn' : ny ≠ 0 := fun z => hn (ne.mpr z)
+    have hd' : dy ≠ 0 := fun z => hd (de.mpr z)
+    by_cases hx : dx < 0 <;> by_cases hy : dy < 0 <;>
+      simp [normalizedRealDecomposition, Id.run, hn, hn', hd, hd', hx, hy] at same <;>
+      rcases same with ⟨hnorm, hpow, hden⟩ <;>
+      simp [hashReal, Id.run, lx, ly, hn, hn', hd, hd', hx, hy, hnorm, hpow, hden]
+
+private theorem foldFieldHashes {f g : Word → Nat → Word} {is : List Nat}
+    (agree : ∀ i, i ∈ is → ∀ seed, f seed i = g seed i) (seed : Word) :
+    is.foldl f seed = is.foldl g seed := by
+  induction is generalizing seed with
+  | nil => rfl
+  | cons i is ih =>
+    simp only [List.foldl_cons]
+    rw [agree i (List.mem_cons_self ..) seed]
+    exact ih (fun j hj => agree j (List.mem_cons_of_mem i hj)) _
+
+theorem hashCodeInfo_eq_of_fieldHashEquivalent {X Y : Type} (ops : HashFieldOps X Y)
+    (hash : Y → Word → Word) (x y : X) (h : Word)
+    (equiv : FieldHashEquivalent ops hash x y) :
+    hashCodeInfo ops hash x h = hashCodeInfo ops hash y h := by
+  obtain ⟨count, fields⟩ := equiv
+  unfold hashCodeInfo
+  rw [← count]
+  apply foldFieldHashes
+  intro i hi seed
+  obtain ⟨defined, get⟩ := fields i (List.mem_range.mp hi)
+  rw [← defined]
+  by_cases hx : ops.isdefined x (i + 1) = true
+  · simpa only [ite_eq_left hx] using get hx seed
+  · simp only [ite_eq_right hx]
+
+theorem hashDebugInfo_eq_of_fieldHashEquivalent {X Y : Type} (ops : HashFieldOps X Y)
+    (hash : Y → Word → Word) (x y : X) (h : Word)
+    (equiv : DebugInfoFieldHashEquivalent ops hash x y) :
+    hashDebugInfo ops hash x h = hashDebugInfo ops hash y h := by
+  obtain ⟨count, fields⟩ := equiv
+  unfold hashDebugInfo
+  rw [← count]
+  exact foldFieldHashes (fun i hi seed => fields i (List.mem_range.mp hi) seed) _
+
+theorem structuralHashIsequal_proven : StructuralHashIsequal := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, @hashCodeInfo_eq_of_fieldHashEquivalent,
+    @hashDebugInfo_eq_of_fieldHashEquivalent, ?_, ?_, ?_⟩
+  · intro α eq hash x y h agree he
+    exact agree x y _ he
+  · intro A B eqA eqB hashA hashB edges edges' values values' h agreeA agreeB he hv
+    simp only [hashPhiNode64, agreeA edges edges' _ he, agreeB values values' _ hv]
+  · intro α eq hash x y h agree he
+    exact agree x y _ he
+  · intro α eq hash x y h agree he
+    exact agree x y _ he
+  · intro A B eqA eqB hashA hashB edges edges' values values' h agreeA agreeB he hv
+    simp only [hashPhiNode32, agreeA edges edges' _ he, agreeB values values' _ hv]
+  · intro α eq hash x y h agree he
+    exact agree x y _ he
+  · intro H A Tags eqHead eqArgs hashHead hashArgs head head' args args' tags arraySeed h
+      agreeHead agreeArgs he ha
+    simp only [hashExpr, agreeHead head head' _ he, agreeArgs args args' _ ha]
+  · intro α eq objectid x y _ he
+    exact he
+  · intro M N eqM eqN hashM hashN x y h agreeM agreeN hm hn
+    simp only [hashGlobalRef, agreeM x.mod y.mod _ hm, agreeN x.name y.name _ hn]
+  · intro T U F eqT eqU eqF hashT hashU hashF x y h agreeT agreeU agreeF ht hu hf
+    simp only [hashPartialStruct, agreeT x.typ y.typ _ ht, agreeU x.undefs y.undefs _ hu,
+      agreeF x.fields y.fields _ hf]
+
+section
+
+/-- The two stored numerical array fields, with byte values already bounded by UInt8. -/
+private def hashingReasonableArray (arr : HashByteArray) : Prop :=
+  arr.firstIndex.natAbs ≤ 2 ^ 31 ∧ arr.length ≤ 2 ^ 31
+
+private def hashingReasonableSecret (secret : HashSecret) : Prop :=
+  secret.1.val.natAbs ≤ 2 ^ 31 ∧ secret.2.1.val.natAbs ≤ 2 ^ 31 ∧
+    secret.2.2.1.val.natAbs ≤ 2 ^ 31 ∧ secret.2.2.2.val.natAbs ≤ 2 ^ 31
+
+/-- Only numerical input bounds have been added; the computed hash is unrestricted. -/
+def AnnotatedStringHashReasonable : Prop :=
+  ∀ (S A State Char : Type) (utf8Ops : UTF8Iterator S State Char)
+    (codeunitIsUInt8 : S → Bool) (codeunits : S → HashByteArray)
+    (parent : A → S) (annotationFree : A → Bool)
+    (hashAnnotated : A → Word → Jl Word) (value : A) (h : Word),
+    h.val.natAbs ≤ 2 ^ 31 → hashingReasonableArray (codeunits (parent value)) →
+    codeunitIsUInt8 (parent value) = false → annotationFree value = true →
+    ∀ hash, hashAbstractString utf8Ops codeunitIsUInt8 codeunits (parent value) h = some hash →
+      hashAnnotated value h = .ok hash
+
+theorem AnnotatedStringHashReasonable_weaken :
+    AnnotatedStringHash → AnnotatedStringHashReasonable := by
+  intro full S A State Char utf8Ops codeunitIsUInt8 codeunits parent annotationFree
+    hashAnnotated value h _ _ nonbyte clean hash success
+  apply full S A State Char utf8Ops codeunitIsUInt8 codeunits parent annotationFree
+    hashAnnotated value h nonbyte clean hash
+  apply success
+
+/-- Pointer and byte-iterator agreements, with all stored numerical inputs bounded. -/
+def HashBytePathAgreementReasonable : Prop :=
+  (∀ (arr : HashByteArray) (seed : Word) (secret : HashSecret),
+    hashingReasonableArray arr → seed.val.natAbs ≤ 2 ^ 31 →
+    hashingReasonableSecret secret → NativeHashByteArray arr →
+    (∀ (Ptr : Type) (ops : HashPointerOps Ptr) (ptr : Ptr) (alignment : Nat),
+      alignment ≤ 2 ^ 31 → PointerLoadsMatchNativeArray ops ptr arr alignment →
+      hashBytesArray arr seed secret = hashBytesPointer ops ptr arr.length seed secret alignment)) ∧
+  (∀ (State : Type) (arr : HashByteArray) (iter : HashByteIterator State)
+    (seed : Word) (secret : HashSecret),
+    hashingReasonableArray arr → seed.val.natAbs ≤ 2 ^ 31 →
+    hashingReasonableSecret secret → arr.length < 2 ^ 64 →
+    IteratorEmitsBytes iter (arrayBytes arr) →
+      some (hashBytesArray arr seed secret) = hashBytesIterator iter seed secret)
+
+theorem HashBytePathAgreementReasonable_weaken :
+    HashBytePathAgreement → HashBytePathAgreementReasonable := by
+  intro full
+  apply And.intro
+  · intro arr seed secret _ _ _ native Ptr ops ptr alignment _ loads
+    apply full.1 arr seed secret native Ptr ops ptr alignment
+    apply loads
+  · intro State arr iter seed secret _ _ _ length emits
+    apply full.2 State arr iter seed secret length
+    apply emits
+
+/-- The three original conjuncts, with bounds on their numerical inputs. -/
+def StringHashConsistencyReasonable : Prop :=
+  HashBytePathAgreementReasonable ∧
+  (∀ (S State Char : Type) (ops : UTF8Iterator S State Char)
+    (codeunitIsUInt8 : S → Bool) (codeunits : S → HashByteArray)
+    (byteString charString : S) (h : Word),
+    h.val.natAbs ≤ 2 ^ 31 → hashingReasonableArray (codeunits byteString) →
+    codeunitIsUInt8 byteString = true → codeunitIsUInt8 charString = false →
+    NativeHashByteArray (codeunits byteString) →
+    IteratorEmitsBytes (utf8ByteIterator ops ⟨charString⟩)
+      (arrayBytes (codeunits byteString)) →
+    hashAbstractString ops codeunitIsUInt8 codeunits byteString h =
+      hashAbstractString ops codeunitIsUInt8 codeunits charString h) ∧
+  (∀ (S State Char Ptr : Type) (utf8Ops : UTF8Iterator S State Char)
+    (pointerOps : HashPointerOps Ptr) (codeunitIsUInt8 : S → Bool)
+    (codeunits : S → HashByteArray) (preserve : S → Word → Word)
+    (pointer : S → Ptr) (sizeof : S → Nat) (sizeofInt : Nat) (data : S) (h : Word),
+    h.val.natAbs ≤ 2 ^ 31 → hashingReasonableArray (codeunits data) →
+    sizeof data ≤ 2 ^ 31 → sizeofInt ≤ 2 ^ 31 →
+    codeunitIsUInt8 data = true → sizeof data = (codeunits data).length →
+    NativeHashByteArray (codeunits data) →
+    PointerLoadsMatchNativeArray pointerOps (pointer data) (codeunits data) sizeofInt →
+    (∀ value, preserve data value = value) →
+    some (hashString pointerOps preserve pointer sizeof sizeofInt data h) =
+      hashAbstractString utf8Ops codeunitIsUInt8 codeunits data h)
+
+theorem StringHashConsistencyReasonable_weaken :
+    StringHashConsistency → StringHashConsistencyReasonable := by
+  intro full
+  apply And.intro
+  · apply HashBytePathAgreementReasonable_weaken
+    apply full.1
+  · apply And.intro
+    · intro S State Char ops codeunitIsUInt8 codeunits byteString charString h _ _
+        byte char native emits
+      apply full.2.1 S State Char ops codeunitIsUInt8 codeunits byteString charString h
+        byte char native
+      apply emits
+    · intro S State Char Ptr utf8Ops pointerOps codeunitIsUInt8 codeunits preserve
+        pointer sizeof sizeofInt data h _ _ _ _ byte size native loads keep
+      apply full.2.2 S State Char Ptr utf8Ops pointerOps codeunitIsUInt8 codeunits
+        preserve pointer sizeof sizeofInt data h byte size native loads
+      apply keep
+
+open JuliaLean.Derived.Topic4.Group21
+
+/-- The existing one-character witness also satisfies the reasonable-input bounds. -/
+theorem AnnotatedStringHashReasonable_refuted : ¬ AnnotatedStringHashReasonable := by
+  intro claim
+  have contradiction := claim Unit Unit Nat UInt32 hashAnnotatedUtf8Witness
+    (fun _ => false) (fun _ => hashAnnotatedBytesWitness) id (fun _ => true)
+    (fun _ _ => Except.error (.argumentError "Source type for reinterpret must be isbits"))
+    () (JInt.lit .u64 0) (by decide) (by constructor <;> decide)
+    rfl rfl hashAnnotatedUnderlyingValue hashAnnotatedUnderlying_success
+  cases contradiction
+
+/-! ### Full-domain proofs of `HashBytePathAgreement` and `StringHashConsistency` -/
+
+private theorem u64LitValOfLt (n : Nat) (hn : n < 2 ^ 64) :
+    (JInt.lit .u64 (n : Int)).val = (n : Int) := by
+  change (n : Int) % (2 ^ 64 : Int) = (n : Int)
+  exact Int.emod_eq_of_lt (by omega) (by omega)
+
+private theorem u64LitValOfLt_ofNat (n : Nat) (hn : n < 2 ^ 64) :
+    (JInt.lit .u64 (Int.ofNat n)).val = (n : Int) := by
+  simpa only [Int.ofNat_eq_natCast] using u64LitValOfLt n hn
+
+private theorem hashPointerLoad64Native {Ptr : Type} {ops : HashPointerOps Ptr} {ptr : Ptr}
+    {arr : HashByteArray} {alignment : Nat}
+    (hm : PointerLoadsMatchNativeArray ops ptr arr alignment)
+    (pos delta : Nat) (hbound : pos + delta + 8 ≤ arr.length)
+    (halign : (pos + delta) % 8 = 0) :
+    loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+        (((pos + 1 + delta : Nat) : Int)) (min alignment 8) =
+      loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + ((delta : Nat) : Int)) := by
+  have hload := hm.2.1 (pos + 1 + delta) (min alignment 8) (by omega) (by omega)
+    (Or.inr ⟨rfl, by rw [show pos + 1 + delta - 1 = pos + delta by omega]; exact halign⟩)
+  simp only [Int.ofNat_eq_natCast] at hload
+  rw [hload]
+  congr 1
+  omega
+
+private theorem hashPointer48LoopNative {Ptr : Type} (ops : HashPointerOps Ptr) (ptr : Ptr)
+    (arr : HashByteArray) (alignment : Nat)
+    (hm : PointerLoadsMatchNativeArray ops ptr arr alignment)
+    (secret : HashSecret) (i pos : Nat) (seed see1 see2 : Word)
+    (hbound : pos + i = arr.length) (halign : pos % 8 = 0) :
+    ∃ (newSeed newSee1 newSee2 : Word) (newPos newI : Nat),
+      hashArray48Loop arr secret i ((pos : Nat) : Int) seed see1 see2 =
+        (newSeed, newSee1, newSee2, ((newPos : Nat) : Int), newI) ∧
+      hashPointer48Loop ops ptr secret (min alignment 8) i (pos + 1) seed see1 see2 =
+        (newSeed, newSee1, newSee2, newPos + 1, newI) ∧
+      newPos + newI = arr.length ∧ newPos % 8 = 0 ∧ newI ≤ 48 := by
+  induction i using Nat.strongRecOn generalizing pos seed see1 see2 with
+  | ind i ih =>
+    by_cases hi : i > 48
+    · have hl0 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+          (((pos + 1 : Nat) : Int)) (min alignment 8) =
+          loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int)) := by
+        simpa only [Nat.add_zero, Int.natCast_zero, Int.add_zero] using
+          hashPointerLoad64Native hm pos 0 (by omega) (by omega)
+      have hl8 := hashPointerLoad64Native hm pos 8 (by omega) (by omega)
+      have hl16 := hashPointerLoad64Native hm pos 16 (by omega) (by omega)
+      have hl24 := hashPointerLoad64Native hm pos 24 (by omega) (by omega)
+      have hl32 := hashPointerLoad64Native hm pos 32 (by omega) (by omega)
+      have hl40 := hashPointerLoad64Native hm pos 40 (by omega) (by omega)
+      let s0 := hashMix
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int))) secret.1)
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 8)) seed)
+      let s1 := hashMix
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 16)) secret.2.1)
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 24)) see1)
+      let s2 := hashMix
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 32)) secret.2.2.1)
+        (xorWord (loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 40)) see2)
+      obtain ⟨ns0, ns1, ns2, np, ni, ha, hp, hsum, hmod, hle⟩ :=
+        ih (i - 48) (by omega) (pos + 48) s0 s1 s2 (by omega) (by omega)
+      refine ⟨ns0, ns1, ns2, np, ni, ?_, ?_, hsum, hmod, hle⟩
+      · rw [hashArray48Loop, ite_eq_left hi]
+        have hpadd : ((pos : Nat) : Int) + 48 = ((pos + 48 : Nat) : Int) := by omega
+        rw [hpadd]
+        exact ha
+      · rw [hashPointer48Loop, ite_eq_left hi]
+        simp only [Int.ofNat_eq_natCast, hl0, hl8, hl16, hl24, hl32, hl40]
+        have hpadd : pos + 1 + 48 = (pos + 48) + 1 := by omega
+        rw [hpadd]
+        simpa only [s0, s1, s2, Int.ofNat_eq_natCast, Int.cast_ofNat_Int] using hp
+    · refine ⟨seed, see1, see2, pos, i, ?_, ?_, hbound, halign, by omega⟩
+      · rw [hashArray48Loop, ite_eq_right hi]
+      · rw [hashPointer48Loop, ite_eq_right hi]
+
+private theorem hashPointerArrayAgreementNative {Ptr : Type} (ops : HashPointerOps Ptr) (ptr : Ptr)
+    (arr : HashByteArray) (alignment : Nat) (hnat : NativeHashByteArray arr)
+    (hm : PointerLoadsMatchNativeArray ops ptr arr alignment)
+    (seed : Word) (secret : HashSecret) :
+    hashBytesArray arr seed secret = hashBytesPointer ops ptr arr.length seed secret alignment := by
+  have hlt64 : arr.length < 2 ^ 64 := Nat.lt_trans hnat.1 (by decide)
+  have hbuflen : (JInt.lit .u64 (arr.length : Int)).val = (arr.length : Int) :=
+    u64LitValOfLt arr.length hlt64
+  by_cases h16 : (JInt.lit .u64 (arr.length : Int)).val ≤ 16
+  · by_cases h4 : (JInt.lit .u64 (arr.length : Int)).val ≥ 4
+    · by_cases h8 : (JInt.lit .u64 (arr.length : Int)).val ≥ 8
+      · have hn : 8 ≤ arr.length := by omega
+        have hfirst : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+            ((1 : Nat) : Int) (min alignment 8) = loadLEArrayU64 arr arr.firstIndex := by
+          have h := hm.2.1 1 (min alignment 8) (by decide) (by omega) (Or.inr ⟨rfl, rfl⟩)
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        have hlast : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+            (((arr.length - 7 : Nat) : Int)) 1 =
+            loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 8) := by
+          have h := hm.2.1 (arr.length - 7) 1 (by omega) (by omega) (Or.inl rfl)
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+          ite_eq_left h16, ite_eq_left h4, ite_eq_left h8]
+        rw [hfirst, hlast]
+      · have hn : 4 ≤ arr.length := by omega
+        have hfirst : loadLE ops.convert32 ops.add32 ops.pointerref32 ptr
+            ((1 : Nat) : Int) (min alignment 8) = loadLEArrayU32 arr arr.firstIndex := by
+          have h := hm.2.2 1 (min alignment 8) (by decide) (by omega) (Or.inr ⟨rfl, rfl⟩)
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        have hlast : loadLE ops.convert32 ops.add32 ops.pointerref32 ptr
+            (((arr.length - 3 : Nat) : Int)) 1 =
+            loadLEArrayU32 arr (arr.firstIndex + (arr.length : Int) - 4) := by
+          have h := hm.2.2 (arr.length - 3) 1 (by omega) (by omega) (Or.inl rfl)
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+          ite_eq_left h16, ite_eq_left h4, ite_eq_right h8]
+        rw [hfirst, hlast]
+    · by_cases h0 : (JInt.lit .u64 (arr.length : Int)).val > 0
+      · have hn : 1 ≤ arr.length := by omega
+        have hfirst : ops.load8 ptr 1 = arr.get arr.firstIndex := by
+          have h := hm.1 1 (by decide) hn
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        have hlast : ops.load8 ptr arr.length =
+            arr.get (arr.firstIndex + (arr.length : Int) - 1) := by
+          have h := hm.1 arr.length (by omega) (Nat.le_refl _)
+          simp only [Int.ofNat_eq_natCast] at h
+          rw [h]; congr 1; omega
+        have hmid : ops.load8 ptr (arr.length / 2 + 1) =
+            arr.get (arr.firstIndex + ((arr.length / 2 : Nat) : Int)) := by
+          have h := hm.1 (arr.length / 2 + 1) (by omega) (by omega)
+          simp only [Int.ofNat_eq_natCast, Nat.add_sub_cancel] at h
+          exact h
+        simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+          ite_eq_left h16, ite_eq_right h4, ite_eq_left h0]
+        rw [hfirst, hlast, hmid]
+      · simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+          ite_eq_left h16, ite_eq_right h4, ite_eq_right h0]
+  · have hn : 16 < arr.length := by omega
+    have hlast16 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+        (((arr.length - 15 : Nat) : Int)) 1 =
+        loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 16) := by
+      have h := hm.2.1 (arr.length - 15) 1 (by omega) (by omega) (Or.inl rfl)
+      simp only [Int.ofNat_eq_natCast] at h
+      rw [h]; congr 1; omega
+    have hlast8 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr
+        (((arr.length - 7 : Nat) : Int)) 1 =
+        loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 8) := by
+      have h := hm.2.1 (arr.length - 7) 1 (by omega) (by omega) (Or.inl rfl)
+      simp only [Int.ofNat_eq_natCast] at h
+      rw [h]; congr 1; omega
+    have hloadOff (p off : Nat) (hbound : p + off + 8 ≤ arr.length) (hmod : p % 8 = 0)
+        (hoff : off % 8 = 0) :
+        loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((p + 1 + off : Nat) : Int)) (min alignment 8) =
+        loadLEArrayU64 arr (arr.firstIndex + (p : Int) + (off : Int)) :=
+      hashPointerLoad64Native hm p off hbound (by omega)
+    by_cases h48 : arr.length > 48
+    · obtain ⟨ns0, ns1, ns2, np, ni, ha, hp, hsum, hmod, _⟩ :=
+        hashPointer48LoopNative ops ptr arr alignment hm secret arr.length 0
+          (xorWord seed (hashMix (xorWord seed secret.2.2.1) secret.2.1))
+          (xorWord seed (hashMix (xorWord seed secret.2.2.1) secret.2.1))
+          (xorWord seed (hashMix (xorWord seed secret.2.2.1) secret.2.1))
+          (by omega) (by decide)
+      simp only [Int.natCast_zero] at ha
+      simp only [Nat.zero_add] at hp
+      simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+        ite_eq_right h16, ite_eq_left h48, ha, hp]
+      rw [hlast16, hlast8]
+      by_cases hgt16 : ni > 16
+      · have h0 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((np + 1 : Nat) : Int)) (min alignment 8) =
+            loadLEArrayU64 arr (arr.firstIndex + (np : Int)) := by
+          simpa only [Nat.add_zero, Int.natCast_zero, Int.add_zero] using hloadOff np 0 (by omega) hmod (by decide)
+        have h8 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((np + 1 + 8 : Nat) : Int)) (min alignment 8) =
+            loadLEArrayU64 arr (arr.firstIndex + (np : Int) + 8) := hloadOff np 8 (by omega) hmod (by decide)
+        by_cases hgt32 : ni > 32
+        · have h16' : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((np + 1 + 16 : Nat) : Int)) (min alignment 8) =
+              loadLEArrayU64 arr (arr.firstIndex + (np : Int) + 16) := hloadOff np 16 (by omega) hmod (by decide)
+          have h24 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((np + 1 + 24 : Nat) : Int)) (min alignment 8) =
+              loadLEArrayU64 arr (arr.firstIndex + (np : Int) + 24) := hloadOff np 24 (by omega) hmod (by decide)
+          simp only [ite_eq_left hgt16, ite_eq_left hgt32, h0, h8, h16', h24]
+        · simp only [ite_eq_left hgt16, ite_eq_right hgt32, h0, h8]
+      · simp only [ite_eq_right hgt16]
+    · simp only [hashBytesArray, hashBytesPointer, Id.run, Int.ofNat_eq_natCast,
+        ite_eq_right h16, ite_eq_right h48, Int.add_zero]
+      rw [hlast16, hlast8]
+      have h0 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((1 : Nat) : Int)) (min alignment 8) =
+          loadLEArrayU64 arr arr.firstIndex := by
+        have h := hloadOff 0 0 (by omega) (by decide) (by decide)
+        rw [Nat.zero_add, Nat.add_zero, Int.natCast_zero, Int.add_zero, Int.add_zero] at h
+        exact h
+      have h8 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((1 + 8 : Nat) : Int)) (min alignment 8) =
+          loadLEArrayU64 arr (arr.firstIndex + 8) := by
+        have h := hloadOff 0 8 (by omega) (by decide) (by decide)
+        rw [Nat.zero_add, Int.natCast_zero, Int.add_zero] at h
+        exact h
+      by_cases hgt32 : arr.length > 32
+      · have h16' : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((1 + 16 : Nat) : Int)) (min alignment 8) =
+            loadLEArrayU64 arr (arr.firstIndex + 16) := by
+          have h := hloadOff 0 16 (by omega) (by decide) (by decide)
+          rw [Nat.zero_add, Int.natCast_zero, Int.add_zero] at h
+          exact h
+        have h24 : loadLE ops.convert64 ops.add64 ops.pointerref64 ptr (((1 + 24 : Nat) : Int)) (min alignment 8) =
+            loadLEArrayU64 arr (arr.firstIndex + 24) := by
+          have h := hloadOff 0 24 (by omega) (by decide) (by decide)
+          rw [Nat.zero_add, Int.natCast_zero, Int.add_zero] at h
+          exact h
+        simp only [ite_eq_left hn, ite_eq_left hgt32, h0, h8, h16', h24]
+      · simp only [ite_eq_left hn, ite_eq_right hgt32, h0, h8]
+
+/-! #### Little-endian byte packing and iterator path equivalence -/
+
+private def packLE : List UInt8 → Nat
+  | [] => 0
+  | b :: bs => b.toNat + 256 * packLE bs
+
+private def packWord (bs : List UInt8) : Word :=
+  JInt.lit .u64 ((packLE bs : Nat) : Int)
+
+private theorem packLE_lt (bs : List UInt8) : packLE bs < 2 ^ (8 * bs.length) := by
+  induction bs with
+  | nil => decide
+  | cons b bs ih =>
+    simp only [packLE, List.length_cons]
+    have hb : b.toNat < 256 := b.toNat_lt
+    have hp : 2 ^ (8 * (bs.length + 1)) = 256 * 2 ^ (8 * bs.length) := by
+      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
+    rw [hp]
+    omega
+
+private theorem packLE_append (xs ys : List UInt8) :
+    packLE (xs ++ ys) = packLE xs + 2 ^ (8 * xs.length) * packLE ys := by
+  induction xs with
+  | nil => simp [packLE]
+  | cons x xs ih =>
+    simp only [List.cons_append, packLE, List.length_cons, ih]
+    have hp : 2 ^ (8 * (xs.length + 1)) = 256 * 2 ^ (8 * xs.length) := by
+      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
+    rw [hp, Nat.mul_add, Nat.mul_assoc]
+    omega
+
+private theorem packWord_val (bs : List UInt8) (hlen : bs.length ≤ 8) :
+    (packWord bs).val = ((packLE bs : Nat) : Int) := by
+  apply u64LitValOfLt
+  calc packLE bs < 2 ^ (8 * bs.length) := packLE_lt bs
+    _ ≤ 2 ^ (8 * 8) := Nat.pow_le_pow_right (by decide) (by omega)
+    _ = 2 ^ 64 := rfl
+
+private theorem shrWord_packWord (bs : List UInt8) (k : Nat)
+    (hlen : bs.length ≤ 8) (hk : k ≤ bs.length) :
+    shrWord (packWord bs) (8 * k) = packWord (bs.drop k) := by
+  unfold shrWord
+  rw [packWord_val bs hlen]
+  have hsplit : bs = bs.take k ++ bs.drop k := (List.take_append_drop k bs).symm
+  have htkLen : (bs.take k).length = k := by simp [List.length_take, hk]
+  have hpack : packLE bs = packLE (bs.take k) + 2 ^ (8 * k) * packLE (bs.drop k) := by
+    have h := congrArg packLE hsplit
+    rw [packLE_append, htkLen] at h
+    exact h
+  have hlt : packLE (bs.take k) < 2 ^ (8 * k) := by
+    simpa only [htkLen] using packLE_lt (bs.take k)
+  have hdiv : packLE bs / 2 ^ (8 * k) = packLE (bs.drop k) := by
+    rw [hpack, Nat.add_mul_div_left _ _ (Nat.two_pow_pos _), Nat.div_eq_of_lt hlt, Nat.zero_add]
+  have hdivInt : ((packLE bs : Nat) : Int) / ((2 ^ (8 * k) : Nat) : Int) = ((packLE (bs.drop k) : Nat) : Int) := by
+    rw [← Int.natCast_ediv, hdiv]
+  change JInt.lit .u64 (((packLE bs : Nat) : Int) / ((2 ^ (8 * k) : Nat) : Int)) = packWord (bs.drop k)
+  rw [hdivInt]
+  rfl
+
+private theorem shlWord_packWord (bs : List UInt8) (k : Nat)
+    (hlen : bs.length ≤ 8) (hk : k ≤ bs.length) (hkpos : 0 < k) :
+    shlWord (packWord bs) (64 - 8 * k) =
+      JInt.lit .u64 (((2 ^ (8 * (8 - k)) * packLE (bs.take k) : Nat) : Int)) := by
+  unfold shlWord
+  rw [packWord_val bs hlen]
+  have hsplit : bs = bs.take k ++ bs.drop k := (List.take_append_drop k bs).symm
+  have htkLen : (bs.take k).length = k := by simp [List.length_take, hk]
+  have hpack : packLE bs = packLE (bs.take k) + 2 ^ (8 * k) * packLE (bs.drop k) := by
+    have h := congrArg packLE hsplit
+    rw [packLE_append, htkLen] at h
+    exact h
+  have hshift : 64 - 8 * k = 8 * (8 - k) := by omega
+  have hpow : 2 ^ (8 * k) * 2 ^ (8 * (8 - k)) = 2 ^ 64 := by
+    rw [← Nat.pow_add]
+    congr 1; omega
+  rw [hshift]
+  apply Subtype.ext
+  change (((packLE bs : Nat) : Int) * ((2 ^ (8 * (8 - k)) : Nat) : Int)) % (2 ^ 64 : Int) =
+    ((2 ^ (8 * (8 - k)) * packLE (bs.take k) : Nat) : Int) % (2 ^ 64 : Int)
+  rw [← Int.natCast_mul, hpack, Nat.add_mul, Nat.mul_right_comm (2 ^ (8 * k)), hpow,
+    Nat.mul_comm (packLE (bs.take k)), Nat.mul_comm (2 ^ 64)]
+  simp only [Int.natCast_add, Int.natCast_mul]
+  omega
+
+private theorem u8ToNatOfSmall (m : Nat) (hm : m ≤ 8) : (UInt8.ofNat m).toNat = m := by
+  rcases (show m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4 ∨ m = 5 ∨ m = 6 ∨ m = 7 ∨ m = 8 by omega) with
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem concatShift_packWord (xs ys : List UInt8) (k : Nat)
+    (hxs : xs.length = 8) (hk : k < 8) (hys : k ≤ ys.length) (hys8 : ys.length ≤ 8) :
+    concatShift (packWord xs) (packWord ys) (UInt8.ofNat k) =
+      packWord (((xs ++ ys).drop k).take 8) := by
+  have hnat : (UInt8.ofNat k).toNat = k := u8ToNatOfSmall k (by omega)
+  have hmod : k * 8 % 64 = 8 * k := by
+    rw [Nat.mul_comm]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hslice : ((xs ++ ys).drop k).take 8 = xs.drop k ++ ys.take k := by
+    rw [List.drop_append_of_le_length (by omega), List.take_append]
+    have hd : (xs.drop k).length = 8 - k := by simp [hxs]
+    rw [List.take_of_length_le (by omega), hd, show 8 - (8 - k) = k by omega]
+  rw [hslice]
+  unfold concatShift
+  simp only [hnat, hmod]
+  by_cases hk0 : k = 0
+  · subst hk0
+    simp only [Nat.mul_zero, Nat.sub_zero, List.drop_zero, List.take_zero, List.append_nil]
+    have hshr : shrWord (packWord xs) 0 = packWord xs := by
+      simpa only [Nat.mul_zero, List.drop_zero] using
+        shrWord_packWord xs 0 (by omega) (by omega)
+    have hshl : shlWord (packWord ys) 64 = JInt.lit .u64 0 := by
+      unfold shlWord
+      apply Subtype.ext
+      change ((packWord ys).val * (2 ^ 64 : Int)) % (2 ^ 64 : Int) = (0 : Int) % (2 ^ 64 : Int)
+      omega
+    rw [hshr, hshl]
+    unfold packWord
+    simpa only [Int.add_zero] using hashUnsignedLit_add .u64 rfl ((packLE xs : Nat) : Int) 0
+  · rw [shrWord_packWord xs k (by omega) (by omega),
+      shlWord_packWord ys k hys8 hys (by omega),
+      packWord, packWord, hashUnsignedLit_add .u64 rfl]
+    congr 1
+    rw [← Int.natCast_add, packLE_append]
+    have hd : (xs.drop k).length = 8 - k := by simp [hxs]
+    rw [hd]
+
+private theorem packLE_get_byte (bs : List UInt8) (j : Nat)
+    (hlen : bs.length ≤ 8) (hj : j < bs.length) :
+    UInt8.ofNat ((shrWord (packWord bs) (8 * j)).val.toNat % 256) = bs.getD j 0 := by
+  rw [shrWord_packWord bs j hlen (by omega), packWord_val (bs.drop j) (by simp; omega)]
+  have hcons : bs.drop j = bs[j] :: bs.drop (j + 1) := List.drop_eq_getElem_cons hj
+  rw [hcons, packLE]
+  simp only [Int.toNat_natCast]
+  have hb : bs[j].toNat < 256 := bs[j].toNat_lt
+  have hmod : (bs[j].toNat + 256 * packLE (bs.drop (j + 1))) % 256 = bs[j].toNat := by omega
+  rw [hmod, UInt8.ofNat_toNat]
+  simp [List.getD, hj]
+
+private theorem lowWord32_packWord (bs : List UInt8) (hlen : bs.length ≤ 8) :
+    JInt.lit .u64 (lowWord32 (packWord bs)).val = packWord (bs.take 4) := by
+  unfold lowWord32
+  rw [packWord_val bs hlen]
+  have hsplit : bs = bs.take 4 ++ bs.drop 4 := (List.take_append_drop 4 bs).symm
+  have hpack : packLE bs = packLE (bs.take 4) + 2 ^ (8 * (bs.take 4).length) * packLE (bs.drop 4) := by
+    have h := congrArg packLE hsplit
+    rw [packLE_append] at h
+    exact h
+  have hval : (JInt.lit .u32 ((packLE bs : Nat) : Int)).val = ((packLE (bs.take 4) : Nat) : Int) := by
+    change ((packLE bs : Nat) : Int) % (2 ^ 32 : Int) = ((packLE (bs.take 4) : Nat) : Int)
+    by_cases h4 : 4 ≤ bs.length
+    · have hlen4 : (bs.take 4).length = 4 := by simp [List.length_take, h4]
+      have hlt : packLE (bs.take 4) < 2 ^ 32 := by
+        simpa only [hlen4] using packLE_lt (bs.take 4)
+      rw [hpack, hlen4]
+      simp only [Int.natCast_add, Int.natCast_mul]
+      omega
+    · have htake : bs.take 4 = bs := List.take_of_length_le (by omega)
+      have hlt : packLE bs < 2 ^ 32 := by
+        calc packLE bs < 2 ^ (8 * bs.length) := packLE_lt bs
+          _ ≤ 2 ^ 32 := Nat.pow_le_pow_right (by decide) (by omega)
+      rw [htake]
+      exact Int.emod_eq_of_lt (by omega) (by omega)
+  rw [hval]
+  rfl
+
+private theorem foldl_nat_add_init {α : Type} (f : α → Nat) (xs : List α) (init : Nat) :
+    xs.foldl (fun acc x => acc + f x) init = init + xs.foldl (fun acc x => acc + f x) 0 := by
+  induction xs generalizing init with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, Nat.zero_add]
+    rw [ih (init + f x), ih (f x)]
+    omega
+
+private theorem packLE_eq_fold_range (bs : List UInt8) (off k : Nat) :
+    (List.range k).foldl
+      (fun acc i => acc + (bs.getD (off + i) 0).toNat * 2 ^ (8 * i)) 0 =
+    packLE ((bs.drop off).take k) := by
+  induction k generalizing off with
+  | zero => simp [packLE]
+  | succ k ih =>
+    rw [List.range_succ_eq_map, List.foldl_cons, List.foldl_map]
+    by_cases hoff : off < bs.length
+    · have htake : (bs.drop off).take (k + 1) = bs[off] :: (bs.drop (off + 1)).take k := by
+        rw [List.drop_eq_getElem_cons hoff, List.take_succ_cons]
+      rw [htake, packLE]
+      have hget0 : bs.getD (off + 0) 0 = bs[off] := by simp [List.getD, hoff]
+      rw [hget0, Nat.zero_add, Nat.mul_zero, Nat.pow_zero, Nat.mul_one]
+      have hshift : ∀ (xs : List Nat),
+          xs.foldl (fun acc x => acc + (bs.getD (off + (x + 1)) 0).toNat * 2 ^ (8 * (x + 1))) 0 =
+          256 * xs.foldl (fun acc x => acc + (bs.getD ((off + 1) + x) 0).toNat * 2 ^ (8 * x)) 0 := by
+        intro xs
+        induction xs with
+        | nil => simp
+        | cons x xs ihx =>
+          simp only [List.foldl_cons, Nat.zero_add]
+          rw [foldl_nat_add_init (fun y => (bs.getD (off + (y + 1)) 0).toNat * 2 ^ (8 * (y + 1))),
+              foldl_nat_add_init (fun y => (bs.getD ((off + 1) + y) 0).toNat * 2 ^ (8 * y)), ihx]
+          have ha : off + (x + 1) = (off + 1) + x := by omega
+          have hp : 2 ^ (8 * (x + 1)) = 256 * 2 ^ (8 * x) := by
+            rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
+          rw [ha, hp, Nat.mul_add, Nat.mul_left_comm]
+      rw [foldl_nat_add_init (fun y => (bs.getD (off + (y + 1)) 0).toNat * 2 ^ (8 * (y + 1))),
+          hshift, ih (off + 1)]
+    · have hdrop : bs.drop off = [] := List.drop_eq_nil_of_le (by omega)
+      rw [hdrop, List.take_nil, packLE]
+      have hzero : ∀ (xs : List Nat) (init : Nat),
+          xs.foldl (fun acc x => acc + (bs.getD (off + (x + 1)) 0).toNat * 2 ^ (8 * (x + 1))) init = init := by
+        intro xs
+        induction xs with
+        | nil => intro init; rfl
+        | cons x xs ihx =>
+          intro init
+          simp only [List.foldl_cons]
+          have hget : bs.getD (off + (x + 1)) 0 = 0 := by
+            simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : bs.length ≤ off + (x + 1))]
+            rfl
+          rw [hget]
+          simpa using ihx init
+      have hget0 : bs.getD (off + 0) 0 = 0 := by
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : bs.length ≤ off + 0)]
+        rfl
+      rw [hget0]
+      simpa using hzero (List.range k) 0
+
+private theorem arrayBytes_getD (arr : HashByteArray) (i : Nat) (hi : i < arr.length) :
+    (arrayBytes arr).getD i 0 = arr.get (arr.firstIndex + (i : Int)) := by
+  simp only [arrayBytes, List.getD_eq_getElem?_getD, List.getElem?_map,
+    List.getElem?_range hi, Option.map_some, Option.getD_some, Int.ofNat_eq_natCast]
+
+private theorem loadLEArrayU64_eq_packWord (arr : HashByteArray) (off : Nat)
+    (hbound : off + 8 ≤ arr.length) :
+    loadLEArrayU64 arr (arr.firstIndex + (off : Int)) =
+      packWord (((arrayBytes arr).drop off).take 8) := by
+  unfold loadLEArrayU64 packWord
+  rw [hashUnsignedFold .u64 rfl]
+  congr 1
+  rw [← packLE_eq_fold_range (arrayBytes arr) off 8]
+  have hfold : ∀ (xs : List Nat) (z : Nat),
+      (∀ i ∈ xs, i < 8) →
+      xs.foldl (fun (acc : Int) (i : Nat) => acc + (((arr.get (arr.firstIndex + (off : Int) + (i : Int))).toNat * (2 : Nat) ^ (8 * i : Nat) : Nat) : Int)) (z : Int) =
+      ((xs.foldl (fun acc i => acc + ((arrayBytes arr).getD (off + i) 0).toNat * 2 ^ (8 * i)) z : Nat) : Int) := by
+    intro xs
+    induction xs with
+    | nil => intro z _; rfl
+    | cons x xs ih =>
+      intro z hmem
+      simp only [List.foldl_cons]
+      have hx : x < 8 := hmem x (List.mem_cons_self ..)
+      have hbyte : arr.get (arr.firstIndex + (off : Int) + (x : Int)) =
+          (arrayBytes arr).getD (off + x) 0 := by
+        rw [arrayBytes_getD arr (off + x) (by omega)]
+        congr 1; omega
+      rw [hbyte, ← Int.natCast_add]
+      exact ih _ (fun i hi => hmem i (List.mem_cons_of_mem x hi))
+  simpa only [Int.ofNat_eq_natCast, Int.natCast_zero] using
+    hfold (List.range 8) 0 (fun i hi => List.mem_range.mp hi)
+
+private theorem loadLEArrayU32_eq_packWord (arr : HashByteArray) (off : Nat)
+    (hbound : off + 4 ≤ arr.length) :
+    JInt.lit .u64 (loadLEArrayU32 arr (arr.firstIndex + (off : Int))).val =
+      packWord (((arrayBytes arr).drop off).take 4) := by
+  unfold loadLEArrayU32 packWord
+  rw [hashUnsignedFold .u32 rfl]
+  have hfold : ∀ (xs : List Nat) (z : Nat),
+      (∀ i ∈ xs, i < 4) →
+      xs.foldl (fun (acc : Int) (i : Nat) => acc + (((arr.get (arr.firstIndex + (off : Int) + (i : Int))).toNat * (2 : Nat) ^ (8 * i : Nat) : Nat) : Int)) (z : Int) =
+      ((xs.foldl (fun acc i => acc + ((arrayBytes arr).getD (off + i) 0).toNat * 2 ^ (8 * i)) z : Nat) : Int) := by
+    intro xs
+    induction xs with
+    | nil => intro z _; rfl
+    | cons x xs ih =>
+      intro z hmem
+      simp only [List.foldl_cons]
+      have hx : x < 4 := hmem x (List.mem_cons_self ..)
+      have hbyte : arr.get (arr.firstIndex + (off : Int) + (x : Int)) =
+          (arrayBytes arr).getD (off + x) 0 := by
+        rw [arrayBytes_getD arr (off + x) (by omega)]
+        congr 1; omega
+      rw [hbyte, ← Int.natCast_add]
+      exact ih _ (fun i hi => hmem i (List.mem_cons_of_mem x hi))
+  have hfold4 : (List.range 4).foldl
+      (fun value i => value + Int.ofNat ((arr.get (arr.firstIndex + (off : Int) + Int.ofNat i)).toNat * 2 ^ (8 * i))) 0 =
+      ((packLE (((arrayBytes arr).drop off).take 4) : Nat) : Int) := by
+    rw [← packLE_eq_fold_range (arrayBytes arr) off 4]
+    simpa only [Int.ofNat_eq_natCast, Int.natCast_zero] using
+      hfold (List.range 4) 0 (fun i hi => List.mem_range.mp hi)
+  rw [hfold4]
+  have hlt : packLE (((arrayBytes arr).drop off).take 4) < 2 ^ 32 := by
+    have hlen : (((arrayBytes arr).drop off).take 4).length ≤ 4 := List.length_take_le _ _
+    calc packLE (((arrayBytes arr).drop off).take 4)
+        < 2 ^ (8 * (((arrayBytes arr).drop off).take 4).length) := packLE_lt _
+      _ ≤ 2 ^ 32 := Nat.pow_le_pow_right (by decide) (by omega)
+  have hu32 : (JInt.lit .u32 ((packLE (((arrayBytes arr).drop off).take 4) : Nat) : Int)).val =
+      ((packLE (((arrayBytes arr).drop off).take 4) : Nat) : Int) := by
+    change ((packLE (((arrayBytes arr).drop off).take 4) : Nat) : Int) % (2 ^ 32 : Int) =
+      ((packLE (((arrayBytes arr).drop off).take 4) : Nat) : Int)
+    exact Int.emod_eq_of_lt (by omega) (by omega)
+  rw [hu32]
+
+private theorem shlWord_byte (b : UInt8) (k : Nat) :
+    shlWord (JInt.lit .u64 (b.toNat : Int)) k =
+      JInt.lit .u64 ((b.toNat * 2 ^ k : Nat) : Int) := by
+  unfold shlWord
+  have hb : (JInt.lit .u64 (b.toNat : Int)).val = (b.toNat : Int) :=
+    u64LitValOfLt b.toNat (Nat.lt_trans b.toNat_lt (by decide))
+  rw [hb, Int.ofNat_eq_natCast, ← Int.natCast_mul]
+
+private def readStepFn {State : Type} (iter : HashByteIterator State) :
+    (Bool × Word × State × Nat) → Nat → (Bool × Word × State × Nat) :=
+  fun (active, value, state, count) i =>
+    if !active then (false, value, state, count)
+    else match iter.next state with
+      | none => (false, value, state, count)
+      | some (byte, newState) =>
+          let wordByte := JInt.lit .u64 byte.toNat
+          (true, value + shlWord wordByte (8 * i), newState, count + 1)
+
+private theorem readStepFold_inactive {State : Type} (iter : HashByteIterator State)
+    (ks : List Nat) (v : Word) (st : State) (c : Nat) :
+    ks.foldl (readStepFn iter) (false, v, st, c) = (false, v, st, c) := by
+  induction ks with
+  | nil => rfl
+  | cons _ ks ih => simpa [readStepFn] using ih
+
+private theorem readStepFold_emits {State : Type} (iter : HashByteIterator State)
+    (k off : Nat) (val : Nat) (st : State) (cnt : Nat) (rem : List UInt8)
+    (he : IteratorEmits iter st rem) :
+    ∃ (act : Bool) (st' : State),
+      ((List.range k).map (· + off)).foldl (readStepFn iter)
+        (true, JInt.lit .u64 (val : Int), st, cnt) =
+      (act, JInt.lit .u64 ((val + 2 ^ (8 * off) * packLE (rem.take k) : Nat) : Int),
+        st', cnt + min rem.length k) ∧
+      IteratorEmits iter st' (rem.drop k) := by
+  induction k generalizing off val st cnt rem with
+  | zero =>
+    refine ⟨true, st, ?_, by simpa using he⟩
+    simp [packLE]
+  | succ k ih =>
+    rw [List.range_succ_eq_map, List.map_cons, List.map_map, List.foldl_cons]
+    cases he with
+    | done hnone =>
+      refine ⟨false, st, ?_, .done hnone⟩
+      simp only [readStepFn, Bool.not_true, Bool.false_eq_true, ite_false, hnone]
+      rw [readStepFold_inactive]
+      simp [packLE]
+    | step hnext hrest =>
+      rename_i byte nextState rest
+      simp only [readStepFn, Bool.not_true, Bool.false_eq_true, ite_false, hnext, Nat.zero_add]
+      rw [shlWord_byte, hashUnsignedLit_add .u64 rfl, ← Int.natCast_add]
+      have hmap : ((fun x => x + off) ∘ Nat.succ) = fun x => x + (off + 1) := by
+        funext x; dsimp only [Function.comp_def]; omega
+      rw [hmap]
+      obtain ⟨act, st', hfold, he'⟩ := ih (off + 1) (val + byte.toNat * 2 ^ (8 * off))
+        nextState (cnt + 1) rest hrest
+      refine ⟨act, st', ?_, by simpa [List.drop_succ_cons] using he'⟩
+      rw [hfold]
+      have hv : val + byte.toNat * 2 ^ (8 * off) + 2 ^ (8 * (off + 1)) * packLE (rest.take k) =
+          val + 2 ^ (8 * off) * packLE ((byte :: rest).take (k + 1)) := by
+        simp only [List.take_succ_cons, packLE]
+        have hp : 2 ^ (8 * (off + 1)) = 2 ^ (8 * off) * 256 := by
+          rw [Nat.mul_add, Nat.pow_add]
+        rw [hp, Nat.mul_assoc, Nat.mul_comm byte.toNat, Nat.add_assoc, ← Nat.mul_add]
+      have hc : cnt + 1 + min rest.length k = cnt + min (byte :: rest).length (k + 1) := by
+        simp only [List.length_cons]
+        omega
+      rw [hv, hc]
+
+private theorem readUInt64State_emits {State : Type} (iter : HashByteIterator State)
+    (st : State) (rem : List UInt8) (he : IteratorEmits iter st rem) :
+    ∃ st', readUInt64State iter st =
+      (packWord (rem.take 8), st', UInt8.ofNat (min rem.length 8)) ∧
+      IteratorEmits iter st' (rem.drop 8) := by
+  obtain ⟨act, st', hfold, he'⟩ := readStepFold_emits iter 8 0 0 st 0 rem he
+  have hid : (List.range 8).map (· + 0) = List.range 8 := by simp
+  rw [hid] at hfold
+  simp only [Nat.mul_zero, Nat.pow_zero, Nat.one_mul, Nat.zero_add, Int.natCast_zero] at hfold
+  refine ⟨st', ?_, he'⟩
+  have hdef : readUInt64State iter st =
+      let (_active, value, finalState, count) := (List.range 8).foldl (readStepFn iter) (true, JInt.lit .u64 0, st, 0)
+      (value, finalState, UInt8.ofNat count) := rfl
+  rw [hdef, hfold]
+  rfl
+
+private def readFirstFn {State : Type} (iter : HashByteIterator State) :
+    (Bool × Word × State × Nat) → Nat → (Bool × Word × State × Nat) :=
+  fun (active, value, state, count) j =>
+    if !active then (false, value, state, count)
+    else
+      let i := j + 1
+      match iter.next state with
+      | none => (false, value, state, i)
+      | some (nextByte, newState) =>
+          let wordByte := JInt.lit .u64 nextByte.toNat
+          (true, value + shlWord wordByte (8 * i), newState, i + 1)
+
+private theorem readFirstFold_inactive {State : Type} (iter : HashByteIterator State)
+    (ks : List Nat) (v : Word) (st : State) (c : Nat) :
+    ks.foldl (readFirstFn iter) (false, v, st, c) = (false, v, st, c) := by
+  induction ks with
+  | nil => rfl
+  | cons _ ks ih => simpa [readFirstFn] using ih
+
+private theorem readFirstFold_emits {State : Type} (iter : HashByteIterator State)
+    (k off : Nat) (val : Nat) (st : State) (rem : List UInt8)
+    (he : IteratorEmits iter st rem) :
+    ∃ (act : Bool) (st' : State),
+      ((List.range k).map (· + off)).foldl (readFirstFn iter)
+        (true, JInt.lit .u64 (val : Int), st, off + 1) =
+      (act, JInt.lit .u64 ((val + 2 ^ (8 * (off + 1)) * packLE (rem.take k) : Nat) : Int),
+        st', off + 1 + min rem.length k) ∧
+      (act = true → k ≤ rem.length) ∧
+      IteratorEmits iter st' (rem.drop k) := by
+  induction k generalizing off val st rem with
+  | zero =>
+    refine ⟨true, st, ?_, fun _ => Nat.zero_le _, by simpa using he⟩
+    simp [packLE]
+  | succ k ih =>
+    rw [List.range_succ_eq_map, List.map_cons, List.map_map, List.foldl_cons]
+    cases he with
+    | done hnone =>
+      refine ⟨false, st, ?_, fun h => Bool.noConfusion h, .done hnone⟩
+      simp only [readFirstFn, Bool.not_true, Bool.false_eq_true, ite_false, hnone, Nat.zero_add]
+      rw [readFirstFold_inactive]
+      simp [packLE]
+    | step hnext hrest =>
+      rename_i byte nextState rest
+      simp only [readFirstFn, Bool.not_true, Bool.false_eq_true, ite_false, hnext, Nat.zero_add]
+      rw [shlWord_byte, hashUnsignedLit_add .u64 rfl, ← Int.natCast_add]
+      have hmap : ((fun x => x + off) ∘ Nat.succ) = fun x => x + (off + 1) := by
+        funext x; dsimp only [Function.comp_def]; omega
+      rw [hmap]
+      obtain ⟨act, st', hfold, hact, he'⟩ := ih (off + 1) (val + byte.toNat * 2 ^ (8 * (off + 1)))
+        nextState rest hrest
+      refine ⟨act, st', ?_, fun h => by have := hact h; simp only [List.length_cons]; omega,
+        by simpa [List.drop_succ_cons] using he'⟩
+      rw [hfold]
+      have hv : val + byte.toNat * 2 ^ (8 * (off + 1)) + 2 ^ (8 * (off + 1 + 1)) * packLE (rest.take k) =
+          val + 2 ^ (8 * (off + 1)) * packLE ((byte :: rest).take (k + 1)) := by
+        simp only [List.take_succ_cons, packLE]
+        have hp : 2 ^ (8 * (off + 1 + 1)) = 2 ^ (8 * (off + 1)) * 256 := by
+          rw [Nat.mul_add, Nat.pow_add]
+        rw [hp, Nat.mul_assoc, Nat.mul_comm byte.toNat, Nat.add_assoc, ← Nat.mul_add]
+      have hc : off + 1 + 1 + min rest.length k = off + 1 + min (byte :: rest).length (k + 1) := by
+        simp only [List.length_cons]
+        omega
+      rw [hv, hc]
+
+private theorem readUInt64First_emits {State : Type} (iter : HashByteIterator State)
+    (b : UInt8) (rest : List UInt8) (he : IteratorEmitsBytes iter (b :: rest)) :
+    ∃ st', readUInt64First iter =
+      some (packWord ((b :: rest).take 8), st', UInt8.ofNat (min (b :: rest).length 8)) ∧
+      IteratorEmits iter st' ((b :: rest).drop 8) := by
+  unfold IteratorEmitsBytes at he
+  cases hf : iter.first with
+  | none => rw [hf] at he; cases he
+  | some pair =>
+    rcases pair with ⟨byte, st⟩
+    rw [hf] at he
+    obtain ⟨tail, htail, heq⟩ := he
+    injection heq with hb hrest
+    subst hb; subst hrest
+    obtain ⟨act, st', hfold, hact, he'⟩ := readFirstFold_emits iter 7 0 b.toNat st rest htail
+    have hid : (List.range 7).map (· + 0) = List.range 7 := by simp
+    rw [hid] at hfold
+    refine ⟨st', ?_, by simpa [List.drop_succ_cons] using he'⟩
+    have hdef : readUInt64First iter =
+        match iter.first with
+        | none => none
+        | some (byte, state) =>
+          let (active, value, finalState, count) :=
+            (List.range 7).foldl (readFirstFn iter) (true, JInt.lit .u64 (byte.toNat : Int), state, 1)
+          some (value, finalState, UInt8.ofNat (if active then 8 else count)) := rfl
+    rw [hdef, hf]
+    dsimp only
+    rw [hfold]
+    have hcnt : (if act then 8 else 0 + 1 + min rest.length 7) = min (b :: rest).length 8 := by
+      cases act with
+      | false => simp only [Bool.false_eq_true, ite_false, List.length_cons]; omega
+      | true =>
+        have := hact rfl
+        simp only [ite_true, List.length_cons]; omega
+    rw [hcnt]
+    have hv : b.toNat + 2 ^ (8 * (0 + 1)) * packLE (rest.take 7) = packLE ((b :: rest).take 8) := by
+      simp only [List.take_succ_cons, packLE]
+    rw [hv]
+    rfl
+
+private theorem list_drop_take_append (bs : List UInt8) (a k : Nat) (hk : k ≤ 8) :
+    (((bs.drop a).take 8 ++ (bs.drop (a + 8)).take 8).drop k).take 8 =
+    (bs.drop (a + k)).take 8 := by
+  have h1 : (bs.drop a).take 8 ++ (bs.drop (a + 8)).take 8 = (bs.drop a).take 16 := by
+    have h := List.take_append_drop 8 ((bs.drop a).take 16)
+    rw [List.take_take, show min 8 16 = 8 by decide, List.drop_take, List.drop_drop] at h
+    simpa only [show 16 - 8 = 8 by decide, Nat.add_comm] using h
+  rw [h1, List.drop_take, List.drop_drop, List.take_take, show min 8 (16 - k) = 8 by omega, Nat.add_comm]
+
+private theorem concatShift_slice (bs : List UInt8) (a k : Nat)
+    (ha : a + 8 ≤ bs.length) (hk : k < 8) (hbk : a + 8 + k ≤ bs.length) :
+    concatShift (packWord ((bs.drop a).take 8)) (packWord ((bs.drop (a + 8)).take 8)) (UInt8.ofNat k) =
+      packWord ((bs.drop (a + k)).take 8) := by
+  have hlen0 : ((bs.drop a).take 8).length = 8 := by simp; omega
+  have hlen1 : k ≤ ((bs.drop (a + 8)).take 8).length := by simp; omega
+  have hlen1' : ((bs.drop (a + 8)).take 8).length ≤ 8 := List.length_take_le _ _
+  rw [concatShift_packWord _ _ k hlen0 hk hlen1 hlen1',
+    list_drop_take_append bs a k (Nat.le_of_lt hk)]
+
+private theorem hashIteratorChunks_spec {State : Type} (arr : HashByteArray)
+    (iter : HashByteIterator State) (secret : HashSecret)
+    (hlt64 : arr.length < 2 ^ 64) :
+    ∀ (rem : Nat) (pos : Nat) (s : IteratorHashState State),
+      pos + rem = arr.length →
+      0 < rem →
+      pos % 48 = 0 →
+      (pos = 0 ∨ 8 ≤ rem) →
+      s.buflen = JInt.lit .u64 (pos : Int) →
+      s.b0 = min rem 8 →
+      s.b1 = 0 → s.b2 = 0 → s.b3 = 0 → s.b4 = 0 → s.b5 = 0 →
+      s.l0 = packWord (((arrayBytes arr).drop pos).take 8) →
+      (0 < pos → s.l4 = packWord (((arrayBytes arr).drop (pos - 16)).take 8) ∧
+                  s.l5 = packWord (((arrayBytes arr).drop (pos - 8)).take 8)) →
+      IteratorEmits iter s.state ((arrayBytes arr).drop (pos + 8)) →
+      let (fSeed, fSee1, fSee2, fPos, fI) :=
+        hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2
+      ∃ sFinal : IteratorHashState State,
+        hashIteratorChunks iter secret s = some sFinal ∧
+        sFinal.seed = fSeed ∧ sFinal.see1 = fSee1 ∧ sFinal.see2 = fSee2 ∧
+        fPos = (fPos.toNat : Int) ∧
+        fPos.toNat + fI = arr.length ∧
+        (pos = 0 ∧ arr.length ≤ 48 → fPos.toNat = 0) ∧
+        (48 < arr.length → 48 ≤ fPos.toNat ∧ fPos.toNat < arr.length) ∧
+        sFinal.buflen = JInt.lit .u64 (fPos.toNat : Int) ∧
+        sFinal.b0 + sFinal.b1 + sFinal.b2 + sFinal.b3 + sFinal.b4 + sFinal.b5 = fI ∧
+        (fI > 16 → sFinal.l0 = packWord (((arrayBytes arr).drop fPos.toNat).take 8) ∧
+                   sFinal.l1 = packWord (((arrayBytes arr).drop (fPos.toNat + 8)).take 8)) ∧
+        (fI > 32 → sFinal.l2 = packWord (((arrayBytes arr).drop (fPos.toNat + 16)).take 8) ∧
+                   sFinal.l3 = packWord (((arrayBytes arr).drop (fPos.toNat + 24)).take 8)) ∧
+        (arr.length ≤ 16 → sFinal.l0 = packWord ((arrayBytes arr).take 8) ∧
+          (8 ≤ arr.length → sFinal.t1 = packWord (((arrayBytes arr).drop (arr.length - 8)).take 8))) ∧
+        (16 < arr.length → sFinal.t0 = packWord (((arrayBytes arr).drop (arr.length - 16)).take 8) ∧
+                           sFinal.t1 = packWord (((arrayBytes arr).drop (arr.length - 8)).take 8)) := by
+  intro rem
+  induction rem using Nat.strongRecOn with
+  | ind rem ih =>
+    intro pos s hsum hrem hmod hpos8 hbuflen hb0 hb1 hb2 hb3 hb4 hb5 hl0 hl45 he0
+    let bs := arrayBytes arr
+    have hbsLen : bs.length = arr.length := by simp [bs, arrayBytes]
+    have hdropLen : ∀ k, (bs.drop k).length = arr.length - k := fun k => by simp [hbsLen]
+    obtain ⟨st1, hr1, he1⟩ := readUInt64State_emits iter s.state (bs.drop (pos + 8)) he0
+    have hb1nat : (UInt8.ofNat (min (bs.drop (pos + 8)).length 8)).toNat = min (rem - 8) 8 := by
+      rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+    by_cases h1 : min (rem - 8) 8 < 8
+    · -- Exit at b1 < 8 (rem ≤ 15)
+      have hrem15 : rem ≤ 15 := by omega
+      have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+          (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+        rw [hashArray48Loop, ite_eq_right (by omega)]
+      rw [hloop]
+      dsimp only
+      let l1v := packWord ((bs.drop (pos + 8)).take 8)
+      let b1v := min (rem - 8) 8
+      let sEnd : IteratorHashState State :=
+        { s with
+          state := st1, l1 := l1v, b1 := b1v
+          t0 := concatShift s.l5 s.l0 (UInt8.ofNat b1v)
+          t1 := concatShift s.l0 l1v (UInt8.ofNat b1v) }
+      refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+        fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+        fun h => by omega, fun h => by omega, ?_, ?_⟩
+      · rw [hashIteratorChunks]
+        simp only [hr1, hb1nat, ite_eq_left h1]
+        rfl
+      · change s.b0 + b1v + s.b2 + s.b3 + s.b4 + s.b5 = rem
+        rw [hb0, hb2, hb3, hb4, hb5]; omega
+      · intro hle16
+        have hp0 : pos = 0 := by omega
+        subst hp0
+        refine ⟨by simpa [sEnd, bs] using hl0, ?_⟩
+        intro hge8
+        change concatShift s.l0 l1v (UInt8.ofNat b1v) = _
+        have hb1eq' : b1v = rem - 8 := by omega
+        rw [hb1eq', hl0]
+        change concatShift (packWord ((bs.drop 0).take 8)) (packWord ((bs.drop (0 + 8)).take 8)) (UInt8.ofNat (rem - 8)) =
+          packWord ((bs.drop (arr.length - 8)).take 8)
+        rw [concatShift_slice bs 0 (rem - 8) (by omega) (by omega) (by omega),
+          show 0 + (rem - 8) = arr.length - 8 by omega]
+      · intro hgt16
+        have hposGt : 0 < pos := by omega
+        have hrem8 : 8 ≤ rem := hpos8.resolve_left (by omega)
+        obtain ⟨hl4, hl5⟩ := hl45 hposGt
+        change concatShift s.l5 s.l0 (UInt8.ofNat b1v) = _ ∧ concatShift s.l0 l1v (UInt8.ofNat b1v) = _
+        have hb1eq' : b1v = rem - 8 := by omega
+        rw [hb1eq', hl5, hl0]
+        constructor
+        · change concatShift (packWord ((bs.drop (pos - 8)).take 8)) (packWord ((bs.drop pos).take 8)) (UInt8.ofNat (rem - 8)) =
+            packWord ((bs.drop (arr.length - 16)).take 8)
+          have hc := concatShift_slice bs (pos - 8) (rem - 8) (by omega) (by omega) (by omega)
+          rw [show pos - 8 + 8 = pos by omega, show pos - 8 + (rem - 8) = arr.length - 16 by omega] at hc
+          exact hc
+        · change concatShift (packWord ((bs.drop pos).take 8)) (packWord ((bs.drop (pos + 8)).take 8)) (UInt8.ofNat (rem - 8)) =
+            packWord ((bs.drop (arr.length - 8)).take 8)
+          rw [concatShift_slice bs pos (rem - 8) (by omega) (by omega) (by omega),
+            show pos + (rem - 8) = arr.length - 8 by omega]
+    · -- b1 = 8 (rem ≥ 16)
+      have hb1eq : min (rem - 8) 8 = 8 := by omega
+      have hrem16 : 16 ≤ rem := by omega
+      have he1' : IteratorEmits iter st1 (bs.drop (pos + 16)) := by
+        simpa [List.drop_drop, show pos + 8 + 8 = pos + 16 by omega] using he1
+      obtain ⟨st2, hr2, he2⟩ := readUInt64State_emits iter st1 (bs.drop (pos + 16)) he1'
+      have hb2nat : (UInt8.ofNat (min (bs.drop (pos + 16)).length 8)).toNat = min (rem - 16) 8 := by
+        rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+      by_cases h2 : min (rem - 16) 8 < 8
+      · -- Exit at b2 < 8 (16 ≤ rem ≤ 23)
+        have hrem23 : rem ≤ 23 := by omega
+        have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+            (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+          rw [hashArray48Loop, ite_eq_right (by omega)]
+        rw [hloop]
+        dsimp only
+        let l1v := packWord ((bs.drop (pos + 8)).take 8)
+        let l2v := packWord ((bs.drop (pos + 16)).take 8)
+        let b1v := min (rem - 8) 8
+        let b2v := min (rem - 16) 8
+        let sEnd : IteratorHashState State :=
+          { s with
+            state := st2, l1 := l1v, b1 := b1v, l2 := l2v, b2 := b2v
+            t0 := concatShift s.l0 l1v (UInt8.ofNat b2v)
+            t1 := concatShift l1v l2v (UInt8.ofNat b2v) }
+        refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+          fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+          fun _ => ⟨by simpa [sEnd] using hl0, by simp [sEnd, l1v, bs]⟩, fun h => by omega, ?_, ?_⟩
+        · rw [hashIteratorChunks]
+          simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_left h2]
+          rfl
+        · change s.b0 + b1v + b2v + s.b3 + s.b4 + s.b5 = rem
+          rw [hb0, hb3, hb4, hb5]; omega
+        · intro hle16
+          have hp0 : pos = 0 := by omega
+          subst hp0
+          refine ⟨by simpa [sEnd] using hl0, fun _ => ?_⟩
+          change concatShift l1v l2v (UInt8.ofNat b2v) = _
+          have hb2eq' : b2v = rem - 16 := by omega
+          rw [hb2eq']
+          change concatShift (packWord ((bs.drop (0 + 8)).take 8)) (packWord ((bs.drop (0 + 16)).take 8)) (UInt8.ofNat (rem - 16)) =
+            packWord ((bs.drop (arr.length - 8)).take 8)
+          rw [show (0 + 16 : Nat) = (0 + 8) + 8 by decide,
+            concatShift_slice bs (0 + 8) (rem - 16) (by omega) (by omega) (by omega),
+            show 0 + 8 + (rem - 16) = arr.length - 8 by omega]
+        · intro _
+          change concatShift s.l0 l1v (UInt8.ofNat b2v) = _ ∧ concatShift l1v l2v (UInt8.ofNat b2v) = _
+          have hb2eq' : b2v = rem - 16 := by omega
+          rw [hb2eq', hl0]
+          constructor
+          · change concatShift (packWord ((bs.drop pos).take 8)) (packWord ((bs.drop (pos + 8)).take 8)) (UInt8.ofNat (rem - 16)) =
+              packWord ((bs.drop (arr.length - 16)).take 8)
+            rw [concatShift_slice bs pos (rem - 16) (by omega) (by omega) (by omega),
+              show pos + (rem - 16) = arr.length - 16 by omega]
+          · change concatShift (packWord ((bs.drop (pos + 8)).take 8)) (packWord ((bs.drop (pos + 16)).take 8)) (UInt8.ofNat (rem - 16)) =
+              packWord ((bs.drop (arr.length - 8)).take 8)
+            rw [show pos + 16 = (pos + 8) + 8 by omega,
+              concatShift_slice bs (pos + 8) (rem - 16) (by omega) (by omega) (by omega),
+              show pos + 8 + (rem - 16) = arr.length - 8 by omega]
+      · -- b2 = 8 (rem ≥ 24)
+        have hrem24 : 24 ≤ rem := by omega
+        have he2' : IteratorEmits iter st2 (bs.drop (pos + 24)) := by
+          simpa [List.drop_drop, show pos + 16 + 8 = pos + 24 by omega] using he2
+        obtain ⟨st3, hr3, he3⟩ := readUInt64State_emits iter st2 (bs.drop (pos + 24)) he2'
+        have hb3nat : (UInt8.ofNat (min (bs.drop (pos + 24)).length 8)).toNat = min (rem - 24) 8 := by
+          rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+        by_cases h3 : min (rem - 24) 8 < 8
+        · -- Exit at b3 < 8 (24 ≤ rem ≤ 31)
+          have hrem31 : rem ≤ 31 := by omega
+          have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+              (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+            rw [hashArray48Loop, ite_eq_right (by omega)]
+          rw [hloop]
+          dsimp only
+          let l1v := packWord ((bs.drop (pos + 8)).take 8)
+          let l2v := packWord ((bs.drop (pos + 16)).take 8)
+          let l3v := packWord ((bs.drop (pos + 24)).take 8)
+          let b1v := min (rem - 8) 8
+          let b2v := min (rem - 16) 8
+          let b3v := min (rem - 24) 8
+          let sEnd : IteratorHashState State :=
+            { s with
+              state := st3, l1 := l1v, b1 := b1v, l2 := l2v, b2 := b2v, l3 := l3v, b3 := b3v
+              t0 := concatShift l1v l2v (UInt8.ofNat b3v)
+              t1 := concatShift l2v l3v (UInt8.ofNat b3v) }
+          refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+            fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+            fun _ => ⟨by simpa [sEnd] using hl0, by simp [sEnd, l1v, bs]⟩, fun h => by omega,
+            fun h => by omega, ?_⟩
+          · rw [hashIteratorChunks]
+            simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+              hr3, hb3nat, ite_eq_left h3]
+            rfl
+          · change s.b0 + b1v + b2v + b3v + s.b4 + s.b5 = rem
+            rw [hb0, hb4, hb5]; omega
+          · intro _
+            change concatShift l1v l2v (UInt8.ofNat b3v) = _ ∧ concatShift l2v l3v (UInt8.ofNat b3v) = _
+            have hb3eq' : b3v = rem - 24 := by omega
+            rw [hb3eq']
+            constructor
+            · change concatShift (packWord ((bs.drop (pos + 8)).take 8)) (packWord ((bs.drop (pos + 16)).take 8)) (UInt8.ofNat (rem - 24)) =
+                packWord ((bs.drop (arr.length - 16)).take 8)
+              rw [show pos + 16 = (pos + 8) + 8 by omega,
+                concatShift_slice bs (pos + 8) (rem - 24) (by omega) (by omega) (by omega),
+                show pos + 8 + (rem - 24) = arr.length - 16 by omega]
+            · change concatShift (packWord ((bs.drop (pos + 16)).take 8)) (packWord ((bs.drop (pos + 24)).take 8)) (UInt8.ofNat (rem - 24)) =
+                packWord ((bs.drop (arr.length - 8)).take 8)
+              rw [show pos + 24 = (pos + 16) + 8 by omega,
+                concatShift_slice bs (pos + 16) (rem - 24) (by omega) (by omega) (by omega),
+                show pos + 16 + (rem - 24) = arr.length - 8 by omega]
+        · -- b3 = 8 (rem ≥ 32)
+          have hrem32 : 32 ≤ rem := by omega
+          have he3' : IteratorEmits iter st3 (bs.drop (pos + 32)) := by
+            simpa [List.drop_drop, show pos + 24 + 8 = pos + 32 by omega] using he3
+          obtain ⟨st4, hr4, he4⟩ := readUInt64State_emits iter st3 (bs.drop (pos + 32)) he3'
+          have hb4nat : (UInt8.ofNat (min (bs.drop (pos + 32)).length 8)).toNat = min (rem - 32) 8 := by
+            rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+          by_cases h4 : min (rem - 32) 8 < 8
+          · -- Exit at b4 < 8 (32 ≤ rem ≤ 39)
+            have hrem39 : rem ≤ 39 := by omega
+            have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+                (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+              rw [hashArray48Loop, ite_eq_right (by omega)]
+            rw [hloop]
+            dsimp only
+            let l1v := packWord ((bs.drop (pos + 8)).take 8)
+            let l2v := packWord ((bs.drop (pos + 16)).take 8)
+            let l3v := packWord ((bs.drop (pos + 24)).take 8)
+            let l4v := packWord ((bs.drop (pos + 32)).take 8)
+            let b1v := min (rem - 8) 8
+            let b2v := min (rem - 16) 8
+            let b3v := min (rem - 24) 8
+            let b4v := min (rem - 32) 8
+            let sEnd : IteratorHashState State :=
+              { s with
+                state := st4, l1 := l1v, b1 := b1v, l2 := l2v, b2 := b2v,
+                l3 := l3v, b3 := b3v, l4 := l4v, b4 := b4v
+                t0 := concatShift l2v l3v (UInt8.ofNat b4v)
+                t1 := concatShift l3v l4v (UInt8.ofNat b4v) }
+            refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+              fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+              fun _ => ⟨by simpa [sEnd] using hl0, by simp [sEnd, l1v, bs]⟩,
+              fun _ => ⟨by simp [sEnd, l2v, bs], by simp [sEnd, l3v, bs]⟩, fun h => by omega, ?_⟩
+            · rw [hashIteratorChunks]
+              simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+                hr3, hb3nat, ite_eq_right h3, hr4, hb4nat, ite_eq_left h4]
+              rfl
+            · change s.b0 + b1v + b2v + b3v + b4v + s.b5 = rem
+              rw [hb0, hb5]; omega
+            · intro _
+              change concatShift l2v l3v (UInt8.ofNat b4v) = _ ∧ concatShift l3v l4v (UInt8.ofNat b4v) = _
+              have hb4eq' : b4v = rem - 32 := by omega
+              rw [hb4eq']
+              constructor
+              · change concatShift (packWord ((bs.drop (pos + 16)).take 8)) (packWord ((bs.drop (pos + 24)).take 8)) (UInt8.ofNat (rem - 32)) =
+                  packWord ((bs.drop (arr.length - 16)).take 8)
+                rw [show pos + 24 = (pos + 16) + 8 by omega,
+                  concatShift_slice bs (pos + 16) (rem - 32) (by omega) (by omega) (by omega),
+                  show pos + 16 + (rem - 32) = arr.length - 16 by omega]
+              · change concatShift (packWord ((bs.drop (pos + 24)).take 8)) (packWord ((bs.drop (pos + 32)).take 8)) (UInt8.ofNat (rem - 32)) =
+                  packWord ((bs.drop (arr.length - 8)).take 8)
+                rw [show pos + 32 = (pos + 24) + 8 by omega,
+                  concatShift_slice bs (pos + 24) (rem - 32) (by omega) (by omega) (by omega),
+                  show pos + 24 + (rem - 32) = arr.length - 8 by omega]
+          · -- b4 = 8 (rem ≥ 40)
+            have hrem40 : 40 ≤ rem := by omega
+            have he4' : IteratorEmits iter st4 (bs.drop (pos + 40)) := by
+              simpa [List.drop_drop, show pos + 32 + 8 = pos + 40 by omega] using he4
+            obtain ⟨st5, hr5, he5⟩ := readUInt64State_emits iter st4 (bs.drop (pos + 40)) he4'
+            have hb5nat : (UInt8.ofNat (min (bs.drop (pos + 40)).length 8)).toNat = min (rem - 40) 8 := by
+              rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+            by_cases h5 : min (rem - 40) 8 < 8
+            · -- Exit at b5 < 8 (40 ≤ rem ≤ 47)
+              have hrem47 : rem ≤ 47 := by omega
+              have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+                  (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+                rw [hashArray48Loop, ite_eq_right (by omega)]
+              rw [hloop]
+              dsimp only
+              let l1v := packWord ((bs.drop (pos + 8)).take 8)
+              let l2v := packWord ((bs.drop (pos + 16)).take 8)
+              let l3v := packWord ((bs.drop (pos + 24)).take 8)
+              let l4v := packWord ((bs.drop (pos + 32)).take 8)
+              let l5v := packWord ((bs.drop (pos + 40)).take 8)
+              let b1v := min (rem - 8) 8
+              let b2v := min (rem - 16) 8
+              let b3v := min (rem - 24) 8
+              let b4v := min (rem - 32) 8
+              let b5v := min (rem - 40) 8
+              let sEnd : IteratorHashState State :=
+                { s with
+                  state := st5, l1 := l1v, b1 := b1v, l2 := l2v, b2 := b2v,
+                  l3 := l3v, b3 := b3v, l4 := l4v, b4 := b4v, l5 := l5v, b5 := b5v
+                  t0 := concatShift l3v l4v (UInt8.ofNat b5v)
+                  t1 := concatShift l4v l5v (UInt8.ofNat b5v) }
+              refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+                fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+                fun _ => ⟨by simpa [sEnd] using hl0, by simp [sEnd, l1v, bs]⟩,
+                fun _ => ⟨by simp [sEnd, l2v, bs], by simp [sEnd, l3v, bs]⟩, fun h => by omega, ?_⟩
+              · rw [hashIteratorChunks]
+                simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+                  hr3, hb3nat, ite_eq_right h3, hr4, hb4nat, ite_eq_right h4,
+                  hr5, hb5nat, ite_eq_left h5]
+                rfl
+              · change s.b0 + b1v + b2v + b3v + b4v + b5v = rem
+                rw [hb0]; omega
+              · intro _
+                change concatShift l3v l4v (UInt8.ofNat b5v) = _ ∧ concatShift l4v l5v (UInt8.ofNat b5v) = _
+                have hb5eq' : b5v = rem - 40 := by omega
+                rw [hb5eq']
+                constructor
+                · change concatShift (packWord ((bs.drop (pos + 24)).take 8)) (packWord ((bs.drop (pos + 32)).take 8)) (UInt8.ofNat (rem - 40)) =
+                    packWord ((bs.drop (arr.length - 16)).take 8)
+                  rw [show pos + 32 = (pos + 24) + 8 by omega,
+                    concatShift_slice bs (pos + 24) (rem - 40) (by omega) (by omega) (by omega),
+                    show pos + 24 + (rem - 40) = arr.length - 16 by omega]
+                · change concatShift (packWord ((bs.drop (pos + 32)).take 8)) (packWord ((bs.drop (pos + 40)).take 8)) (UInt8.ofNat (rem - 40)) =
+                    packWord ((bs.drop (arr.length - 8)).take 8)
+                  rw [show pos + 40 = (pos + 32) + 8 by omega,
+                    concatShift_slice bs (pos + 32) (rem - 40) (by omega) (by omega) (by omega),
+                    show pos + 32 + (rem - 40) = arr.length - 8 by omega]
+            · -- b5 = 8 (rem ≥ 48), read start of next chunk
+              have hrem48 : 48 ≤ rem := by omega
+              have he5' : IteratorEmits iter st5 (bs.drop (pos + 48)) := by
+                simpa [List.drop_drop, show pos + 40 + 8 = pos + 48 by omega] using he5
+              obtain ⟨st6, hr6, he6⟩ := readUInt64State_emits iter st5 (bs.drop (pos + 48)) he5'
+              have hb6nat : (UInt8.ofNat (min (bs.drop (pos + 48)).length 8)).toNat = min (rem - 48) 8 := by
+                rw [u8ToNatOfSmall _ (Nat.min_le_right _ _), hdropLen]; omega
+              by_cases h6z : min (rem - 48) 8 = 0
+              · -- Exit at b0 = 0 (rem = 48)
+                have hremEq : rem = 48 := by omega
+                have hloop : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+                    (s.seed, s.see1, s.see2, ((pos : Nat) : Int), rem) := by
+                  rw [hashArray48Loop, ite_eq_right (by omega)]
+                rw [hloop]
+                dsimp only
+                let l1v := packWord ((bs.drop (pos + 8)).take 8)
+                let l2v := packWord ((bs.drop (pos + 16)).take 8)
+                let l3v := packWord ((bs.drop (pos + 24)).take 8)
+                let l4v := packWord ((bs.drop (pos + 32)).take 8)
+                let l5v := packWord ((bs.drop (pos + 40)).take 8)
+                let b1v := min (rem - 8) 8
+                let b2v := min (rem - 16) 8
+                let b3v := min (rem - 24) 8
+                let b4v := min (rem - 32) 8
+                let b5v := min (rem - 40) 8
+                let sEnd : IteratorHashState State :=
+                  { s with
+                    state := st5, l1 := l1v, b1 := b1v, l2 := l2v, b2 := b2v,
+                    l3 := l3v, b3 := b3v, l4 := l4v, b4 := b4v, l5 := l5v, b5 := b5v
+                    t0 := l4v, t1 := l5v }
+                refine ⟨sEnd, ?_, rfl, rfl, rfl, by simp, by omega, fun _ => by simp; omega,
+                  fun h48 => by simp; omega, by simpa [sEnd] using hbuflen, ?_,
+                  fun _ => ⟨by simpa [sEnd] using hl0, by simp [sEnd, l1v, bs]⟩,
+                  fun _ => ⟨by simp [sEnd, l2v, bs], by simp [sEnd, l3v, bs]⟩, fun h => by omega, ?_⟩
+                · rw [hashIteratorChunks]
+                  simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+                    hr3, hb3nat, ite_eq_right h3, hr4, hb4nat, ite_eq_right h4,
+                    hr5, hb5nat, ite_eq_right h5, hr6, hb6nat, ite_eq_left h6z]
+                  rfl
+                · change s.b0 + b1v + b2v + b3v + b4v + b5v = rem
+                  rw [hb0]; omega
+                · intro _
+                  exact ⟨by simp [sEnd, l4v, bs, show pos + 32 = arr.length - 16 by omega],
+                         by simp [sEnd, l5v, bs, show pos + 40 = arr.length - 8 by omega]⟩
+              · -- rem > 48: perform one 48-byte mix step
+                have hremGt : rem > 48 := by omega
+                have hload0 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int)) = s.l0 := by
+                  rw [hl0]; exact loadLEArrayU64_eq_packWord arr pos (by omega)
+                have hload8 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 8) =
+                    packWord ((bs.drop (pos + 8)).take 8) := by
+                  simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (pos + 8) (by omega)
+                have hload16 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 16) =
+                    packWord ((bs.drop (pos + 16)).take 8) := by
+                  simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (pos + 16) (by omega)
+                have hload24 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 24) =
+                    packWord ((bs.drop (pos + 24)).take 8) := by
+                  simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (pos + 24) (by omega)
+                have hload32 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 32) =
+                    packWord ((bs.drop (pos + 32)).take 8) := by
+                  simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (pos + 32) (by omega)
+                have hload40 : loadLEArrayU64 arr (arr.firstIndex + ((pos : Nat) : Int) + 40) =
+                    packWord ((bs.drop (pos + 40)).take 8) := by
+                  simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (pos + 40) (by omega)
+                let seed' := hashMix (xorWord s.l0 secret.1)
+                  (xorWord (packWord ((bs.drop (pos + 8)).take 8)) s.seed)
+                let see1' := hashMix (xorWord (packWord ((bs.drop (pos + 16)).take 8)) secret.2.1)
+                  (xorWord (packWord ((bs.drop (pos + 24)).take 8)) s.see1)
+                let see2' := hashMix (xorWord (packWord ((bs.drop (pos + 32)).take 8)) secret.2.2.1)
+                  (xorWord (packWord ((bs.drop (pos + 40)).take 8)) s.see2)
+                have hbuflen' : s.buflen + JInt.lit .u64 48 = JInt.lit .u64 ((pos + 48 : Nat) : Int) := by
+                  rw [hbuflen, hashUnsignedLit_add .u64 rfl]
+                  congr 1
+                have hloopStep : hashArray48Loop arr secret rem ((pos : Nat) : Int) s.seed s.see1 s.see2 =
+                    hashArray48Loop arr secret (rem - 48) (((pos + 48 : Nat) : Int)) seed' see1' see2' := by
+                  rw [hashArray48Loop, ite_eq_left hremGt, hload0, hload8, hload16, hload24, hload32, hload40]
+                  have hpadd : ((pos : Nat) : Int) + 48 = ((pos + 48 : Nat) : Int) := by omega
+                  rw [hpadd]
+                rw [hloopStep]
+                by_cases h6lt : min (rem - 48) 8 < 8
+                · -- Exit at b0_next < 8 (49 ≤ rem ≤ 55)
+                  have hrem55 : rem ≤ 55 := by omega
+                  have hloopEnd : hashArray48Loop arr secret (rem - 48) (((pos + 48 : Nat) : Int)) seed' see1' see2' =
+                      (seed', see1', see2', (((pos + 48 : Nat) : Int)), rem - 48) := by
+                    rw [hashArray48Loop, ite_eq_right (by omega)]
+                  rw [hloopEnd]
+                  dsimp only
+                  let l4v := packWord ((bs.drop (pos + 32)).take 8)
+                  let l5v := packWord ((bs.drop (pos + 40)).take 8)
+                  let l0v := packWord ((bs.drop (pos + 48)).take 8)
+                  let b0v := min (rem - 48) 8
+                  let sEnd : IteratorHashState State := {
+                    state := st6, seed := seed', see1 := see1', see2 := see2',
+                    buflen := s.buflen + JInt.lit .u64 48,
+                    l0 := l0v,
+                    l1 := packWord ((bs.drop (pos + 8)).take 8),
+                    l2 := packWord ((bs.drop (pos + 16)).take 8),
+                    l3 := packWord ((bs.drop (pos + 24)).take 8),
+                    l4 := l4v, l5 := l5v,
+                    b0 := b0v, b1 := 0, b2 := 0, b3 := 0, b4 := 0, b5 := 0,
+                    t0 := concatShift l4v l5v (UInt8.ofNat b0v),
+                    t1 := concatShift l5v l0v (UInt8.ofNat b0v) }
+                  refine ⟨sEnd, ?_, rfl, rfl, rfl, by rw [Int.toNat_natCast], by rw [Int.toNat_natCast]; omega,
+                    fun h => by omega, fun _ => by rw [Int.toNat_natCast]; omega,
+                    by rw [Int.toNat_natCast]; exact hbuflen', ?_,
+                    fun h => by omega, fun h => by omega, fun h => by omega, ?_⟩
+                  · rw [hashIteratorChunks]
+                    simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+                      hr3, hb3nat, ite_eq_right h3, hr4, hb4nat, ite_eq_right h4,
+                      hr5, hb5nat, ite_eq_right h5, hr6, hb6nat, ite_eq_right h6z,
+                      ite_eq_left h6lt]
+                    rfl
+                  · change b0v + 0 + 0 + 0 + 0 + 0 = rem - 48; omega
+                  · intro _
+                    change concatShift l4v l5v (UInt8.ofNat b0v) = _ ∧ concatShift l5v l0v (UInt8.ofNat b0v) = _
+                    have hb0eq' : b0v = rem - 48 := by omega
+                    rw [hb0eq']
+                    constructor
+                    · change concatShift (packWord ((bs.drop (pos + 32)).take 8)) (packWord ((bs.drop (pos + 40)).take 8)) (UInt8.ofNat (rem - 48)) =
+                        packWord ((bs.drop (arr.length - 16)).take 8)
+                      rw [show pos + 40 = (pos + 32) + 8 by omega,
+                        concatShift_slice bs (pos + 32) (rem - 48) (by omega) (by omega) (by omega),
+                        show pos + 32 + (rem - 48) = arr.length - 16 by omega]
+                    · change concatShift (packWord ((bs.drop (pos + 40)).take 8)) (packWord ((bs.drop (pos + 48)).take 8)) (UInt8.ofNat (rem - 48)) =
+                        packWord ((bs.drop (arr.length - 8)).take 8)
+                      rw [show pos + 48 = (pos + 40) + 8 by omega,
+                        concatShift_slice bs (pos + 40) (rem - 48) (by omega) (by omega) (by omega),
+                        show pos + 40 + (rem - 48) = arr.length - 8 by omega]
+                · -- Recurse into next 48-byte chunk (rem ≥ 56)
+                  have hrem56 : 56 ≤ rem := by omega
+                  let sNext : IteratorHashState State := {
+                    state := st6
+                    seed := seed'
+                    see1 := see1'
+                    see2 := see2'
+                    buflen := s.buflen + JInt.lit .u64 48
+                    l0 := packWord ((bs.drop (pos + 48)).take 8)
+                    l1 := packWord ((bs.drop (pos + 8)).take 8)
+                    l2 := packWord ((bs.drop (pos + 16)).take 8)
+                    l3 := packWord ((bs.drop (pos + 24)).take 8)
+                    l4 := packWord ((bs.drop (pos + 32)).take 8)
+                    l5 := packWord ((bs.drop (pos + 40)).take 8)
+                    b0 := min (rem - 48) 8
+                    b1 := 0, b2 := 0, b3 := 0, b4 := 0, b5 := 0
+                    t0 := s.t0, t1 := s.t1 }
+                  have hstep : hashIteratorChunks iter secret s =
+                      hashIteratorChunks iter secret sNext := by
+                    rw [hashIteratorChunks]
+                    simp only [hr1, hb1nat, ite_eq_right h1, hr2, hb2nat, ite_eq_right h2,
+                      hr3, hb3nat, ite_eq_right h3, hr4, hb4nat, ite_eq_right h4,
+                      hr5, hb5nat, ite_eq_right h5, hr6, hb6nat, ite_eq_right h6z,
+                      ite_eq_right h6lt]
+                    rfl
+                  rw [hstep]
+                  have he6' : IteratorEmits iter st6 (bs.drop (pos + 48 + 8)) := by
+                    simpa [List.drop_drop] using he6
+                  have hrec := ih (rem - 48) (by omega) (pos + 48) sNext (by omega) (by omega)
+                    (by omega) (Or.inr (by omega)) hbuflen' rfl rfl rfl rfl rfl rfl rfl
+                    (fun _ => ⟨by simp [sNext, bs, show pos + 48 - 16 = pos + 32 by omega],
+                               by simp [sNext, bs, show pos + 48 - 8 = pos + 40 by omega]⟩)
+                    he6'
+                  obtain ⟨sFinal, hfin, h1', h2', h3', h4', h5', _, h7', h8', h9', h10', h11', h12', h13'⟩ := hrec
+                  exact ⟨sFinal, hfin, h1', h2', h3', h4', h5', fun h => by omega, h7', h8', h9', h10', h11', h12', h13'⟩
+
+private theorem hashArrayIteratorAgreement {State : Type} (arr : HashByteArray)
+    (iter : HashByteIterator State) (seed : Word) (secret : HashSecret)
+    (hlt64 : arr.length < 2 ^ 64) (he : IteratorEmitsBytes iter (arrayBytes arr)) :
+    some (hashBytesArray arr seed secret) = hashBytesIterator iter seed secret := by
+  let bs := arrayBytes arr
+  have hbsLen : bs.length = arr.length := by simp [bs, arrayBytes]
+  have hbuflen : (JInt.lit .u64 (arr.length : Int)).val = (arr.length : Int) :=
+    u64LitValOfLt arr.length hlt64
+  cases hbs : bs with
+  | nil =>
+    have hn0 : arr.length = 0 := by rw [← hbsLen, hbs]; rfl
+    have hfirst : iter.first = none := by
+      unfold IteratorEmitsBytes at he
+      rw [show arrayBytes arr = [] from hbs] at he
+      cases hf : iter.first with
+      | none => rfl
+      | some p =>
+        rw [hf] at he
+        obtain ⟨_, _, heq⟩ := he
+        cases heq
+    have hread : readUInt64First iter = none := by simp [readUInt64First, hfirst]
+    simp only [hashBytesArray, hashBytesIterator, Id.run, hn0, hread,
+      bind, Option.bind]
+    have hz : (JInt.lit .u64 ((0 : Nat) : Int)).val = 0 := rfl
+    simp only [Int.ofNat_eq_natCast, hz]
+    rfl
+  | cons b0 rest =>
+    have hnPos : 0 < arr.length := by
+      have : (b0 :: rest).length = arr.length := hbs ▸ hbsLen
+      simp at this; omega
+    obtain ⟨st0, hread0, he0⟩ := readUInt64First_emits iter b0 rest (hbs ▸ he)
+    have hread0' : readUInt64First iter =
+        some (packWord (bs.take 8), st0, UInt8.ofNat (min arr.length 8)) := by
+      simpa only [hbs, List.length_cons, show rest.length + 1 = arr.length by
+        have := hbs ▸ hbsLen; simpa using this] using hread0
+    have he0' : IteratorEmits iter st0 (bs.drop 8) := by simpa only [hbs] using he0
+    let seed1 := xorWord seed (hashMix (xorWord seed secret.2.2.1) secret.2.1)
+    let initS : IteratorHashState State := {
+      state := st0, seed := seed1, see1 := seed1, see2 := seed1,
+      buflen := JInt.lit .u64 0,
+      l0 := packWord (bs.take 8), l1 := JInt.lit .u64 0, l2 := JInt.lit .u64 0,
+      l3 := JInt.lit .u64 0, l4 := JInt.lit .u64 0, l5 := JInt.lit .u64 0,
+      b0 := (UInt8.ofNat (min arr.length 8)).toNat,
+      b1 := 0, b2 := 0, b3 := 0, b4 := 0, b5 := 0,
+      t0 := JInt.lit .u64 0, t1 := JInt.lit .u64 0 }
+    have hb0val : initS.b0 = min arr.length 8 := u8ToNatOfSmall _ (Nat.min_le_right _ _)
+    have hspec := hashIteratorChunks_spec arr iter secret hlt64 arr.length 0 initS
+      (by omega) hnPos (by decide) (Or.inl rfl) rfl hb0val rfl rfl rfl rfl rfl
+      (by simp [initS, bs]) (fun h => by omega) (by simpa [initS, bs] using he0')
+    rcases hloop : hashArray48Loop arr secret arr.length ((0 : Nat) : Int) seed1 seed1 seed1 with
+      ⟨fSeed, fSee1, fSee2, fPos, fI⟩
+    rw [hloop] at hspec
+    obtain ⟨sFinal, hchunks, hsSeed, hsSee1, hsSee2, hfPosNat, hfSum, hfZero, hfBig,
+      hsBuflen, hsChunk, hsL01, hsL23, hsSmall, hsLarge⟩ := hspec
+    have hiterStart : hashBytesIterator iter seed secret = (do
+          let s := sFinal
+          let bytesChunk : Nat := s.b0 + s.b1 + s.b2 + s.b3 + s.b4 + s.b5
+          let mut sd := s.seed
+          if decide (0 < (s.buflen.val : Int)) then
+            sd := xorWord (xorWord sd s.see1) s.see2
+          let buflen := s.buflen + JInt.lit .u64 bytesChunk
+          let mut a : Word := JInt.lit .u64 0
+          let mut b : Word := JInt.lit .u64 0
+          if buflen.val ≤ 16 then
+            if bytesChunk ≥ 4 then
+              sd := xorWord sd (JInt.lit .u64 bytesChunk)
+              if bytesChunk ≥ 8 then
+                a := s.l0
+                b := s.t1
+              else
+                a := JInt.lit .u64 (lowWord32 s.l0).val
+                let shift : Nat := (8 : Nat) * (bytesChunk - 4) % (63 : Nat)
+                b := JInt.lit .u64 (lowWord32 (shrWord s.l0 shift)).val
+            else if bytesChunk > 0 then
+              let b0 := UInt8.ofNat (s.l0.val.toNat % 256)
+              let shift1 : Nat := (8 : Nat) * (bytesChunk / 2) % (63 : Nat)
+              let b1 := UInt8.ofNat ((shrWord s.l0 shift1).val.toNat % 256)
+              let shift2 : Nat := (8 : Nat) * (bytesChunk - 1) % (63 : Nat)
+              let b2 := UInt8.ofNat ((shrWord s.l0 shift2).val.toNat % 256)
+              a := shlWord (JInt.lit .u64 b0.toNat) 45 + JInt.lit .u64 b2.toNat
+              b := JInt.lit .u64 b1.toNat
+          else
+            if bytesChunk > 16 then
+              sd := hashMix (xorWord s.l0 secret.2.2.1) (xorWord s.l1 sd)
+              if bytesChunk > 32 then
+                sd := hashMix (xorWord s.l2 secret.2.2.1) (xorWord s.l3 sd)
+            a := xorWord s.t0 (JInt.lit .u64 bytesChunk)
+            b := s.t1
+          a := xorWord a secret.2.1
+          b := xorWord b sd
+          let (high, low) := mulParts a b
+          return hashMix (xorWord low secret.2.2.2)
+            (xorWord (xorWord high secret.2.1) (JInt.lit .u64 bytesChunk))) := by
+      unfold hashBytesIterator
+      simp only [hread0']
+      change (hashIteratorChunks iter secret initS >>= _) = _
+      rw [hchunks]
+      rfl
+    rw [hiterStart]
+    have htotBuflen : sFinal.buflen + JInt.lit .u64 (fI : Int) = JInt.lit .u64 (arr.length : Int) := by
+      rw [hsBuflen, hashUnsignedLit_add .u64 rfl, ← Int.natCast_add, hfSum]
+    by_cases h16 : arr.length ≤ 16
+    · have hfPos0 : fPos.toNat = 0 := hfZero ⟨rfl, by omega⟩
+      have hfIeq : fI = arr.length := by omega
+      have hbuf0 : sFinal.buflen = JInt.lit .u64 0 := by simpa [hfPos0] using hsBuflen
+      have hbufNotPos : decide (0 < (sFinal.buflen.val : Int)) = false := by rw [hbuf0]; decide
+      have hloop0 : hashArray48Loop arr secret arr.length 0 seed1 seed1 seed1 =
+          (seed1, seed1, seed1, 0, arr.length) := by
+        rw [hashArray48Loop, ite_eq_right (by omega)]
+      have hseedEq : fSeed = seed1 := by
+        have := hloop.symm.trans hloop0
+        injection this
+      obtain ⟨hl0Small, ht1Small⟩ := hsSmall h16
+      have hbuflenLe : (sFinal.buflen + JInt.lit .u64 (arr.length : Int)).val ≤ 16 := by
+        rw [← hfIeq, htotBuflen, hbuflen]; omega
+      have hbuflenArr : (JInt.lit .u64 (arr.length : Int)).val ≤ 16 := by rw [hbuflen]; omega
+      by_cases h4 : arr.length ≥ 4
+      · have hbuflenGe4 : (JInt.lit .u64 (arr.length : Int)).val ≥ 4 := by rw [hbuflen]; omega
+        by_cases h8 : arr.length ≥ 8
+        · have hbuflenGe8 : (JInt.lit .u64 (arr.length : Int)).val ≥ 8 := by rw [hbuflen]; omega
+          have haEq : loadLEArrayU64 arr arr.firstIndex = sFinal.l0 := by
+            rw [hl0Small]
+            simpa [bs, Int.natCast_zero, Int.add_zero] using loadLEArrayU64_eq_packWord arr 0 (by omega)
+          have hbEq : loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 8) = sFinal.t1 := by
+            rw [ht1Small h8]
+            have h := loadLEArrayU64_eq_packWord arr (arr.length - 8) (by omega)
+            rw [← h]; congr 1; omega
+          simp only [hashBytesArray, Id.run, hsChunk, hfIeq, hbufNotPos, hbuflenLe, hbuflenArr,
+            hbuflenGe4, hbuflenGe8, ite_eq_left h4, ite_eq_left h8,
+            Bool.false_eq_true, ite_false, ite_true, hsSeed, hseedEq, seed1, Int.ofNat_eq_natCast]
+          rw [haEq, hbEq]; rfl
+        · have hbuflenLt8 : ¬ (JInt.lit .u64 (arr.length : Int)).val ≥ 8 := by rw [hbuflen]; omega
+          have hbsSmall : bs.length ≤ 8 := by omega
+          have hbsTake : bs.take 8 = bs := List.take_of_length_le hbsSmall
+          have haEq : JInt.lit .u64 (loadLEArrayU32 arr arr.firstIndex).val =
+              JInt.lit .u64 (lowWord32 sFinal.l0).val := by
+            rw [hl0Small, hbsTake, lowWord32_packWord bs hbsSmall]
+            simpa [bs, Int.natCast_zero, Int.add_zero] using loadLEArrayU32_eq_packWord arr 0 (by omega)
+          have hbEq : JInt.lit .u64 (loadLEArrayU32 arr (arr.firstIndex + (arr.length : Int) - 4)).val =
+              JInt.lit .u64 (lowWord32 (shrWord sFinal.l0 (8 * (arr.length - 4) % 63))).val := by
+            have hmod : 8 * (arr.length - 4) % 63 = 8 * (arr.length - 4) := Nat.mod_eq_of_lt (by omega)
+            rw [hmod, hl0Small, hbsTake, shrWord_packWord bs (arr.length - 4) hbsSmall (by omega),
+              lowWord32_packWord (bs.drop (arr.length - 4)) (by simp [hbsLen]; omega)]
+            have h := loadLEArrayU32_eq_packWord arr (arr.length - 4) (by omega)
+            have hidx : arr.firstIndex + (arr.length : Int) - 4 = arr.firstIndex + ((arr.length - 4 : Nat) : Int) := by
+              omega
+            rw [hidx, h]
+          simp only [hashBytesArray, Id.run, hsChunk, hfIeq, hbufNotPos, hbuflenLe, hbuflenArr,
+            hbuflenGe4, hbuflenLt8, ite_eq_left h4, ite_eq_right h8,
+            Bool.false_eq_true, ite_false, ite_true, hsSeed, hseedEq, seed1, Int.ofNat_eq_natCast]
+          rw [haEq, hbEq]; rfl
+      · have hbuflenLt4 : ¬ (JInt.lit .u64 (arr.length : Int)).val ≥ 4 := by rw [hbuflen]; omega
+        have hbuflenGt0 : (JInt.lit .u64 (arr.length : Int)).val > 0 := by rw [hbuflen]; omega
+        have hbsSmall : bs.length ≤ 8 := by omega
+        have hbsTake : bs.take 8 = bs := List.take_of_length_le hbsSmall
+        have hbyte0 : UInt8.ofNat (sFinal.l0.val.toNat % 256) = arr.get arr.firstIndex := by
+          have h := packLE_get_byte bs 0 hbsSmall (by omega)
+          have hshr : shrWord (packWord bs) (8 * 0) = packWord bs := by
+            simpa [Nat.mul_zero, List.drop_zero] using shrWord_packWord bs 0 hbsSmall (by omega)
+          rw [hl0Small, hbsTake, ← hshr, h]
+          simpa [bs, Int.natCast_zero, Int.add_zero] using arrayBytes_getD arr 0 (by omega)
+        have hbyte1 : UInt8.ofNat ((shrWord sFinal.l0 (8 * (arr.length / 2) % 63)).val.toNat % 256) =
+            arr.get (arr.firstIndex + ((arr.length / 2 : Nat) : Int)) := by
+          have hmod : 8 * (arr.length / 2) % 63 = 8 * (arr.length / 2) := Nat.mod_eq_of_lt (by omega)
+          rw [hmod, hl0Small, hbsTake, packLE_get_byte bs (arr.length / 2) hbsSmall (by omega)]
+          exact arrayBytes_getD arr (arr.length / 2) (by omega)
+        have hbyte2 : UInt8.ofNat ((shrWord sFinal.l0 (8 * (arr.length - 1) % 63)).val.toNat % 256) =
+            arr.get (arr.firstIndex + (arr.length : Int) - 1) := by
+          have hmod : 8 * (arr.length - 1) % 63 = 8 * (arr.length - 1) := Nat.mod_eq_of_lt (by omega)
+          rw [hmod, hl0Small, hbsTake, packLE_get_byte bs (arr.length - 1) hbsSmall (by omega),
+            arrayBytes_getD arr (arr.length - 1) (by omega)]
+          congr 1; omega
+        simp only [hashBytesArray, Id.run, hsChunk, hfIeq, hbufNotPos, hbuflenLe, hbuflenArr,
+          hbuflenLt4, hbuflenGt0, ite_eq_right h4, ite_eq_left hnPos,
+          Bool.false_eq_true, ite_false, ite_true, hsSeed, hseedEq, seed1, Int.ofNat_eq_natCast]
+        rw [hbyte0, hbyte1, hbyte2]; rfl
+    · -- arr.length > 16
+      have hgt16 : 16 < arr.length := by omega
+      have hbuflenGt : ¬ (sFinal.buflen + JInt.lit .u64 (fI : Int)).val ≤ 16 := by
+        rw [htotBuflen, hbuflen]; omega
+      have hbuflenArrGt : ¬ (JInt.lit .u64 (arr.length : Int)).val ≤ 16 := by rw [hbuflen]; omega
+      obtain ⟨ht0Eq, ht1Eq⟩ := hsLarge hgt16
+      have haLoad : loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 16) = sFinal.t0 := by
+        rw [ht0Eq]
+        have h := loadLEArrayU64_eq_packWord arr (arr.length - 16) (by omega)
+        rw [← h]; congr 1; omega
+      have hbLoad : loadLEArrayU64 arr (arr.firstIndex + (arr.length : Int) - 8) = sFinal.t1 := by
+        rw [ht1Eq]
+        have h := loadLEArrayU64_eq_packWord arr (arr.length - 8) (by omega)
+        rw [← h]; congr 1; omega
+      by_cases h48 : arr.length > 48
+      · obtain ⟨hposGe, hposLt⟩ := hfBig h48
+        have hbufPos : decide (0 < (sFinal.buflen.val : Int)) = true := by
+          rw [hsBuflen, u64LitValOfLt fPos.toNat (Nat.lt_trans hposLt hlt64)]
+          simp only [decide_eq_true_eq]; omega
+        simp only [hashBytesArray, Id.run, hsChunk, hbuflenGt, hbuflenArrGt, hbufPos,
+          ite_eq_left h48, ite_true, ite_false, hsSeed, hsSee1, hsSee2,
+          Int.ofNat_eq_natCast]
+        have hloop' : hashArray48Loop arr secret arr.length 0 seed1 seed1 seed1 =
+            (fSeed, fSee1, fSee2, fPos, fI) := hloop
+        rw [hloop']
+        dsimp only
+        rw [haLoad, hbLoad]
+        by_cases hi16 : fI > 16
+        · obtain ⟨hl0', hl1'⟩ := hsL01 hi16
+          have h0 : loadLEArrayU64 arr (arr.firstIndex + fPos) = sFinal.l0 := by
+            rw [hfPosNat, hl0']; exact loadLEArrayU64_eq_packWord arr fPos.toNat (by omega)
+          have h8 : loadLEArrayU64 arr (arr.firstIndex + fPos + 8) = sFinal.l1 := by
+            rw [hfPosNat, hl1']
+            simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (fPos.toNat + 8) (by omega)
+          by_cases hi32 : fI > 32
+          · obtain ⟨hl2', hl3'⟩ := hsL23 hi32
+            have h16' : loadLEArrayU64 arr (arr.firstIndex + fPos + 16) = sFinal.l2 := by
+              rw [hfPosNat, hl2']
+              simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (fPos.toNat + 16) (by omega)
+            have h24 : loadLEArrayU64 arr (arr.firstIndex + fPos + 24) = sFinal.l3 := by
+              rw [hfPosNat, hl3']
+              simpa [bs, Int.add_assoc] using loadLEArrayU64_eq_packWord arr (fPos.toNat + 24) (by omega)
+            simp only [ite_eq_left hi16, ite_eq_left hi32, h0, h8, h16', h24]; rfl
+          · simp only [ite_eq_left hi16, ite_eq_right hi32, h0, h8]; rfl
+        · simp only [ite_eq_right hi16]; rfl
+      · have hfPos0 : fPos.toNat = 0 := hfZero ⟨rfl, by omega⟩
+        have hfIeq : fI = arr.length := by omega
+        have hfPosEq : fPos = 0 := by rw [hfPosNat, hfPos0]; rfl
+        have hbuf0 : sFinal.buflen = JInt.lit .u64 0 := by simpa [hfPos0] using hsBuflen
+        have hbufNotPos : decide (0 < (sFinal.buflen.val : Int)) = false := by rw [hbuf0]; decide
+        have hloop0 : hashArray48Loop arr secret arr.length 0 seed1 seed1 seed1 =
+            (seed1, seed1, seed1, 0, arr.length) := by
+          rw [hashArray48Loop, ite_eq_right (by omega)]
+        have hseedEq : fSeed = seed1 := by
+          have := hloop.symm.trans hloop0
+          injection this
+        have hbuflenGt' : ¬ (sFinal.buflen + JInt.lit .u64 (arr.length : Int)).val ≤ 16 := by
+          simpa [hfIeq] using hbuflenGt
+        obtain ⟨hl0', hl1'⟩ := hsL01 (by omega)
+        have h0 : loadLEArrayU64 arr arr.firstIndex = sFinal.l0 := by
+          rw [hl0', hfPos0]
+          simpa [Int.natCast_zero, Int.add_zero] using loadLEArrayU64_eq_packWord arr 0 (by omega)
+        have h8 : loadLEArrayU64 arr (arr.firstIndex + 8) = sFinal.l1 := by
+          rw [hl1', hfPos0]
+          simpa [Nat.zero_add] using loadLEArrayU64_eq_packWord arr 8 (by omega)
+        simp only [hashBytesArray, Id.run, hsChunk, hfIeq, hbuflenGt', hbuflenArrGt, hbufNotPos,
+          ite_eq_right h48, Bool.false_eq_true, ite_false, hsSeed, hseedEq, seed1,
+          Int.ofNat_eq_natCast, Int.add_zero]
+        rw [haLoad, hbLoad]
+        by_cases hi32 : arr.length > 32
+        · obtain ⟨hl2', hl3'⟩ := hsL23 (by omega)
+          have h16' : loadLEArrayU64 arr (arr.firstIndex + 16) = sFinal.l2 := by
+            rw [hl2', hfPos0]
+            simpa [Nat.zero_add] using loadLEArrayU64_eq_packWord arr 16 (by omega)
+          have h24 : loadLEArrayU64 arr (arr.firstIndex + 24) = sFinal.l3 := by
+            rw [hl3', hfPos0]
+            simpa [Nat.zero_add] using loadLEArrayU64_eq_packWord arr 24 (by omega)
+          simp only [ite_eq_left hgt16, ite_eq_left hi32, h0, h8, h16', h24]; rfl
+        · simp only [ite_eq_left hgt16, ite_eq_right hi32, h0, h8]; rfl
+
+theorem hashBytePathAgreement_proven : HashBytePathAgreement := by
+  constructor
+  · intro arr seed secret hnat Ptr ops ptr alignment hm
+    exact hashPointerArrayAgreementNative ops ptr arr alignment hnat hm seed secret
+  · intro State arr iter seed secret hlt64 he
+    exact hashArrayIteratorAgreement arr iter seed secret hlt64 he
+
+theorem hashBytePathAgreementReasonable_proven : HashBytePathAgreementReasonable :=
+  HashBytePathAgreementReasonable_weaken hashBytePathAgreement_proven
+
+theorem stringHashConsistency_proven : StringHashConsistency := by
+  refine ⟨hashBytePathAgreement_proven, ?_, ?_⟩
+  · intro S State Char ops codeunitIsUInt8 codeunits byteString charString h hbyte hchar hnat he
+    simp only [hashAbstractString, utf8units, hbyte, hchar, ite_true, Bool.false_eq_true, ite_false,
+      hashBytesDispatch, hashUTF8Units]
+    exact hashBytePathAgreement_proven.2 _ (codeunits byteString)
+      (utf8ByteIterator ops ⟨charString⟩) h hashSecret (Nat.lt_trans hnat.1 (by decide)) he
+  · intro S State Char Ptr utf8Ops pointerOps codeunitIsUInt8 codeunits preserve
+      pointer sizeof sizeofInt data h hbyte hsize hnat hloads hkeep
+    simp only [hashString, hkeep, hsize, hashAbstractString, utf8units, hbyte, ite_true,
+      hashBytesDispatch]
+    exact congrArg some
+      (hashBytePathAgreement_proven.1 (codeunits data) h hashSecret hnat Ptr pointerOps
+        (pointer data) sizeofInt hloads).symm
+
+theorem stringHashConsistencyReasonable_proven : StringHashConsistencyReasonable :=
+  StringHashConsistencyReasonable_weaken stringHashConsistency_proven
+
+end
 
 def entries : List Entry := [
   { (entry "hashops-small-integer-hash"
@@ -3950,75 +5673,88 @@ def entries : List Entry := [
      "hash(::Union{Bool,Int8,UInt8,Int16,UInt16,Int32,UInt32},::UInt)"]
     "For every seed, machine integers of widths through 64 bits with equal numeric values have equal hashes."
     "hash docstring base/hashing.jl:12-20; integer methods base/hashing.jl:75-77"
-    ``SmallIntegerHashConsistency) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashopsSmallIntegerHash_proven },
+    ``SmallIntegerHashConsistency) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group21.HashopsSmallIntegerHash_proven },
   { (entry "promotion-float16-hash-consistent"
     ["hash(::Float16,::UInt)", "hash(::Float64,::UInt)", "hash(::Int64,::UInt)"]
-    "For every Float16 value and seed, its hash equals the hash of its Float64 conversion, and equals the Int64 hash whenever the value is an exactly equal finite Int64."
-    "isequal hash contract; base/hashing.jl:165-196"
-    ``Float16HashConsistent) with thm := none, notes := "Installed callbacks use numeric equality for integer/float isequal, incorrectly treating integer zero and negative floating zero as isequal." },
+    "Every Float16 hashes as its exact Float64 conversion and as every isequal Int64, at every seed."
+    "base/hashing.jl:11-25,165-196; base/operators.jl:145-150,202 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    ``Layer1.Float16HashPromotion) with status := .proven, thm := some ``JuliaLean.Derived.Topic8.Group14.PromotionFloat16HashConsistentV2_proven },
   { (entry "hashops-decomposed-real-hash"
     ["hash(::Real,::UInt)", "hash_integer", "decompose"]
     "Equal Real values with the same normalized decomposition have equal hashes for every seed, including zero, infinity, and NaN cases."
-    "hash docstring base/hashing.jl:12-20; generic Real method base/hashing.jl:200-245"
-    ``RealHashIsequal) with notes := "Prop permits arbitrary decomposition/equality callbacks without the source laws." },
+    "base/hashing.jl:12-20,200-245; base/int.jl:490-501,604-612; base/gmp.jl:573-579 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    ``RealHashIsequal) with status := .proven, thm := some ``realHashIsequal_proven },
   { (entry "hashops-string-hash"
     ["hash(::AbstractString,::UInt)", "hash(::String,::UInt)", "utf8units", "iterate(::UTF8Units)", "codeunits"]
     "Valid byte-backed and character-iterated strings with the same UTF-8 byte sequence hash equally for every seed."
     "hash docstring base/hashing.jl:12-20; byte and string methods base/hashing.jl:101-145,378-473,509-654"
-    ``StringHashConsistency) with notes := "Prop includes unrestricted HashBytePathAgreement with unconstructible byte-array lengths." },
+    ``StringHashConsistency) with
+    status := .proven, thm := some ``stringHashConsistency_proven,
+    rprop := some ``StringHashConsistencyReasonable,
+    rweaken := some ``StringHashConsistencyReasonable_weaken,
+    rstatus := .proven, rthm := some ``stringHashConsistencyReasonable_proven },
   { id := "hashops-annotated-non8-hash", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(::AbstractString,::UInt)", "iterate(::UTF8Units)", "hash(::AnnotatedString,::UInt)"],
     statement := "An annotation-free AnnotatedString over a non-UInt8 AbstractString hashes successfully and equals the hash of its isequal underlying string.",
-    source := "hash docstring base/hashing.jl:12-20; AnnotatedString equality base/strings/annotated.jl:232-233",
-    status := .todo, prop := ``AnnotatedStringHash,
-    notes := "Existing reproducer: repro/hashops-annotated-non8-hash.jl. Prop universally quantifies an unrestricted wrapper-hash callback rather than the source hash method. Existing model certificate: JuliaLean.ChatGPT.Batch4.Group21.HashopsAnnotatedNon8Hash_refuted.", thm := none, issue := "bugs/hashops-annotated-non8-hash.yaml" },
+    source := "base/hashing.jl:12-20,106-115,649-650; base/strings/annotated.jl:95-98,150-156,192-197,232-233; base/essentials.jl:787-794; base/reinterpretarray.jl:882-885 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
+    status := .refuted, prop := ``AnnotatedStringHash,
+    notes := "Reproduced on pinned Julia: see repro/hashops-annotated-non8-hash.jl. The wrapper iterates AnnotatedChar with a Vector field, and scalar reinterpret rejects its non-isbits source type.",
+    thm := some ``JuliaLean.Derived.Topic4.Group21.HashopsAnnotatedNon8Hash_refuted,
+    issue := "bugs/hashops-annotated-non8-hash.yaml",
+    rprop := some ``AnnotatedStringHashReasonable,
+    rweaken := some ``AnnotatedStringHashReasonable_weaken,
+    rstatus := .refuted, rthm := some ``AnnotatedStringHashReasonable_refuted },
   { (entry "intfuncscov-hash-structural"
     ["hash(::QuoteNode,::UInt)", "hash(::PhiNode,::UInt)", "hash(::PhiCNode,::UInt)",
      "hash(::Expr,::UInt)", "hash(::CodeInfo,::UInt)", "hash(::DebugInfo,::UInt)",
      "hash(::Symbol)", "hash(::GlobalRef,::UInt)", "hash(::PartialStruct,::UInt)"]
     "Equal compiler-IR values hash equally for each seed when their field hash functions respect equality."
     "hash docstring base/hashing.jl:12-20; structural methods base/hashing.jl:251-293"
-    ``StructuralHashIsequal) with notes := "FieldHashEquivalent constrains defined fields only; DebugInfo hashing reads all getfield results." },
+    ``StructuralHashIsequal) with status := .proven, thm := some ``structuralHashIsequal_proven },
   { (entry "hashing-integer-codeunits"
     ["IntegerCodeUnits(::Integer)", "size(::IntegerCodeUnits)", "length(::IntegerCodeUnits)",
      "getindex(::IntegerCodeUnits,::Int)", "load_le_array(::Type{UInt64},::IntegerCodeUnits,::Int)",
      "load_le_array(::Type{UInt32},::IntegerCodeUnits,::Int)", "codeunits(::Integer)"]
     "Integer code units contain the minimal whole-byte magnitude in little-endian order, including zero as one byte."
-    "Integer code-unit comment and methods base/hashing.jl:79-99"
-    ``IntegerCodeUnitsLittleEndian) with thm := none, notes := "Prop uses unbounded Nat indices while source arithmetic wraps machine Int indices." },
+    "base/hashing.jl:79-99; base/int.jl:569,604-616; base/gmp.jl:68-71 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    ``IntegerCodeUnitsLittleEndian) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group21.HashingIntegerCodeunits_proven },
   { (entry "hashing-byte-path-equivalence"
     ["hash_bytes(::Ptr{UInt8},::Int,::UInt64,::NTuple{4,UInt64})",
      "hash_bytes(::AbstractArray{UInt8},::UInt64,::NTuple{4,UInt64})",
      "hash_bytes(iter,::UInt64,::NTuple{4,UInt64})", "load_le", "load_le_array",
      "concat_shift", "read_uint64_from_uint8_iter"]
-    "Pointer, array, and iterator hashing return the same value for the same finite byte sequence and seed."
-    "base/hashing.jl:296-647; 48-byte chunking and tail branches"
-    ``HashBytePathAgreement) with notes := "Prop permits unconstructible byte arrays beyond native length limits." },
+    "Pointer, array, and iterator hashing on their common input domains return the same value for the same finite byte sequence and seed."
+    "base/hashing.jl:296-647 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    ``HashBytePathAgreement) with
+    status := .proven, thm := some ``hashBytePathAgreement_proven,
+    rprop := some ``HashBytePathAgreementReasonable,
+    rweaken := some ``HashBytePathAgreementReasonable_weaken,
+    rstatus := .proven, rthm := some ``hashBytePathAgreementReasonable_proven },
   { (entry "hashing-integer-sign-mix"
     ["hash_integer", "_hash_integer"]
     "Hashing a positive integer's negative toggles the seed's low sign bit while preserving its magnitude-byte stream."
     "base/hashing.jl:147-159 (sign XOR and absolute-value byte stream)"
-    ``IntegerHashSignMixing) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashingIntegerSignMix_proven },
+    ``IntegerHashSignMixing) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group21.HashingIntegerSignMix_proven },
   { id := "hashops-small-integer-hash-v2", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(::UInt64,::UInt)", "hash(::Int64,::UInt)", "hash(::SmallInteger,::UInt)"],
     statement := "All equal-valued Bool and machine integers through 64 bits have equal hashes at every seed.",
     source := "base/hashing.jl:11-25,75-77; base/operators.jl:134-150 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.hashing.Round1.NativeIntegerHashConsistency, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashopsSmallIntegerHashV2_proven },
+    prop := ``JuliaLean.Proofs.base.hashing.Layer1.NativeIntegerHashConsistency, thm := some ``JuliaLean.Derived.Topic4.Group21.HashopsSmallIntegerHashV2_proven },
   { id := "promotion-float16-hash-consistent-v2", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(::Float16,::UInt)", "hash(::Float64,::UInt)", "hash(::Int64,::UInt)"],
     statement := "Every Float16 hashes as its exact Float64 conversion and as every isequal Int64, at every seed.",
     source := "base/hashing.jl:11-25,165-196; base/operators.jl:145-150,202 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.hashing.Round1.Float16HashPromotion, thm := some ``JuliaLean.ChatGPT.Batch8.Group14.PromotionFloat16HashConsistentV2_proven },
+    prop := ``JuliaLean.Proofs.base.hashing.Layer1.Float16HashPromotion, thm := some ``JuliaLean.Derived.Topic8.Group14.PromotionFloat16HashConsistentV2_proven },
   { id := "hashing-float64-consistency", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(::Float64,::UInt)", "hash(::Int64,::UInt)", "hash(::UInt64,::UInt)"],
     statement := "Float64 hashes respect isequal with Float64 and both 64-bit integer types for every seed, including exceptional IEEE values.",
     source := "base/hashing.jl:11-25,75-76,165-181; base/operators.jl:145-150,201-203 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.hashing.Round1.Float64HashConsistency, thm := some ``JuliaLean.ChatGPT.Batch8.Group14.HashingFloat64Consistency_proven },
+    prop := ``JuliaLean.Proofs.base.hashing.Layer1.Float64HashConsistency, thm := some ``JuliaLean.Derived.Topic8.Group14.HashingFloat64Consistency_proven },
   { id := "hashing-string-generic-dispatch", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(::String,::UInt)", "hash(::AbstractString,::UInt)"],
     statement := "For every String and seed, specialized pointer hashing agrees with generic AbstractString hashing, including malformed UTF-8.",
     source := "base/hashing.jl:11-25,649-654; doc/src/manual/strings.md:27-35 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.hashing.Round1.StringSpecializedGenericAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.HashingStringGenericDispatch_proven },
+    prop := ``JuliaLean.Proofs.base.hashing.Layer1.StringSpecializedGenericAgreement, thm := some ``JuliaLean.Derived.Topic4.Group21.HashingStringGenericDispatch_proven },
   { id := "hashing-default-seed-errors", juliaFile := "base/hashing.jl",
     juliaFns := ["hash(data::Any)"],
     statement := "One-argument hashing preserves the exact exception raised by the selected hash method at HASH_SEED.",

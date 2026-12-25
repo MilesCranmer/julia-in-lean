@@ -82,4 +82,7 @@ duplicates:
     duplicate or fixing PR is known. A slice-only report is not an exact match.
 lean:
   property: JuliaLean.Proofs.base.array.ScalarRangeIndexSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.MultidimcovRangeGetindexUnsigned_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.MultidimcovRangeGetindexUnsigned_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.ScalarRangeIndexSpecReasonable_refuted (`JuliaLean/Proofs/base/array/getindex.lean`)

@@ -74,3 +74,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.array.KeepatAssignedStateSpec
   theorem: JuliaLean.Proofs.base.array.LegacyRefutations.keepatAssignedState_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.array.Part2.KeepatAssignedStateSpecReasonable_refuted (`JuliaLean/Proofs/base/array/legacy_refutations.lean`)

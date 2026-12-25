@@ -43,7 +43,12 @@ possible_fix: |
   sizehint!(B.chunks, num_bit_chunks(Int(sz))).
 duplicates:
   issues: []
-  queries: ["sizehint! BitVector", "sizehint! BitArray", "num_bit_chunks"]
+  queries: ["sizehint! BitVector", "sizehint! BitArray", "num_bit_chunks", "sizehint num_bit_chunks", "sizehint BitVector"]
+  search_notes: "Of the last two queries, the first returned no results and the second returned #55459, about AbstractVector push!/append! recursion rather than non-native Integer dispatch. No exact match found; search was not exhaustive."
 lean:
-  property: JuliaLean.BitSetsCov.BitSizehintSpec
-  theorem: JuliaLean.BitSetsCov.bitSizehintSpec_refuted
+  property: JuliaLean.Proofs.base.bitarray.Models1Group16.SizehintAcceptsAllInteger
+  theorem: JuliaLean.Proofs.base.bitarray.Models1Group16.SizehintAcceptsAllInteger_refuted
+  notes: |
+    The theorem shows that Integer dispatch rejects the nonnegative Int128 value zero.
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.SizehintAcceptsAllIntegerReasonable_refuted (`JuliaLean/Proofs/base/bitarray/bitarray.lean`)

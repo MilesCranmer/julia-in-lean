@@ -2,10 +2,35 @@ import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.Enums.LegacyProofs
 import JuliaLean.Proofs.base.Enums.Refutations
 import JuliaLean.Proofs.base.Enums.RowEntries
+import JuliaLean.Reasonable
 
 namespace JuliaLean.ExprReflect
 
 open JuliaLean.Registry
+
+open JuliaLean JuliaLean.Reasonable
+
+def EnumExtremaCorrectReasonable : Prop :=
+  ∀ bounds (members : List EnumMember) result,
+    ReasonableInt (members.length : Int) →
+    (∀ m ∈ members, ∀ n, m.value = some n → ReasonableInt n) →
+    enumBuild bounds members = .ok result →
+    enumMinimum? result.instances = some result.typeminValue ∧
+    enumMaximum? result.instances = some result.typemaxValue
+
+theorem enumExtremaCorrectReasonable_weaken : EnumExtremaCorrect → EnumExtremaCorrectReasonable :=
+  fun h bounds members result _ _ => h bounds members result
+
+theorem enumExtremaCorrectReasonable_refuted : ¬ EnumExtremaCorrectReasonable := by
+  intro h
+  have wrong := h int8Bounds [⟨"high", some 5⟩, ⟨"low", some (-2)⟩, ⟨"top", some 9⟩]
+    enumExtremaWitness (by decide) (by
+      intro m hm n hn
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl <;>
+        have he := Option.some.inj hn <;> subst n <;> decide) rfl
+  revert wrong
+  decide +kernel
 
 def entriesEnums : List Entry := [
   { id := "exprreflect-enum-assignment", juliaFile := "base/Enums.jl"
@@ -43,6 +68,8 @@ def entriesEnums : List Entry := [
     statement := "For every successfully constructed enum, typemin and typemax are the minimum and maximum represented instance values."
     source := "base/int.jl:827-831; base/Enums.jl:208-227", status := .refuted
     prop := ``EnumExtremaCorrect, thm := some ``enumExtremaCorrect_refuted
+    rprop := some ``EnumExtremaCorrectReasonable, rweaken := some ``enumExtremaCorrectReasonable_weaken
+    rstatus := .refuted, rthm := some ``enumExtremaCorrectReasonable_refuted
     issue := "none found (queries: enum typemin order OR out of order OR minimum)"
     notes := "@enum E::Int8 high=5 low=-2 top=9 makes Int(typemin(E)) == 5 instead of -2 because lo is never updated after the first member." },
   { id := "exprreflect-enum-runtime-bodies", juliaFile := "base/Enums.jl"

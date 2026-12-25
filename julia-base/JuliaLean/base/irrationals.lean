@@ -6,6 +6,7 @@ import JuliaLean.base.mpfr
 import JuliaLean.Spec.Pi
 import JuliaLean.base.rational
 import JuliaLean.base.reduce
+import JuliaLean.base.special.pow
 /-!
 # Model of `base/irrationals.jl`
 
@@ -502,11 +503,82 @@ def sign {A : Type} (negative : A → Jl Bool) (x : A) : Jl (FV .f64) := do
 def neg {A : Type} (convert : A → Jl (FV .f64)) (x : A) : Jl (FV .f64) := do
   return neg_IEEEFloat (← convert x)
 
-def binary {A B : Type} (floatA : A → Jl (FV .f64)) (floatB : B → Jl (FV .f64))
-    (op : FV .f64 → FV .f64 → Jl (FV .f64)) (x : A) (y : B) : Jl (FV .f64) := do
+/--
+Julia source: base/irrationals.jl:217-217 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+    @eval $op(x::AbstractIrrational, y::AbstractIrrational) = $op(Float64(x),Float64(y))
+```
+-/
+def binaryM {m : Type → Type} [Monad m] {A B : Type}
+    (floatA : A → m (FV .f64)) (floatB : B → m (FV .f64))
+    (op : FV .f64 → FV .f64 → m (FV .f64)) (x : A) (y : B) : m (FV .f64) := do
   let x ← floatA x
   let y ← floatB y
   op x y
+
+def binary {A B : Type} (floatA : A → Jl (FV .f64)) (floatB : B → Jl (FV .f64))
+    (op : FV .f64 → FV .f64 → Jl (FV .f64)) (x : A) (y : B) : Jl (FV .f64) :=
+  binaryM floatA floatB op x y
+
+inductive BinaryOperation where
+  | add | sub | mul | div | pow
+
+abbrev BinaryM := ExceptT JlError Option
+
+/--
+Julia source: base/float.jl:487-490 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
++(x::T, y::T) where {T<:IEEEFloat} = add_float(x, y)
+-(x::T, y::T) where {T<:IEEEFloat} = sub_float(x, y)
+*(x::T, y::T) where {T<:IEEEFloat} = mul_float(x, y)
+/(x::T, y::T) where {T<:IEEEFloat} = div_float(x, y)
+```
+
+Julia source: base/special/pow.jl:7-30 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+@constprop :aggressive function ^(x::Float64, y::Float64)
+    xu = reinterpret(UInt64, x)
+    xu == reinterpret(UInt64, 1.0) && return 1.0
+    # Exponents greater than this will always overflow or underflow.
+    # Note that NaN can pass through this, but that will end up fine.
+    if !(abs(y)<0x1.8p62)
+        isnan(y) && return y
+        y = sign(y)*0x1.8p62
+    end
+    yint = unsafe_trunc(Int64, y) # This is actually safe since julia freezes the result
+    yisint = y == yint
+    if yisint
+        yint == 0 && return 1.0
+        use_power_by_squaring(yint) && return @noinline pow_body(x, yint)
+    end
+    2*xu==0 && return abs(y)*Inf*(!(y>0)) # if x === +0.0 or -0.0 (Inf * false === 0.0)
+    s = 1
+    if x < 0
+        !yisint && throw_exp_domainerror(x) # y isn't an integer
+        s = ifelse(isodd(yint), -1, 1)
+    end
+    !isfinite(x) && return copysign(x,s)*(y>0 || isnan(x))           # x is inf or NaN
+    return copysign(pow_body(abs(x), y), s)
+end
+```
+-/
+def fixedBinaryOperation : BinaryOperation → FV .f64 → FV .f64 → BinaryM (FV .f64)
+  | .add, x, y => some (.ok (add_float x y))
+  | .sub, x, y => some (.ok (sub_float x y))
+  | .mul, x, y => some (.ok (mul_float x y))
+  | .div, x, y => some (.ok (div_float x y))
+  | .pow, x, y => JuliaLean.base.special.pow.powFF64 x y
+
+/--
+Julia source: base/irrationals.jl:217-217 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+    @eval $op(x::AbstractIrrational, y::AbstractIrrational) = $op(Float64(x),Float64(y))
+```
+-/
+def binarySource {A B : Type}
+    (operation : BinaryOperation) (floatA : A → BinaryM (FV .f64))
+    (floatB : B → BinaryM (FV .f64)) (x : A) (y : B) : BinaryM (FV .f64) :=
+  binaryM floatA floatB (fixedBinaryOperation operation) x y
 
 def boolMul {A : Type} (convert : A → Jl (FV .f64)) (x : Bool) (y : A) : Jl (FV .f64) := do
   let y ← convert y
@@ -846,6 +918,110 @@ structure IrrationalFloatValues where
   float64 : FV .f64
   float32 : FV .f32
 
+section GeneratedConversions
+open JuliaLean.base.mpfr
+
+/--
+Julia source: base/irrationals.jl:291-291 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+            Base.Float64(::Irrational{$qsym}) = v64
+```
+-/
+def float64Generated {sym : String} (values : IrrationalFloatValues) (_x : Irrational sym) : FV .f64 :=
+  values.float64
+
+/--
+Julia source: base/irrationals.jl:292-292 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+            Base.Float32(::Irrational{$qsym}) = v32
+```
+-/
+def float32Generated {sym : String} (values : IrrationalFloatValues) (_x : Irrational sym) : FV .f32 :=
+  values.float32
+
+
+/--
+Julia source: base/irrationals.jl:281-285 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+        function Base.BigFloat(::Irrational{$qsym}; precision=precision(BigFloat))
+            setprecision(BigFloat, precision) do
+                $(esc(def))
+            end
+        end
+```
+
+Julia source: base/mpfr.jl:1047-1048 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+_convert_precision_from_base(precision::Integer, base::Integer) =
+    base == 2 ? precision : ceil(Int, precision * log2(base))
+```
+
+Julia source: base/mpfr.jl:1214-1216 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+function setprecision(f::Function, ::Type{BigFloat}, prec::Integer; base::Integer=2)
+    Base.ScopedValues.@with(CURRENT_PRECISION => _convert_precision_from_base(prec, base), f())
+end
+```
+
+Julia source: base/scopedvalues.jl:231-243 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+macro with(exprs...)
+    if length(exprs) > 1
+        ex = last(exprs)
+        exprs = exprs[1:end-1]
+    elseif length(exprs) == 1
+        ex = only(exprs)
+        exprs = ()
+    else
+        error("@with expects at least one argument")
+    end
+    exprs = map(esc, exprs)
+    Expr(:tryfinally, esc(ex), nothing, :(Scope(Core.current_scope()::Union{Nothing, Scope}, $(exprs...))))
+end
+```
+
+Julia source: base/scope.jl:30-36 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+function Scope(parent::Union{Nothing, Scope}, key::AbstractScopedValue{T}, value) where T
+    val = convert(T, value)
+    if parent === nothing
+        return Scope(ScopeStorage(key=>val))
+    end
+    return Scope(ScopeStorage(parent.values, key=>val))
+end
+```
+-/
+def withIrrationalPrecisionInteger {I A : Type} (convertScopedPrecision : I → M Clong)
+    (action : M A) (precision : I) : M A := do
+  let converted ← convertScopedPrecision precision
+  withPrecision (fun (p : Clong) (_ : Unit) => .ok p)
+    action converted ()
+
+inductive ExpressionPrecisionKeyword where
+  | integer {I : Type} (convertScopedPrecision : I → M Clong) (value : I)
+  | nonInteger (actualType : String)
+
+/--
+Julia source: base/irrationals.jl:281-285 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+        function Base.BigFloat(::Irrational{$qsym}; precision=precision(BigFloat))
+            setprecision(BigFloat, precision) do
+                $(esc(def))
+            end
+        end
+```
+-/
+def bigFloatExpressionGenerated {A : Type}
+    (action : M A) (precision : Option ExpressionPrecisionKeyword := none) : KeywordM A := do
+  let state ← get
+  let default := ExpressionPrecisionKeyword.integer
+    (fun p => liftJl (JuliaLean.base.int.convert .i64 p)) (precisionType state)
+  match precision.getD default with
+  | .integer convertScopedPrecision value =>
+      liftMPFR (withIrrationalPrecisionInteger convertScopedPrecision action value)
+  | .nonInteger _ => liftMPFR (throw (.methodError "setprecision"))
+
+
 def cacheIrrationalFloatValues (value : M BigFloat) : M IrrationalFloatValues := do
   let value ← value
   let state ← JuliaLean.base.mpfr.readContext
@@ -855,9 +1031,7 @@ def cacheIrrationalFloatValues (value : M BigFloat) : M IrrationalFloatValues :=
 def withIrrationalPrecision {A : Type} (precision : Option Int) (action : M A) : M A := do
   let state ← JuliaLean.base.mpfr.readContext
   let precision := precision.getD (JuliaLean.base.mpfr.precisionType state).val
-  if precision < 1 then throw (.domainError "`precision` cannot be less than 1.")
-  JuliaLean.base.mpfr.withPrecision
-    (fun p (_ : Unit) => JInt.convert "Int64" .i64 p) action precision ()
+  withIrrationalPrecisionInteger JuliaLean.base.mpfr.valuePrecision.clong action precision
 
 -- Generic equality and hashing above apply to each concrete `Irrational{sym}` type.
 
@@ -872,9 +1046,9 @@ def bigFloatPi (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "π")
 def piFloatValues (ops : JuliaLean.base.mpfr.AnalyticOps) : M IrrationalFloatValues :=
   cacheIrrationalFloatValues (bigFloatPi ops (⟨⟩ : Irrational "π"))
 def float64Pi (values : IrrationalFloatValues) (_x : Irrational "π") : FV .f64 :=
-  values.float64
+  float64Generated values _x
 def float32Pi (values : IrrationalFloatValues) (_x : Irrational "π") : FV .f32 :=
-  values.float32
+  float32Generated values _x
 
 -- Macro block: base/irrationals.jl:264-298; @irrational use: base/mathconstants.jl:14.
 def bigFloatEuler (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "ℯ")
@@ -887,9 +1061,9 @@ def bigFloatEuler (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "ℯ"
 def eulerFloatValues (ops : JuliaLean.base.mpfr.AnalyticOps) : M IrrationalFloatValues :=
   cacheIrrationalFloatValues (bigFloatEuler ops (⟨⟩ : Irrational "ℯ"))
 def float64Euler (values : IrrationalFloatValues) (_x : Irrational "ℯ") : FV .f64 :=
-  values.float64
+  float64Generated values _x
 def float32Euler (values : IrrationalFloatValues) (_x : Irrational "ℯ") : FV .f32 :=
-  values.float32
+  float32Generated values _x
 
 -- Macro block: base/irrationals.jl:264-298; @irrational use: base/mathconstants.jl:15.
 def bigFloatGamma (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "γ")
@@ -902,9 +1076,9 @@ def bigFloatGamma (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "γ")
 def gammaFloatValues (ops : JuliaLean.base.mpfr.AnalyticOps) : M IrrationalFloatValues :=
   cacheIrrationalFloatValues (bigFloatGamma ops (⟨⟩ : Irrational "γ"))
 def float64Gamma (values : IrrationalFloatValues) (_x : Irrational "γ") : FV .f64 :=
-  values.float64
+  float64Generated values _x
 def float32Gamma (values : IrrationalFloatValues) (_x : Irrational "γ") : FV .f32 :=
-  values.float32
+  float32Generated values _x
 
 -- Macro block: base/irrationals.jl:264-298; @irrational use: base/mathconstants.jl:16.
 def bigFloatPhi (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "φ")
@@ -920,9 +1094,9 @@ def bigFloatPhi (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "φ")
 def phiFloatValues (ops : JuliaLean.base.mpfr.AnalyticOps) : M IrrationalFloatValues :=
   cacheIrrationalFloatValues (bigFloatPhi ops (⟨⟩ : Irrational "φ"))
 def float64Phi (values : IrrationalFloatValues) (_x : Irrational "φ") : FV .f64 :=
-  values.float64
+  float64Generated values _x
 def float32Phi (values : IrrationalFloatValues) (_x : Irrational "φ") : FV .f32 :=
-  values.float32
+  float32Generated values _x
 
 -- Macro block: base/irrationals.jl:264-298; @irrational use: base/mathconstants.jl:17.
 def bigFloatCatalan (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "catalan")
@@ -935,9 +1109,9 @@ def bigFloatCatalan (ops : JuliaLean.base.mpfr.AnalyticOps) (_x : Irrational "ca
 def catalanFloatValues (ops : JuliaLean.base.mpfr.AnalyticOps) : M IrrationalFloatValues :=
   cacheIrrationalFloatValues (bigFloatCatalan ops (⟨⟩ : Irrational "catalan"))
 def float64Catalan (values : IrrationalFloatValues) (_x : Irrational "catalan") : FV .f64 :=
-  values.float64
+  float64Generated values _x
 def float32Catalan (values : IrrationalFloatValues) (_x : Irrational "catalan") : FV .f32 :=
-  values.float32
+  float32Generated values _x
 
 
 section PiGenerated
@@ -983,17 +1157,24 @@ Julia source: base/irrationals.jl:274-279 @ f755f49a9e41380d7da126b3c1db9fe7f83d
 ```
 -/
 
-def bigPi (primitive : PiPrimitive) (_pi : Irrational "π")
-    (mode : Option JuliaLean.base.mpfr.Mode := none)
-    (precision : Option JuliaLean.base.mpfr.PrecisionKeyword := none) : JuliaLean.base.mpfr.KeywordM JuliaLean.base.mpfr.BigFloat := do
+def bigFloatConstantGenerated {sym : String}
+    (primitive : Context → Clong → Mode → PrimitiveResult) (_x : Irrational sym)
+    (mode : Option Mode := none) (precision : Option PrecisionKeyword := none) : KeywordM BigFloat := do
   let state ← get
   constructPi (fun c mode => do
-    JuliaLean.base.mpfr.applyPrimitive (primitive.call (← JuliaLean.base.mpfr.readContext) c.prec mode))
-    (mode.getD (JuliaLean.base.mpfr.roundingRaw state))
-    (precision.getD (JuliaLean.base.mpfr.defaultPrecisionKeyword state))
+    applyPrimitive (primitive (← readContext) c.prec mode))
+    (mode.getD (roundingRaw state))
+    (precision.getD (defaultPrecisionKeyword state))
+
+def bigPi (primitive : PiPrimitive) (_pi : Irrational "π")
+    (mode : Option JuliaLean.base.mpfr.Mode := none)
+    (precision : Option JuliaLean.base.mpfr.PrecisionKeyword := none) : JuliaLean.base.mpfr.KeywordM JuliaLean.base.mpfr.BigFloat :=
+  bigFloatConstantGenerated primitive.call _pi mode precision
 
 
 end PiGenerated
+
+end GeneratedConversions
 
 end JuliaLean.base.irrationals
 

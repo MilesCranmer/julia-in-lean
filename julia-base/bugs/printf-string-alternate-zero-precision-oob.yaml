@@ -1,0 +1,87 @@
+id: printf-string-alternate-zero-precision-oob
+title: "Printf %#.0s crashes with BoundsError on String and Symbol arguments"
+priority: P1
+kind: crash
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Printf.fmt(buf, pos, arg, ::Printf.Spec{<:Printf.Strings})"
+  - "Printf.plength(::Printf.Spec{<:Printf.Strings}, x)"
+  - "Printf.format"
+  - "Printf.@sprintf"
+summary: |
+  Formatting a `String` or `Symbol` with the alternate `#` flag and zero precision,
+  such as `@sprintf("%#.0s", "abc")`, `@sprintf("%#.0s", "")`, `@sprintf("%#.0s", :foo)`,
+  `@sprintf("%#1.0s", "abc")`, or dynamic `@sprintf("%#.*s", 0, "abc")`, throws
+  `BoundsError`. For multi-byte UTF-8 strings such as `@sprintf("%#.0s", "α")`, the extra
+  `sizeof(s) - textwidth(s)` slack prevents the bounds error, so Printf silently returns
+  an unclosed quote `"\""` whose width (1) exceeds the requested precision (0).
+likelihood: |
+  Occurs whenever `%#.*s` is called with a dynamic precision of 0 (for example truncating
+  quoted strings or symbols to an available column budget that reaches 0), or with literal
+  `%#.0s` / `%#W.0s`.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  @sprintf("%#.0s", "abc")      # BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+  @sprintf("%#.0s", :foo)       # BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+  @sprintf("%#1.0s", "abc")     # BoundsError: attempt to access 1-element Vector{UInt8} at index [2]
+  @sprintf("%#.*s", 0, "abc")   # BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+  @sprintf("%#.0s", "α")        # "\"" (unclosed quote exceeding precision 0)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    @sprintf("%#.0s", "abc") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", "") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", :foo) => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#1.0s", "abc") => BoundsError: BoundsError: attempt to access 1-element Vector{UInt8} at index [2]
+    @sprintf("%#.*s", 0, "abc") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", "α") => "\""
+    @sprintf("%.0s", "abc") => ""
+    REPRODUCED printf-string-alternate-zero-precision-oob
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    @sprintf("%#.0s", "abc") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", "") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", :foo) => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#1.0s", "abc") => BoundsError: BoundsError: attempt to access 1-element Vector{UInt8} at index [2]
+    @sprintf("%#.*s", 0, "abc") => BoundsError: BoundsError: attempt to access 0-element Vector{UInt8} at index [1]
+    @sprintf("%#.0s", "α") => "\""
+    @sprintf("%.0s", "abc") => ""
+    REPRODUCED printf-string-alternate-zero-precision-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `@sprintf("%#.0s", "abc")`, `@sprintf("%#.0s", :foo)`, and `@sprintf("%#.0s", "α")` return
+  `""` (at most 0 columns), and `@sprintf("%#1.0s", "abc")` returns `" "`, without throwing
+  `BoundsError`.
+promised_by: |
+  Printf `%s` precision specifies the maximum display width to write (ISO/IEC 9899:1999
+  7.19.6.1 and stdlib/Printf/src/Printf.jl:1002-1006); valid format specifications and
+  arguments must never crash with an internal `BoundsError`.
+cause: |
+  In stdlib/Printf/src/Printf.jl:874-901 (`plength`), when `precision >= 0`, the allocated
+  length is `max(width, precision) + (sizeof(s) - textwidth(s))`, which is `0` for ASCII
+  strings when `width == 0, precision == 0` (and `width` for `%#W.0s`). Yet in
+  stdlib/Printf/src/Printf.jl:339-377 (`fmt`), when `spec.hash` is set on a `String` or
+  `Symbol`, the opening `'"'` or `':'` is written unconditionally without checking `op > 0`
+  (unlike the closing `'"'`, which checks `p > 0`), overflowing the buffer by 1 byte.
+possible_fix: |
+  Guard writing the opening `':'` and `'"'` in `fmt(buf, pos, arg, spec::Spec{<:Strings})`
+  with `p > 0` (just like the closing `'"'`), so precision 0 writes 0 characters.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia Printf "#.0s" OR "%#s"'
+    - 'JuliaLang/julia sprintf BoundsError "%#"'
+    - "JuliaLang/julia Printf plength BoundsError"
+  notes: |
+    GitHub issue searches found no duplicate. #44823 is about BigFloat `%a`, #64185 is about
+    large BigFloat buffer overflow, and #64202 is about negative dynamic precision on integers.
+lean:
+  property: JuliaLean.Proofs.Bugs.StringsAndParsing.PrintfAlternateZeroPrecisionCrash.PrintfAlternateStringNoBoundsError
+  theorem: JuliaLean.Proofs.Bugs.StringsAndParsing.PrintfAlternateZeroPrecisionCrash.PrintfAlternateStringNoBoundsError_refuted
+  notes: |
+    Compiled refutations against the JuliaLean.stdlib.Printf.src.Printf model:
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.PrintfAlternateZeroPrecisionCrash.PrintfAlternateStringNoBoundsError_refuted
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.PrintfAlternateZeroPrecisionCrash.PrintfAlternateStringNoBoundsErrorReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StringsAndParsing.lean.

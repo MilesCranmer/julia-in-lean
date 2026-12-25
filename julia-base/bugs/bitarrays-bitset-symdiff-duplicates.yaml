@@ -101,4 +101,4 @@ duplicates:
     - "prs: symdiff multiplicity"
 lean:
   property: JuliaLean.Proofs.base.bitset.BitSetSymdiffAgrees
-  theorem: JuliaLean.ChatGPT.Batch4.Group16.BitarraysBitsetSymdiffDuplicates_refuted
+  theorem: JuliaLean.Derived.Topic4.Group16.BitarraysBitsetSymdiffDuplicates_refuted

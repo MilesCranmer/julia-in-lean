@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.ShowUidTotal
   theorem: JuliaLean.ShellCmd.showUidTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.ShowUidTotalReasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

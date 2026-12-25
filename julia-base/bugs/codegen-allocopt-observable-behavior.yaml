@@ -1,0 +1,145 @@
+id: codegen-allocopt-observable-behavior
+title: "AllocOpt drops GC roots copied by unsafe_load of mutable structs"
+priority: P1
+kind: wrong-result
+area: GC
+files: [src/intrinsics.cpp, src/llvm-alloc-helpers.cpp, src/llvm-alloc-opt.cpp]
+functions: ["emit_pointerref", "emit_pointerset", "jl_alloc::runEscapeAnalysis", "Optimizer::optimizeAll", "Optimizer::moveToStack"]
+summary: |
+  Loading a mutable struct with an object-reference field through `unsafe_load`
+  creates a heap object by memcpy, but AllocOpt promotes it to an untracked byte
+  array on the stack. A collection while the loaded struct is live reclaims its
+  child; a later `unsafe_store!` copies out a dangling, often overwritten pointer.
+likelihood: |
+  The path requires valid low-level pointer code loading a non-isbits mutable
+  struct that contains a Julia reference, followed by a safepoint before the
+  loaded value is consumed. This is uncommon but plausible in FFI and systems
+  code, and the reproducer fails on its first iteration without extreme sizes.
+maybe_intended: |
+  The `unsafe` API makes the caller responsible for keeping the source memory
+  valid while dereferencing it. The reproducer does that. It does not permit the
+  returned Julia value's children to be collected while that value remains live.
+reproducer: |
+  # Complete harness, including the Vector-content variant:
+  # repro/codegen-allocopt-observable-behavior.jl
+  mutable struct ProbeVictim
+      token::UInt
+  end
+  mutable struct ProbeCopyBox
+      child::Any
+      tag::UInt
+  end
+  const escape_sink = Ref{Any}(nothing)
+
+  @noinline function weakref_probe()
+      source = Ptr{UInt8}(Libc.malloc(sizeof(ProbeCopyBox)))
+      destination = Ptr{UInt8}(Libc.malloc(sizeof(ProbeCopyBox)))
+      token = rand(UInt)
+      child = ProbeVictim(token)
+      weak = WeakRef(child)
+      unsafe_store!(Ptr{Any}(source), child)
+      unsafe_store!(Ptr{UInt}(source + sizeof(Ptr{Cvoid})), token)
+      clone = GC.@preserve child unsafe_load(Ptr{ProbeCopyBox}(source))
+      child = nothing
+      foreach(_ -> GC.gc(true), 1:4)
+      unsafe_store!(Ptr{ProbeCopyBox}(destination), clone)
+      collected = weak.value === nothing
+      contents_ok = !collected &&
+          unsafe_load(Ptr{Any}(destination)).token == token &&
+          clone.tag == token
+      Libc.free(source)
+      Libc.free(destination)
+      return collected, contents_ok
+  end
+
+  @noinline function escaped_control()
+      source = Ptr{UInt8}(Libc.malloc(sizeof(ProbeCopyBox)))
+      destination = Ptr{UInt8}(Libc.malloc(sizeof(ProbeCopyBox)))
+      token = rand(UInt)
+      child = ProbeVictim(token)
+      weak = WeakRef(child)
+      unsafe_store!(Ptr{Any}(source), child)
+      unsafe_store!(Ptr{UInt}(source + sizeof(Ptr{Cvoid})), token)
+      clone = GC.@preserve child unsafe_load(Ptr{ProbeCopyBox}(source))
+      escape_sink[] = clone
+      child = nothing
+      foreach(_ -> GC.gc(true), 1:4)
+      unsafe_store!(Ptr{ProbeCopyBox}(destination), clone)
+      collected = weak.value === nothing
+      contents_ok = !collected &&
+          unsafe_load(Ptr{Any}(destination)).token == token &&
+          clone.tag == token
+      escape_sink[] = nothing
+      Libc.free(source)
+      Libc.free(destination)
+      return collected, contents_ok
+  end
+
+  @assert weakref_probe() == (false, true)  # fails with (true, false)
+  @assert escaped_control() == (false, true)
+output:
+  release: |
+    sizeof(ProbeCopyBox)=16
+    IR variant=movable optimize=false gc_alloc=true memcpy=true pointerref_box=true byte_alloca=false
+       %pointerref_box = call noalias nonnull align 8 dereferenceable(16) ptr addrspace(10) @julia.gc_alloc_obj(ptr %current_task1, i64 16, ptr addrspace(10) %2) #6, !dbg !23
+       call void @llvm.memcpy.p10.p0.i64(ptr addrspace(10) align 8 %pointerref_box, ptr align 1 %pointerref_src, i64 16, i1 false), !dbg !23
+    IR variant=movable optimize=true gc_alloc=false memcpy=true pointerref_box=true byte_alloca=true
+       %pointerref_box = alloca [2 x i64], align 16, !dbg !16
+       call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 16 dereferenceable(16) %pointerref_box, ptr noundef nonnull align 1 dereferenceable(16) %"source::Ptr", i64 16, i1 false), !dbg !16
+    IR variant=escaped optimize=true gc_alloc=true memcpy=true pointerref_box=true byte_alloca=false
+       %pointerref_box = call noalias nonnull align 8 dereferenceable(32) ptr @ijl_gc_small_alloc(ptr %ptls_load7, i32 408, i32 32, i64 23455890405968) #6, !dbg !23
+       store ptr %pointerref_box, ptr %gc_slot_addr_0, align 8
+    weakref_variant=(iteration = 1, collected = true, contents_ok = false)
+    escaped_control=passed
+    contents_variant=(iteration = 1,)
+    REPRODUCED codegen-allocopt-observable-behavior
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+  nightly: |
+    sizeof(ProbeCopyBox)=16
+    IR variant=movable optimize=false gc_alloc=true memcpy=true pointerref_box=true byte_alloca=false
+       %pointerref_box = call noalias nonnull align 8 dereferenceable(16) ptr addrspace(10) @julia.gc_alloc_obj(ptr %current_task1, i64 16, ptr addrspace(10) %1) #6 [ "julia.gc_alloc_ptr_offsets"(i64 0) ], !dbg !23
+       call void @llvm.memcpy.p10.p0.i64(ptr addrspace(10) align 8 %pointerref_box, ptr align 1 %pointerref_src, i64 16, i1 false), !dbg !23
+    IR variant=movable optimize=true gc_alloc=false memcpy=true pointerref_box=true byte_alloca=true
+       %pointerref_box = alloca [2 x i64], align 16, !dbg !16
+       call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 16 dereferenceable(16) %pointerref_box, ptr noundef nonnull align 1 dereferenceable(16) %"source::Ptr", i64 16, i1 false), !dbg !16
+    IR variant=escaped optimize=true gc_alloc=true memcpy=true pointerref_box=true byte_alloca=false
+       %pointerref_box = call noalias nonnull align 8 dereferenceable(32) ptr @ijl_gc_small_alloc(ptr %ptls_load7, i32 536, i32 32, i64 %2) #6, !dbg !23
+       store ptr %pointerref_box, ptr %0, align 16
+    weakref_variant=(iteration = 1, collected = true, contents_ok = false)
+    escaped_control=passed
+    contents_variant=(iteration = 1,)
+    REPRODUCED codegen-allocopt-observable-behavior
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+reproduced: {release: true, nightly: true}
+expected: |
+  While `clone` is live, its `child` field must keep the referenced object alive.
+  Both variants should retain the child through the forced collection and copy
+  out the original token and vector contents.
+promised_by: |
+  `unsafe_load` promises to load a value of `T` from the pointed-to memory
+  (`base/pointer.jl:132-144`). The caller keeps that memory and its child valid
+  during the load. Julia's GC invariant then requires every reference reachable
+  from the live returned value to remain rooted through later safepoints.
+cause: |
+  `src/intrinsics.cpp:873-886` allocates the returned object and fills it with
+  `llvm.memcpy`. `src/llvm-alloc-helpers.cpp:215-239` treats that intrinsic only
+  as an address escape and never records its copied object references.
+  `src/llvm-alloc-opt.cpp:274-338` therefore sees `has_ref == false` and replaces
+  the GC allocation with an untracked integer-array alloca. The optimized IR is
+  `[2 x i64]`, even though pointer offset zero contains a Julia object reference.
+
+  The reproducer uses only `WeakRef` and content checks. It avoids finalizers because a raw
+  `Ptr{Any}` round trip of a finalizable object can itself trigger GC corruption without
+  AllocOpt. Its escaped-clone control keeps the GC allocation
+  and passes on both tested Julia versions, isolating AllocOpt's stack move.
+possible_fix: |
+  Teach AllocOpt to classify memcpy reads and writes using the allocation's Julia
+  pointer-layout metadata. A conservative fix is to reject byte-buffer stack
+  promotion when memcpy touches an allocation whose type has object references.
+duplicates:
+  issues: []
+  queries: ["AllocOpt memcpy GC stack", "memcpy gc_alloc_obj", "pointerref AllocOpt memcpy GC", "unsafe_load mutable struct GC", "object reference allocation optimizer"]
+lean:
+  property: JuliaLean.Codegen.AllocOpt.ObservableBehaviorPreserved
+  theorem: JuliaLean.Codegen.AllocOpt.observableBehaviorPreserved_refuted
+covers: [codegen-allocopt-stack-pointer-rooted]

@@ -236,7 +236,7 @@ theorem nominal_subtype {a b : PType} (ha : Nominal env a) (hb : Nominal env b) 
       | @data an aw as han hat hae has =>
           by_cases h : an = bn
           · subst h
-            simp only [pSubtype, pListEqual, if_true, true_iff]
+            simp only [pSubtype, pListEqual, if_true, Bool.true_or, true_iff]
             exact ⟨_, mem_ancestors_self (.data han hat hae has), rfl⟩
           · simp only [pSubtype, h, if_false]
             simpa [pName] using pHasAncestorName_iff (.data han hat hae has) bn
@@ -813,19 +813,183 @@ theorem promoteTypejoinContainsInputs_proven : PromoteTypejoinContainsInputs := 
 
 /-! ## `promote_type` for an arbitrary promotion-rule table -/
 
+theorem promoteTypeEffects_ne {m : Type → Type} [Monad m] [LawfulMonad m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m] [MonadLiftT Option m]
+    (u : PType → PType → m (Option PType))
+    {T S : PType} (hT : T ≠ .bottom) (hS : S ≠ .bottom) :
+    promoteTypeEffects u T S =
+      (if pEqual T S then pure T
+      else if !pIsType T || !pIsType S then pure .any
+      else do
+        let forward ← promoteRuleEffects u T S
+        let reverse ← promoteRuleEffects u S T
+        match forward, reverse with
+        | .bottom, .bottom => liftM (typejoin T S)
+        | _, _ => promoteTypeEffects u forward reverse) := by
+  conv => lhs; unfold promoteTypeEffects
+  cases T <;> cases S <;> simp_all [promoteTypeSame] <;> rfl
+
+theorem promoteRuleEffects_ne {m : Type → Type} [Monad m] [LawfulMonad m]
+    (u : PType → PType → m (Option PType))
+    {T S : PType} (hT : T ≠ .bottom) (hS : S ≠ .bottom) :
+    promoteRuleEffects u T S = (do
+      match ← u T S with
+      | some r => pure r
+      | none => pure .bottom) := by
+  cases T <;> cases S <;> simp_all [promoteRuleEffects, promoteRuleDefault] <;> rfl
+
+local instance promotionStateMonoBind {E W : Type} :
+    Lean.Order.MonoBind (ExceptT E (StateT W Option)) :=
+  Lean.Order.instMonoBindExceptT (m := StateT W Option) (ε := E)
+
+local instance promotionPartialMonoBind : Lean.Order.MonoBind JlPartial :=
+  Lean.Order.instMonoBindExceptT (m := Option) (ε := JlError)
+
+section PromotionEffects
+
+variable {E W : Type}
+variable (u : PType → PType → ExceptT E (StateT W Option) (Option PType))
+variable {T S : PType} (hT : T ≠ .bottom) (hS : S ≠ .bottom)
+variable (hne : pEqual T S = false) (ht : pIsType T = true) (hs : pIsType S = true)
+
+include hT hS hne ht hs
+
+/-- A first rule exception is returned with its writes; the reverse rule and
+recursive promotion cannot run, regardless of their selected methods. -/
+theorem promoteTypeEffects_first_error {before after : W} {error : E}
+    (first : (u T S).run.run before = some (.error error, after)) :
+    (promoteTypeEffects u T S).run.run before = some (.error error, after) := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first ⊢
+  simp [first, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run]
+
+/-- A divergent first rule prevents every later rule call. -/
+theorem promoteTypeEffects_first_diverges {before : W}
+    (first : (u T S).run.run before = none) :
+    (promoteTypeEffects u T S).run.run before = none := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first ⊢
+  simp [first]
+
+/-- The reverse method sees the world produced by the forward method, including
+when the forward method returns no applicable rule. Its error stops recursion. -/
+theorem promoteTypeEffects_second_error {before middle after : W}
+    {forward : Option PType} {error : E}
+    (first : (u T S).run.run before = some (.ok forward, middle))
+    (second : (u S T).run.run middle = some (.error error, after)) :
+    (promoteTypeEffects u T S).run.run before = some (.error error, after) := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  cases forward <;>
+    simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+      ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first second ⊢ <;>
+    simp [first, second, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+      ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run]
+
+theorem promoteTypeEffects_second_diverges {before middle : W}
+    {forward : Option PType}
+    (first : (u T S).run.run before = some (.ok forward, middle))
+    (second : (u S T).run.run middle = none) :
+    (promoteTypeEffects u T S).run.run before = none := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  cases forward <;>
+    simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+      ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first second ⊢ <;>
+    simp [first, second, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+      ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run]
+
+/-- Recursive promotion starts only after both rules, in their final world. -/
+theorem promoteTypeEffects_recurses {before middle after : W} {forward reverse : PType}
+    (nonbottom : forward ≠ .bottom)
+    (first : (u T S).run.run before = some (.ok (some forward), middle))
+    (second : (u S T).run.run middle = some (.ok (some reverse), after)) :
+    (promoteTypeEffects u T S).run.run before =
+      (promoteTypeEffects u forward reverse).run.run after := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first second ⊢
+  simp [first, second, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run]
+  cases forward <;> simp_all
+
+/-- Missing rules are successful dispatch results, so both effects run before
+the fixed Base typejoin fallback. -/
+theorem promoteTypeEffects_fallback {before middle after : W}
+    (first : (u T S).run.run before = some (.ok none, middle))
+    (second : (u S T).run.run middle = some (.ok none, after)) :
+    (promoteTypeEffects u T S).run.run before =
+      (typejoin T S).map (fun result => (.ok result, after)) := by
+  rw [promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run] at first second ⊢
+  simp [first, second, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run,
+    liftM, monadLift, MonadLift.monadLift, ExceptT.lift, StateT.lift] <;>
+    cases typejoin T S <;> rfl
+
+end PromotionEffects
+
+theorem promoteTypeValueEffects_first_error
+    (u : PType → PType → JlPartial (Option PType)) {T S : PType}
+    (hT : T ≠ .bottom) (hS : S ≠ .bottom)
+    (hne : pEqual T S = false) (ht : pIsType T = true) (hs : pIsType S = true)
+    {error : JlError} (first : (u T S).run = some (.error error)) :
+    (promoteTypeValueEffects u T S).run = some (.error error) := by
+  rw [promoteTypeValueEffects, promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont] at first ⊢
+  simp [first, bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont]
+
+theorem promoteTypeValueEffects_first_diverges
+    (u : PType → PType → JlPartial (Option PType)) {T S : PType}
+    (hT : T ≠ .bottom) (hS : S ≠ .bottom)
+    (hne : pEqual T S = false) (ht : pIsType T = true) (hs : pIsType S = true)
+    (first : (u T S).run = none) :
+    (promoteTypeValueEffects u T S).run = none := by
+  rw [promoteTypeValueEffects, promoteTypeEffects_ne u hT hS]
+  simp only [hne, ht, hs, Bool.not_true, Bool.or_false, Bool.false_eq_true, if_false]
+  rw [promoteRuleEffects_ne u hT hS, promoteRuleEffects_ne u hS hT]
+  simp [bind, pure, ExceptT.bind, ExceptT.pure, ExceptT.run, ExceptT.mk,
+    ExceptT.bindCont] at first ⊢
+  simp [first]
+
+/-- The old pure API is the Option instance of the effectful source body, with
+the same complete input domain and no extra termination premise. -/
+theorem promoteTypeEffects_pure_specialization
+    (u : PType → PType → Option PType) (T S : PType) :
+    promoteTypeEffects (m := Option) (fun t s => some (u t s)) T S =
+      promoteType u T S := rfl
+
 theorem promoteTypeDispatch_right_bottom (u : PType → PType → Option PType) (T : PType) :
     promoteTypeDispatch u T .bottom = some T := by
-  unfold promoteTypeDispatch
+  rw [promoteTypeDispatch_unfold]
   cases T <;> simp [promoteTypeBottomBottom, promoteTypeRightBottom]
 
 theorem promoteTypeDispatch_left_bottom (u : PType → PType → Option PType) (S : PType) :
     promoteTypeDispatch u .bottom S = some S := by
-  unfold promoteTypeDispatch
+  rw [promoteTypeDispatch_unfold]
   cases S <;> simp [promoteTypeBottomBottom, promoteTypeLeftBottom]
 
 theorem promoteTypeDispatch_self (u : PType → PType → Option PType) (T : PType) :
     promoteTypeDispatch u T T = some T := by
-  unfold promoteTypeDispatch
+  rw [promoteTypeDispatch_unfold]
   cases T <;> simp [promoteTypeBottomBottom, promoteTypeSame, pEqual_refl]
 
 theorem promoteTypeDispatch_ne (u : PType → PType → Option PType)
@@ -835,7 +999,7 @@ theorem promoteTypeDispatch_ne (u : PType → PType → Option PType)
       else if (!pIsType T || !pIsType S) = true then some .any
       else promoteResultDispatch u T S (promoteRuleDispatch u T S)
         (promoteRuleDispatch u S T) := by
-  unfold promoteTypeDispatch
+  rw [promoteTypeDispatch_unfold]
   cases T <;> cases S <;> simp_all [promoteTypeSame, promoteTypePair]
 
 theorem promoteRuleDispatch_some (u : PType → PType → Option PType) {T S R : PType}
@@ -1016,7 +1180,7 @@ section PrimitiveTable
 attribute [local simp]
   JuliaLean.base.promotion.primitivePromoteType
   JuliaLean.base.promotion.promoteType
-  JuliaLean.base.promotion.promoteTypeDispatch
+  JuliaLean.base.promotion.promoteTypeDispatch_unfold
   JuliaLean.base.promotion.promoteRuleDispatch
   JuliaLean.base.promotion.promoteResultDispatch
   JuliaLean.base.promotion.primitivePromoteRule
@@ -1906,6 +2070,170 @@ theorem tailjoinUpperBound_proven : TailjoinUpperBound := by
   rw [if_neg (by omega), if_neg (by omega)]
   exact hr
 
+mutual
+private def appendixReasonablePType : PType → Prop
+  | .bottom | .any | .parameter _ => True
+  | .typeVar id upper => id ≤ 2 ^ 31 ∧ appendixReasonablePType upper
+  | .unionAll var body => appendixReasonablePType var ∧ appendixReasonablePType body
+  | .union left right => appendixReasonablePType left ∧ appendixReasonablePType right
+  | .data _ _ params super =>
+      params.length ≤ 2 ^ 31 ∧ appendixReasonablePTypes params ∧
+        appendixReasonablePTypeOption super
+  | .typeEq parameter | .typeEgal parameter => appendixReasonablePType parameter
+  | .vararg element length => appendixReasonablePType element ∧
+      match length with
+      | .int n => n ≤ 2 ^ 31
+      | .open | .nonInt => True
+
+private def appendixReasonablePTypes : List PType → Prop
+  | [] => True
+  | parameter :: parameters =>
+      appendixReasonablePType parameter ∧ appendixReasonablePTypes parameters
+
+private def appendixReasonablePTypeOption : Option PType → Prop
+  | none => True
+  | some type => appendixReasonablePType type
+end
+
+/-- Bounds cover every represented integer identifier, parameter count, and
+fixed Vararg length in the input type. The normalization result is unrestricted. -/
+def NormalizeUnionUpperBoundReasonable : Prop :=
+  ∀ (T : PType) (normalize : PType → Jl PType) (r : PType),
+    appendixReasonablePType T →
+    (∀ a s, normalize a = .ok s → pSubtype a s = true) →
+    promoteTypejoinUnionMethod
+      (fun a b => match primitivePromoteTypejoinDispatch a b with
+        | some t => .ok t
+        | none => .error (.argumentError "typejoin did not return"))
+      normalize normalize (fun s => .error (.argumentError s)) T = .ok r →
+    pSubtype T r = true
+
+theorem NormalizeUnionUpperBoundReasonable_weaken :
+    NormalizeUnionUpperBound → NormalizeUnionUpperBoundReasonable := by
+  intro h T normalize r _ hnormalize hrun
+  apply h T normalize r hnormalize hrun
+
+/-- Only the input type's represented numerical fields are bounded. -/
+def NormalizeTupleUpperBoundReasonable : Prop :=
+  ∀ (T : PType) (join : PType → PType → Jl PType)
+    (normalize : PType → Jl PType) (r : PType),
+    appendixReasonablePType T →
+    (∃ wrapper params super, T = .data tupleTypeName wrapper params super) →
+    (∀ a b s, join a b = .ok s → pSubtype a s = true ∧ pSubtype b s = true) →
+    (∀ a s, normalize a = .ok s → pSubtype a s = true) →
+    typejoinUnionTupleMethod join normalize
+      (fun _ ps => .data tupleTypeName "Tuple" ps (some .any))
+      (fun _ => .error (.methodError "typejoin_union_tuple")) T = .ok r →
+    pSubtype T r = true
+
+theorem NormalizeTupleUpperBoundReasonable_weaken :
+    NormalizeTupleUpperBound → NormalizeTupleUpperBoundReasonable := by
+  intro h T join normalize r _ htuple hjoin hnormalize hrun
+  apply h T join normalize r htuple hjoin hnormalize hrun
+
+private theorem pSubtype_union_target (a b c : PType)
+    (h : pSubtype a b = true ∨ pSubtype a c = true) :
+    pSubtype a (.union b c) = true := by
+  cases a with
+  | bottom => exact pSubtype_bottom_left _
+  | union x y =>
+    simp only [pSubtype_union_left, Bool.and_eq_true] at h ⊢
+    exact ⟨pSubtype_union_target x b c (h.elim (fun hb => Or.inl hb.1) (fun hc => Or.inr hc.1)),
+      pSubtype_union_target y b c (h.elim (fun hb => Or.inl hb.2) (fun hc => Or.inr hc.2))⟩
+  | _ => simpa only [pSubtype, Bool.or_eq_true] using h
+termination_by sizeOf a
+
+private theorem pSubtype_refl (a : PType) : pSubtype a a = true := by
+  cases a with
+  | union x y =>
+    rw [pSubtype_union_left, Bool.and_eq_true]
+    exact ⟨pSubtype_union_target x x y (Or.inl (pSubtype_refl x)),
+      pSubtype_union_target y x y (Or.inr (pSubtype_refl y))⟩
+  | typeEq x => simpa only [pSubtype] using pSubtype_refl x
+  | typeEgal x => simpa only [pSubtype] using pSubtype_refl x
+  | _ => simp [pSubtype, pEqual_refl, pListEqual_refl]
+termination_by sizeOf a
+
+theorem NormalizeUnionUpperBound_proven : NormalizeUnionUpperBound := by
+  intro T normalize r hn hr
+  cases T with
+  | union a b =>
+    cases ha : normalize a with
+    | error e => simp [promoteTypejoinUnionMethod, ha, bind, Except.bind] at hr
+    | ok u =>
+      cases hb : normalize b with
+      | error e => simp [promoteTypejoinUnionMethod, ha, hb, bind, Except.bind] at hr
+      | ok v =>
+        cases hc : typejoin (primitivePromoteTypesubtractDispatch u)
+            (primitivePromoteTypesubtractDispatch v) with
+        | none =>
+          simp [promoteTypejoinUnionMethod, ha, hb, primitivePromoteTypejoinDispatch,
+            promoteTypejoin, hc, bind, Except.bind] at hr
+        | some w =>
+          have he : r = .union u (.union v w) := by
+            simpa [promoteTypejoinUnionMethod, ha, hb, primitivePromoteTypejoinDispatch,
+              promoteTypejoin, hc, bind, Except.bind, pure] using hr.symm
+          subst r
+          rw [pSubtype_union_left, Bool.and_eq_true]
+          exact ⟨pSubtype_union_target a _ _ (Or.inl (hn _ _ ha)),
+            pSubtype_union_target b _ _ (Or.inr (pSubtype_union_target b _ _ (Or.inl (hn _ _ hb))))⟩
+  | data n w ps supers =>
+    by_cases ht : n = tupleTypeName
+    · apply hn
+      simpa [promoteTypejoinUnionMethod, ht] using hr
+    · have he : r = .data n w ps supers := by
+        simpa [promoteTypejoinUnionMethod, ht, pure, Except.pure] using hr.symm
+      subst r
+      exact pSubtype_refl _
+  | unionAll v b =>
+    have he : r = .any := by simpa [promoteTypejoinUnionMethod, pure, Except.pure] using hr.symm
+    subst r
+    exact pSubtype_any_right _
+  | _ =>
+    simp [promoteTypejoinUnionMethod, pure, Except.pure] at hr <;> subst r <;> exact pSubtype_refl _
+
+theorem NormalizeUnionUpperBoundReasonable_proven : NormalizeUnionUpperBoundReasonable :=
+  NormalizeUnionUpperBoundReasonable_weaken NormalizeUnionUpperBound_proven
+
+theorem NormalizeTupleUpperBoundReasonable_modelRefuted :
+    ¬ NormalizeTupleUpperBoundReasonable := by
+  intro h
+  let va : PType := .vararg .any (.int 2)
+  let T : PType := .data tupleTypeName "Tuple" [.typeVar 0 va] (some .any)
+  let R : PType := .data tupleTypeName "Tuple" [va] (some .any)
+  let normalize : PType → Jl PType := fun a =>
+    match a with
+    | .typeVar _ (.vararg .any (.int 2)) => .ok va
+    | _ => .error (.argumentError "not a subtype")
+  have upper : ∀ a s, normalize a = .ok s → pSubtype a s = true := by
+    intro a s hs
+    unfold normalize at hs
+    split at hs
+    · have he := Except.ok.inj hs
+      subst s
+      simp [va, pSubtype, pEqual]
+    · cases hs
+  have small : appendixReasonablePType T := by
+    simp [T, va, appendixReasonablePType, appendixReasonablePTypes, appendixReasonablePTypeOption]
+  have bad := h T (fun _ _ => .error (.argumentError "unused join")) normalize R small
+    ⟨_, _, _, rfl⟩ (by intro a b s hs; cases hs) upper rfl
+  simp [T, R, va, tupleTypeName, pSubtype, pListEqual, pEqual, pTupleCompareCount,
+    pTupleArity] at bad
+
+private theorem tupleCovarianceExample :
+    pSubtype (.data tupleTypeName "Tuple" [primitiveNothingType] (some .any))
+      (.data tupleTypeName "Tuple" [.any] (some .any)) = true := by
+  simp [pSubtype, primitiveNothingType, tupleTypeName, pListEqual, pEqual,
+    pTupleCompareCount, pTupleArity, pTupleSubtype, pTupleStep]
+
+private theorem tupleVarargArityExample :
+    let fixed := PType.data tupleTypeName "Tuple" [.vararg .any (.int 2)] (some .any)
+    let variadic := PType.data tupleTypeName "Tuple" [.vararg .any .open] (some .any)
+    pSubtype fixed variadic = true ∧ pSubtype variadic fixed = false := by
+  simp [pSubtype, tupleTypeName, pListEqual, pEqual,
+    pTupleCompareCount, pTupleArity, pTupleSubtype, pTupleStep]
+
+
 /-! ## Registry -/
 
 def entries : List Entry := [
@@ -1923,14 +2251,19 @@ def entries : List Entry := [
     juliaFns := ["promote_typejoin_union(::Type{T})"]
     statement := "Union normalization preserves all values admitted by the input type."
     source := "base/promotion.jl:209-224; promote_op extended help"
-    status := .todo, prop := ``NormalizeUnionUpperBound,
-    notes := "The arbitrary normalizer may return types outside SimpleUnion; the installed promote_typejoin upper-bound theorem currently covers only SimpleUnion inputs." },
+    status := .proven, prop := ``NormalizeUnionUpperBound,
+    thm := some ``NormalizeUnionUpperBound_proven,
+    rprop := some ``NormalizeUnionUpperBoundReasonable,
+    rweaken := some ``NormalizeUnionUpperBoundReasonable_weaken,
+    rstatus := .proven, rthm := some ``NormalizeUnionUpperBoundReasonable_proven },
   { id := "promotion-normalize-tuple-upper-bound", juliaFile := "base/promotion.jl"
     juliaFns := ["typejoin_union_tuple(T::DataType)"]
     statement := "Normalizing tuple field unions retains every possible input tuple."
     source := "base/promotion.jl:226-253; promote_op extended help"
     status := .todo, prop := ``NormalizeTupleUpperBound,
-    notes := "Requires relating fieldwise tuple normalization and variadic reconstruction to pSubtype's parameter-list equality; that model does not yet express general tuple covariance." },
+    notes := "The unrestricted type-object model permits a TypeVar with a Vararg upper bound. Returning that upper bound as the last field changes the tuple arity. This is a model-domain counterexample, not a Julia runtime refutation.",
+    rprop := some ``NormalizeTupleUpperBoundReasonable,
+    rweaken := some ``NormalizeTupleUpperBoundReasonable_weaken },
   { id := "promotion-full-va-len-fixed-tuple", juliaFile := "base/promotion.jl"
     juliaFns := ["full_va_len(p::Core.SimpleVector)"]
     statement := "Without a variadic parameter the length is fixed and equals the parameter count."

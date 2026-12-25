@@ -1,4 +1,5 @@
 import JuliaLean.base.array
+import JuliaLean.Reasonable
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
 import JuliaLean.base.operators
@@ -324,7 +325,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -455,7 +456,7 @@ def PrependIterSpec : Prop :=
         (vectorPushfirstTyped (layout := layout)) vectorReverseBang
         handle xs).run s = (.ok handle, next) ∧
         next.validVector handle ∧ next.contents handle = expected)
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -732,7 +733,7 @@ set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 open JuliaLean.Proofs.base.array.opusGrowth
 set_option maxHeartbeats 1000000
 attribute [local irreducible] JInt.wrap
@@ -785,7 +786,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -847,7 +848,7 @@ theorem MultidimcovArrayV2PrependIter_proven :
         prependSized_run P handle pushfirst reverse sizehint requireOneBased arrayLength
           (fun ys => JInt.wrap .i64 ys.length) pure hpush hreverse hsize hreq hlen xs s hP hv
           hsmall (JInt.wrap .i64 xs.length) rfl
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -905,6 +906,71 @@ def AppendIteratorBoundaryInvariant : Prop :=
           run = (.error e, afterConversion))) ∧
     (∀ (result : A) (final : World), run = (.ok result, final) → result = a)
 
+private theorem boundary_bind_returns_original {World X A : Type}
+    (action : BoundaryM World X) (next : X → BoundaryM World A)
+    (original : A) (before : World)
+    (hnext : ∀ value after,
+      match ((next value).run after).1 with
+      | .ok returned => returned = original
+      | .error _ => True) :
+    match ((action >>= next).run before).1 with
+    | .ok returned => returned = original
+    | .error _ => True := by
+  rw [stateExcept_bind]
+  cases observed : action.run before with
+  | mk outcome after =>
+      cases outcome with
+      | error error => trivial
+      | ok value => exact hnext value after
+
+theorem appendIteratorBoundaryInvariant : AppendIteratorBoundaryInvariant := by
+  intro World A X E Size Z inst iteratorSize sized length toInt arrayLength sizehint push
+    a itr initial
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro e after htrait
+    simp only [JuliaLean.base.array.Models1Group14.appendIterator,
+      stateExcept_bind, htrait]
+  · intro trait afterTrait htrait hsized
+    simp only [JuliaLean.base.array.Models1Group14.appendIterator,
+      stateExcept_bind, htrait, hsized, stateExcept_throw]
+  · intro trait afterTrait htrait hsized
+    constructor
+    · intro e afterLength hlength
+      simp only [JuliaLean.base.array.Models1Group14.appendIterator,
+        JuliaLean.base.array.Models1Group14.appendSized,
+        stateExcept_bind, htrait, hsized, hlength]
+    · intro rawLength afterLength hlength e afterConversion hconversion
+      simp only [JuliaLean.base.array.Models1Group14.appendIterator,
+        JuliaLean.base.array.Models1Group14.appendSized,
+        stateExcept_bind, htrait, hsized, hlength, hconversion]
+  · intro result final h
+    have identity :
+        match ((JuliaLean.base.array.Models1Group14.appendIterator
+          iteratorSize sized length toInt arrayLength sizehint push a itr).run initial).1 with
+        | .ok returned => returned = a
+        | .error _ => True := by
+      unfold JuliaLean.base.array.Models1Group14.appendIterator
+      apply boundary_bind_returns_original
+      intro trait afterTrait
+      cases hsized : sized trait with
+      | none => trivial
+      | some known =>
+          cases known with
+          | false =>
+              unfold JuliaLean.base.array.appendUnsized
+              apply boundary_bind_returns_original
+              intro ignored afterIteration
+              rfl
+          | true =>
+              unfold JuliaLean.base.array.Models1Group14.appendSized
+              repeat' first
+                | rfl
+                | apply boundary_bind_returns_original
+                  intro value after
+    rw [h] at identity
+    exact identity
+
 /-- Generic prepend observes IteratorSize before resolving its installed helper.
 Every trait error retains its state. A non-Vector receiver or malformed returned
 trait raises MethodError without entering either helper. On the sized route,
@@ -951,11 +1017,206 @@ def PrependIteratorBoundaryInvariant : Prop :=
           (toInt rawLength).run afterLength = (.error error, afterConversion) →
           run = (.error error, afterConversion)))) ∧
     (∀ result final, run = (.ok result, final) → result = a)
+
+theorem prependIteratorBoundaryInvariant : PrependIteratorBoundaryInvariant := by
+  intro World A X E Size Z inst isVector iteratorSize classifySize requireOneBased length toInt
+    arrayLength sizehint pushfirst reverse a itr initial
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro error afterTrait htrait
+    simp only [JuliaLean.base.array.Models1Group14.prependIterator,
+      stateExcept_bind, htrait]
+  · intro trait afterTrait htrait hdispatch
+    rcases hdispatch with hvector | hsize
+    · simp [JuliaLean.base.array.Models1Group14.prependIterator,
+        stateExcept_bind, htrait, hvector]
+    · cases hvector : isVector a <;>
+        simp [JuliaLean.base.array.Models1Group14.prependIterator,
+          stateExcept_bind, htrait, hvector, hsize]
+  · intro trait afterTrait htrait hvector hsize
+    constructor
+    · intro error afterCheck hcheck
+      simp [JuliaLean.base.array.Models1Group14.prependIterator,
+        JuliaLean.base.array.Models1Group14.prependSized,
+        stateExcept_bind, htrait, hvector, hsize, hcheck]
+    · intro afterCheck hcheck
+      constructor
+      · intro error afterLength hlength
+        simp [JuliaLean.base.array.Models1Group14.prependIterator,
+          JuliaLean.base.array.Models1Group14.prependSized,
+          stateExcept_bind, htrait, hvector, hsize, hcheck, hlength]
+      · intro rawLength afterLength error afterConversion hlength hconversion
+        simp [JuliaLean.base.array.Models1Group14.prependIterator,
+          JuliaLean.base.array.Models1Group14.prependSized,
+          stateExcept_bind, htrait, hvector, hsize, hcheck, hlength, hconversion]
+  · intro result final h
+    have identity :
+        match ((JuliaLean.base.array.Models1Group14.prependIterator
+          isVector iteratorSize classifySize requireOneBased length toInt
+          arrayLength sizehint pushfirst reverse a itr).run initial).1 with
+        | .ok returned => returned = a
+        | .error _ => True := by
+      unfold JuliaLean.base.array.Models1Group14.prependIterator
+      apply boundary_bind_returns_original
+      intro trait afterTrait
+      cases hvector : isVector a with
+      | false => simp [hvector, stateExcept_bind, stateExcept_throw]
+      | true =>
+          simp only [hvector, Bool.not_true, Bool.false_eq_true, ite_false]
+          cases hsize : classifySize trait with
+          | none => trivial
+          | some known =>
+              cases known with
+              | false =>
+                  unfold JuliaLean.base.array.prependUnsized
+                  repeat' first
+                    | rfl
+                    | apply boundary_bind_returns_original
+                      intro value after
+              | true =>
+                  unfold JuliaLean.base.array.Models1Group14.prependSized
+                  repeat' first
+                    | rfl
+                    | apply boundary_bind_returns_original
+                      intro value after
+    rw [h] at identity
+    exact identity
 end JuliaLean.Proofs.base.array.Models1Group14
 
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.src.genericmemory_c (DictLayout)
+
+private def batchReasonableMemory {α : Type} (s : MutableMemory α) : Prop :=
+  ReasonableInt (s.memories.length : Int) ∧
+  ReasonableInt (s.arrays.length : Int) ∧
+  (∀ slots ∈ s.memories, ReasonableInt (slots.length : Int)) ∧
+  (∀ header ∈ s.arrays,
+    ReasonableInt (header.reference.1 : Int) ∧
+    ReasonableJInt header.reference.2 ∧ ReasonableJInt header.size)
+
+private def batchReasonableLayout (layout : DictLayout) : Prop :=
+  ReasonableJInt layout.metadata.memoryLayout.size ∧
+  ReasonableJInt layout.metadata.memoryLayout.firstptr
+
+private def batchReasonableMetadata (layout : MemoryLayoutMetadata) : Prop :=
+  batchReasonableLayout layout.runtime ∧
+  (∀ summary, layout.allocation = some summary → ReasonableInt (summary.size : Int))
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.src.genericmemory_c (boxedDictLayout)
+
+private def batchAppendSelfState : MutableMemory Unit :=
+  ⟨[[some (), none, none, none]], [⟨(0, one), one⟩]⟩
+
+private theorem batchAppendSelfState_reasonable :
+    batchReasonableMemory batchAppendSelfState := by
+  refine ⟨by decide, by decide, ?_, ?_⟩
+  · intro slots member
+    change slots ∈ [[some (), none, none, none]] at member
+    simp only [List.mem_singleton] at member
+    cases member
+    decide
+  · intro header member
+    change header ∈ [({ reference := (0, one), size := one } : MutableVector)] at member
+    simp only [List.mem_singleton] at member
+    cases member
+    exact ⟨by decide, by decide, by decide⟩
+
+private theorem batchAppendLayout_reasonable :
+    batchReasonableMetadata (MemoryLayoutMetadata.ofRuntime boxedDictLayout) := by
+  constructor
+  · constructor <;> decide
+  · intro summary equal
+    cases equal
+    decide
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+
+def AppendManySnapshotReasonable : Prop :=
+  ∀ (α : Type) (layout : MemoryLayoutMetadata) (xs : List α) (sources : List (Option (List α))) (initial : MutableMemory α),
+    batchReasonableMetadata layout → batchReasonableMemory initial →
+    ReasonableInt (xs.length : Int) → ReasonableInt (sources.length : Int) →
+    (∀ values, some values ∈ sources → ReasonableInt (values.length : Int)) →
+    initial.validVector 0 → initial.contents = xs.map some →
+    (∀ p ∈ sources.zipIdx, match p.1 with
+      | none => True
+      | some values => initial.validVector (p.2 + 1) ∧
+          initial.contents (p.2 + 1) = values.map some) →
+    xs.length < 2 ^ 62 →
+    let handles := sources.zipIdx |>.map fun (source, i) => if source.isNone then 0 else i + 1
+    let appendOne := fun (a source : Nat) => do
+      let _ ← appendVector (m := MutationM α) (fun _ => false) pure mutableLength pure
+        (growend (mutableStorage layout) pure (growendInternal (mutableStorage layout))) mutableLength
+        (fun _ => pure one) mutableCopyto a source
+      pure ()
+    let prependOne := fun (a source : Nat) => do
+      let _ ← prependVector (m := MutationM α) (fun _ => false) pure
+        (fun source a => source == a) (fun _ source => pure source)
+        mutableLength (growbeg (mutableStorage layout) pure (growbegInternal (mutableStorage layout)))
+        mutableLength mutableCopyto a source
+      pure ()
+    let afterAppend := (appendMany appendOne 0 handles).run initial
+    let afterPrepend := (prependMany prependOne 0 handles).run initial
+    (afterAppend.1 = .ok 0 ∧ afterAppend.2.contents =
+      (xs ++ sources.flatMap (·.getD xs)).map some) ∧
+    (afterPrepend.1 = .ok 0 ∧ afterPrepend.2.contents =
+      (sources.flatMap (·.getD xs) ++ xs).map some)
+
+theorem AppendManySnapshotReasonable_weaken : AppendManySnapshot → AppendManySnapshotReasonable := by
+  intro h α layout xs sources initial _ _ _ _ _ hvalid hcontents hsources hlength
+  apply h α layout xs sources initial hvalid hcontents hsources hlength
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.src.genericmemory_c (boxedDictLayout)
+
+/-- Each self source observes the vector after the previous append. -/
+theorem AppendManySnapshotReasonable_refuted : ¬ AppendManySnapshotReasonable := by
+  intro statement
+  have noOtherSources : ∀ values,
+      some values ∈ ([none, none] : List (Option (List Unit))) →
+      ReasonableInt (values.length : Int) := by
+    intro values member
+    simp at member
+  have bad := (statement Unit (MemoryLayoutMetadata.ofRuntime boxedDictLayout)
+    [()] [none, none] batchAppendSelfState
+    batchAppendLayout_reasonable batchAppendSelfState_reasonable
+    (by decide) (by decide) noOtherSources
+    (by decide) (by rfl) (by
+      intro p member
+      change p ∈ [((none : Option (List Unit)), 0), (none, 1)] at member
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with equal | equal <;> subst p <;> exact True.intro) (by decide)).1.2
+  change ([some (), some (), some (), some ()] : List (Option Unit)) =
+    [some (), some (), some ()] at bad
+  cases bad
+
+theorem AppendManySnapshot_refuted : ¬ AppendManySnapshot := by
+  intro statement
+  apply AppendManySnapshotReasonable_refuted
+  apply AppendManySnapshotReasonable_weaken statement
+
+end JuliaLean.Proofs.base.array
+
 namespace JuliaLean.Proofs.base.array
 def entriesAppend1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-append-iter", juliaFile := "base/array.jl",
@@ -964,23 +1225,26 @@ def entriesAppend1 : List JuliaLean.Registry.Entry := [
       "_append!(a::AbstractVector, ::IteratorSize, iter)"],
     statement := "`_append!(a, ::Union{HasLength,HasShape}, iter)` and `_append!(a, ::IteratorSize, iter)` (array.jl:1434-1447), reached through `append!(a::AbstractVector, iter)` (array.jl:1430) and `push!(a::AbstractVector, iter...)` (array.jl:1431; docstrings of `append!` and `push!` at array.jl:1384-1418 and 1325-1350: the elements of the collection are added to the end, in order), on a vector of the store, for an iterator of any type with any finite iteration (`IteratesAs`) and any `IteratorSize`, with `push!`, `sizehint!`, `length` and `Int(·)` the models of array.jl and int.jl and `length(iter)` the iterator's own length (any value of any BitInteger type): when the iterator declares a length and `Int(length(iter))` fails, `InexactError` propagates with `a` untouched; when it declares its true length, or no length, `a` ends holding its old elements followed by the iterator's, in a valid vector, and `a` is returned.",
     source := "base/array.jl:1384-1418, array.jl:1430, array.jl:1431, array.jl:1434-1447", status := .proven,
-    prop := ``AppendIterSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2AppendIter_proven,
+    prop := ``AppendIterSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2AppendIter_proven,
     notes := "" },
   { id := "multidimcov-array-v2-prepend-iter", juliaFile := "base/array.jl",
     juliaFns := ["prepend!(a::AbstractVector, iter)", "pushfirst!(a::AbstractVector, iter...)",
       "_prepend!(a::Vector, ::Union{HasLength,HasShape}, iter)", "_prepend!(a::Vector, ::IteratorSize, iter)"],
     statement := "`_prepend!(a::Vector, ::Union{HasLength,HasShape}, iter)` and `_prepend!(a::Vector, ::IteratorSize, iter)` (array.jl:1499-1520), reached through `prepend!(a::AbstractVector, iter)` (array.jl:1495) and `pushfirst!(a::AbstractVector, iter...)` (array.jl:1496; docstrings of `prepend!` and `pushfirst!` at array.jl:1449-1476 and 1753-1771: the elements are inserted at the beginning, keeping their order), on a vector of the store, for an iterator of any type with any finite iteration and any `IteratorSize`, with `require_one_based_indexing`, `pushfirst!`, `reverse!`, `sizehint!`, `length` and `Int(·)` the models of abstractarray.jl, array.jl and int.jl and `length(iter)` the iterator's own length: when the iterator declares a length and `Int(length(iter))` fails, `InexactError` propagates with `a` untouched; when it declares its true length, or no length, `a` ends holding the iterator's elements in order followed by its old elements, in a valid vector, and `a` is returned.",
     source := "base/array.jl:1449-1476, array.jl:1495, array.jl:1496, array.jl:1499-1520", status := .proven,
-    prop := ``PrependIterSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2PrependIter_proven,
+    prop := ``PrependIterSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2PrependIter_proven,
     notes := "" }
 ]
 def entriesAppend2 : List JuliaLean.Registry.Entry := [
   { id := "arrayops-append-many-self", juliaFile := "base/array.jl",
     juliaFns := ["append!(a::AbstractVector, iter...)", "prepend!(a::AbstractVector, iter...)"],
     statement := "`append!(a, iter...)` and `prepend!(a, iter...)` (array.jl:1432, 1497; docstrings at array.jl:1384-1418 and 1449-1476: \"For an ordered container `collection`, add the elements of each `collections` to the end of it\"; \"Insert the elements of each `collections` to the beginning of `a`. When `collections` specifies multiple collections, order is maintained: elements of `collections[1]` will appear leftmost in `a`, and so on.\") for source vectors whose slots may be unassigned, any of which may be `a` itself: the methods add one collection at a time (`append!` from the first source on, `prepend!` from the last source back), each step adding the collection's elements as they are at that step, so a source that is `a` adds `a`'s current elements. `a` ends holding that result in a valid vector, and `a` is returned. Sources other than `a` do not share `a`'s memory.",
-    source := "base/array.jl:1384-1418, array.jl:1432", status := .todo,
-    prop := ``AppendManySnapshot, thm := none,
-    notes := "Statement/prose mismatch: AppendManySnapshot reads every self source from the initial vector, while the registered prose specifies sequential sources using the vector at each step. append!(a, a, a) with a = [1] therefore yields four ones as the prose requires; the returned proof only refutes the obsolete three-element snapshot demand." }
+    source := "base/array.jl:1384-1418, array.jl:1432", status := .refuted,
+    issue := "none found (queries: append aliasing, append itself, append! aliasing, append! multiple, prepend aliasing, prepend!; see bugs/arrayops-append-many-self.yaml)",
+    prop := ``AppendManySnapshot, thm := some ``AppendManySnapshot_refuted,
+    rprop := some ``AppendManySnapshotReasonable, rweaken := some ``AppendManySnapshotReasonable_weaken,
+    rstatus := .refuted, rthm := some ``AppendManySnapshotReasonable_refuted,
+    notes := "See bugs/arrayops-append-many-self.yaml. Later self sources observe the enlarged vector." }
 ]
 def entriesAppend3 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-append", juliaFile := "base/array.jl",
@@ -1002,14 +1266,14 @@ def entriesAppend4 : List JuliaLean.Registry.Entry := [
 { id := "array-append-iterator-boundaries", juliaFile := "base/array.jl",
     juliaFns := ["append!(a::AbstractVector, iter)", "_append!(a::AbstractVector, ::Union{HasLength,HasShape}, iter)"],
     statement := "Iterator append returns its original array handle on success. Trait, length and Int-conversion errors propagate before later capacity/element operations, retaining the exact state left by the failing call; no callee correctness law is assumed.",
-    source := "base/array.jl:1430,1434–1447; base/array.jl:1384–1418; exception-order and returned-handle invariants" , status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group14.AppendIteratorBoundaryInvariant, thm := none,
+    source := "base/array.jl:1430,1434–1447; base/array.jl:1384–1418; exception-order and returned-handle invariants" , status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group14.AppendIteratorBoundaryInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group14.appendIteratorBoundaryInvariant,
     notes := "Complete invariant over the existing typed stateful interface. User operations and iteration remain explicit boundaries; this is not a concrete implementation of every custom iterator or array." },
 { id := "array-prepend-iterator-boundaries", juliaFile := "base/array.jl",
     juliaFns := ["prepend!(a::AbstractVector, iter)", "_prepend!(a::Vector, ::Union{HasLength,HasShape}, iter)"],
     statement := "Generic prepend observes IteratorSize before helper dispatch. Trait errors retain their effects; a non-Vector receiver or malformed trait raises MethodError without calling a helper. Sized-route one-based, length and Int-conversion errors preserve their source order and state, and success returns the original array handle.",
-    source := "base/array.jl:1495,1499–1520; base/array.jl:1450–1476; dispatch/error/identity invariants" , status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group14.PrependIteratorBoundaryInvariant, thm := none,
+    source := "base/array.jl:1495,1499–1520; base/array.jl:1450–1476; dispatch/error/identity invariants" , status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group14.PrependIteratorBoundaryInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group14.prependIteratorBoundaryInvariant,
     notes := "The explicit method table is pinned Base: only Vector _prepend! methods are installed. Later user extensions are outside that table. Runtime type/trait projections are not unknown callee implementations, and no correctness law is assumed." }
 ]
 end JuliaLean.Proofs.base.array

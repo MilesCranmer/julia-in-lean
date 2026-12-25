@@ -1,0 +1,72 @@
+id: statistics-cor-overflow
+title: "cor returns NaN for perfectly correlated finite Float64 vectors"
+priority: P2
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions: ["cor(::Vector{Float64}, ::Vector{Float64})", "Statistics.corm"]
+summary: |
+  cor([-1e200, 1e200], [-1e100, 1e100]) returns NaN although the two vectors
+  are perfectly positively correlated. Dividing the first vector by 1e100
+  leaves the correlation unchanged mathematically and returns 1.0. A BigFloat
+  reference also returns 1.0.
+likelihood: |
+  Correlation is specifically used to compare variables with different units
+  and scales. Magnitudes near 1e200 can occur in scientific data while every
+  input and the dimensionless result remain finite.
+maybe_intended: |
+  Pearson correlation is invariant under positive rescaling of either vector.
+  Returning NaN before rescaling and 1.0 after rescaling violates that defining
+  property even though both inputs contain finite, nonconstant values.
+reproducer: |
+  Run `julia repro/statistics-cor-overflow.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    x = [-1.0e200, 1.0e200]
+    y = [-1.0e100, 1.0e100]
+    cor(x, y) = NaN
+    cor(x ./ 1.0e100, y) = 1.0
+    BigFloat reference rounded to Float64 = 1.0
+    REPRODUCED statistics-cor-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    x = [-1.0e200, 1.0e200]
+    y = [-1.0e100, 1.0e100]
+    cor(x, y) = NaN
+    cor(x ./ 1.0e100, y) = 1.0
+    BigFloat reference rounded to Float64 = 1.0
+    REPRODUCED statistics-cor-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  cor returns 1.0 before and after positive rescaling, matching the exact
+  Pearson correlation and the BigFloat control.
+promised_by: |
+  Statistics master 59c5fece0f641364caf14f91e7d18afc3b33403d.
+  Statistics.jl:748-766 documents cor as Pearson correlation. Pearson
+  correlation of two nonconstant vectors related by a positive scalar is one.
+cause: |
+  Statistics.jl:710-732 accumulates xx as the sum of squared centered x values.
+  For this input xx overflows to Inf while yy and xy remain finite. The final
+  scaled quotient then evaluates an indeterminate zero-over-zero expression
+  and returns NaN.
+possible_fix: |
+  Scale the centered x and y values independently before accumulating their
+  squared norms and cross-product, then form the dimensionless ratio from the
+  scaled accumulators. Preserve existing handling of constant and nonfinite
+  inputs.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'repo:JuliaStats/Statistics.jl cor large magnitude NaN'
+    - 'repo:JuliaStats/Statistics.jl correlation overflow scale invariant'
+    - 'repo:JuliaLang/julia cor scale overflow Pearson'
+  notes: |
+    No matching issue or pull request was found. Searches covered both the
+    Statistics repository and JuliaLang/julia. Existing mean and range-variance
+    overflow issues do not cover Pearson correlation accumulation.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

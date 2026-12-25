@@ -1,0 +1,91 @@
+id: repl-limitio-maxbytes-bypass
+title: "REPL.LimitIO exceeds maxbytes: write(::LimitIO, ::UInt8) allows maxbytes + 1 bytes and unsafe_write does not increment limiter.n before throwing, allowing unbounded writes"
+priority: P1
+kind: wrong-result
+area: REPL
+files: [stdlib/REPL/src/REPL.jl]
+functions:
+  - "Base.write(::REPL.LimitIO, ::UInt8)"
+  - "Base.unsafe_write(::REPL.LimitIO, ::Ptr{UInt8}, ::UInt)"
+summary: |
+  `REPL.LimitIO(io, maxbytes)` (`stdlib/REPL/src/REPL.jl:573-616`) limits the total bytes
+  written to `io` during REPL display to `maxbytes`, but both of its write methods violate
+  that cap:
+  1. **Off-by-one in `Base.write(::LimitIO, ::UInt8)` (`REPL.jl:590-595`)**: line 591 checks
+     `io.n > io.maxbytes` instead of `io.n >= io.maxbytes`. Writing byte-by-byte therefore
+     writes `maxbytes + 1` bytes before throwing on byte `maxbytes + 2`:
+     - `LimitIO(buf, 0)` writes `"a"` (1 byte) without throwing.
+     - `LimitIO(buf, 3)` writes `"abcd"` (4 bytes) and only throws on the 5th byte.
+  2. **Unbounded bypass in `Base.unsafe_write(::LimitIO, p, nb)` (`REPL.jl:599-610`)**: when
+     `remaining < nb`, line 607 writes `remaining` bytes to `limiter.io` and line 609 throws
+     `LimitIOException(limiter.maxbytes)` *without incrementing `limiter.n`*. Because
+     `limiter.n` stays at its pre-write value (e.g. `0`), every subsequent write sees
+     `remaining = maxbytes` again and writes another `maxbytes` bytes into `limiter.io`:
+     3 writes of `"123456"` to `LimitIO(buf, 5)` write 15 bytes (`"123451234512345"`) with
+     `lim.n == 0`.
+likelihood: |
+  Directly affects any `show` method or REPL display wrapper using `REPL.LimitIO`: byte-wise
+  printers exceed `maxbytes` by 1 (and violate `maxbytes == 0`), and any `show` method with
+  a `try`/`catch` or `finally` block (such as closing delimiters or restoring terminal state)
+  can write up to `maxbytes` additional bytes on every write after the limit has already been
+  reached.
+maybe_intended: ""
+reproducer: |
+  using REPL
+  buf0 = IOBuffer(); lim0 = REPL.LimitIO(buf0, 0)
+  write(lim0, UInt8('a')); String(take!(buf0))  # => "a" (exceeds maxbytes = 0!)
+
+  buf5 = IOBuffer(); lim5 = REPL.LimitIO(buf5, 5)
+  for _ in 1:3
+      try write(lim5, "123456") catch e; e isa REPL.LimitIOException || rethrow() end
+  end
+  String(take!(buf5)), lim5.n  # => ("123451234512345", 0) (15 bytes written into 5-byte LimitIO!)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    LimitIO(buf, 0) after write(lim, UInt8('a')) => "a" (n=1)
+    LimitIO(buf, 3) byte-by-byte => "abcd" (len=4, threw_at=5)
+    LimitIO(buf, 5) after 3x write("123456") => "123451234512345" (len=15, lim.n=0)
+    REPRODUCED repl-limitio-maxbytes-bypass
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    LimitIO(buf, 0) after write(lim, UInt8('a')) => "a" (n=1)
+    LimitIO(buf, 3) byte-by-byte => "abcd" (len=4, threw_at=5)
+    LimitIO(buf, 5) after 3x write("123456") => "123451234512345" (len=15, lim.n=0)
+    REPRODUCED repl-limitio-maxbytes-bypass
+reproduced: {release: true, nightly: true}
+expected: |
+  A `LimitIO(io, maxbytes)` should never write more than `maxbytes` bytes total to `io`:
+  `write(LimitIO(buf, 0), UInt8('a'))` should throw `LimitIOException(0)` without writing,
+  byte-by-byte writes to `LimitIO(buf, 3)` should write at most 3 bytes, and `unsafe_write`
+  should account for the `remaining` bytes written before throwing so later writes write 0 bytes.
+promised_by: |
+  `REPL.LimitIO` and `REPL.LimitIOException` (`stdlib/REPL/src/REPL.jl:573-616`):
+  `"aborted printing after attempting to print more than $(Base.format_bytes(e.maxbytes)) within a LimitIO"`
+  and `# Not enough bytes left; we will print up to the limit, then throw`.
+cause: |
+  In `stdlib/REPL/src/REPL.jl:590-610`:
+  1. Line 591 uses `io.n > io.maxbytes` instead of `io.n >= io.maxbytes`, permitting a write
+     when `io.n == io.maxbytes`.
+  2. Lines 605-609 write `remaining` bytes via `Base.unsafe_write(limiter.io, p, remaining)`
+     and immediately `throw(LimitIOException(limiter.maxbytes))` without updating `limiter.n`.
+possible_fix: |
+  Change line 591 to `io.n >= io.maxbytes && throw(LimitIOException(io.maxbytes))`, and in
+  `unsafe_write` update `limiter.n += Base.unsafe_write(limiter.io, p, remaining)` (or set
+  `limiter.n = limiter.maxbytes`) before throwing `LimitIOException(limiter.maxbytes)`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia LimitIO'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplLimitIOMaxBytesBypass.LimitIONeverExceedsMaxBytes
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplLimitIOMaxBytesBypass.LimitIONeverExceedsMaxBytes_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplLimitIOMaxBytesBypass.LimitIONeverExceedsMaxBytes_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplLimitIOMaxBytesBypass.LimitIONeverExceedsMaxBytesReasonable_refuted
+    Also proved `witness_write_byte_exceeds_zero_limit`, `witness_write_bytes_exceeds_limit_by_one`,
+    `witness_unsafe_write_unbounded_bypass`, and `control_within_limit` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

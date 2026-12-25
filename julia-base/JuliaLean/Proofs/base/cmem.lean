@@ -1,5 +1,6 @@
 import JuliaLean.base.cmem
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/cmem.jl`
@@ -192,6 +193,26 @@ theorem negativeLengthRejected_refuted : ¬ NegativeLengthRejected := by
   exact memcmpAccepts StandardC.standardCMemoryOps StandardC.trivialHeap C_NULL C_NULL (-1)
     hall.2.2.2
 
+def NegativeLengthRejectedReasonable : Prop :=
+  ∀ {t : IntTy} (calls : CMemoryOps) (memory : ByteHeap)
+    (destination source : Ptr Unit) (n : JInt t),
+    JuliaLean.Reasonable.ReasonableJInt n → n.val < 0 →
+    IsInexact (memcpy calls csizeFromInt memory destination source n.val) ∧
+    IsInexact (memmove calls csizeFromInt memory destination source n.val) ∧
+    IsInexact (memset calls cintFromInt csizeFromInt memory destination (0 : Int) n.val) ∧
+    IsInexact (memcmp calls remCsizeInt memory destination source n.val)
+
+theorem NegativeLengthRejectedReasonable_weaken :
+    NegativeLengthRejected → NegativeLengthRejectedReasonable :=
+  fun h {_t} calls memory destination source n _ => h calls memory destination source n
+
+theorem NegativeLengthRejectedReasonable_refuted : ¬ NegativeLengthRejectedReasonable := by
+  intro rejected
+  have hall := rejected StandardC.standardCMemoryOps StandardC.trivialHeap C_NULL C_NULL
+    (⟨-1, by decide⟩ : JInt .i64) (by decide) (by decide)
+  exact memcmpAccepts StandardC.standardCMemoryOps StandardC.trivialHeap C_NULL C_NULL (-1)
+    hall.2.2.2
+
 /-! ## Registry entries -/
 
 def entries : List Entry := [
@@ -201,6 +222,9 @@ def entries : List Entry := [
     source := "base/cmem.jl:12-57; Csize_t argument conversion and n % Csize_t at line 56",
     status := .refuted, prop := ``NegativeLengthRejected,
     thm := some ``negativeLengthRejected_refuted,
+    rprop := some ``NegativeLengthRejectedReasonable,
+    rweaken := some ``NegativeLengthRejectedReasonable_weaken,
+    rstatus := .refuted, rthm := some ``NegativeLengthRejectedReasonable_refuted,
     issue := "none found (queries: memcmp, memcmp negative, memcmp Csize_t, memcmp Base.memcmp)",
     notes := "memcpy, memmove and memset pass n to ccall as Csize_t, so a negative n throws InexactError; memcmp passes n % Csize_t and can return normally for an early byte mismatch. Refuted by repro/misccov-memcmp-negative-length.jl, which prints REPRODUCED." },
   { id := "cmem-memcpy-byte-copy", juliaFile := "base/cmem.jl",

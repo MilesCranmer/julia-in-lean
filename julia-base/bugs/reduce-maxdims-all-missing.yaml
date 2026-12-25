@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.Reduce.MaxDimsMissing
   theorem: JuliaLean.Reduce.maxDimsMissing_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Reduce.MaxDimsMissingReasonable_refuted (`JuliaLean/Proofs/base/reducedim.lean`)

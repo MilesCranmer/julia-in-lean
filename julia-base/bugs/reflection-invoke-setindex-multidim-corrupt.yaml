@@ -1,0 +1,112 @@
+id: reflection-invoke-setindex-multidim-corrupt
+title: "@invoke and @invokelatest silently drop indices past the first in x[i, j] = v, crash on x[] = v, and flatten literal tuples in x.f = (a, b) / x[i] = (a, b)"
+priority: P1
+kind: wrong-result
+area: Reflection
+files: [base/reflection.jl]
+functions:
+  - "Base.destructure_callex"
+  - "Base.@invoke"
+  - "Base.@invokelatest"
+summary: |
+  `Base.destructure_callex` (`base/reflection.jl:1450-1497`), which lowers field and indexing
+  expressions for both exported macros `@invoke` and `@invokelatest`, contains two AST-corrupting
+  bugs:
+  1. For `x[i...] = v` (`base/reflection.jl:1487-1489`), it builds
+     `Any[lhs.args[1], rhs, lhs.args[2]]` instead of `Any[lhs.args[1], rhs, lhs.args[2:end]...]`.
+     On any multi-dimensional assignment such as `@invokelatest A[1, 2] = 99` or
+     `@invoke (B::Matrix{Int})[1::Int, 2::Int] = 77::Int`, every index after the first is
+     silently dropped, writing to linear index `A[1]` (`A[1, 1]`) instead of `A[1, 2]`. On any 0-index assignment such as `@invokelatest r[] = 42` (`Ref` or 0-D
+     `Array`), indexing `lhs.args[2]` crashes macro expansion with
+     `BoundsError: attempt to access 1-element Vector{Any} at index [2]`.
+  2. Its helper `flatten` (`base/reflection.jl:1451-1461`) splices every `:tuple` expression in
+     `args` into separate call arguments across `x.f`, `x[i...]`, `x.f = v`, and `x[i...] = v`.
+     Consequently, `@invokelatest b.f = (1, 2)` expands to `setproperty!(b, :f, 1, 2)`
+     (`MethodError`), `@invokelatest M[1] = (99, 2)` expands to `setindex!(M, 99, 2, 1)` (silently
+     writing `99` to `M[2, 1]` instead of storing `(99, 2)` at `M[1]`), and
+     `@invokelatest Dict((1,) => :ok)[(1,)]` expands to `getindex(d, 1)` (`KeyError: key 1 not found`).
+likelihood: |
+  High in everyday metaprogramming, dynamic dispatch, and world-age-safe code using `@invokelatest`
+  or `@invoke` with matrix/array element assignments (`A[i, j] = v`), `Ref` updates (`r[] = v`),
+  or tuple-valued field/element assignments (`obj.field = (a, b)`): multi-dimensional and tuple-RHS
+  writes silently corrupt the wrong matrix entry without raising any error.
+maybe_intended: ""
+reproducer: |
+  A = zeros(Int, 2, 2)
+  @invokelatest A[1, 2] = 99                               # A == [99 0; 0 0] (wrote A[1,1], not A[1,2])
+  B = zeros(Int, 2, 2)
+  @invoke (B::Matrix{Int})[1::Int, 2::Int] = 77::Int       # B == [77 0; 0 0] (wrote B[1,1], not B[1,2])
+  r = Ref(0)
+  macroexpand(Main, :(@invokelatest r[] = 42))             # BoundsError at index [2]
+  mutable struct Box; f; end
+  @invokelatest Box(nothing).f = (1, 2)                    # MethodError: setproperty!(::Box, ::Symbol, ::Int, ::Int)
+  M = fill!(Matrix{Any}(undef, 2, 2), 0)
+  @invokelatest M[1] = (99, 2)                             # M[1] == 0, M[2, 1] == 99 (silent corruption)
+  @invokelatest Dict((1,) => :ok)[(1,)]                    # KeyError: key 1 not found
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    After `@invokelatest A[1, 2] = 99`: A = [99 0; 0 0]
+    A[1, 1] = 99 (expected 0), A[1, 2] = 0 (expected 99)
+    After `@invoke (B::Matrix{Int})[1::Int, 2::Int] = 77::Int`: B = [77 0; 0 0]
+    B[1, 1] = 77 (expected 0), B[1, 2] = 0 (expected 77)
+    macroexpand(:(@invokelatest r[] = 42)) => BoundsError: BoundsError: attempt to access 1-element Vector{Any} at index [2]
+    macroexpand(:(@invoke (r::Ref{Int})[] = 42::Int)) => BoundsError: BoundsError: attempt to access 1-element Vector{Any} at index [2]
+    @invokelatest b.f = (1, 2) => MethodError: MethodError: no method matching setproperty!(::Box, ::Symbol, ::Int64, ::Int64)
+    After `@invokelatest M[1] = (99, 2)`: M[1] = 0, M[2, 1] = 99
+    @invokelatest Dict((1,) => :ok)[(1,)] => KeyError: KeyError: key 1 not found
+    REPRODUCED reflection-invoke-setindex-multidim-corrupt
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    After `@invokelatest A[1, 2] = 99`: A = [99 0; 0 0]
+    A[1, 1] = 99 (expected 0), A[1, 2] = 0 (expected 99)
+    After `@invoke (B::Matrix{Int})[1::Int, 2::Int] = 77::Int`: B = [77 0; 0 0]
+    B[1, 1] = 77 (expected 0), B[1, 2] = 0 (expected 77)
+    macroexpand(:(@invokelatest r[] = 42)) => BoundsError: BoundsError: attempt to access 1-element Vector{Any} at index [2]
+    macroexpand(:(@invoke (r::Ref{Int})[] = 42::Int)) => BoundsError: BoundsError: attempt to access 1-element Vector{Any} at index [2]
+    @invokelatest b.f = (1, 2) => MethodError: MethodError: no method matching setproperty!(::Box, ::Symbol, ::Int64, ::Int64)
+    After `@invokelatest M[1] = (99, 2)`: M[1] = 0, M[2, 1] = 99
+    @invokelatest Dict((1,) => :ok)[(1,)] => KeyError: KeyError: key 1 not found
+    REPRODUCED reflection-invoke-setindex-multidim-corrupt
+reproduced: {release: true, nightly: true}
+expected: |
+  `@invokelatest A[1, 2] = 99` and `@invoke (B::Matrix{Int})[1::Int, 2::Int] = 77::Int` pass all
+  indices to `setindex!` (setting `A[1, 2] == 99`, leaving `A[1, 1] == 0`); `@invokelatest r[] = 42`
+  expands cleanly to `setindex!(r, 42)`; and literal tuple expressions in `b.f = (1, 2)`,
+  `M[1] = (99, 2)`, and `d[(1,)]` are preserved as single tuple arguments rather than spliced.
+promised_by: |
+  `@invoke` and `@invokelatest` docstrings (`base/reflection.jl:1308-1312,1385-1389`):
+  - `@invokelatest x.f = v` expands to `Base.invokelatest(setproperty!, x, :f, v)`
+  - `@invokelatest xs[i] = v` expands to `Base.invokelatest(setindex!, xs, v, i)`
+  and standard Julia lowering of `xs[i...] = v` to `setindex!(xs, v, i...)`.
+cause: |
+  In `Base.destructure_callex` (`base/reflection.jl:1450-1497`), line 1489 writes
+  `args = flatten(Any[lhs.args[1], rhs, lhs.args[2]])`, accessing only the first index `lhs.args[2]`
+  instead of `lhs.args[2:end]...` (dropping extra indices and crashing on 0-index `r[] = v`), and
+  `flatten` (lines 1451-1461) indiscriminately unpacks any `Expr(:tuple, ...)` element into top-level
+  call arguments.
+possible_fix: |
+  Replace `Any[lhs.args[1], rhs, lhs.args[2]]` at `base/reflection.jl:1489` with
+  `Any[lhs.args[1], rhs, lhs.args[2:end]...]`, and remove the indiscriminate `flatten` helper on
+  `:tuple` expressions (preserving literal tuple RHS/index arguments).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "destructure_callex"'
+    - 'JuliaLang/julia invokelatest setindex OR destructure_callex OR "@invoke" setindex'
+    - 'JuliaLang/julia prs: "destructure_callex"'
+  notes: |
+    No duplicate found in JuliaLang/julia. PR #47705 originally introduced `destructure_callex`
+    with both bugs; no issue or PR has reported or fixed them.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.ReflectionInvokeDestructureCorrupt.DestructureCallexMatchesLowering
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.ReflectionInvokeDestructureCorrupt.DestructureCallexMatchesLowering_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.ReflectionInvokeDestructureCorrupt.DestructureCallexMatchesLowering_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.ReflectionInvokeDestructureCorrupt.DestructureCallexMatchesLoweringReasonable_refuted
+    Also proved concrete witnesses for multi-dimensional index dropping
+    (`witness_multidim_setindex_drops_index`), 0-index `BoundsError`
+    (`witness_zeroarg_setindex_boundserror`), tuple flattening in `setproperty!`
+    (`witness_tuple_setproperty_flattened`), and tuple flattening in `setindex!`
+    (`witness_tuple_setindex_flattened`) in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

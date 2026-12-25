@@ -89,4 +89,4 @@ duplicates:
     - partition typemax
 lean:
   property: JuliaLean.Proofs.base.iterators.FirstNAnyInteger
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsTakeHugeCount_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsTakeHugeCount_refuted

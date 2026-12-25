@@ -67,4 +67,4 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "dictionary truncation"'
 lean:
   property: JuliaLean.Proofs.base.dict.DictShowLimitEllipsis
-  theorem: JuliaLean.ChatGPT.Batch4.Group1.DictscovShowLimitEllipsis_refuted
+  theorem: JuliaLean.Derived.Topic4.Group1.DictscovShowLimitEllipsis_refuted

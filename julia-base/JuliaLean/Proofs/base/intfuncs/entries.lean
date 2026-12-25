@@ -1,4 +1,5 @@
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.intfuncs.source_behavior
 import JuliaLean.Proofs.base.char.intfuncs_coverage
 import JuliaLean.Proofs.base.hashing.intfuncs_coverage
@@ -8,6 +9,86 @@ import JuliaLean.Proofs.base.uuid.intfuncs_coverage
 namespace JuliaLean.IntFuncsCov
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+/-- Reasonable-input tier for `Combinatorics.IspermTotal`: bounded list length and element magnitudes. -/
+def IspermTotalReasonable : Prop :=
+  ∀ P : List Combinatorics.Elem,
+    ReasonableInt (P.length : Int) →
+    (∀ e ∈ P, ReasonableInt e.half) →
+    (∃ b, Combinatorics.ispermArray P = .ok b) ∧
+      Combinatorics.ispermArray P = Combinatorics.ispermTupleDispatch P
+
+theorem IspermTotalReasonable_weaken :
+    Combinatorics.IspermTotal → IspermTotalReasonable :=
+  fun h P _ _ => h P
+
+theorem IspermTotalReasonable_refuted : ¬ IspermTotalReasonable := by
+  intro h
+  have h2 := (h [⟨.float, 4⟩, ⟨.float, 2⟩] (by decide) (by
+    intro e he
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl <;> decide)).2
+  revert h2
+  decide
+
+/-- Reasonable-input tier for `Combinatorics.InvpermEmptyTotal`: empty 1-based vectors across declared element types have no extreme numeric parameters. -/
+def InvpermEmptyTotalReasonable : Prop :=
+  ∀ t : Combinatorics.EmptyEltype, ∃ r, Combinatorics.invpermEmpty t = .ok r
+
+theorem InvpermEmptyTotalReasonable_weaken :
+    Combinatorics.InvpermEmptyTotal → InvpermEmptyTotalReasonable :=
+  id
+
+theorem InvpermEmptyTotalReasonable_refuted : ¬ InvpermEmptyTotalReasonable :=
+  Combinatorics.invpermEmptyTotal_refuted
+
+/-- Reasonable-input tier for `Version.MatchesSpecRangeUnsorted`: bounded version-list and spec lengths and component magnitudes. -/
+def MatchesSpecRangeUnsortedReasonable : Prop :=
+  ∀ (versions : List JuliaLean.VersionNumbers.VersionNumber) (s : Version.Spec),
+    ReasonableInt (versions.length : Int) →
+    (∀ v ∈ versions, ReasonableJInt v.major ∧ ReasonableJInt v.minor ∧ ReasonableJInt v.patch) →
+    ReasonableInt (s.ranges.length : Int) →
+    (∀ r ∈ s.ranges,
+      ReasonableInt (r.lower.t.1 : Int) ∧ ReasonableInt (r.lower.t.2.1 : Int) ∧ ReasonableInt (r.lower.t.2.2 : Int) ∧
+      ReasonableInt (r.upper.t.1 : Int) ∧ ReasonableInt (r.upper.t.2.1 : Int) ∧ ReasonableInt (r.upper.t.2.2 : Int)) →
+    Version.matchesSpecSimple versions s =
+      versions.map (fun v => Version.specMember v s)
+
+theorem MatchesSpecRangeUnsortedReasonable_weaken :
+    Version.MatchesSpecRangeUnsorted → MatchesSpecRangeUnsortedReasonable :=
+  fun h versions s _ _ _ _ => h versions s
+
+theorem MatchesSpecRangeUnsortedReasonable_refuted : ¬ MatchesSpecRangeUnsortedReasonable := by
+  intro h
+  let versions := [Version.vnum 2 0 0, Version.vnum 1 2 0]
+  let s : Version.Spec :=
+    ⟨[Version.range ⟨(1, 0, 0), 2⟩ ⟨(1, 5, 0), 2⟩]⟩
+  have hv : ∀ v ∈ versions, ReasonableJInt v.major ∧ ReasonableJInt v.minor ∧ ReasonableJInt v.patch := by
+    intro v hv
+    simp only [versions, List.mem_cons, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | rfl <;> exact ⟨by decide, by decide, by decide⟩
+  have hs : ∀ r ∈ s.ranges,
+      ReasonableInt (r.lower.t.1 : Int) ∧ ReasonableInt (r.lower.t.2.1 : Int) ∧ ReasonableInt (r.lower.t.2.2 : Int) ∧
+      ReasonableInt (r.upper.t.1 : Int) ∧ ReasonableInt (r.upper.t.2.1 : Int) ∧ ReasonableInt (r.upper.t.2.2 : Int) := by
+    intro r hr
+    simp only [s, List.mem_singleton] at hr
+    subst hr
+    exact ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
+  have bad := h versions s (by decide) hv (by decide) hs
+  revert bad
+  decide +kernel
+
+/-- Reasonable-input tier for `Version.SemverSpecNoThrow`: finite small-string specifier domain has no extreme numeric parameters. -/
+def SemverSpecNoThrowReasonable : Prop :=
+  ∀ s : Version.SemverInput, ∃ r, Version.semverSpec s false = .ok r
+
+theorem SemverSpecNoThrowReasonable_weaken :
+    Version.SemverSpecNoThrow → SemverSpecNoThrowReasonable :=
+  id
+
+theorem SemverSpecNoThrowReasonable_refuted : ¬ SemverSpecNoThrowReasonable :=
+  Version.semverSpecNoThrow_refuted
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -25,6 +106,8 @@ def entries : List Entry := [
     statement := "isperm returns a Bool for every argument, and array and tuple forms agree on the same numeric elements."
     source := "base/combinatorics.jl:63-66,76-101,286-316", status := .refuted
     prop := ``Combinatorics.IspermTotal, thm := some ``Combinatorics.ispermTotal_refuted
+    rprop := some ``IspermTotalReasonable, rweaken := some ``IspermTotalReasonable_weaken
+    rstatus := .refuted, rthm := some ``IspermTotalReasonable_refuted
     issue := "none found (queries: isperm, isperm float, isperm ArgumentError, invperm tuple)"
     notes := "Float64 and Bool vectors reach to_index and throw, while the same tuples compare numerically and return normally." },
   { id := "intfuncscov-invperm-empty-any", juliaFile := "base/combinatorics.jl"
@@ -33,6 +116,8 @@ def entries : List Entry := [
     source := "base/combinatorics.jl:246-249,286-296", status := .refuted
     prop := ``Combinatorics.InvpermEmptyTotal,
     thm := some ``Combinatorics.invpermEmptyTotal_refuted
+    rprop := some ``InvpermEmptyTotalReasonable, rweaken := some ``InvpermEmptyTotalReasonable_weaken
+    rstatus := .refuted, rthm := some ``InvpermEmptyTotalReasonable_refuted
     issue := "none found (queries: invperm empty Any, invperm zero eltype, invperm empty vector)"
     notes := "invperm(Any[]) throws MethodError from zero(Any), while isperm(Any[]) is true and invperm(()) returns ()." },
 
@@ -65,6 +150,8 @@ def entries : List Entry := [
     statement := "matches_spec_range! marks membership correctly even when the version list is unsorted."
     source := "base/version.jl:530-533", status := .refuted
     prop := ``Version.MatchesSpecRangeUnsorted, thm := some ``Version.matchesSpecRangeUnsorted_refuted
+    rprop := some ``MatchesSpecRangeUnsortedReasonable, rweaken := some ``MatchesSpecRangeUnsortedReasonable_weaken
+    rstatus := .refuted, rthm := some ``MatchesSpecRangeUnsortedReasonable_refuted
     issue := "none found (queries: matches_spec_range, VersionSpec, VersionBound)"
     notes := "The scan stops at the first value above a range and misses later in-range values." },
   { id := "intfuncscov-semver-spec-nothrow", juliaFile := "base/version.jl"
@@ -72,6 +159,8 @@ def entries : List Entry := [
     statement := "semver_spec with throw=false returns a VersionSpec or nothing for every string."
     source := "base/version.jl:626-751", status := .refuted
     prop := ``Version.SemverSpecNoThrow, thm := some ``Version.semverSpecNoThrow_refuted
+    rprop := some ``SemverSpecNoThrowReasonable, rweaken := some ``SemverSpecNoThrowReasonable_weaken
+    rstatus := .refuted, rthm := some ``SemverSpecNoThrowReasonable_refuted
     issue := "none found (queries: semver_spec, semver_spec throw, semver_spec InexactError, VersionSpec)"
     notes := "The matched <0 and 0.0.0 paths throw before the throw=false fallback." },
   { id := "intfuncscov-semver-source", juliaFile := "base/version.jl"

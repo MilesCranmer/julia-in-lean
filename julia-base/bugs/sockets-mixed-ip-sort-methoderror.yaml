@@ -1,0 +1,82 @@
+id: sockets-mixed-ip-sort-methoderror
+title: "sort(::Vector{IPAddr}) throws when IPv4 and IPv6 values are mixed"
+priority: P3
+kind: wrong-exception
+area: Sockets
+files: [stdlib/Sockets/src/IPAddr.jl]
+functions:
+  - "isless(::T, ::T) where T<:IPAddr"
+  - "sort(::Vector{IPAddr})"
+summary: |
+  Sockets defines ordering for homogeneous IPv4 and IPv6 pairs but has no
+  cross-family method. A Vector{IPAddr} containing both public subtypes therefore
+  throws MethodError in sort, while either homogeneous subset sorts normally.
+likelihood: |
+  DNS resolution, allowlists, and endpoint inventories naturally combine IPv4 and
+  IPv6 addresses in Vector{IPAddr}. Sorting such a four-element collection is an
+  ordinary operation.
+maybe_intended: |
+  No documentation specifies whether IPv4 should precede IPv6 or the reverse.
+  However, IPAddr is the exported common supertype, both concrete families already
+  implement ordering through one method, and a deterministic family-first order
+  would make heterogeneous collections usable without changing either existing
+  within-family order.
+reproducer: |
+  using Sockets
+
+  addresses = IPAddr[ip"2001:db8::1", ip"192.0.2.1", ip"::1", ip"127.0.0.1"]
+
+  println("addresses = ", addresses)
+  println("IPv4 order control = ", sort(IPv4[ip"192.0.2.1", ip"127.0.0.1"]))
+  println("IPv6 order control = ", sort(IPv6[ip"2001:db8::1", ip"::1"]))
+
+  try
+      println("mixed order = ", sort(addresses))
+  catch err
+      println("mixed order error = ", nameof(typeof(err)))
+      err isa MethodError && println("REPRODUCED sockets-mixed-ip-sort-methoderror")
+  end
+output:
+  release: |
+    addresses = IPAddr[ip"2001:db8::1", ip"192.0.2.1", ip"::1", ip"127.0.0.1"]
+    IPv4 order control = IPv4[ip"127.0.0.1", ip"192.0.2.1"]
+    IPv6 order control = IPv6[ip"::1", ip"2001:db8::1"]
+    mixed order error = MethodError
+    REPRODUCED sockets-mixed-ip-sort-methoderror
+  nightly: |
+    addresses = IPAddr[ip"2001:db8::1", ip"192.0.2.1", ip"::1", ip"127.0.0.1"]
+    IPv4 order control = IPv4[ip"127.0.0.1", ip"192.0.2.1"]
+    IPv6 order control = IPv6[ip"::1", ip"2001:db8::1"]
+    mixed order error = MethodError
+    REPRODUCED sockets-mixed-ip-sort-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  Sorting a Vector{IPAddr} should return a deterministic total order, for example
+  by ordering address family first and host value second, while retaining the
+  current numeric order within IPv4 and within IPv6.
+promised_by: |
+  stdlib/Sockets/src/IPAddr.jl:3-10 exports IPAddr as the common abstract supertype
+  of IPv4 and IPv6 and defines `isless` for IPAddr subtypes. A value declared as
+  Vector{IPAddr} is therefore a supported collection of those public values, but
+  the same-concrete-type parameter unexpectedly leaves mixed pairs uncovered.
+cause: |
+  stdlib/Sockets/src/IPAddr.jl:10 defines
+  `isless(a::T, b::T) where T<:IPAddr`. Dispatch requires both operands to have the
+  same concrete subtype, so sort fails as soon as it compares IPv4 with IPv6.
+possible_fix: |
+  Define cross-family `isless` methods, or one `isless(::IPAddr, ::IPAddr)` method
+  that compares a fixed IPv4/IPv6 family tag before comparing `host` for matching
+  families. Keep the existing numeric order for same-family operands.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "sort mixed IPv4 IPv6"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "isless IPv6 IPv4"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Vector IPAddr sort"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "IPAddr ordering IPv4 IPv6"'
+  notes: |
+    Searches found no exact issue or pull request for heterogeneous IPAddr ordering.
+lean:
+  property: ""
+  theorem: ""

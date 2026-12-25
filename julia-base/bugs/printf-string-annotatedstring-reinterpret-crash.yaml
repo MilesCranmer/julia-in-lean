@@ -1,0 +1,84 @@
+id: printf-string-annotatedstring-reinterpret-crash
+title: "Printf %s crashes with ArgumentError in reinterpret on every AnnotatedString (including styled strings)"
+priority: P1
+kind: crash
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Printf.fmt(buf, pos, arg, spec::Printf.Spec{<:Printf.Strings})"
+  - "Printf.writechar(buf, pos, c)"
+  - "Printf.format(::Printf.Format, args...)"
+summary: |
+  Formatting any `Base.AnnotatedString` (including `StyledStrings.@styled_str` outputs) or
+  `SubString{<:AnnotatedString}` with `%s` (e.g. `@sprintf("%s", Base.AnnotatedString("hello"))`,
+  `@sprintf("%s", styled"{red:hello}")`, `@printf("%s", s)`) crashes with
+  `ArgumentError: Source type for reinterpret must be isbits`. By contrast, `%c` on
+  `AnnotatedChar` succeeds because `fmt(::Spec{<:Chars})` converts via `Char(first(arg))`
+  before calling `writechar`.
+likelihood: |
+  High whenever code passes a styled/annotated string (`Base.AnnotatedString`,
+  `StyledStrings.styled"..."`, or a substring slice of one) to `@printf` or `@sprintf` with `%s`:
+  every non-empty `AnnotatedString` triggers the crash immediately regardless of width,
+  precision, flags, or whether it even carries any annotations.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  using Base: AnnotatedString
+  using StyledStrings: @styled_str
+  @sprintf("%s", AnnotatedString("hello"))                 # throws ArgumentError in reinterpret
+  @sprintf("%s", styled"{red:hello}")                      # throws ArgumentError in reinterpret
+  @sprintf("%s", SubString(AnnotatedString("hello"), 2, 4)) # throws ArgumentError in reinterpret
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    @sprintf("%s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%s", styled"{red:hello}") => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%s", SubString(AnnotatedString("hello"), 2, 4)) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%.3s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%10s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%c", AnnotatedChar('a', [(:face, :red)])) => "a"
+    REPRODUCED printf-string-annotatedstring-reinterpret-crash
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    @sprintf("%s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%s", styled"{red:hello}") => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%s", SubString(AnnotatedString("hello"), 2, 4)) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%.3s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%10s", AnnotatedString("hello")) => ArgumentError: ArgumentError: Source type for `reinterpret` must be isbits
+    @sprintf("%c", AnnotatedChar('a', [(:face, :red)])) => "a"
+    REPRODUCED printf-string-annotatedstring-reinterpret-crash
+reproduced: {release: true, nightly: true}
+expected: |
+  `@sprintf("%s", Base.AnnotatedString("hello"))` and `@sprintf("%s", styled"{red:hello}")`
+  return `"hello"` without crashing (consistent with `string(s)`, `print(s)`, and
+  `@sprintf("%c", AnnotatedChar('a', ...))`).
+promised_by: |
+  `Printf.@printf` / `Printf.format` (`stdlib/Printf/src/Printf.jl:339-377,926-950`): `%s`
+  formats any value via `str = string(arg)` and iterates its characters; `Base.AnnotatedString`
+  implements the `AbstractString` interface (`base/strings/annotated.jl:64-159`), and `fmt`
+  already handles arbitrary `AbstractChar` for `%c` (`Printf.jl:320`) by converting with `Char`.
+cause: |
+  In `stdlib/Printf/src/Printf.jl:341,361-365`, `str = string(arg)` returns `arg` unchanged
+  for any `AbstractString` (`string(s::AbstractString) = s`), so iterating `for c in str`
+  over an `AnnotatedString` yields `AnnotatedChar{Char}` values (which contain a `Vector` field
+  and are not `isbits`). Line 364 calls `writechar(buf, pos, c)` (`Printf.jl:286-287`), which
+  unconditionally executes `reinterpret(UInt32, c)` without converting `c` to `Char`, throwing
+  `ArgumentError: Source type for reinterpret must be isbits`.
+possible_fix: |
+  Convert `c` with `Char(c)` inside `writechar(buf, pos, c)` (i.e. `u = bswap(reinterpret(UInt32, Char(c)))`
+  at `stdlib/Printf/src/Printf.jl:287`), or convert `str = String(str)` in `fmt(::Spec{<:Strings})`
+  and `plength(::Spec{<:Strings})`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia Printf AnnotatedString OR sprintf AnnotatedString OR sprintf styled"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfStringAnnotatedCrash.PrintfPercentSAcceptsAbstractString
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfStringAnnotatedCrash.PrintfPercentSAcceptsAbstractString_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfStringAnnotatedCrash.PrintfPercentSAcceptsAbstractString_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfStringAnnotatedCrash.PrintfPercentSAcceptsAbstractStringReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

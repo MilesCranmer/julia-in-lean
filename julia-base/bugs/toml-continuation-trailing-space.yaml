@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.ContinuationTrailingWhitespace
   theorem: JuliaLean.Toml.continuationTrailingWhitespace_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.ContinuationTrailingWhitespaceReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

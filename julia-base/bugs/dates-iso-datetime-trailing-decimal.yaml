@@ -1,0 +1,60 @@
+id: dates-iso-datetime-trailing-decimal
+title: "DateTime parsing accepts a decimal point with no fractional digits"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/parse.jl]
+functions: ["parse(::Type{DateTime}, ::AbstractString, ::typeof(ISODateTimeFormat))", "tryparse(::Type{DateTime}, ::AbstractString)"]
+summary: |
+  `parse(DateTime, "2020-01-02T03:04:05.")` and `tryparse` both accept an ISO
+  timestamp whose fractional-second marker has no digits, returning
+  `2020-01-02T03:04:05`. The trailing decimal point is malformed and should be
+  rejected rather than silently discarded.
+likelihood: |
+  A trailing decimal point can occur in truncated timestamps. Accepting it as a
+  complete value makes `parse` silently replace malformed input with a different,
+  valid timestamp instead of raising `ArgumentError`.
+maybe_intended: ""
+reproducer: |
+  using Dates
+  parse(DateTime, "2020-01-02T03:04:05.")
+  tryparse(DateTime, "2020-01-02T03:04:05.")
+output:
+  release: |
+    parse(DateTime, input) = 2020-01-02T03:04:05
+    tryparse(DateTime, input) = 2020-01-02T03:04:05
+    REPRODUCED dates-iso-datetime-trailing-decimal
+  nightly: |
+    parse(DateTime, input) = 2020-01-02T03:04:05
+    tryparse(DateTime, input) = 2020-01-02T03:04:05
+    REPRODUCED dates-iso-datetime-trailing-decimal
+reproduced: {release: true, nightly: true}
+expected: |
+  `parse` should throw `ArgumentError`, and `tryparse` should return `nothing`
+  for a decimal separator with no fractional digits.
+promised_by: |
+  `parse(DateTime, string)` uses the ISO date-time parser. In
+  `stdlib/Dates/src/parse.jl`, the fractional-second parser requires a digit via
+  `tryparsenext_base10(..., 1, 3)` after consuming the decimal point.
+cause: |
+  `parse(::Type{DateTime}, s, ::ISODateTimeFormat)` in
+  `stdlib/Dates/src/parse.jl` runs `i > end_pos && break done` immediately after
+  consuming `'.'`. For a string ending there, control skips the required fraction
+  parser and constructs `DateTime` using the default zero milliseconds.
+possible_fix: |
+  Treat end-of-input immediately after `'.'` as a parse error instead of jumping
+  to the successful `done` label.
+duplicates:
+  issues: []
+  queries:
+    - 'repo:JuliaLang/julia DateTime trailing decimal parse'
+    - 'repo:JuliaLang/julia ISO DateTime empty fraction'
+  notes: |
+    Both GitHub issue searches returned no results.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeISOEmptyFraction.DateTimeISORejectsTrailingDecimal
+  theorem: JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeISOEmptyFraction.DateTimeISORejectsTrailingDecimal_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeISOEmptyFraction.DateTimeISORejectsTrailingDecimal_refuted
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeISOEmptyFraction.DateTimeISORejectsTrailingDecimalReasonable_refuted

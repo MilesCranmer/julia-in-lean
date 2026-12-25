@@ -1,0 +1,80 @@
+id: roundints-round-fromzero-coarse
+title: "RoundFromZero returns zero when coarse digit rounding overflows the scale"
+priority: P2
+kind: wrong-result
+area: Rounding
+files: [base/floatfuncs.jl, base/rounding.jl]
+functions: ["round(::Float64, ::RoundingMode; digits, base)", "Base._round_step"]
+summary: |
+  round(1.0, RoundFromZero; digits=-1024, base=2) returns 0.0 after the
+  requested scale overflows to Inf. The corresponding positive directed mode,
+  RoundUp, returns Inf, so the away-from-zero mode moves toward zero instead.
+likelihood: |
+  Very low. The witness needs an extremely coarse digits request whose floating
+  scale overflows. Programs that derive digits from data can still reach it.
+maybe_intended: |
+  The digit-rounding implementation has explicit behavior for an infinite
+  scale, and the documentation warns that floating digit rounding can be
+  inexact. Returning positive zero for a positive RoundFromZero input conflicts
+  with the rounding mode's away-from-zero meaning.
+reproducer: |
+  x = 1.0
+  away = round(x, RoundFromZero; digits=-1024, base=2)
+  up = round(x, RoundUp; digits=-1024, base=2)
+  @assert isinf(2.0^1024)
+  @assert isequal(away, 0.0)
+  @assert isequal(up, Inf)
+output:
+  release: |
+    Julia 1.13.2 commit=45b6d15e34bbd2003a31acce0b1847b63dad029c
+    x=1.0 digits=-1024 base=2 scale=Inf away=0.0 up=Inf
+    REPRODUCED roundints-round-fromzero-coarse
+    Float16 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+    Float32 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+    Float64 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+  nightly: |
+    Julia 1.15.0-DEV.unknown commit=f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    x=1.0 digits=-1024 base=2 scale=Inf away=0.0 up=Inf
+    REPRODUCED roundints-round-fromzero-coarse
+    Float16 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+    Float32 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+    Float64 floatmax sigdigits=1 base=2: away=0.0 up=Inf nearest=0.0
+reproduced: {release: true, nightly: true}
+expected: |
+  For a positive input, RoundFromZero should agree with RoundUp and return Inf
+  when the requested positive grid step is infinite.
+promised_by: |
+  RoundFromZero means rounding away from zero, while RoundUp means rounding
+  toward positive infinity. For positive inputs the two directions agree.
+  base/rounding.jl documents digits and base as controls for round.
+cause: |
+  The scale 2.0^1024 is Inf. The implementation forms round(1.0 / Inf,
+  RoundFromZero) * Inf, which is 0.0 * Inf and produces NaN. The nonfinite
+  fallback returns signed zero for RoundFromZero and Inf for RoundUp.
+possible_fix: |
+  Treat RoundFromZero like the corresponding signed directed mode when the
+  digit scale is infinite.
+duplicates:
+  issues:
+    - {number: 64142, state: open, relation: related}
+  prs:
+    - {number: 65004, state: open, relation: related}
+  search_notes: |
+    Focused JuliaLang/julia issue and pull-request searches on 2026-11-22 found
+    no exact report for RoundFromZero with an infinite digit scale. Issue #64142
+    and PR #65004 concern zero or infinity results from nearby _round_step
+    overflow branches.
+  queries:
+    - "RoundFromZero digits"
+    - "RoundFromZero Inf"
+    - "round digits=-1024"
+    - "round digits base overflow"
+lean:
+  property: JuliaLean.Proofs.Search.roundints.Rounding.FromZeroKeywordConsistent
+  theorem: JuliaLean.Proofs.Search.roundints.Rounding.fromZeroKeywordConsistent_refuted
+  notes: |
+    The Float16 floatmax case at `sigdigits=1, base=2` also refutes the
+    compiled keyword-rounding sandwich contract:
+    - JuliaLean.Proofs.Search.roundints.Rounding.keywordRoundSandwich_refuted
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.Search.roundints.Rounding.FromZeroKeywordConsistentReasonable_refuted (`JuliaLean/Proofs/Search/roundints/Rounding.lean`)

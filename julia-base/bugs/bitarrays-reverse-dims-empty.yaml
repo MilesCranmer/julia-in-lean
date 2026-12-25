@@ -45,5 +45,6 @@ duplicates:
     - {number: 58085, state: closed, relation: related}
   queries: ["issues: reverse BitArray", "issues: reverse dims empty", "issues: step cannot be zero reverse", "prs: reverse BitArray", "issues: BitMatrix reverse"]
 lean:
-  property: JuliaLean.BitArrays.ReverseDimsAgrees
-  theorem: JuliaLean.BitArrays.reverseDimsAgrees_refuted
+  property: JuliaLean.Proofs.base.bitarray.ReverseDimsAgrees
+  theorem: ''
+  notes: The reversal property for the source-level model is still open in Lean.

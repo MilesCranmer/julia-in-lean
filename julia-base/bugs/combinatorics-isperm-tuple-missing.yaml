@@ -1,0 +1,93 @@
+id: combinatorics-isperm-tuple-missing
+title: "isperm(::Tuple) returns missing instead of false for tuples containing missing alongside duplicate or out-of-range integers"
+priority: P2
+kind: wrong-result
+area: Combinatorics
+files: [base/combinatorics.jl]
+functions: ["isperm(P::Tuple)", "_isperm(A)"]
+summary: |
+  For a tuple of length 2..31 containing missing alongside a duplicate or
+  out-of-range integer, such as (1, 1, missing) or (1, 4, missing),
+  isperm(P) returns missing instead of false. Neither tuple can be a
+  permutation under any value of missing, yet isperm((1, 1, missing)) === missing
+  and isperm((1, 4, missing)) === missing, violating both the documented
+  isperm(v)::Bool return type and three-valued logic. By contrast,
+  isperm([1, 1, missing]) === false, isperm([1, 4, missing]) === false, and a
+  32-element tuple (1, ..., 1, missing) (which dispatches to isperm(::Any32) =
+  _isperm) returns false.
+likelihood: |
+  Any tuple validation calling isperm on small tuples of Union{Int, Missing}
+  values receives missing instead of a Bool false, causing downstream boolean
+  conditions (such as `isperm(p) || throw(...)`) to crash with TypeError even
+  when the tuple is provably not a permutation.
+maybe_intended: ""
+reproducer: |
+  isperm([1, 1, missing])                           # false
+  isperm((1, 1, missing))                           # missing (wrong)
+  isperm([1, 4, missing])                           # false
+  isperm((1, 4, missing))                           # missing (wrong)
+  isperm(ntuple(i -> i == 32 ? missing : 1, 32))    # false
+output:
+  release: |
+    isperm([1, 1, missing]) = false
+    isperm((1, 1, missing)) = missing
+    isperm([1, 4, missing]) = false
+    isperm((1, 4, missing)) = missing
+    isperm(32-tuple (1,...,1,missing)) = false
+    REPRODUCED combinatorics-isperm-tuple-missing
+  nightly: |
+    isperm([1, 1, missing]) = false
+    isperm((1, 1, missing)) = missing
+    isperm([1, 4, missing]) = false
+    isperm((1, 4, missing)) = missing
+    isperm(32-tuple (1,...,1,missing)) = false
+    REPRODUCED combinatorics-isperm-tuple-missing
+reproduced: {release: true, nightly: true}
+expected: |
+  isperm((1, 1, missing)) and isperm((1, 4, missing)) should return false (a
+  Bool), matching isperm([1, 1, missing]), isperm([1, 4, missing]), and
+  isperm(ntuple(i -> i == 32 ? missing : 1, 32)).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/combinatorics.jl:63-66 documents `isperm(v)::Bool` ("Return `true` if `v`
+  is a valid permutation."). Both `_isperm` (base/combinatorics.jl:77-85) and
+  `isperm(P::Any32)` (base/combinatorics.jl:101) return false on duplicates and
+  out-of-range elements before reading trailing missing entries.
+cause: |
+  base/combinatorics.jl:90-99 defines:
+      function isperm(P::Tuple)
+          valn = Val(length(P))
+          _foldoneto(true, valn) do b,i
+              s = _foldoneto(false, valn) do s, j
+                  s || P[j]==i
+              end
+              b&s
+          end
+      end
+  Because this checks only surjectivity onto 1:n using `==` and `&` (without
+  checking uniqueness, range bounds, or `isequal`), for `(1, 1, missing)` the
+  i = 1 pass finds `true`, the i = 2 and i = 3 passes evaluate `false || false
+  || missing === missing`, and `true & missing & missing` returns `missing`.
+possible_fix: |
+  Compare elements with `isequal(P[j], i)` (which always returns a `Bool`,
+  never `missing`, so `isperm(::Tuple)` always returns a `Bool` and returns
+  `false` whenever any entry is `missing`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "isperm missing"'
+    - 'gh pr list -R JuliaLang/julia --state all --search "isperm missing"'
+  notes: |
+    No matching upstream issue or PR found. The report
+    intfuncscov-isperm-noninteger covers Float64/Bool non-Int vectors throwing
+    ArgumentError where tuples return true, not isperm(::Tuple) returning
+    missing on duplicates/out-of-range values with missing.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.IspermTupleMissing.IspermTupleAgreesWithVecFalse
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.IspermTupleMissing.ispermTupleAgreesWithVecFalse_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.IspermTupleMissing.ispermTupleAgreesWithVecFalse_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.IspermTupleMissing.ispermTupleAgreesWithVecFalse_reasonable_refuted
+    Witness theorems: isperm_dup_missing_wrong, isperm_oob_missing_wrong in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

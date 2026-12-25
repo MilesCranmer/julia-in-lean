@@ -16,3 +16,10 @@ println("Float16(6322//8583) = ", g, ", nextfloat = ", nextfloat(g), " is closer
 if d(prevfloat(f)) < d(f) || d2(nextfloat(g)) < d2(g)
     println("REPRODUCED promotion-float-from-rational-nearest")
 end
+
+x = Int128(12293) // Int128(12287)
+y = Int16(10244) // Int16(10239)
+fx = Float16(x)
+fy = Float16(y)
+println("monotone inputs = ", x < y, "; Float16 values = ", fx, ", ", fy)
+x < y && fx > fy && println("REPRODUCED search-rational-conversion-monotone")

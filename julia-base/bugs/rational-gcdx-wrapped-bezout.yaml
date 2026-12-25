@@ -74,5 +74,8 @@ duplicates:
     - "PRs: \"gcdx\" \"Rational\" overflow"
 covers: [rational-gcdx-bezout]
 lean:
-  property: JuliaLean.Statements.rational.Round14.gcdx_bezout
-  theorem: JuliaLean.Proofs.base.rational.Round14.gcdx_bezout_refuted
+  property: JuliaLean.Statements.rational.Layer14.gcdx_bezout
+  theorem: JuliaLean.Proofs.base.rational.Layer14.gcdx_bezout_refuted
+  notes: |
+    JuliaLean.Statements.rational.Layer14.gcdx_bezoutReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/ConversionTiers.lean`) compiles with the same witness.

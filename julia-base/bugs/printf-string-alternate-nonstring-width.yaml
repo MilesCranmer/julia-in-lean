@@ -1,0 +1,84 @@
+id: printf-string-alternate-nonstring-width
+title: "Printf %#Ws under-pads non-String, non-Symbol arguments by 1 column"
+priority: P2
+kind: wrong-result
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Printf.fmt(buf, pos, arg, ::Printf.Spec{<:Printf.Strings})"
+  - "Printf.format(::Printf.Format, args...)"
+  - "Printf.@sprintf"
+summary: |
+  In `Printf.fmt(buf, pos, arg, spec::Spec{<:Strings})` (`stdlib/Printf/src/Printf.jl:342`),
+  the formatted display width is computed as
+  `slen = textwidth(str)::Int + (hash ? arg isa AbstractString ? 2 : 1 : 0)`,
+  adding 1 column for every non-`AbstractString` argument whenever the `#` flag is set.
+  However, lines 350-360 only emit an extra character (`':'`) when `arg isa Symbol` (and `'"'`
+  for `arg isa AbstractString`), emitting no prefix at all for any other type. As a result,
+  formatting any non-`AbstractString`, non-`Symbol` value (such as an `Int`, `Float64`, or `Vector`)
+  with `%#Ws` or `%#-Ws` produces a field 1 column narrower than the requested minimum width `W`:
+  `@sprintf("%#5s", 123)` returns `" 123"` (width 4 instead of 5), `@sprintf("%#-5s", 123)` returns
+  `"123 "` (width 4 instead of 5), and `@sprintf("%#5s", [1])` returns `" [1]"` (width 4 instead of 5).
+likelihood: |
+  Occurs whenever `%#Ws` or `%#-Ws` is used to format heterogeneous tabular columns (containing
+  strings, symbols, and numbers or other values) to fixed column width `W`: all non-string,
+  non-symbol rows are misaligned by 1 column.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  @sprintf("%#5s", 123)   # " 123" (width 4, expected "  123" of width 5)
+  @sprintf("%#-5s", 123)  # "123 " (width 4, expected "123  " of width 5)
+  @sprintf("%#5s", [1])   # " [1]" (width 4, expected "  [1]" of width 5)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    @sprintf("%#5s", 123)  => " 123" (textwidth=4, expected 5)
+    @sprintf("%#-5s", 123) => "123 " (textwidth=4, expected 5)
+    @sprintf("%#5s", [1])  => " [1]" (textwidth=4, expected 5)
+    @sprintf("%#5s", :ab)  => "  :ab" (textwidth=5)
+    @sprintf("%#5s", "a")  => "  \"a\"" (textwidth=5)
+    REPRODUCED printf-string-alternate-nonstring-width
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    @sprintf("%#5s", 123)  => " 123" (textwidth=4, expected 5)
+    @sprintf("%#-5s", 123) => "123 " (textwidth=4, expected 5)
+    @sprintf("%#5s", [1])  => " [1]" (textwidth=4, expected 5)
+    @sprintf("%#5s", :ab)  => "  :ab" (textwidth=5)
+    @sprintf("%#5s", "a")  => "  \"a\"" (textwidth=5)
+    REPRODUCED printf-string-alternate-nonstring-width
+reproduced: {release: true, nightly: true}
+expected: |
+  `@sprintf("%#5s", 123)` returns `"  123"`, `@sprintf("%#-5s", 123)` returns `"123  "`, and
+  `@sprintf("%#5s", [1])` returns `"  [1]"` (all with `textwidth == 5`).
+promised_by: |
+  ISO/IEC 9899:1999 7.19.6.1 paragraph 4 (referenced by `stdlib/Printf/src/Printf.jl:984`) and
+  `stdlib/Printf/src/Printf.jl:1002-1006`: minimum field width `W` pads with spaces whenever the
+  converted value has fewer than `W` display columns.
+cause: |
+  `stdlib/Printf/src/Printf.jl:342` computes
+  `slen = textwidth(str)::Int + (hash ? arg isa AbstractString ? 2 : 1 : 0)`, assuming every
+  non-`AbstractString` gets the 1-character `Symbol` prefix `':'`, whereas lines 350-360 only
+  write `':'` when `arg isa Symbol`.
+possible_fix: |
+  Change `stdlib/Printf/src/Printf.jl:342` to:
+  `slen = textwidth(str)::Int + (hash ? (arg isa AbstractString ? 2 : arg isa Symbol ? 1 : 0) : 0)`
+  (and similarly update `plength(::Spec{<:Strings}, x)` at line 885).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia Printf "%#5s" OR "Printf" hash non-string OR "%#s" width'
+    - 'JuliaLang/julia Printf "%#s" OR sprintf "%#5s"'
+  notes: |
+    No duplicate found in JuliaLang/julia. Existing Printf `%s` width bugs
+    (`printf-wide-precision-padding`, `search-printf-string-field-width`,
+    `printf-string-alternate-zero-precision-oob`) concern CJK wide-character precision truncation
+    and `%#.0s` BoundsError on String/Symbol, not `#` padding on non-String/non-Symbol arguments.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.PrintfStringAlternateNonStringWidth.PercentSHashRespectsMinWidth
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.PrintfStringAlternateNonStringWidth.PercentSHashRespectsMinWidth_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.PrintfStringAlternateNonStringWidth.PercentSHashRespectsMinWidth_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.PrintfStringAlternateNonStringWidth.PercentSHashRespectsMinWidthReasonable_refuted
+    Also proved concrete witnesses for right- and left-aligned formatting (`witness_hash_5s_123`)
+    in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

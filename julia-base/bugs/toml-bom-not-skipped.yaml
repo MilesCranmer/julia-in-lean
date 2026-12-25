@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.BomSkipped
   theorem: JuliaLean.Toml.bomSkipped_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.BomSkippedReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

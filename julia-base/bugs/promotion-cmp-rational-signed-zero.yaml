@@ -63,5 +63,5 @@ duplicates:
     - {number: 64167, state: open, relation: duplicate}
   queries: ["cmp rational float", "cmp -0.0", "cmp signed zero", "cmp isless inconsistent", "cmp Rational", "cmp zero", "cmp NaN Rational", "cmp float", "Rational -0.0", "isless rational float"]
 lean:
-  property: JuliaLean.Proofs.base.rational.Round22.cmpRationalFloatIsless
+  property: JuliaLean.Proofs.base.rational.Layer22.cmpRationalFloatIsless
   theorem: JuliaLean.Proofs.base.rational.cmpRationalFloatIsless_refuted

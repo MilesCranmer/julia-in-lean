@@ -1,0 +1,51 @@
+id: search-ranges-step-sum-type
+title: "sum of small unsigned integer ranges returns Int instead of UInt"
+priority: P2
+kind: wrong-result
+area: Ranges
+files: [base/range.jl]
+functions: ["sum(::AbstractRange{<:Real})"]
+summary: |
+  sum(UInt8(1):UInt8(3)) and the equivalent same-type StepRange and OneTo return
+  Int64(6). Summing the collected values returns UInt64(6), as the sum docstring
+  promises for unsigned integer element types narrower than the machine word.
+likelihood: |
+  High: unsigned UnitRange, StepRange and OneTo values are ordinary, and every
+  UInt8, UInt16 and UInt32 range takes this specialization.
+maybe_intended: ""
+reproducer: |
+  for T in (UInt8, UInt16, UInt32)
+      for r in (T(1):T(3), T(1):T(1):T(3), Base.OneTo(T(3)))
+          println(T, " ", typeof(sum(r)), " ", typeof(sum(collect(r))))
+      end
+  end
+output:
+  release: |
+    UInt8 Int64 UInt64
+    UInt16 Int64 UInt64
+    UInt32 Int64 UInt64
+    REPRODUCED search-ranges-step-sum-type
+  nightly: |
+    UInt8 Int64 UInt64
+    UInt16 Int64 UInt64
+    UInt32 Int64 UInt64
+    REPRODUCED search-ranges-step-sum-type
+reproduced: {release: true, nightly: true}
+expected: |
+  UInt(6), matching sum(collect(r)), for each small unsigned range type.
+promised_by: |
+  The sum docstring in base/reduce.jl states that the return type is UInt for
+  unsigned integers of less than system word size.
+cause: |
+  base/range.jl:1458-1462 computes the closed-form range sum starting with
+  length(r), whose type is Int. Promotion of that Int with the small unsigned
+  first element and step makes the specialized result Int64.
+possible_fix: |
+  Compute or convert the closed-form result in the documented widened sum type,
+  using the same small-integer widening rule as generic reduction.
+duplicates:
+  issues: []
+  queries: ["issues: sum UInt8 range", "issues: sum unsigned UnitRange", "issues: sum StepRange result type", "prs: sum UInt8 range"]
+lean:
+  property: JuliaLean.Proofs.Search.ranges.StepContracts.IntegerRangeSumReturnType
+  theorem: JuliaLean.Proofs.Search.ranges.StepContracts.integerRangeSumReturnType_refuted

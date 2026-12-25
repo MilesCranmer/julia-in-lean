@@ -1,0 +1,86 @@
+id: dates-period-range-translation-reanchoring
+title: "Adding or subtracting a Period from a Date range changes its elements"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/ranges.jl, stdlib/Dates/src/arithmetic.jl]
+functions: ["+(::AbstractRange{<:TimeType}, ::Period)", "+(::Period, ::AbstractRange{<:TimeType})", "-(::AbstractRange{<:TimeType}, ::Period)"]
+summary: |
+  Adding Month(1) to Date(2023,1,31):Month(1):Date(2023,3,31) returns
+  February 28, March 28, and April 28. Applying the same scalar addition to
+  the three range elements returns February 28, March 28, and April 30.
+  Subtraction has the same problem: January 31 is returned where elementwise
+  subtraction gives January 28.
+likelihood: |
+  Translating monthly date ranges is a routine calendar operation. Any range
+  whose endpoint days are changed differently by Month, Quarter, or Year
+  arithmetic can be silently reanchored to a new sequence.
+maybe_intended: |
+  Rebuilding a StepRange preserves a compact range result and its original
+  step. However, no StepRange can represent every elementwise translation in
+  these cases, and the specialized arithmetic method gives no warning that it
+  changes interior elements.
+reproducer: |
+  using Dates
+  r = Date(2023, 1, 31):Month(1):Date(2023, 3, 31)
+  actual = collect(r + Month(1))
+  expected = [d + Month(1) for d in r]
+  println("range + Month(1) = ", actual)
+  println("elementwise + Month(1) = ", expected)
+
+  negative_actual = collect(r - Month(1))
+  negative_expected = [d - Month(1) for d in r]
+  println("range - Month(1) = ", negative_actual)
+  println("elementwise - Month(1) = ", negative_expected)
+
+  control = Date(2023, 1, 28):Month(1):Date(2023, 3, 28)
+  control_ok = collect(control + Month(1)) == [d + Month(1) for d in control]
+  println("day-28 control agrees: ", control_ok)
+
+  if actual != expected && negative_actual != negative_expected && control_ok
+      println("REPRODUCED dates-period-range-translation-reanchoring")
+  end
+output:
+  release: |
+    range + Month(1) = [Date("2023-02-28"), Date("2023-03-28"), Date("2023-04-28")]
+    elementwise + Month(1) = [Date("2023-02-28"), Date("2023-03-28"), Date("2023-04-30")]
+    range - Month(1) = [Date("2022-12-31"), Date("2023-01-31"), Date("2023-02-28")]
+    elementwise - Month(1) = [Date("2022-12-31"), Date("2023-01-28"), Date("2023-02-28")]
+    day-28 control agrees: true
+    REPRODUCED dates-period-range-translation-reanchoring
+  nightly: |
+    range + Month(1) = [Date("2023-02-28"), Date("2023-03-28"), Date("2023-04-28")]
+    elementwise + Month(1) = [Date("2023-02-28"), Date("2023-03-28"), Date("2023-04-30")]
+    range - Month(1) = [Date("2022-12-31"), Date("2023-01-31"), Date("2023-02-28")]
+    elementwise - Month(1) = [Date("2022-12-31"), Date("2023-01-28"), Date("2023-02-28")]
+    day-28 control agrees: true
+    REPRODUCED dates-period-range-translation-reanchoring
+reproduced: {release: true, nightly: true}
+expected: |
+  Range translation should agree with translating each original date:
+  [Date("2023-02-28"), Date("2023-03-28"), Date("2023-04-30")] for addition
+  and [Date("2022-12-31"), Date("2023-01-28"), Date("2023-02-28")] for subtraction.
+promised_by: |
+  The methods at stdlib/Dates/src/ranges.jl:73-75 define Period addition and
+  subtraction for an AbstractRange of TimeType. The semantic invariant of
+  translating a collection is that each output is the corresponding scalar
+  date plus or minus the same Period.
+cause: |
+  stdlib/Dates/src/ranges.jl:73-75 translates only first(r) and last(r), then
+  constructs a new range with step(r). Calendar arithmetic in
+  stdlib/Dates/src/arithmetic.jl:24-60 clamps each Date independently, so the
+  translated endpoints do not determine the translated interior elements.
+possible_fix: |
+  Map the scalar operation over the source dates when the translated values
+  cannot be represented by one StepRange. A compact range is safe only when
+  its scalar-indexed elements agree with the translated source elements.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Date range Month addition"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "StepRange Date Period addition"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "range + period Dates"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "AbstractRange Date + Month"'
+lean:
+  property: ""
+  theorem: ""

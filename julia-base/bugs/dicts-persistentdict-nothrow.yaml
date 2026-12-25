@@ -95,5 +95,5 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "Perfect hash collision"'
     - 'gh search prs --repo JuliaLang/julia "assume_effects catch"'
 lean:
-  property: JuliaLean.Proofs.base.dict.round2.PersistentSetNothrow
-  theorem: JuliaLean.ChatGPT.Batch4.Group1.DictsPersistentdictNothrow_refuted
+  property: JuliaLean.Proofs.base.dict.layer2.PersistentSetNothrow
+  theorem: JuliaLean.Derived.Topic4.Group1.DictsPersistentdictNothrow_refuted

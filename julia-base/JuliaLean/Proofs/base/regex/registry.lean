@@ -33,6 +33,9 @@ def coreEntries : List Entry := [
     juliaFns := ["findnext(::Regex, ::String, ::Integer)", "_findnext_re", "match(::Regex, ::String, ::Integer)"]
     statement := "findnext(r, s, i) throws BoundsError for every start i < 1, like findnext(::AbstractString, ::String, i)."
     source := "consistency with findnext(t::AbstractString, s::String, i), which throws BoundsError for i < 1 (base/strings/search.jl:400-408), and with findnext(r, s, i) for i > ncodeunits(s)+1 (base/regex.jl:492-494)"
+    rprop := some ``JuliaLean.RegexUnicode.Core.FindnextBelowBoundsErrorReasonable,
+    rweaken := some ``JuliaLean.RegexUnicode.Core.FindnextBelowBoundsErrorReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.RegexUnicode.Core.FindnextBelowBoundsErrorReasonable_refuted,
     status := .refuted, prop := ``JuliaLean.RegexUnicode.Core.FindnextBelowBoundsError
     thm := some ``JuliaLean.RegexUnicode.Core.findnextBelowBoundsError_refuted
     issue := "none found (queries: findnext regex InexactError; match regex bad offset value; match regex offset bounds)"
@@ -41,6 +44,9 @@ def coreEntries : List Entry := [
     juliaFns := ["match(::Regex, ::String, ::Integer)", "findnext(::Regex, ::String, ::Integer)"]
     statement := "For valid UTF-8 s and i in 1:ncodeunits(s)+1, match(r, s, i) returning m has isvalid(s, m.offset) or m.offset == ncodeunits(s)+1."
     source := "RegexMatch docstring (base/regex.jl:177): \"The location of the start of the match is stored in the offset field\" (an index of s)"
+    rprop := some ``JuliaLean.RegexUnicode.Core.MatchOffsetValidReasonable,
+    rweaken := some ``JuliaLean.RegexUnicode.Core.MatchOffsetValidReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.RegexUnicode.Core.MatchOffsetValidReasonable_refuted,
     status := .refuted, prop := ``JuliaLean.RegexUnicode.Core.MatchOffsetValid
     thm := some ``JuliaLean.RegexUnicode.Core.matchOffsetValid_refuted
     issue := "none found (queries: match offset inside character; match regex offset bounds)"
@@ -49,6 +55,9 @@ def coreEntries : List Entry := [
     juliaFns := ["iterate(::RegexMatchIterator)", "eachmatch(::Regex, ::AbstractString)", "findfirst(::Regex, ::AbstractString)"]
     statement := "For any byte string s, every offset <= ncodeunits(s) of a match yielded by eachmatch(r, s) is a valid index of s, for every PCRE primitive satisfying the documented pcre2_match facts."
     source := "RegexMatch docstring (base/regex.jl:177): the offset is the start of the match in s; eachmatch iterates s by valid offsets (base/regex.jl:749-777 uses nextind)"
+    rprop := some ``JuliaLean.RegexUnicode.Core.EachmatchOffsetsValidReasonable,
+    rweaken := some ``JuliaLean.RegexUnicode.Core.EachmatchOffsetsValidReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.RegexUnicode.Core.EachmatchOffsetsValidReasonable_refuted,
     status := .refuted, prop := ``JuliaLean.RegexUnicode.Core.EachmatchOffsetsValid
     thm := some ``JuliaLean.RegexUnicode.Core.eachmatchOffsetsValid_refuted
     issue := "none found; related #63805 (PCRE2 10.49 upgrade) (queries: PCRE 10.49; PCRE2 10.49; PCRE invalid UTF-8 empty match)"

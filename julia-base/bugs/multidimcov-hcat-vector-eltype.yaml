@@ -102,4 +102,7 @@ duplicates:
     documentation fix is known.
 lean:
   property: JuliaLean.Proofs.base.array.HcatEltypeSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.MultidimcovHcatVectorEltype_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.MultidimcovHcatVectorEltype_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.HcatEltypeSpecReasonable_refuted (`JuliaLean/Proofs/base/array/hcat.lean`)

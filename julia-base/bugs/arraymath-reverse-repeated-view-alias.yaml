@@ -1,0 +1,99 @@
+id: arraymath-reverse-repeated-view-alias
+covers:
+  - arraymath-reverse-coordinate
+  - arraymath-reverse-conversion-success
+title: "reverse! changes the middle element of a repeated-index view"
+priority: P3
+kind: wrong-result
+area: ArrayMath
+files: [base/arraymath.jl, base/subarray.jl]
+functions: ["reverse!(::AbstractArray; dims)", "_reverse!(::AbstractArray, ::Integer)", "_reverse!(::AbstractArray, ::NTuple{M,Integer})", "_reverse!(::AbstractArray, ::NTuple{M,Int})"]
+summary: |
+  Reversing view(reshape([1,2], 2, 1), [1,1,2], :) along its first
+  dimension returns logical values [2,2,1]. Reversing a copy returns [2,1,1].
+  The view's first two logical rows refer to the same parent cell, so swapping
+  the first and third rows also changes the untouched middle row.
+likelihood: |
+  Repeated indices in a mutable view are supported by view construction but are
+  uncommon. Any in-place permutation or sorting operation can meet the same
+  internal aliasing problem.
+maybe_intended: |
+  Open issue #31392 discusses whether mutating functions should reject or leave
+  undefined arrays whose distinct indices share storage. No such restriction
+  has been adopted in the reverse! docstring or the general aliasing warning.
+reproducer: |
+  make_view() = view(reshape([1, 2], 2, 1), [1, 1, 2], :)
+
+  expected = vec(reverse(copy(make_view()); dims=1))
+
+  tuple_dims = make_view()
+  reverse!(tuple_dims; dims=(1,))
+  tuple_result = vec(collect(tuple_dims))
+
+  converted_dims = make_view()
+  reverse!(converted_dims; dims=Int32(1))
+  converted_result = vec(collect(converted_dims))
+
+  println("reverse! dims=(1,) = ", tuple_result)
+  println("reverse! dims=Int32(1) = ", converted_result)
+  println("reverse copy = ", expected)
+
+  if tuple_result == [2, 2, 1] && converted_result == [2, 2, 1] &&
+      expected == [2, 1, 1]
+      println("REPRODUCED arraymath-reverse-repeated-view-alias")
+  end
+output:
+  release: |
+    reverse! dims=(1,) = [2, 2, 1]
+    reverse! dims=Int32(1) = [2, 2, 1]
+    reverse copy = [2, 1, 1]
+    REPRODUCED arraymath-reverse-repeated-view-alias
+  nightly: |
+    reverse! dims=(1,) = [2, 2, 1]
+    reverse! dims=Int32(1) = [2, 2, 1]
+    reverse copy = [2, 1, 1]
+    REPRODUCED arraymath-reverse-repeated-view-alias
+reproduced: {release: true, nightly: true}
+expected: |
+  Under the current reverse! contract, the result has the reflected logical
+  values [2,1,1]. Because that value sequence cannot be represented by this
+  internally aliased view, reverse! should reject the input rather than return
+  a sequence that is not its logical reversal. Alternatively, the documented
+  AbstractArray contract must explicitly exclude internal aliasing.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/arraymath.jl:63-93 defines reverse as reversal along selected dimensions;
+  lines 95-103 say reverse! is the same operation in place. The aliasing warning
+  at doc/src/manual/functions.md:109-111 covers a mutated argument sharing
+  memory with another argument. It does not cover repeated indices within the
+  sole array argument, and reverse!'s docstring does not add such a caveat.
+cause: |
+  base/arraymath.jl:115-123 computes reflected endpoint pairs and swaps their
+  values in place. In this view, logical rows 1 and 2 both address parent row 1.
+  Swapping rows 1 and 3 therefore writes 2 into the parent cell also observed
+  through logical row 2. The loop has no internal-alias check and returns A.
+possible_fix: |
+  Reject repeated-index SubArray destinations before in-place reordering, or
+  document a general AbstractArray invariant that distinct logical indices of
+  mutable arrays must not share storage. Copying values before the swap cannot
+  produce the requested logical result in storage that identifies rows 1 and 2.
+duplicates:
+  issues:
+    - {number: 31392, state: open, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "31392"'
+    - 'gh search issues --repo JuliaLang/julia "reverse aliasing view repeated indices"'
+    - 'gh search issues --repo JuliaLang/julia "reverse! SubArray duplicate indices"'
+    - 'gh search issues --repo JuliaLang/julia "reverse! view alias"'
+    - 'gh search prs --repo JuliaLang/julia "reverse aliasing view repeated indices"'
+    - 'gh search prs --repo JuliaLang/julia "reverse! view alias"'
+  notes: |
+    No reverse-specific duplicate was found. Issue #31392 is the open upstream
+    discussion of internal aliasing in repeated-index views; it demonstrates
+    broadcast and sort rather than reverse!.
+lean:
+  property: JuliaLean.Proofs.base.arraymath.ReverseCoordinateContract
+  theorem: JuliaLean.Derived.Topic4.Group22.arraymath_reverse_coordinate_refuted
+  notes: |
+    arraymath_reverse_conversion_success_refuted uses the same repeated-index
+    view witness for the Integer-to-Int forwarding path.

@@ -6,6 +6,7 @@ import JuliaLean.Proofs.base.stream.Proofs
 import JuliaLean.Proofs.base.iostream.StreamProps
 import JuliaLean.Proofs.base.asyncevent.StreamProps
 import JuliaLean.Proofs.base.cmd.StreamProps
+import JuliaLean.Proofs.base.shell.Props
 import JuliaLean.Proofs.base.process.StreamProps
 import JuliaLean.Proofs.base.stream.Coverage
 import JuliaLean.Proofs.base.libuv.StreamCoverage
@@ -188,6 +189,9 @@ def entries : List Entry := Methods.entries ++ [
     juliaFns := ["ignorestatus(::AbstractCmd)", "pipeline(::AbstractCmd; stderr=::AbstractCmd)"]
     statement := "ignorestatus accepts every command object, including a pipeline that redirects stderr to another command."
     source := "base/cmd.jl:297-305,512-540"
+    rprop := some ``JuliaLean.Streams.IgnoreStatusAllCommandsReasonable,
+    rweaken := some ``JuliaLean.Streams.IgnoreStatusAllCommandsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Streams.IgnoreStatusAllCommandsReasonable_refuted,
     status := .refuted, prop := ``IgnoreStatusAllCommands,
     thm := some ``ignoreStatusAllCommands_refuted
     issue := "#64219"
@@ -201,6 +205,9 @@ def entries : List Entry := Methods.entries ++ [
     juliaFns := ["detach(::AbstractCmd)", "pipeline(::AbstractCmd, ::AbstractCmd)"]
     statement := "detach accepts every command object that run accepts, including pipeline command objects."
     source := "base/cmd.jl:308-312,559-576"
+    rprop := some ``JuliaLean.Streams.DetachAllCommandsReasonable,
+    rweaken := some ``JuliaLean.Streams.DetachAllCommandsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Streams.DetachAllCommandsReasonable_refuted,
     status := .refuted, prop := ``DetachAllCommands,
     thm := some ``detachAllCommands_refuted
     issue := "none found (queries: detach pipeline; detach OrCmds)"

@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -15,6 +16,28 @@ import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.reshape
 import JuliaLean.Proofs.base.bitarray.common.shift
+import JuliaLean.Proofs.base.bitarray.Refutations
+
+namespace JuliaLean.BitArrays
+
+open BV JuliaLean.Reasonable
+
+def CountAgreesReasonable : Prop :=
+  ∀ (t : IntTy) (init : JInt t) (l : List Bool),
+    ReasonableJInt init → ReasonableInt (l.length : Int) →
+    (count (ofList l) init).val = Ref.count t init l
+
+theorem CountAgreesReasonable_weaken : CountAgrees → CountAgreesReasonable := by
+  intro h t init l _ _
+  apply h t init l
+
+theorem CountAgreesReasonable_refuted : ¬ CountAgreesReasonable := by
+  intro h
+  have bad := h .i8 (JInt.lit .i8 127) [true] (by decide) (by decide)
+  change (-128 : Int) = 128 at bad
+  exact (by decide : (-128 : Int) ≠ 128) bad
+
+end JuliaLean.BitArrays
 
 namespace JuliaLean.CompletionState3
 
@@ -73,11 +96,11 @@ end JuliaLean.CompletionState3
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -85,24 +108,24 @@ set_option maxHeartbeats 1000000
 theorem concat_vector_chunks (entry : List Bool × Nat) :
     (concat_vector entry).chunks = entry.2 := rfl
 
-/-- The exact frozen vector concatenation observations hold throughout the supported total-size range 0–64. -/
+/-- The exact vector concatenation observations hold throughout the supported total-size range 0–64. -/
 theorem concat_frozen_vector_contract_small (vectors : List (List Bool))
     (hne : vectors ≠ []) (hcount : vectors.length ≤ 9223372036854775807)
     (hbound : vectors.flatten.length ≤ 64) :
     let handles : List BitVector := (vectors.zip (List.range vectors.length)).map fun entry =>
       ⟨entry.2, int entry.1.length, [int entry.1.length]⟩
     let state := concat_initial vectors
-    let vertical := (bitArrayVcatVectors handles (fun n => Round5.Round2.allocateBitArrayModel [n])).run state
+    let vertical := (bitArrayVcatVectors handles (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run state
     match vertical.1 with
     | .ok v =>
       v.dims = [int vectors.flatten.length] ∧ bitValues vertical.2 v = vectors.flatten ∧
-        Round5.Round2.PackedInvariant vertical.2 v ∧
+        Layer5.Layer2.PackedInvariant vertical.2 v ∧
         ((∀ xs ∈ vectors, xs.length = (vectors.headD []).length) →
           let horizontal := (bitArrayHcatVectors handles
-            (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run state
+            (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run state
           match horizontal.1 with
           | .ok h => h.dims = [int (vectors.headD []).length, int vectors.length] ∧
-              bitValues horizontal.2 h = vectors.flatten ∧ Round5.Round2.PackedInvariant horizontal.2 h
+              bitValues horizontal.2 h = vectors.flatten ∧ Layer5.Layer2.PackedInvariant horizontal.2 h
           | .error _ => False)
     | .error _ => False := by
   dsimp only
@@ -111,10 +134,10 @@ theorem concat_frozen_vector_contract_small (vectors : List (List Bool))
       let handles : List BitVector := (vectors.zip (List.range vectors.length)).map fun entry =>
         ⟨entry.2, int entry.1.length, [int entry.1.length]⟩
       let horizontal := (bitArrayHcatVectors handles
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)
       match horizontal.1 with
       | .ok h => h.dims = [int (vectors.headD []).length, int vectors.length] ∧
-          bitValues horizontal.2 h = vectors.flatten ∧ Round5.Round2.PackedInvariant horizontal.2 h
+          bitValues horizontal.2 h = vectors.flatten ∧ Layer5.Layer2.PackedInvariant horizontal.2 h
       | .error _ => False
   have hhorizontal : horizontalCondition := by
     intro hall
@@ -125,16 +148,16 @@ theorem concat_frozen_vector_contract_small (vectors : List (List Bool))
   obtain ⟨out, finished, hrun, hdims, hbits, hinv⟩ := concat_vcat_small_correct vectors hbound
   rw [hrun]
   exact ⟨hdims, hbits, hinv, hhorizontal⟩
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch4.Group8
+namespace JuliaLean.Derived.Topic4.Group8
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 def aliasExtremaParent : BitMatrix := ⟨0, int 1, [int 1, int 1]⟩
 def aliasExtremaState : State := MutableMemory.initial [some (u64 2)]
@@ -165,7 +188,7 @@ theorem aliasExtremaParent_valid :
     decide
 
 /-- Maximum reads the true padding bit introduced by growing a vector alias. -/
-theorem BitarrayScalarExtremaValues_refuted : ¬ JuliaLean.Proofs.base.bitarray.Archive20261102Round6.ScalarExtremaValues := by
+theorem BitarrayScalarExtremaValues_refuted : ¬ JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValues := by
   intro h
   have hx := h aliasExtremaState aliasExtremaParent aliasExtremaParent_valid
   have hf : ((bitArrayMaximum bitArrayAny aliasExtremaParent).run aliasExtremaState).1 ≠ .ok false := by
@@ -173,40 +196,40 @@ theorem BitarrayScalarExtremaValues_refuted : ¬ JuliaLean.Proofs.base.bitarray.
     intro bad
     cases bad
   exact hf hx.2.2.2
-end JuliaLean.ChatGPT.Batch4.Group8
+end JuliaLean.Derived.Topic4.Group8
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency true
 
-/-- The exact frozen `findall` invocation, factored for per-input results. -/
+/-- The exact `findall` invocation, factored for per-input results. -/
 @[irreducible] def scan_findAllAction (xs : List Bool) : BitMutationM Nat :=
   let B : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
   let count : BitArray 1 → BitMutationM I64 := fun _ => pure (int (Int.ofNat (countTrue xs)))
   let allocate : I64 → BitMutationM Nat := fun n => mutableAllocate (some ⟨8, false, false⟩) 0 n
   let set : Nat → BitIndex → I64 → BitMutationM Unit := fun handle key index =>
-    BitFindAllSpec.match_1 (fun _ => BitMutationM Unit) key
-      (fun i => mutableSet handle (u64 i.val) index)
-      (fun indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index)
+    match key with
+    | .scalar i => mutableSet handle (u64 i.val) index
+    | .cartesian indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index
   let allindices : Nat → BitArray 1 → BitMutationM Nat := fun handle array => do
     for i in intRange (int 1) array.len do mutableSet handle (u64 i.val) i
     pure handle
   bitArrayFindAll count allocate set allindices trailingZerosWord B
 
-/-- The exact frozen output observation, applied to a separately checked execution result. -/
-def scan_findAllOutcome (count : Nat) (result : Except Error Nat × State) : Prop :=
-  BitFindAllSpec.match_3 (fun _ => Prop) result
-    (fun output state' => (state'.contents output).length = count)
-    (fun _ _ => False)
+theorem bitFindAllProgram_eq_scan_findAllAction (xs : List Bool) :
+    bitFindAllProgram xs = scan_findAllAction xs := by
+  unfold bitFindAllProgram scan_findAllAction
+  rfl
+
 
 /-- Zero population count exits immediately after successful result allocation. -/
 theorem scan_findAll_zero_run {N : Nat} {V : Type}
@@ -264,10 +287,10 @@ theorem scan_findAll_full_run {N : Nat} {V : Type}
 theorem scan_findAll_observe_from (xs : List Bool) (output : Nat) (out : State)
     (hr : (scan_findAllAction xs).run (initWords (encodeBits xs)) = (.ok output, out))
     (hc : (out.contents output).length = countTrue xs) :
-    scan_findAllOutcome (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
-  exact Eq.mpr (congrArg (scan_findAllOutcome (countTrue xs)) hr) hc
+    bitFindAllResultLength (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
+  exact Eq.mpr (congrArg (bitFindAllResultLength (countTrue xs)) hr) hc
 
-/-- The zero-count frozen program allocates an empty result and then returns it. -/
+/-- The zero-count program allocates an empty result and then returns it. -/
 theorem scan_findAll_zero_result (xs : List Bool) (hc : countTrue xs = 0) :
     (scan_findAllAction xs).run (initWords (encodeBits xs)) =
       (.ok 1, shiftFreshHeap (initWords (encodeBits xs)) []) := by
@@ -279,16 +302,16 @@ theorem scan_findAll_zero_result (xs : List Bool) (hc : countTrue xs = 0) :
     rfl
   · exact ha
 
-/-- Zero-count inputs satisfy the frozen length contract at every list length. -/
+/-- Zero-count inputs satisfy the length contract at every list length. -/
 theorem scan_findAll_zero (xs : List Bool) (hc : countTrue xs = 0) :
-    scan_findAllOutcome (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
+    bitFindAllResultLength (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
   have hcontents := shiftFreshContents (initWords (encodeBits xs)) [] (by decide)
   change (shiftFreshHeap (initWords (encodeBits xs)) []).contents 1 = [] at hcontents
   apply scan_findAll_observe_from xs 1 _ (scan_findAll_zero_result xs hc)
   rw [hcontents, hc]
   rfl
 
-/-- The positive all-true frozen program fills the complete fresh result. -/
+/-- The positive all-true program fills the complete fresh result. -/
 theorem scan_findAll_full_result (xs : List Bool) (hc : countTrue xs = xs.length)
     (hn : xs.length ≤ 576460752303423488) (hp : 0 < xs.length) :
     (scan_findAllAction xs).run (initWords (encodeBits xs)) =
@@ -312,10 +335,10 @@ theorem scan_findAll_full_result (xs : List Bool) (hc : countTrue xs = xs.length
   · exact ha
   · exact hi
 
-/-- All-true inputs satisfy the frozen length contract below the output allocation bound. -/
+/-- All-true inputs satisfy the length contract below the output allocation bound. -/
 theorem scan_findAll_full (xs : List Bool) (hc : countTrue xs = xs.length)
     (hn : xs.length ≤ 576460752303423488) :
-    scan_findAllOutcome (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
+    bitFindAllResultLength (countTrue xs) ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
   by_cases hz : xs.length = 0
   · exact scan_findAll_zero xs (hc.trans hz)
   · have hp : 0 < xs.length := by omega
@@ -328,16 +351,16 @@ theorem scan_findAll_full (xs : List Bool) (hc : countTrue xs = xs.length)
     change (shiftFreshHeap (initWords (encodeBits xs)) _).contents 1 = _ at hcontents
     apply scan_findAll_observe_from xs 1 _ (scan_findAll_full_result xs hc hn hp)
     rw [hcontents, List.length_map, List.length_range, hc]
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
@@ -377,17 +400,20 @@ theorem scan_vectorLoopObservations_bounded (xs : List Bool)
       exact hnonnegative)
     hshape hbound
   exact h.2
-end JuliaLean.ChatGPT.Batch5.Group2
+
+theorem bitVectorLoopInBounds_proven : BitVectorLoopInBounds :=
+  scan_vectorLoopObservations_bounded
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -565,11 +591,11 @@ theorem scan_find_skip_complete (words : List U64) (slots : List (Option U64))
 termination_by words.length - k
 decreasing_by omega
 
-/-- The frozen result callback writes the scalar coordinate as an unsigned word. -/
+/-- The result callback writes the scalar coordinate as an unsigned word. -/
 def scan_findWrite (handle : Nat) (key : BitIndex) (index : I64) : BitMutationM Unit :=
-  BitFindAllSpec.match_1 (fun _ => BitMutationM Unit) key
-    (fun i => mutableSet handle (u64 i.val) index)
-    (fun indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index)
+  match key with
+  | .scalar i => mutableSet handle (u64 i.val) index
+  | .cartesian indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index
 
 /-- A finished inner search terminates the outer scan. -/
 theorem scan_find_mainStep_done (chunks output : Nat) (dims : List I64)
@@ -697,16 +723,16 @@ theorem scan_find_body_complete (words : List U64) (slots : List (Option U64))
   refine ⟨final, ?_, hlength⟩
   exact scan_find_body_from (⟨0, len, dims⟩ : BitArray 1) 1 scan_findWrite tz _ _
     (words.getD 0 (u64 0)) registers (shiftFreshSource words slots 0 hn hp) hrun hresult
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -752,17 +778,17 @@ theorem ctor_find_initial_population (xs : List Bool) (hp : 0 < xs.length) :
   have h := congrArg (fun words : List U64 => (words.map popcountWord).sum) hd
   simp only [List.map_cons, List.sum_cons] at h
   exact h.symm.trans (ctor_find_population_sum xs)
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -790,23 +816,23 @@ theorem scan_find_mixed_from_runs {N : Nat}
   simp only [shape_run_bind] at hb
   unfold Break.runK.match_1 scan_find_mainStep.match_3 at *
   exact hb
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency true
 
-/-- The frozen mixed branch terminates with an output allocation of exactly the
+/-- The mixed branch terminates with an output allocation of exactly the
 logical population, for every native-sized source and allocatable result. -/
 theorem scan_findAll_mixed_result (xs : List Bool)
     (hn : xs.length ≤ 9223372036854775807)
@@ -848,12 +874,12 @@ theorem scan_findAll_mixed_result (xs : List Bool)
       (shiftFreshAllocate (initWords (encodeBits xs)) (countTrue xs) ha) hzero hfull hbody
   · simpa only [List.length_replicate] using hfinal
 
-/-- The exact frozen observation holds for every native-sized source whose
+/-- The exact observation holds for every native-sized source whose
 result fits the model's word-allocation bound, including arbitrary mixed bits. -/
 theorem scan_findAll_bounded (xs : List Bool)
     (hn : xs.length ≤ 9223372036854775807)
     (ha : countTrue xs ≤ 576460752303423488) :
-    scan_findAllOutcome (countTrue xs)
+    bitFindAllResultLength (countTrue xs)
       ((scan_findAllAction xs).run (initWords (encodeBits xs))) := by
   by_cases hz : countTrue xs = 0
   · exact scan_findAll_zero xs hz
@@ -866,25 +892,33 @@ theorem scan_findAll_bounded (xs : List Bool)
       change (shiftFreshHeap (initWords (encodeBits xs)) final).contents 1 = final at hc
       rw [hc, hlength]
 
-/-- A single source-length bound is sufficient for all branches of frozen findall. -/
+/-- A single source-length bound is sufficient for all branches of findall. -/
 theorem scan_findAll_length_bounded (xs : List Bool)
     (hn : xs.length ≤ 576460752303423488) :
-    scan_findAllOutcome (countTrue xs)
+    bitFindAllResultLength (countTrue xs)
       ((scan_findAllAction xs).run (initWords (encodeBits xs))) :=
   scan_findAll_bounded xs (by omega) (Nat.le_trans (ctor_find_count_bound xs) hn)
-end JuliaLean.ChatGPT.Batch5.Group2
+theorem BitFindAllSpecReasonable_proven : BitFindAllSpecReasonable := by
+  unfold BitFindAllSpecReasonable
+  intro xs hn
+  unfold BitFindAllSpecAt bitFindAllOutcome
+  rw [bitFindAllProgram_eq_scan_findAllAction]
+  exact scan_findAll_length_bounded xs (by
+    simp [JuliaLean.Reasonable.ReasonableInt] at hn
+    omega)
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch5.Group1
+namespace JuliaLean.Derived.Topic5.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean.C JuliaLean.base.int
 
@@ -973,7 +1007,8 @@ theorem b5CountNativeLength (t : IntTy) (xs : List Bool) (init : JInt t)
       (.ok (JInt.wrap t (init.val + Int.ofNat (countTrue xs))), initWords (encodeBits xs)) := by
   exact b5CountNativeChunks t xs init (packedEncoded_lengthBound xs hn)
 
-/-- All four frozen search observations hold outside the logical range, in any state. -/
+
+/-- All four search observations hold outside the logical range, in any state. -/
 theorem b5FindBoundary (xs : List Bool) (start : I64) (s : State)
     (houtside : start ≤ int 0 ∨ start > int xs.length) :
     (bitArrayFindNext id (unsafeBitFindNext trailingZerosWord)
@@ -1007,20 +1042,20 @@ theorem b5FindEmpty (start : I64) (s : State) :
   apply b5FindBoundary
   change start.val ≤ 0 ∨ 0 < start.val
   omega
-end JuliaLean.ChatGPT.Batch5.Group1
+end JuliaLean.Derived.Topic5.Group1
 end
 
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -1043,11 +1078,12 @@ theorem mtx_result_pure {α : Type} (x : α) :
 /-- The installed native-axis length conversion preserves its endpoint. -/
 theorem mtx_axis_length (n : I64) :
     axisLength (JuliaLean.base.range.unchecked_oneto n) = .ok n := by
-  simp only [axisLength, JuliaLean.base.range.length_OneTo_smallints,
-    JuliaLean.Proofs.base.range.ctor_iv]
-  change rangeArray (JuliaLean.base.range.JConvert.convert n) = .ok n
-  rw [JuliaLean.Proofs.base.range.convert_wide n ⟨Int.le_refl _, Int.le_refl _⟩]
-  rfl
+  first
+  | rfl
+  | simp only [axisLength, JuliaLean.base.range.length_OneTo_smallints,
+      JuliaLean.base.range.unchecked_oneto, JuliaLean.Proofs.base.range.ctor_iv,
+      JuliaLean.Proofs.base.range.convert_self]
+    rfl
 
 /-- Matrix Cartesian checks accept the two interior native coordinates. -/
 theorem mtx_check_coordinates (s : State) (B : BitMatrix) (rows columns i j : I64)
@@ -1337,7 +1373,7 @@ theorem mtx_diagonal_loop (s : State) (n : Nat)
   rw [packedObserve_intRange n hn, List.forIn_map]
   rw [mtx_diagonal_fold n] at hf
   exact hf
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -1489,7 +1525,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean
 
@@ -1550,7 +1586,7 @@ theorem searchLastMatchTruncate (p : Nat → Bool) (n m : Nat) (hn : n ≤ m) :
   apply searchLastMatchCongr
   intro i hi
   simp only [decide_eq_true hi, Bool.and_true]
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -1559,7 +1595,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean
 
@@ -1604,7 +1640,7 @@ theorem searchTopSetBitSpec (word : JInt .u64) :
     rw [bitOf_eq]
     apply Nat.testBit_lt_two_pow
     exact Nat.lt_of_lt_of_le hp (Nat.pow_le_pow_right (by decide) hj)
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -1613,7 +1649,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean
 
@@ -1649,7 +1685,7 @@ theorem searchPrevPositionAsLast {N : Nat} (s : MutableMemory U64) (B : BitArray
   change (searchLastMatch (fun i => (bitAt s B i == wanted) && decide (i < start.toNat))
       B.len.val.toNat).map (fun i => int ((i + 1 : Nat) : Int)) = _
   rw [searchLastMatchTruncate _ start.toNat B.len.val.toNat (by omega)]
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -1658,7 +1694,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group16
@@ -1768,7 +1804,7 @@ theorem searchPrevAboveLength {N : Nat} {t : IntTy}
   rw [searchRunBind, searchNativeInteger, if_pos hf]
   simp only [bitArrayFindPrev, hn, ha, ite_false, ite_true]
   rfl
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -1777,14 +1813,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.int
 open JuliaLean.Proofs.base.bitarray.Models1Group16
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.ChatGPT.Batch4.Group8
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Derived.Topic4.Group8
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -2164,7 +2200,7 @@ theorem Models1G16FindprevMachine_proven :
   · rw [searchPrevConversionError s B start hfit]
     refine ⟨rfl, ?_⟩
     rw [if_pos hfit]
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -2173,12 +2209,12 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.int
 open JuliaLean.Proofs.base.bitarray.Models1Group16
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -2465,7 +2501,7 @@ theorem Models1G16FindprevFixedMachine_proven :
     · rw [if_neg hfit]
       refine ⟨rfl, ?_⟩
       rw [if_pos hfit]
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -2474,7 +2510,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 
@@ -2558,7 +2594,7 @@ theorem Models1G16FindminVector_refuted :
     change (2 : Int) ≤ 1 at hbound
     omega
   exact hn hx
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -2567,7 +2603,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group16
@@ -2579,7 +2615,7 @@ theorem Models1G16CountMachineResidue_refuted :
     countAliasReadable).2
   change (1 : Int) = 0 at hv
   exact (by decide : (1 : Int) ≠ 0) hv
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 
 
 
@@ -2591,34 +2627,151 @@ set_option Elab.async false
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean.Registry
-def entriesFindnext1 : List JuliaLean.Registry.Entry := [
-  { id := "bitarrays-count-init-wrap", juliaFile := "base/bitarray.jl", juliaFns := ["count(::BitArray; init)", "bitcount"],
-    statement := "count(B; init) returns the same value as count(v; init) on Vector{Bool}, init plus the number of true elements, for every BitInteger type of init.", source := "count docstring (base/reduce.jl:1067-1090); invariant: BitArray behaves as Array{Bool}",
-    status := .todo, prop := ``CountAgrees, thm := none, notes := "Statement defect: with init Int64(0) and xs = true :: replicate (2^69 - 1) false, the 2^63-word chunk count wraps negative so bitcount returns zero although the specified count is one; Julia cannot construct this input; require xs.length \u2264 typemax(Int)." },
-  { id := "bitarrays-count-any-all", juliaFile := "base/bitarray.jl", juliaFns := ["count(::BitArray)", "any(::BitArray)", "all(::BitArray)"],
-    statement := "For valid BitArrays with length less than typemax(Int)/2, count, any, and all agree with the logical bits.", source := "base/bitarray.jl:1439-1447,1715-1745",
-    status := .proven, prop := ``Round2.CountAnyAllAgrees, thm := some ``Round2.CountAnyAllAgrees_proven },
-  { id := "bitarrays-find", juliaFile := "base/bitarray.jl", juliaFns := ["findnext(::BitArray, ::Integer)", "findprev(::BitArray, ::Integer)", "findnextnot", "findprevnot", "findnext(!, ::BitArray, i)", "findprev(!, ::BitArray, i)"],
-    statement := "findnext and findprev (for true, and through findnextnot/findprevnot for false) agree with the generic methods on Vector{Bool} for every Int start, including the BoundsError cases.", source := "findnext/findprev docstrings (base/array.jl); invariant: BitVector behaves as Vector{Bool}",
-    status := .todo, prop := ``FindAgrees, thm := none, notes := "Statement defect: with xs = true :: replicate (2^69) false and start = Int64(1), the logical length wraps to one but the 2^63+1-word chunk-header length wraps negative, so the model read throws bounds while findForwardSpec returns some 1; Julia cannot construct this input; require xs.length \u2264 typemax(Int)." }
-]
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.bitarray
+open JuliaLean.Derived.Topic9.Group10
+
+def FindAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) (start : I64),
+    ReasonableInt (Int.ofNat xs.length) → ReasonableJInt start →
+    let B := vectorBits xs
+    let state := initWords (encodeBits xs)
+    let next := (bitArrayFindNext id (unsafeBitFindNext trailingZerosWord) B start).run state
+    let nextNot := (bitArrayFindNextNot trailingOnesWord B start).run state
+    let prev := (bitArrayFindPrev id (unsafeBitFindPrev topSetBitWord) B start).run state
+    let prevNot := (bitArrayFindPrevNot leadingOnesWord B start).run state
+    next.1 = findForwardSpec xs start true ∧ nextNot.1 = findForwardSpec xs start false ∧
+      prev.1 = findBackwardSpec xs start true ∧ prevNot.1 = findBackwardSpec xs start false
+
+theorem FindAgreesReasonable_weaken : FindAgrees → FindAgreesReasonable := by
+  intro h xs start hxs _
+  have hn : xs.length ≤ 9223372036854775807 := by
+    simp [ReasonableInt] at hxs
+    omega
+  exact h xs start hn
+
+end
 def entriesFindnext2 : List JuliaLean.Registry.Entry := [
   { id := "memsafety-bitarray-vector-loops", juliaFile := "base/bitarray.jl", juliaFns := ["bitcount", "findall", "all", "any", "reverse!", "map!"],
     statement := "Loops derived from a chunk vector's own length access only indices one through that length.", source := "invariant: each loop is over 1:length(B.chunks), base/bitarray.jl:1263-1305,1439-1444,1611-1735",
-    status := .todo, prop := ``BitVectorLoopInBounds, thm := none }
+    status := .proven, prop := ``BitVectorLoopInBounds,
+    thm := some ``JuliaLean.Derived.Topic5.Group2.bitVectorLoopInBounds_proven }
 ]
-def entriesFindnext3 : List JuliaLean.Registry.Entry := [
-  { id := "bitarray-find-extrema-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["findmax@1620", "findmin@1633", "minimum@1747", "maximum@1748"],
-    statement := "findmin and findmax return the correct Boolean extreme and its first index.", source := "obvious invariant; base/bitarray.jl:1620",
-    status := .todo, prop := ``FindExtremaAgrees, thm := none, notes := "Statement defect: false for List.replicate (2^64) false, whose modeled native length wraps to zero so findmin/findmax throw before scanning; Julia cannot construct this input, and the statement needs xs.length \u2264 2^63-1." }
-]
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.bitarray
+open JuliaLean.Derived.Topic9.Group10
+
+def FindExtremaAgreesReasonable : Prop :=
+  ∀ (xs : List Bool), ReasonableInt (Int.ofNat xs.length) →
+    FindExtremaAgreesAt xs
+
+theorem FindExtremaAgreesReasonable_weaken :
+    FindExtremaAgrees → FindExtremaAgreesReasonable := by
+  intro h xs hr
+  unfold FindExtremaAgrees at h
+  have hn : xs.length ≤ 9223372036854775807 := by
+    simp [ReasonableInt] at hr
+    omega
+  with_reducible exact h xs hn
+
+end
+namespace ArchiveSectionBLayer6
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def ScalarExtremaValuesReasonable : Prop :=
+  ∀ {N : Nat} (state : State) (B : BitArray N),
+    HeapInput state → ArrayInput B → ValidExtremaStorage state B →
+    let lo := (bitArrayMinimum bitArrayAll B).run state
+    let hi := (bitArrayMaximum bitArrayAny B).run state
+    lo.2 = state ∧ hi.2 = state ∧
+    if B.len.val = 0 then
+      lo.1 = .error (.argument "argument must be non-empty") ∧
+      hi.1 = .error (.argument "argument must be non-empty")
+    else
+      lo.1 = .ok ((List.range B.len.val.toNat).all (extremaStoredBit state B)) ∧
+      hi.1 = .ok ((List.range B.len.val.toNat).any (extremaStoredBit state B))
+
+theorem ScalarExtremaValuesReasonable_weaken :
+    ScalarExtremaValues → ScalarExtremaValuesReasonable := by
+  intro h N state B _ _ hv
+  apply h state B hv
+
+end ArchiveSectionBLayer6
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.bitarray
+open JuliaLean.Derived.Topic9.Group10
+
+private theorem nov21search_padding_heap : HeapInput searchPaddingHeap := by
+  refine ⟨by decide, by decide, ?_, ?_⟩
+  · intro slots hs
+    change slots ∈ [[some (u64 2)] ++ List.replicate 32 none] at hs
+    have he := List.mem_singleton.mp hs
+    subst slots
+    refine ⟨by decide, ?_⟩
+    intro word hw
+    have he : word = u64 2 := by simpa using hw
+    subst word
+    decide
+  · intro header hh
+    change header ∈ [MutableVector.mk (0, int 1) (int 1)] at hh
+    have he := List.mem_singleton.mp hh
+    subst header
+    exact ⟨by decide, by decide, by decide⟩
+
+private theorem nov21search_extrema_array :
+    ArrayInput JuliaLean.Derived.Topic4.Group8.aliasExtremaParent := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  intro d hd
+  change d ∈ [int 1, int 1] at hd
+  have he : d = int 1 := by simpa using hd
+  subst d
+  decide
+
+end
+
+namespace ArchiveSectionBLayer6
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+theorem ScalarExtremaValuesReasonable_refuted : ¬ ScalarExtremaValuesReasonable := by
+  intro h
+  have hx := h JuliaLean.Derived.Topic4.Group8.aliasExtremaState
+    JuliaLean.Derived.Topic4.Group8.aliasExtremaParent
+    nov21search_padding_heap nov21search_extrema_array
+    JuliaLean.Derived.Topic4.Group8.aliasExtremaParent_valid
+  have hf : ((bitArrayMaximum bitArrayAny
+      JuliaLean.Derived.Topic4.Group8.aliasExtremaParent).run
+      JuliaLean.Derived.Topic4.Group8.aliasExtremaState).1 ≠ .ok false := by
+    change (Except.ok true : Except Error Bool) ≠ .ok false
+    intro he
+    cases he
+  exact hf hx.2.2.2
+
+end ArchiveSectionBLayer6
 def entriesFindnext4 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-scalar-extrema-values", juliaFile := "base/bitarray.jl",
     juliaFns := ["minimum(::BitArray)", "maximum(::BitArray)"],
     statement := "Minimum and maximum return the Boolean extrema of all logical elements, reject empty arrays with ArgumentError, and leave packed source storage unchanged.",
     source := "base/bitarray.jl:1724-1748", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarray-scalar-extrema-values.yaml",
-    prop := ``Archive20261102Round6.ScalarExtremaValues, thm := some ``JuliaLean.ChatGPT.Batch4.Group8.BitarrayScalarExtremaValues_refuted }
+    rprop := some ``JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValuesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValuesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValuesReasonable_refuted,
+    prop := ``ArchiveSectionBLayer6.ScalarExtremaValues, thm := some ``JuliaLean.Derived.Topic4.Group8.BitarrayScalarExtremaValues_refuted }
 ]
 namespace Completion
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
@@ -2629,48 +2782,253 @@ theorem bitcountInitialTypeError : BitcountInitialTypeError := by
 
 end Completion
 
+namespace Models1Group16
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def CountMachineResidueReasonable : Prop :=
+  ∀ (N : Nat) (t : IntTy) (s : Heap) (B : BitArray N) (init : JInt t),
+    HeapInput s → ArrayInput B → ReasonableJInt init → Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.countMachine B init).run s
+    result.2 = s ∧
+    match result.1 with
+    | .ok n =>
+        (n.val - init.val - ((bits s B).count true : Int)) % (2 : Int)^t.bits = 0
+    | .error _ => False
+
+theorem CountMachineResidueReasonable_weaken :
+    CountMachineResidue → CountMachineResidueReasonable := by
+  intro h N t s B init _ _ _ hr
+  apply h N t s B init hr
+
+def FindNextMachineContractReasonable : Prop :=
+  ∀ (N : Nat) (t : IntTy) (s : Heap) (B : BitArray N) (start : JInt t),
+    HeapInput s → ArrayInput B → ReasonableJInt start → Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.findNextMachine B start).run s
+    result.2 = s ∧
+    if ¬ FitsNative start.val then result.1 = .error .inexact
+    else if start.val ≤ 0 then result.1 = .error .bounds
+    else result.1 = .ok (nextPosition s B start.val true)
+
+theorem FindNextMachineContractReasonable_weaken :
+    FindNextMachineContract → FindNextMachineContractReasonable := by
+  intro h N t s B start _ _ _ hr
+  apply h N t s B start hr
+
+def FindMaxVectorContractReasonable : Prop :=
+  ∀ (s : Heap) (A : BitVector), HeapInput s → ArrayInput A → Readable s A →
+    let result := (JuliaLean.base.bitarray.Models1Group16.findMaxVector A).run s
+    result.2 = s ∧
+    if A.len.val = 0 then
+      result.1 = .error (.argument "BitArray must be non-empty")
+    else match result.1 with
+      | .ok (value, index) => FirstVectorExtreme s A true value index
+      | .error _ => False
+
+theorem FindMaxVectorContractReasonable_weaken :
+    FindMaxVectorContract → FindMaxVectorContractReasonable := by
+  intro h s A _ _ hr
+  apply h s A hr
+
+def FindMinVectorContractReasonable : Prop :=
+  ∀ (s : Heap) (A : BitVector), HeapInput s → ArrayInput A → Readable s A →
+    let result := (JuliaLean.base.bitarray.Models1Group16.findMinVector A).run s
+    result.2 = s ∧
+    if A.len.val = 0 then
+      result.1 = .error (.argument "BitArray must be non-empty")
+    else match result.1 with
+      | .ok (value, index) => FirstVectorExtreme s A false value index
+      | .error _ => False
+
+theorem FindMinVectorContractReasonable_weaken :
+    FindMinVectorContract → FindMinVectorContractReasonable := by
+  intro h s A _ _ hr
+  apply h s A hr
+
+end Models1Group16
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.bitarray
+open JuliaLean.Derived.Topic9.Group10
+
+private theorem nov21search_tiny_array : ArrayInput searchTinyVector := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  intro d hd
+  change d ∈ [int 1] at hd
+  have he := List.mem_singleton.mp hd
+  subst d
+  decide
+
+private theorem nov21search_extra_heap : HeapInput searchExtraHeap := by
+  refine ⟨by decide, by decide, ?_, ?_⟩
+  · intro slots hs
+    change slots ∈ [[some (u64 1), some (u64 0)] ++ List.replicate 32 none] at hs
+    have he := List.mem_singleton.mp hs
+    subst slots
+    refine ⟨by decide, ?_⟩
+    intro word hw
+    have he : word = u64 1 ∨ word = u64 0 := by simpa using hw
+    rcases he with rfl | rfl <;> decide
+  · intro header hh
+    change header ∈ [MutableVector.mk (0, int 1) (int 2)] at hh
+    have he := List.mem_singleton.mp hh
+    subst header
+    exact ⟨by decide, by decide, by decide⟩
+
+private theorem nov21search_padding_count_false :
+    ¬ (match ((JuliaLean.base.bitarray.Models1Group16.countMachine
+      searchTinyVector (JInt.wrap .u8 0)).run searchPaddingHeap).1 with
+      | .ok n => (n.val - (JInt.wrap .u8 0).val -
+          ((Models1Group16.bits searchPaddingHeap searchTinyVector).count true : Int)) %
+            (2 : Int)^IntTy.u8.bits = 0
+      | .error _ => False) := by
+  change ¬ ((1 : Int) = 0)
+  decide
+
+end
+
+namespace Models1Group16
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean.Derived.Topic9.Group10
+
+
+theorem CountMachineResidueReasonable_refuted : ¬ CountMachineResidueReasonable := by
+  intro h
+  have hx := (h 1 .u8 searchPaddingHeap searchTinyVector (JInt.wrap .u8 0)
+    nov21search_padding_heap nov21search_tiny_array (by decide) searchPaddingReadable).2
+  exact nov21search_padding_count_false hx
+
+theorem FindNextMachineContractReasonable_refuted :
+    ¬ FindNextMachineContractReasonable := by
+  intro h
+  have hx := (h 1 .i64 searchPaddingHeap searchTinyVector (int 1)
+    nov21search_padding_heap nov21search_tiny_array (by decide) searchPaddingReadable).2
+  have hf : FitsNative (int 1).val := by decide
+  have hp : ¬ (int 1).val ≤ 0 := by decide
+  rw [if_neg (not_not_intro hf), if_neg hp] at hx
+  have hn : ((JuliaLean.base.bitarray.Models1Group16.findNextMachine
+      searchTinyVector (int 1)).run searchPaddingHeap).1 ≠
+        .ok (nextPosition searchPaddingHeap searchTinyVector (int 1).val true) := by
+    decide
+  exact hn hx
+
+def FindNextFixedMachineContractReasonable : Prop :=
+  ∀ (N : Nat) (t : IntTy) (s : Heap) (B : BitArray N) (start : JInt t) (wanted : Bool),
+    HeapInput s → ArrayInput B → ReasonableJInt start → Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.findNextFixedMachine wanted B start).run s
+    result.2 = s ∧
+    if ¬ FitsNative start.val then result.1 = .error .inexact
+    else if start.val ≤ 0 then result.1 = .error .bounds
+    else result.1 = .ok (nextPosition s B start.val wanted)
+
+theorem FindNextFixedMachineContractReasonable_weaken :
+    FindNextFixedMachineContract → FindNextFixedMachineContractReasonable := by
+  intro h N t s B start wanted _ _ _ hread
+  apply h N t s B start wanted hread
+
+theorem FindNextFixedMachineContractReasonable_refuted : ¬ FindNextFixedMachineContractReasonable := by
+  intro h
+  have hx := (h 1 .i64 searchPaddingHeap searchTinyVector (int 1) true
+    nov21search_padding_heap nov21search_tiny_array (by decide) searchPaddingReadable).2
+  have hf : FitsNative (int 1).val := by decide
+  have hp : ¬ (int 1).val ≤ 0 := by decide
+  rw [if_neg (not_not_intro hf), if_neg hp] at hx
+  have hn : ((JuliaLean.base.bitarray.Models1Group16.findNextFixedMachine true
+      searchTinyVector (int 1)).run searchPaddingHeap).1 ≠
+        .ok (nextPosition searchPaddingHeap searchTinyVector (int 1).val true) := by
+    decide
+  exact hn hx
+
+theorem FindMaxVectorContractReasonable_refuted : ¬ FindMaxVectorContractReasonable := by
+  intro h
+  have hx := (h searchPaddingHeap searchTinyVector
+    nov21search_padding_heap nov21search_tiny_array searchPaddingReadable).2
+  have hp : ¬ searchTinyVector.len.val = 0 := by decide
+  rw [if_neg hp] at hx
+  have hr : ((JuliaLean.base.bitarray.Models1Group16.findMaxVector searchTinyVector).run
+      searchPaddingHeap).1 = .ok (true, int 2) := by decide
+  rw [hr] at hx
+  have hbound := hx.2.1
+  change (2 : Int) ≤ 1 at hbound
+  omega
+
+theorem FindMinVectorContractReasonable_refuted : ¬ FindMinVectorContractReasonable := by
+  intro h
+  have hx := (h searchExtraHeap searchTinyVector
+    nov21search_extra_heap nov21search_tiny_array searchExtraReadable).2
+  have hp : ¬ searchTinyVector.len.val = 0 := by decide
+  rw [if_neg hp] at hx
+  have hr : ((JuliaLean.base.bitarray.Models1Group16.findMinVector searchTinyVector).run
+      searchExtraHeap).1 = .ok (false, int 2) := by decide
+  rw [hr] at hx
+  have hbound := hx.2.1
+  change (2 : Int) ≤ 1 at hbound
+  omega
+
+end Models1Group16
 def entriesFindnext5 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-count-machine-residue", juliaFile := "base/bitarray.jl",
     juliaFns := ["bitcount(::Vector{UInt64}; init::BitInteger)", "_count(identity, ::BitArray, ::Colon, init::BitInteger)"],
     statement := "Counting adds the number of logical true bits to every machine-integer initializer modulo its type width, without mutating storage.",
     source := "base/bitarray.jl:1448-1456", issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarrays-vec-resize-alias.yaml", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidue, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16CountMachineResidue_refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidueReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidueReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidueReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidue, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16CountMachineResidue_refuted,
     notes := "Counterexample confirmed on Julia 1.13.2 and pinned master. Shared root cause and runtime evidence: bugs/bitarrays-vec-resize-alias.yaml." },
   { id := "bitarray-findnext-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["findnext(::BitArray, ::BitInteger)"],
     statement := "Forward search over every machine Integer start returns the first logical true position, includes start, preserves the heap, and retains conversion and bounds errors.",
     source := "base/bitarray.jl:1478-1483", issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarrays-vec-resize-alias.yaml", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindnextMachine_refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContractReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindnextMachine_refuted,
     notes := "Counterexample confirmed on Julia 1.13.2 and pinned master. Shared root cause and runtime evidence: bugs/bitarrays-vec-resize-alias.yaml." },
   { id := "bitarray-findnext-fixed-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["findnext(::Fix2{isequal/==,Bool}, ::BitArray, ::BitInteger)"],
     statement := "Bool Fix2 forward search returns the first requested logical value for every machine Integer start and leaves all storage unchanged.",
     source := "base/bitarray.jl:1520-1526", issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarrays-vec-resize-alias.yaml", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindnextFixedMachine_refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContractReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindnextFixedMachine_refuted,
     notes := "Counterexample confirmed on Julia 1.13.2 and pinned master. Shared root cause and runtime evidence: bugs/bitarrays-vec-resize-alias.yaml." },
   { id := "bitarray-findprev-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["findprev(::BitArray, ::BitInteger)"],
     statement := "Backward search includes its start, returns the last true position, and preserves native conversion, nonpositive-start and upper-bounds behavior.",
     source := "base/bitarray.jl:1563-1568", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindPrevMachineContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindprevMachine_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindPrevMachineContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindprevMachine_proven,
     notes := "Machine-type specialization only; full generic row remains blocked. Contracts include readable alias states; map! snapshot semantics are conditional only where documentation warns about shifted overlap." },
   { id := "bitarray-findprev-fixed-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["findprev(::Fix2{isequal/==,Bool}, ::BitArray, ::BitInteger)"],
     statement := "Bool Fix2 backward search returns the last requested value for every machine start, with exact conversion and bounds error classes.",
     source := "base/bitarray.jl:1596-1602", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindPrevFixedMachineContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindprevFixedMachine_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindPrevFixedMachineContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindprevFixedMachine_proven,
     notes := "Machine-type specialization only; full generic row remains blocked. Contracts include readable alias states; map! snapshot semantics are conditional only where documentation warns about shifted overlap." },
   { id := "bitarray-findmax-vector", juliaFile := "base/bitarray.jl",
     juliaFns := ["findmax(::BitVector)"],
     statement := "Vector maximum returns the largest logical Boolean and its first one-based native index, rejects an empty input with ArgumentError, and leaves the entire heap unchanged.",
     source := "base/bitarray.jl:1620-1631; base/reduce.jl:859-881", issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarrays-vec-resize-alias.yaml", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindmaxVector_refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContractReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindmaxVector_refuted,
     notes := "Counterexample confirmed on Julia 1.13.2 and pinned master. Shared root cause and runtime evidence: bugs/bitarrays-vec-resize-alias.yaml." },
   { id := "bitarray-findmin-vector", juliaFile := "base/bitarray.jl",
     juliaFns := ["findmin(::BitVector)"],
     statement := "Vector minimum returns the smallest logical Boolean and its first one-based native index, preserves every memory/alias, and retains the empty-array ArgumentError.",
     source := "base/bitarray.jl:1633-1648; base/reduce.jl:925-948", issue := "Searched JuliaLang/julia issues and PRs; matches #64147; see bugs/bitarrays-vec-resize-alias.yaml", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContract, thm := some ``JuliaLean.ChatGPT.Batch9.Group10.Models1G16FindminVector_refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContractReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContract, thm := some ``JuliaLean.Derived.Topic9.Group10.Models1G16FindminVector_refuted,
     notes := "Counterexample confirmed on Julia 1.13.2 and pinned master. Shared root cause and runtime evidence: bugs/bitarrays-vec-resize-alias.yaml." },
   { id := "bitarray-count-initial-type-error", juliaFile := "base/bitarray.jl",
     juliaFns := ["bitcount(Bc::Vector{UInt64}; init::T=0) where T",
@@ -2885,6 +3243,1600 @@ def entriesFindnext6 : List JuliaLean.Registry.Entry := [
     source := "base/bitarray.jl:1530-1541,1606-1617", status := .proven,
     prop := ``Dispatch.SearchConstantPredicateOutcomes,
     thm := some ``Dispatch.SearchConstantPredicateOutcomes_proven }
+]
+
+end JuliaLean.Proofs.base.bitarray
+
+namespace JuliaLean.Proofs.base.bitarray
+
+namespace Part1Positive
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Derived.Topic5.Group2
+
+
+private def nov21ExtremeStep {I : Type}
+    (read : I → BitMutationM U64) (count : U64 → I64) (hit : Bool)
+    (i : I) (r : Option (Bool × I64) × I64) :
+    BitMutationM (ForInStep (Option (Bool × I64) × I64)) := do
+  let k := count (← read i)
+  let next := r.2 + k
+  if k != int 64 then return .done (some (hit, next), next)
+  return .yield (none, next)
+
+private def nov21ScanResult (hit : Bool) (p : Bool → Bool)
+    (xs : List Bool) (base : Nat) : Option (Bool × I64) × I64 :=
+  match xs.findIdx? p with
+  | some k => (some (hit, int ((base + k : Nat) : Int)), int ((base + k : Nat) : Int))
+  | none => (none, int ((base + xs.length : Nat) : Int))
+
+private def nov21ExtremeResult (hit fallback : Bool) (p : Bool → Bool)
+    (xs : List Bool) : Bool × I64 :=
+  match xs.findIdx? p with
+  | some k => (hit, int ((k + 1 : Nat) : Int))
+  | none => (fallback, int 1)
+
+private theorem nov21IntNatNe (a b : Nat) (ha : a ≤ 64) (hb : b ≤ 64)
+    (hne : a ≠ b) : int (a : Int) ≠ int (b : Int) := by
+  intro h
+  have hv := congrArg Subtype.val h
+  rw [packedInt_val a (by omega), packedInt_val b (by omega)] at hv
+  omega
+
+private theorem nov21ExtremeLoop {I : Type}
+    (read : I → BitMutationM U64) (count : U64 → I64) (hit : Bool)
+    (s : State) (word : I → U64) (block : I → List Bool) (p : Bool → Bool)
+    (indices : List I) (base : Nat)
+    (hlen : ∀ i ∈ indices, (block i).length = 64)
+    (hread : ∀ i ∈ indices, (read i).run s = (.ok (word i), s))
+    (hcount : ∀ i ∈ indices,
+      count (word i) = int (((block i).findIdx? p).getD 64 : Int)) :
+    (forIn indices (none, int (base : Int))
+      (nov21ExtremeStep read count hit)).run s =
+      (.ok (nov21ScanResult hit p (indices.flatMap block) base), s) := by
+  revert hlen hread hcount
+  induction indices generalizing base with
+  | nil => intro _ _ _; rfl
+  | cons i indices ih =>
+    intro hlen hread hcount
+    have hiLen := hlen i List.mem_cons_self
+    have hiRead := hread i List.mem_cons_self
+    have hiCount := hcount i List.mem_cons_self
+    have htail := ih (base + 64)
+      (fun j hj => hlen j (List.mem_cons_of_mem _ hj))
+      (fun j hj => hread j (List.mem_cons_of_mem _ hj))
+      (fun j hj => hcount j (List.mem_cons_of_mem _ hj))
+    cases hf : (block i).findIdx? p with
+    | none =>
+      have hsum : int (base : Int) + int ((64 : Nat) : Int) = int ((base + 64 : Nat) : Int) :=
+        packedInt_add (base : Int) ((64 : Nat) : Int)
+      have he : nov21ScanResult hit p ((block i) ++ indices.flatMap block) base =
+          nov21ScanResult hit p (indices.flatMap block) (base + 64) := by
+        cases ht : (indices.flatMap block).findIdx? p <;>
+          simp [nov21ScanResult, List.findIdx?_append, hf, ht, hiLen,
+            Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+      rw [List.forIn_cons, shape_run_bind]
+      simp only [nov21ExtremeStep, shape_run_bind, hiRead, hiCount, hf,
+        Option.getD_none, show (int ((64 : Nat) : Int) != int 64) = false from rfl,
+        Bool.false_eq_true, ite_false,
+        shape_run_pure, hsum, htail]
+      rw [List.flatMap_cons, he]
+    | some k =>
+      have hk : k < 64 := by
+        have h := (List.findIdx?_eq_some_iff_findIdx_eq.mp hf).1
+        omega
+      have hne : (int (k : Int) != int 64) = true :=
+        bne_iff_ne.mpr (nov21IntNatNe k 64 (by omega) (by omega) (by omega))
+      have hsum : int (base : Int) + int (k : Int) =
+          int ((base + k : Nat) : Int) := packedInt_add (base : Int) (k : Int)
+      rw [List.forIn_cons, shape_run_bind]
+      simp only [nov21ExtremeStep, shape_run_bind, hiRead, hiCount, hf,
+        Option.getD_some, hne, ite_true, shape_run_pure, hsum]
+      simp [nov21ScanResult, List.flatMap_cons, List.findIdx?_append, hf]
+
+private theorem nov21ZerosBlock (xs : List Bool) (chunk : Nat) :
+    trailingZerosWord (packedPrefix xs chunk 64) =
+      int ((((List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false)).findIdx? id).getD 64 : Int) := by
+  have hm : (List.range 64).map (packedBit (packedPrefix xs chunk 64)) =
+      (List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false) := by
+    apply List.map_congr_left
+    intro bit hb
+    exact packedWord_bit xs chunk bit (List.mem_range.mp hb)
+  have h := congrArg (fun bs : List Bool => int ((bs.findIdx? id).getD 64 : Int)) hm
+  simpa only [List.findIdx?_map, Function.comp_def, id_eq, packedBit, Int.ofNat_eq_coe,
+    trailingZerosWord] using h
+
+private theorem nov21OnesBlock (xs : List Bool) (chunk : Nat) :
+    trailingOnesWord (packedPrefix xs chunk 64) =
+      int ((((List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false)).findIdx? (!·)).getD 64 : Int) := by
+  have hm : (List.range 64).map (packedBit (packedPrefix xs chunk 64)) =
+      (List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false) := by
+    apply List.map_congr_left
+    intro bit hb
+    exact packedWord_bit xs chunk bit (List.mem_range.mp hb)
+  have h := congrArg (fun bs : List Bool => int ((bs.findIdx? (!·)).getD 64 : Int)) hm
+  simpa only [List.findIdx?_map, Function.comp_def, packedBit, Int.ofNat_eq_coe,
+    trailingOnesWord] using h
+
+private theorem nov21EncodedRead (xs : List Bool) (hn : xs.length ≤ 9223372036854775807)
+    (chunk : Nat) (hc : chunk < wordCount xs.length) :
+    (mutableGet 0 (int ((chunk + 1 : Nat) : Int))).run (initWords (encodeBits xs)) =
+      (.ok (packedPrefix xs chunk 64), initWords (encodeBits xs)) := by
+  have hr := packedObserve_read (encodeBits xs) (packedEncoded_lengthBound xs hn)
+    chunk (by rw [packedEncoded_length]; exact hc)
+  simpa only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range] using hr
+
+private theorem nov21InitialExtremeLoop (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807)
+    (count : U64 → I64) (hit : Bool) (p : Bool → Bool)
+    (n : Nat) (hcount : ∀ chunk,
+      count (packedPrefix xs chunk 64) =
+        int ((((List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false)).findIdx? p).getD 64 : Int))
+    (hsize : n ≤ wordCount xs.length) :
+    (forIn (intRange (int 1) (int (n : Int))) (none, int 1)
+      (nov21ExtremeStep (mutableGet 0) count hit)).run (initWords (encodeBits xs)) =
+      (.ok (nov21ScanResult hit p
+        ((List.range n).flatMap fun chunk =>
+          (List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false)) 1),
+        initWords (encodeBits xs)) := by
+  have hc : wordCount xs.length ≤ 9223372036854775807 := by
+    unfold wordCount
+    omega
+  rw [packedObserve_intRange n (by omega), List.forIn_map]
+  exact nov21ExtremeLoop
+    (fun chunk => mutableGet 0 (int ((chunk + 1 : Nat) : Int))) count hit
+    (initWords (encodeBits xs)) (fun chunk => packedPrefix xs chunk 64)
+    (fun chunk => (List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false))
+    p (List.range n) 1
+    (by intro chunk h; simp only [List.length_map, List.length_range])
+    (by intro chunk h; exact nov21EncodedRead xs hn chunk (by have := List.mem_range.mp h; omega))
+    (by intro chunk _; exact hcount chunk)
+
+private theorem nov21MaximumFromScan {N : Nat} (B : BitArray N)
+    (s : State) (nc : I64) (result : Option (Bool × I64) × I64)
+    (hne : (B.len == int 0) = false)
+    (hlen : (mutableLength B.chunks).run s = (.ok nc, s))
+    (hscan : (forIn (intRange (int 1) nc) (none, int 1)
+      (nov21ExtremeStep (mutableGet B.chunks) trailingZerosWord true)).run s = (.ok result, s)) :
+    (bitArrayFindMax trailingZerosWord (fun _ i => pure i) B).run s =
+      (.ok (result.1.getD (false, int 1)), s) := by
+  unfold nov21ExtremeStep at hscan
+  simp only [bitArrayFindMax, hne, Bool.false_eq_true, ite_false, pure_bind, bind_pure,
+    shape_run_bind, hlen, hscan]
+  obtain ⟨answer, _⟩ := result
+  cases answer <;> rfl
+
+private theorem nov21MaximumRun (xs : List Bool) (hp : 0 < xs.length)
+    (hn : xs.length ≤ 9223372036854775807) :
+    (bitArrayFindMax trailingZerosWord (fun _ i => pure i) (vectorBits xs)).run
+      (initWords (encodeBits xs)) =
+      (.ok (nov21ExtremeResult true false id xs), initWords (encodeBits xs)) := by
+  have hne : (int (xs.length : Int) == int 0) = false := fillPositiveLength xs.length hp hn
+  have hl := nov21InitialExtremeLoop xs hn trailingZerosWord true id
+    (wordCount xs.length) (nov21ZerosBlock xs) (Nat.le_refl _)
+  have hg := packedGrouping_bits xs
+  change (List.range (wordCount xs.length)).flatMap
+    (fun c => (List.range 64).map (fun k => xs.getD (c * 64 + k) false)) =
+      xs ++ List.replicate (wordCount xs.length * 64 - xs.length) false at hg
+  rw [hg] at hl
+  have hlen := packedObserve_initialLength (encodeBits xs)
+  rw [packedEncoded_length] at hlen
+  have he := nov21MaximumFromScan (vectorBits xs) (initWords (encodeBits xs)) _ _ hne hlen hl
+  rw [he]
+  have hfinish :
+      (nov21ScanResult true id
+        (xs ++ List.replicate (wordCount xs.length * 64 - xs.length) false) 1).1.getD
+          (false, int 1) = nov21ExtremeResult true false id xs := by
+    cases hf : xs.findIdx? id <;>
+      simp [nov21ScanResult, nov21ExtremeResult, List.findIdx?_append,
+        List.findIdx?_replicate, hf, Nat.add_comm]
+  rw [hfinish]
+
+private def nov21PrefixBits (xs : List Bool) : List Bool :=
+  (List.range (wordCount xs.length - 1)).flatMap fun chunk =>
+    (List.range 64).map fun bit => xs.getD (chunk * 64 + bit) false
+
+private def nov21TailBits (xs : List Bool) : List Bool :=
+  (List.range (abs_tail_count xs.length)).map fun bit =>
+    xs.getD ((wordCount xs.length - 1) * 64 + bit) false
+
+private theorem nov21TailBitsLength (xs : List Bool) :
+    (nov21TailBits xs).length = abs_tail_count xs.length := by
+  simp only [nov21TailBits, List.length_map, List.length_range]
+
+private theorem nov21LogicalBits (xs : List Bool) (hp : 0 < xs.length) :
+    nov21PrefixBits xs ++ nov21TailBits xs = xs := by
+  have hc := abs_tail_counts xs.length hp
+  have ht : xs.length - (wordCount xs.length - 1) * 64 =
+      abs_tail_count xs.length := by omega
+  have h := packedGrouping_logicalBits xs
+  change nov21PrefixBits xs ++
+    (List.range (xs.length - (wordCount xs.length - 1) * 64)).map
+      (fun bit => xs.getD ((wordCount xs.length - 1) * 64 + bit) false) = xs at h
+  simpa only [ht, nov21TailBits] using h
+
+private theorem nov21TailMask (xs : List Bool) (hp : 0 < xs.length) :
+    and_int (packedPrefix xs (wordCount xs.length - 1) 64)
+      (maskEnd (int (abs_tail_count xs.length))) =
+      packedPrefix xs (wordCount xs.length - 1) 64 := by
+  have hc := abs_tail_counts xs.length hp
+  apply packedBit_ext
+  intro bit hb
+  rw [scalar_packedBit_and, packedWord_bit xs _ bit hb,
+    rangeSingleEndMaskBit _ bit hc.1 hc.2.1 hb]
+  by_cases hi : bit < abs_tail_count xs.length
+  · simp only [hi, decide_true, Bool.and_true]
+  · have hindex : xs.length ≤ (wordCount xs.length - 1) * 64 + bit := by omega
+    simp only [hi, decide_false, Bool.and_false, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hindex, Option.getD_none]
+
+private theorem nov21TailPadding (xs : List Bool) (hp : 0 < xs.length) :
+    (List.range 64).map
+      (fun bit => xs.getD ((wordCount xs.length - 1) * 64 + bit) false) =
+      nov21TailBits xs ++ List.replicate (64 - abs_tail_count xs.length) false := by
+  have hc := abs_tail_counts xs.length hp
+  have hr : List.range 64 = List.range (abs_tail_count xs.length) ++
+      (List.range (64 - abs_tail_count xs.length)).map
+        (fun bit => abs_tail_count xs.length + bit) := by
+    rw [← List.range_add]
+    congr 1
+    omega
+  rw [hr, List.map_append, List.map_map]
+  change nov21TailBits xs ++
+      (List.range (64 - abs_tail_count xs.length)).map
+        (fun bit => xs.getD ((wordCount xs.length - 1) * 64 +
+          (abs_tail_count xs.length + bit)) false) = _
+  congr 1
+  have hz : (List.range (64 - abs_tail_count xs.length)).map
+      (fun bit => xs.getD ((wordCount xs.length - 1) * 64 +
+        (abs_tail_count xs.length + bit)) false) =
+      (List.range (64 - abs_tail_count xs.length)).map (fun _ => false) := by
+    apply List.map_congr_left
+    intro bit _
+    have hindex : xs.length ≤ (wordCount xs.length - 1) * 64 +
+        (abs_tail_count xs.length + bit) := by omega
+    simp only [List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none hindex, Option.getD_none]
+  simpa only [List.map_const', List.length_range] using hz
+
+private theorem nov21TailOnes (xs : List Bool) (hp : 0 < xs.length) :
+    trailingOnesWord (and_int (packedPrefix xs (wordCount xs.length - 1) 64)
+      (maskEnd (int (abs_tail_count xs.length)))) =
+      int (((nov21TailBits xs).findIdx? (!·)).getD (abs_tail_count xs.length) : Int) := by
+  have hc := abs_tail_counts xs.length hp
+  rw [nov21TailMask xs hp, nov21OnesBlock, nov21TailPadding xs hp]
+  cases hf : (nov21TailBits xs).findIdx? (!·) with
+  | some k => simp [List.findIdx?_append, hf]
+  | none =>
+    by_cases he : abs_tail_count xs.length = 64
+    · simp [List.findIdx?_append, hf, he]
+    · have ht : 0 < 64 - abs_tail_count xs.length := by omega
+      simp [List.findIdx?_append, List.findIdx?_replicate, hf, ht,
+        nov21TailBitsLength]
+
+private theorem nov21MinimumCombine (front tail : List Bool) (ht : tail.length ≤ 64) :
+    (match (nov21ScanResult false (!·) front 1).1 with
+      | some answer => answer
+      | none =>
+        let k := int ((tail.findIdx? (!·)).getD tail.length : Int)
+        let next := (nov21ScanResult false (!·) front 1).2 + k
+        if k != int (tail.length : Int) then (false, next)
+        else (true, int 1)) =
+      nov21ExtremeResult false true (!·) (front ++ tail) := by
+  cases hf : front.findIdx? (!·) with
+  | some k =>
+    simp [nov21ScanResult, nov21ExtremeResult, List.findIdx?_append, hf, Nat.add_comm]
+  | none =>
+    cases hg : tail.findIdx? (!·) with
+    | none =>
+      simp [nov21ScanResult, nov21ExtremeResult, List.findIdx?_append, hf, hg]
+    | some k =>
+      have hk : k < tail.length := (List.findIdx?_eq_some_iff_findIdx_eq.mp hg).1
+      have hne : (int (k : Int) != int (tail.length : Int)) = true :=
+        bne_iff_ne.mpr (nov21IntNatNe k tail.length (by omega) ht (by omega))
+      have hsum : int (1 + (front.length : Int)) + int (k : Int) =
+          int ((k : Int) + (front.length : Int) + 1) := by
+        rw [packedInt_add]
+        apply congrArg int
+        omega
+      simp [nov21ScanResult, nov21ExtremeResult, List.findIdx?_append, hf, hg, hne, hsum]
+
+private theorem nov21MinimumFromScan {N : Nat} (B : BitArray N)
+    (s : State) (nc extent : I64) (last : U64) (result : Option (Bool × I64) × I64)
+    (hne : (B.len == int 0) = false)
+    (hlen : (mutableLength B.chunks).run s = (.ok nc, s))
+    (hscan : (forIn (intRange (int 1) (nc - int 1)) (none, int 1)
+      (nov21ExtremeStep (mutableGet B.chunks) trailingOnesWord false)).run s = (.ok result, s))
+    (hread : (mutableGet B.chunks nc).run s = (.ok last, s))
+    (hextent : mod64 (B.len - int 1) + int 1 = extent) :
+    (bitArrayFindMin trailingOnesWord (fun _ i => pure i) B).run s =
+      (.ok (match result.1 with
+        | some answer => answer
+        | none =>
+          let k := trailingOnesWord (and_int last (maskEnd extent))
+          if k != extent then (false, result.2 + k) else (true, int 1)), s) := by
+  unfold nov21ExtremeStep at hscan
+  simp only [bitArrayFindMin, hne, Bool.false_eq_true, ite_false, pure_bind, bind_pure,
+    shape_run_bind, hlen, hscan]
+  obtain ⟨answer, next⟩ := result
+  cases answer with
+  | some value => rfl
+  | none =>
+      simp only [shape_run_bind, hread, hextent]
+      split <;> rfl
+
+private theorem nov21MinimumRun (xs : List Bool) (hp : 0 < xs.length)
+    (hn : xs.length ≤ 9223372036854775807) :
+    (bitArrayFindMin trailingOnesWord (fun _ i => pure i) (vectorBits xs)).run
+      (initWords (encodeBits xs)) =
+      (.ok (nov21ExtremeResult false true (!·) xs), initWords (encodeBits xs)) := by
+  have hne : (int (xs.length : Int) == int 0) = false := fillPositiveLength xs.length hp hn
+  have hc : 0 < wordCount xs.length ∧ wordCount xs.length ≤ 9223372036854775807 := by
+    unfold wordCount
+    omega
+  have ht := abs_tail_counts xs.length hp
+  have hl := nov21InitialExtremeLoop xs hn trailingOnesWord false (!·)
+    (wordCount xs.length - 1) (nov21OnesBlock xs) (by omega)
+  change (forIn (intRange (int 1) (int ((wordCount xs.length - 1 : Nat) : Int)))
+    (none, int 1) (nov21ExtremeStep (mutableGet 0) trailingOnesWord false)).run
+      (initWords (encodeBits xs)) =
+        (.ok (nov21ScanResult false (!·) (nov21PrefixBits xs) 1),
+          initWords (encodeBits xs)) at hl
+  have hr := nov21EncodedRead xs hn (wordCount xs.length - 1) (by omega)
+  rw [show wordCount xs.length - 1 + 1 = wordCount xs.length by omega] at hr
+  have hfinish := nov21MinimumCombine (nov21PrefixBits xs) (nov21TailBits xs)
+    (by rw [nov21TailBitsLength]; exact ht.2.1)
+  rw [nov21LogicalBits xs hp] at hfinish
+  have hlen := packedObserve_initialLength (encodeBits xs)
+  rw [packedEncoded_length] at hlen
+  rw [← packedObserve_subOne _ hc.2 hc.1] at hl
+  have he := nov21MinimumFromScan (vectorBits xs) (initWords (encodeBits xs)) _ _ _ _
+    hne hlen hl hr (abs_tail_native xs.length hp hn)
+  rw [he, nov21TailOnes xs hp, ← nov21TailBitsLength xs, hfinish]
+
+private theorem nov21MaximumObservation (xs : List Bool) :
+    (nov21ExtremeResult true false id xs).1 = xs.any id ∧
+    (nov21ExtremeResult true false id xs).2 =
+      int (Int.ofNat (((xs.findIdx? id).map (· + 1)).getD 1)) := by
+  have hv : (xs.findIdx? id).isSome = xs.any id := List.findIdx?_isSome
+  cases hf : xs.findIdx? id with
+  | none =>
+    constructor
+    · simpa only [nov21ExtremeResult, hf, Option.isSome_none] using hv
+    · simp only [nov21ExtremeResult, hf, Option.map_none, Option.getD_none]
+      rfl
+  | some k =>
+    constructor
+    · simpa only [nov21ExtremeResult, hf, Option.isSome_some] using hv
+    · simp only [nov21ExtremeResult, hf, Option.map_some, Option.getD_some]
+      rfl
+
+private theorem nov21MinimumObservation (xs : List Bool) :
+    (nov21ExtremeResult false true (!·) xs).1 = xs.all id ∧
+    (nov21ExtremeResult false true (!·) xs).2 =
+      int (Int.ofNat (((xs.findIdx? (!·)).map (· + 1)).getD 1)) := by
+  have hv : (xs.findIdx? (!·)).isSome = !(xs.all id) := by
+    have hf : (xs.findIdx? (!·)).isSome = xs.any (!·) := List.findIdx?_isSome
+    have ha : (!(xs.all id)) = xs.any (!·) := List.not_all_eq_any_not
+    exact hf.trans ha.symm
+  cases hf : xs.findIdx? (!·) with
+  | none =>
+    have ha : xs.all id = true := by
+      cases hh : xs.all id <;> simp [hf, hh] at hv ⊢
+    simp only [nov21ExtremeResult, hf, ha, Option.map_none, Option.getD_none,
+      and_self]
+    exact ⟨trivial, rfl⟩
+  | some k =>
+    have ha : xs.all id = false := by
+      cases hh : xs.all id <;> simp [hf, hh] at hv ⊢
+    simp only [nov21ExtremeResult, hf, ha, Option.map_some, Option.getD_some,
+      and_self]
+    exact ⟨trivial, rfl⟩
+
+theorem FindExtremaAgrees_proven : FindExtremaAgrees := by
+  intro xs hn
+  unfold FindExtremaAgreesAt
+  cases xs with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons x xs =>
+    have hp : 0 < (x :: xs).length := by simp only [List.length_cons]; omega
+    have hmax := nov21MaximumRun (x :: xs) hp hn
+    have hmin := nov21MinimumRun (x :: xs) hp hn
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false, hmax, hmin]
+    exact ⟨(nov21MaximumObservation (x :: xs)).1,
+      (nov21MinimumObservation (x :: xs)).1,
+      (nov21MaximumObservation (x :: xs)).2,
+      (nov21MinimumObservation (x :: xs)).2⟩
+
+theorem FindExtremaAgreesReasonable_proven : FindExtremaAgreesReasonable :=
+  FindExtremaAgreesReasonable_weaken FindExtremaAgrees_proven
+
+end Part1Positive
+
+def entriesFindnext3 : List JuliaLean.Registry.Entry := [
+  { id := "bitarray-find-extrema-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["findmax@1620", "findmin@1633", "minimum@1747", "maximum@1748"],
+    statement := "findmin and findmax return the correct Boolean extreme and its first index.", source := "obvious invariant; base/bitarray.jl:1620",
+    rprop := some ``FindExtremaAgreesReasonable,
+    rweaken := some ``FindExtremaAgreesReasonable_weaken,
+    rstatus := .proven, rthm := some ``Part1Positive.FindExtremaAgreesReasonable_proven,
+    status := .proven, prop := ``FindExtremaAgrees, thm := some ``Part1Positive.FindExtremaAgrees_proven }
+]
+
+end JuliaLean.Proofs.base.bitarray
+
+namespace JuliaLean.Proofs.base.bitarray
+
+namespace Part1Search
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.Proofs.base.int
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Derived.Topic5.Group1 JuliaLean.Derived.Topic9.Group10
+
+
+private theorem nov21search_LastNone (p : Nat → Bool) (n : Nat)
+    (hp : ∀ i, i < n → p i = false) : searchLastMatch p n = none := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [searchLastMatchSucc, hp n (by omega)]
+    exact ih (fun i hi => hp i (by omega))
+
+private theorem nov21search_TopWord (word : U64) : topSetBitWord word = top_set_bit word := by
+  let r := (top_set_bit word).val.toNat
+  obtain ⟨hrbound, hrnonzero, hrbit, hrabove⟩ := searchTopSetBitSpec word
+  have hnat : int (r : Int) = top_set_bit word := by
+    have hnonneg := (topSetBit_proven .u64 word).1
+    have he : (r : Int) = (top_set_bit word).val := Int.toNat_of_nonneg hnonneg
+    rw [he]
+    exact searchNativeIntSelf _
+  unfold topSetBitWord
+  rw [List.getLast?_filter]
+  have hpred : word.val.toNat.testBit = packedBit word := rfl
+  rw [hpred]
+  change int (Int.ofNat (((searchLastMatch (packedBit word) 64).map (· + 1)).getD 0)) = _
+  by_cases hp : 0 < r
+  · have hf : searchLastMatch (packedBit word) 64 = some (r - 1) := by
+      apply searchLastMatchSome _ 64 _ (by dsimp only [r] at hp ⊢; omega)
+      · rw [← searchBitOfPacked]
+        exact hrbit hp
+      · intro i hi _
+        rw [← searchBitOfPacked]
+        exact hrabove i (by dsimp only [r] at hi ⊢; omega)
+    rw [hf]
+    simpa only [Option.map_some, Option.getD_some, Int.ofNat_eq_coe,
+      show r - 1 + 1 = r by omega] using hnat
+  · have hz : r = 0 := by omega
+    have hf : searchLastMatch (packedBit word) 64 = none := by
+      apply nov21search_LastNone
+      intro i _
+      rw [← searchBitOfPacked]
+      exact hrabove i (by change r ≤ i; omega)
+    rw [hf]
+    simpa only [Option.map_none, Option.getD_none, Int.ofNat_eq_coe, hz] using hnat
+
+private theorem nov21search_LastLeading (p : Nat → Bool) (n : Nat) :
+    ((searchLastMatch (fun i => !p i) n).map (· + 1)).getD 0 +
+      ((List.range n).reverse.takeWhile p).length = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [searchLastMatchSucc, List.range_succ, List.reverse_append]
+    cases hp : p n with
+    | false =>
+      simp only [hp, Bool.not_false, ite_true, Option.map_some, Option.getD_some,
+        List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+        List.takeWhile_cons, Bool.false_eq_true, ite_false, List.length_nil, Nat.add_zero]
+    | true =>
+      simp only [hp, Bool.not_true, Bool.false_eq_true, ite_false,
+        List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+        List.takeWhile_cons, ite_true, List.length_cons]
+      omega
+
+private theorem nov21search_LeadingWordSub (word : U64) :
+    int 64 - leadingOnesWord word = top_set_bit (not_int word) := by
+  rw [← nov21search_TopWord (not_int word)]
+  unfold leadingOnesWord topSetBitWord
+  rw [List.getLast?_filter]
+  have hpred : word.val.toNat.testBit = packedBit word := rfl
+  have hpred' : (not_int word).val.toNat.testBit = packedBit (not_int word) := rfl
+  rw [hpred, hpred']
+  change int 64 - int (Int.ofNat (((List.range 64).reverse.takeWhile (packedBit word)).length)) =
+    int (Int.ofNat (((searchLastMatch (packedBit (not_int word)) 64).map (· + 1)).getD 0))
+  have hc : searchLastMatch (packedBit (not_int word)) 64 =
+      searchLastMatch (fun i => !packedBit word i) 64 := by
+    apply searchLastMatchCongr
+    intro i hi
+    exact scalar_packedBit_not word i hi
+  rw [hc, dequeIntSub]
+  have h := nov21search_LastLeading (packedBit word) 64
+  simp only [Int.ofNat_eq_coe]
+  congr 1
+  omega
+
+private theorem nov21search_PrevNotCallback (B : BitVector) (start : I64) :
+    bitArrayFindPrevNot leadingOnesWord B start =
+      bitArrayFindPrevNot (leading_ones_Integer leading_zeros not_int) B start := by
+  unfold bitArrayFindPrevNot
+  simp only [nov21search_LeadingWordSub, ← searchTopNot]
+
+private theorem nov21search_TakeBits (xs : List Bool) (n : Nat) (hn : n ≤ xs.length) :
+    (List.range n).map (fun i => xs.getD i false) = xs.take n := by
+  apply List.ext_getElem
+  · simp only [List.length_map, List.length_range, List.length_take, Nat.min_eq_left hn]
+  · intro i hi hj
+    simp only [List.getElem_map, List.getElem_range, List.getElem_take]
+    exact (List.getElem_eq_getD _).symm
+
+private theorem nov21search_LastAsReverse (f : Nat → Bool) (p : Bool → Bool) (n : Nat) :
+    (searchLastMatch (fun i => p (f i)) n).map (· + 1) =
+      (((List.range n).reverse.map f).findIdx? p).map (fun i => n - i) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [searchLastMatchSucc, List.range_succ, List.reverse_append]
+    cases hp : p (f n) with
+    | true =>
+      simp only [hp, ite_true, Option.map_some, List.reverse_cons, List.reverse_nil,
+        List.nil_append, List.cons_append, List.map_cons, List.findIdx?_cons,
+        Nat.sub_zero]
+    | false =>
+      simp only [hp, Bool.false_eq_true, ite_false, List.reverse_cons, List.reverse_nil,
+        List.nil_append, List.cons_append, List.map_cons, List.findIdx?_cons,
+        Option.map_map, Function.comp_def, Nat.succ_sub_succ_eq_sub]
+      exact ih
+
+private theorem nov21search_BackwardList (xs : List Bool) (n : Nat)
+    (hn : n ≤ xs.length) (p : Bool → Bool) :
+    (searchLastMatch (fun i => p (xs.getD i false)) n).map
+      (fun i => int ((i + 1 : Nat) : Int)) =
+      (((xs.take n).reverse).findIdx? p).map (fun i => int ((n - i : Nat) : Int)) := by
+  have h := nov21search_LastAsReverse (fun i => xs.getD i false) p n
+  rw [List.map_reverse, nov21search_TakeBits xs n hn] at h
+  have hh := congrArg (Option.map (fun i : Nat => int (i : Int))) h
+  simpa only [Option.map_map, Function.comp_def] using hh
+
+private theorem nov21search_CanonicalRead (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807) (chunk : Nat)
+    (hc : chunk < wordCount xs.length) :
+    (mutableGet 0 (int ((chunk + 1 : Nat) : Int))).run (initWords (encodeBits xs)) =
+      (.ok (packedPrefix xs chunk 64), initWords (encodeBits xs)) := by
+  have hr := packedObserve_read (encodeBits xs) (packedEncoded_lengthBound xs hn)
+    chunk (by rw [packedEncoded_length]; exact hc)
+  simpa only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range] using hr
+
+private theorem nov21search_CanonicalPrev (xs : List Bool) (start : I64)
+    (hn : xs.length ≤ 9223372036854775807) (hp : 0 < start.val)
+    (hb : start.val ≤ (xs.length : Int)) :
+    (bitArrayFindPrev id (unsafeBitFindPrev topSetBitWord) (vectorBits xs) start).run
+      (initWords (encodeBits xs)) = (findBackwardSpec xs start true, initWords (encodeBits xs)) := by
+  have hlow : ¬ start ≤ int 0 := by change ¬ start.val ≤ 0; omega
+  have hhigh : ¬ start > int (xs.length : Int) := by
+    change ¬ (int (xs.length : Int)).val < start.val
+    rw [packedInt_val xs.length hn]
+    omega
+  have htop : topSetBitWord = top_set_bit := funext nov21search_TopWord
+  have hraw := searchPrevAtCorrect (mutableGet 0) (initWords (encodeBits xs))
+    (fun j => packedPrefix xs j 64) (fun i => xs.getD i false) start hp
+    (by
+      intro j hj
+      apply nov21search_CanonicalRead xs hn j
+      unfold wordCount
+      omega)
+    (by
+      intro j _ b hbit
+      rw [searchBitOfPacked, packedWord_bit xs j b hbit])
+  have hl := nov21search_BackwardList xs start.val.toNat (by omega) id
+  have hpred : (fun bit : Bool => bit == true) = id := by
+    funext bit
+    cases bit <;> rfl
+  simp only [bitArrayFindPrev, vectorBits, id_eq, hlow, hhigh, ite_false, htop, pure_bind]
+  change (searchPrevAt (mutableGet 0) start).run (initWords (encodeBits xs)) = _
+  rw [hraw]
+  simp only [id_eq] at hl
+  simp only [findBackwardSpec, Int.ofNat_eq_coe, hlow, hhigh, ite_false, hpred]
+  rw [hl]
+  cases ((xs.take start.val.toNat).reverse.findIdx? id) <;> rfl
+
+private theorem nov21search_PrevNotFromRun (B : BitVector) (start : I64) (s : State)
+    (hlow : ¬ start ≤ int 0) (hhigh : ¬ start > B.len) (result : Option I64)
+    (hr : (searchPrevAt (fun i => do return not_int (← mutableGet B.chunks i)) start).run s =
+      (.ok result, s)) :
+    (bitArrayFindPrevNot leadingOnesWord B start).run s = (.ok result, s) := by
+  rw [nov21search_PrevNotCallback B start, searchPrevNotFactor (N := 1) B start]
+  simp only [hlow, hhigh, ite_false, pure_bind]
+  exact hr
+
+private theorem nov21search_ReadComplement (s : State) (i : I64) (word : U64)
+    (hr : (mutableGet 0 i).run s = (.ok word, s)) :
+    ((do return not_int (← mutableGet 0 i)) : BitMutationM U64).run s =
+      (.ok (not_int word), s) := by
+  simp only [shape_run_bind, hr, shape_run_pure]
+
+private theorem nov21search_CanonicalPrevNot (xs : List Bool) (start : I64)
+    (hn : xs.length ≤ 9223372036854775807) (hp : 0 < start.val)
+    (hb : start.val ≤ (xs.length : Int)) :
+    (bitArrayFindPrevNot leadingOnesWord (vectorBits xs) start).run
+      (initWords (encodeBits xs)) = (findBackwardSpec xs start false, initWords (encodeBits xs)) := by
+  have hlow : ¬ start ≤ int 0 := by change ¬ start.val ≤ 0; omega
+  have hhigh : ¬ start > int (xs.length : Int) := by
+    change ¬ (int (xs.length : Int)).val < start.val
+    rw [packedInt_val xs.length hn]
+    omega
+  have hraw := searchPrevAtCorrect
+    (fun i => do return not_int (← mutableGet 0 i)) (initWords (encodeBits xs))
+    (fun j => not_int (packedPrefix xs j 64)) (fun i => !xs.getD i false) start hp
+    (fun j hj => nov21search_ReadComplement _ _ _
+      (nov21search_CanonicalRead xs hn j (by unfold wordCount; omega)))
+    (by
+      intro j _ b hbit
+      rw [searchBitOfPacked, scalar_packedBit_not _ b hbit, packedWord_bit xs j b hbit])
+  have hl := nov21search_BackwardList xs start.val.toNat (by omega) (!·)
+  have hpred : (fun bit : Bool => bit == false) = (!·) := by
+    funext bit
+    cases bit <;> rfl
+  have hrun := nov21search_PrevNotFromRun (vectorBits xs) start
+    (initWords (encodeBits xs)) hlow hhigh _ hraw
+  have hspec : (.ok (((xs.take start.val.toNat).reverse.findIdx? (!·)).map
+      (fun i => int ((start.val.toNat - i : Nat) : Int))) : Except Error (Option I64)) =
+      findBackwardSpec xs start false := by
+    simp only [findBackwardSpec, Int.ofNat_eq_coe, hlow, hhigh, ite_false, hpred]
+    cases ((xs.take start.val.toNat).reverse.findIdx? (!·)) <;> rfl
+  with_reducible
+    exact hrun.trans ((congrArg
+      (fun r => ((.ok r : Except Error (Option I64)), initWords (encodeBits xs))) hl).trans
+      (congrArg (fun r => (r, initWords (encodeBits xs))) hspec))
+
+private theorem nov21search_FindAppend {A : Type} (xs ys : List A) (p : A → Bool) :
+    (xs ++ ys).find? p = (xs.find? p).or (ys.find? p) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.cons_append, List.find?_cons]
+    cases hp : p x <;> simp only [hp, ih] <;> rfl
+
+private theorem nov21search_FindCongr {A : Type} (xs : List A) (p q : A → Bool)
+    (h : ∀ x ∈ xs, p x = q x) : xs.find? p = xs.find? q := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.find?_cons, List.find?_cons, h x List.mem_cons_self]
+    rw [ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+private theorem nov21search_FindNone {A : Type} (xs : List A) (p : A → Bool)
+    (h : ∀ x ∈ xs, p x = false) : xs.find? p = none := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.find?_cons, h x List.mem_cons_self]
+    exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy))
+
+private theorem nov21search_FindRange (p : Nat → Bool) (n : Nat) :
+    (List.range n).find? p = (List.range n).findIdx? p := by
+  rw [List.find?_eq_bind_findIdx?_getElem?]
+  cases hf : (List.range n).findIdx? p with
+  | none => rfl
+  | some k =>
+    have hk : k < n := by
+      have h := (List.findIdx?_eq_some_iff_findIdx_eq.mp hf).1
+      simpa only [List.length_range] using h
+    simp only [Option.bind_some, List.getElem?_range hk]
+
+private def nov21search_WordHit (word : U64) : Option Nat :=
+  (List.range 64).findIdx? (packedBit word)
+
+private theorem nov21search_WordZero (word : U64) :
+    word = u64 0 ↔ nov21search_WordHit word = none := by
+  constructor
+  · intro h
+    subst word
+    change (List.range 64).findIdx? (packedBit (u64 0)) = none
+    apply List.findIdx?_eq_none_iff.mpr
+    intro bit _
+    exact packedBit_zero bit
+  · intro h
+    have hall := List.findIdx?_eq_none_iff.mp h
+    apply packedBit_ext
+    intro bit hb
+    rw [packedBit_zero]
+    exact hall bit (List.mem_range.mpr hb)
+
+private theorem nov21search_WordGuard (word : U64) :
+    (word != u64 0) = (nov21search_WordHit word).isSome := by
+  cases hf : nov21search_WordHit word with
+  | none =>
+    have hz := (nov21search_WordZero word).mpr hf
+    simp only [hz, bne_self_eq_false, Option.isSome_none]
+  | some k =>
+    have hn : word ≠ u64 0 := by
+      intro hz
+      have hh := (nov21search_WordZero word).mp hz
+      rw [hf] at hh
+      cases hh
+    simp only [bne_iff_ne.mpr hn, Option.isSome_some]
+
+private theorem nov21search_WordResult (word : U64) (base : Nat) :
+    (if word != u64 0 then
+      some (int (base : Int) + trailingZerosWord word + int 1) else none) =
+      (nov21search_WordHit word).map (fun bit => int ((base + bit + 1 : Nat) : Int)) := by
+  have hc : trailingZerosWord word = int ((nov21search_WordHit word).getD 64 : Int) := rfl
+  rw [nov21search_WordGuard, hc]
+  cases nov21search_WordHit word <;>
+    simp only [Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
+      ite_false, ite_true, Option.getD_some, Option.map_none, Option.map_some,
+      packedInt_add, Int.natCast_add, Int.natCast_one]
+
+private theorem nov21search_ChunkHit (xs : List Bool) (chunk : Nat) :
+    (nov21search_WordHit (packedPrefix xs chunk 64)).map
+      (fun bit => chunk * 64 + bit) =
+      (List.range' (chunk * 64) 64).find? (fun i => xs.getD i false) := by
+  have hm : (List.range 64).map (packedBit (packedPrefix xs chunk 64)) =
+      (List.range 64).map (fun bit => xs.getD (chunk * 64 + bit) false) := by
+    apply List.map_congr_left
+    intro bit hb
+    exact packedWord_bit xs chunk bit (List.mem_range.mp hb)
+  have hf := congrArg (fun bs : List Bool => bs.findIdx? id) hm
+  simp only [List.findIdx?_map, Function.comp_def, id_eq] at hf
+  rw [nov21search_WordHit, hf, List.range'_eq_map_range, List.find?_map,
+    nov21search_FindRange]
+  all_goals rfl
+
+private def nov21search_Return (r : Option I64) : Option (Option I64) × Unit :=
+  (r.map some, ())
+
+private def nov21search_ReturnStep (r : Option I64) :
+    ForInStep (Option (Option I64) × Unit) :=
+  match r with
+  | some i => .done (some (some i), ())
+  | none => .yield (none, ())
+
+private theorem nov21search_FirstLoop {I : Type}
+    (step : I → (Option (Option I64) × Unit) →
+      BitMutationM (ForInStep (Option (Option I64) × Unit)))
+    (s : State) (result : I → Option I64) (indices : List I)
+    (hstep : ∀ i ∈ indices,
+      (step i (none, ())).run s = (.ok (nov21search_ReturnStep (result i)), s)) :
+    (forIn indices (none, ()) step).run s =
+      (.ok (nov21search_Return (indices.findSome? result)), s) := by
+  revert hstep
+  induction indices with
+  | nil => intro _; rfl
+  | cons i indices ih =>
+    intro hstep
+    have hi := hstep i List.mem_cons_self
+    have ht := ih (fun j hj => hstep j (List.mem_cons_of_mem _ hj))
+    rw [List.forIn_cons, shape_run_bind, hi]
+    cases hf : result i <;>
+      simp only [nov21search_ReturnStep, nov21search_Return, hf,
+        List.findSome?_cons, Option.map_some, Option.map_none, shape_run_pure, ht]
+
+private theorem nov21search_StepChoice (hit : Bool) (answer : I64) (s : State) :
+    (if hit then (pure (.done (some (some answer), ())) :
+      BitMutationM (ForInStep (Option (Option I64) × Unit)))
+      else pure (.yield (none, ()))).run s =
+    (.ok (nov21search_ReturnStep (if hit then some answer else none)), s) := by
+  cases hit <;> rfl
+
+private def nov21search_NextStep (i : I64) (_ : Option (Option I64) × Unit) :
+    BitMutationM (ForInStep (Option (Option I64) × Unit)) := do
+  let word ← mutableGet 0 i
+  if word != u64 0 then
+    return .done (some (some
+      (shl_int (i - int 1) (int 6) + trailingZerosWord word + int 1)), ())
+  return .yield (none, ())
+
+private theorem nov21search_NextStepFromRead (s : State) (i base : I64) (word : U64)
+    (hi : shl_int (i - int 1) (int 6) = base)
+    (hr : (mutableGet 0 i).run s = (.ok word, s)) :
+    (nov21search_NextStep i (none, ())).run s =
+    (.ok (nov21search_ReturnStep (if word != u64 0 then
+      some (base + trailingZerosWord word + int 1) else none)), s) := by
+  simp only [nov21search_NextStep, shape_run_bind, hr, hi]
+  exact nov21search_StepChoice _ _ _
+
+private theorem nov21search_NextStepRun (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807) (chunk : Nat) (hc : chunk < wordCount xs.length) :
+    (nov21search_NextStep (int ((chunk + 1 : Nat) : Int)) (none, ())).run
+      (initWords (encodeBits xs)) =
+      (.ok (nov21search_ReturnStep
+        (((List.range' (chunk * 64) 64).find? (fun i => xs.getD i false)).map
+          (fun i => int ((i + 1 : Nat) : Int)))), initWords (encodeBits xs)) := by
+  have hb : chunk * 64 ≤ 9223372036854775807 ∧ chunk + 1 ≤ 9223372036854775807 := by
+    unfold wordCount at hc
+    omega
+  have hr := nov21search_CanonicalRead xs (by omega) chunk hc
+  have hi : shl_int (int ((chunk + 1 : Nat) : Int) - int 1) (int 6) =
+      int ((chunk * 64 : Nat) : Int) :=
+    (congrArg (fun i => shl_int i (int 6)) (searchIntSubOne chunk hb.2)).trans
+      (searchChunkShift chunk hb.1)
+  have hs := nov21search_NextStepFromRead _ _ _ _ hi hr
+  have hh := congrArg (Option.map (fun i : Nat => int ((i + 1 : Nat) : Int)))
+    (nov21search_ChunkHit xs chunk)
+  simp only [Option.map_map, Function.comp_def] at hh
+  have he := (nov21search_WordResult (packedPrefix xs chunk 64) (chunk * 64)).trans hh
+  with_reducible exact hs.trans (congrArg
+    (fun r => ((.ok (nov21search_ReturnStep r) : Except Error _), initWords (encodeBits xs))) he)
+
+private theorem nov21search_IntRange (a b : Nat) (hab : a ≤ b)
+    (hb : b + 1 ≤ 9223372036854775807) :
+    intRange (int ((a + 1 : Nat) : Int)) (int (b : Int)) =
+      (List.range' a (b - a)).map (fun j => int ((j + 1 : Nat) : Int)) := by
+  unfold intRange
+  rw [packedInt_val (a + 1) (by omega), packedInt_val b (by omega)]
+  have hlen : (((b : Int) - ((a + 1 : Nat) : Int) + 1).toNat) = b - a := by omega
+  rw [hlen]
+  simp only [List.range'_eq_map_range, List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro j _
+  congr 1
+  omega
+
+private theorem nov21search_RangeCons (a n : Nat) :
+    List.range' a (n + 1) = a :: List.range' (a + 1) n := by
+  simp only [List.range'_eq_map_range, List.range_succ_eq_map, List.map_cons,
+    List.map_map, Function.comp_def, Nat.add_zero]
+  congr 1
+  apply List.map_congr_left
+  intro i _
+  omega
+
+private theorem nov21search_ChunkRanges (a n : Nat) :
+    (List.range' a n).flatMap (fun chunk => List.range' (chunk * 64) 64) =
+      List.range' (a * 64) (n * 64) := by
+  induction n generalizing a with
+  | zero => rfl
+  | succ n ih =>
+    rw [nov21search_RangeCons, List.flatMap_cons, ih]
+    have hs : (a + 1) * 64 = a * 64 + 64 := by omega
+    have hn : (n + 1) * 64 = 64 + n * 64 := by omega
+    rw [hs, hn]
+    exact List.range'_append_1
+
+private theorem nov21search_ChunkFind (a n : Nat) (p : Nat → Bool) (f : Nat → I64) :
+    (List.range' a n).findSome? (fun j => ((List.range' (j * 64) 64).find? p).map f) =
+      ((List.range' (a * 64) (n * 64)).find? p).map f := by
+  rw [← nov21search_ChunkRanges a n, List.find?_flatMap]
+  exact List.map_findSome?.symm
+
+private theorem nov21search_NextChunks (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807) (a : Nat) (ha : a ≤ wordCount xs.length) :
+    (forIn (intRange (int ((a + 1 : Nat) : Int)) (int (wordCount xs.length)))
+      (none, ()) nov21search_NextStep).run (initWords (encodeBits xs)) =
+      (.ok (nov21search_Return
+        (((List.range' (a * 64) ((wordCount xs.length - a) * 64)).find?
+          (fun i => xs.getD i false)).map (fun i => int ((i + 1 : Nat) : Int)))),
+        initWords (encodeBits xs)) := by
+  rw [nov21search_IntRange a (wordCount xs.length) ha (by unfold wordCount; omega),
+    List.forIn_map]
+  have hl := nov21search_FirstLoop
+    (fun j => nov21search_NextStep (int ((j + 1 : Nat) : Int)))
+    (initWords (encodeBits xs))
+    (fun j => ((List.range' (j * 64) 64).find? (fun i => xs.getD i false)).map
+      (fun i => int ((i + 1 : Nat) : Int)))
+    (List.range' a (wordCount xs.length - a))
+    (by
+      intro j hj
+      obtain ⟨k, hk, he⟩ := List.mem_range'.mp hj
+      apply nov21search_NextStepRun xs hn j
+      omega)
+  rw [hl, nov21search_ChunkFind]
+
+private theorem nov21search_RangeSplit (start count first : Nat) (hf : first ≤ count) :
+    List.range' start count =
+      List.range' start first ++ List.range' (start + first) (count - first) := by
+  rw [List.range'_append_1]
+  congr 1
+  omega
+
+private theorem nov21search_MaskedRange (p : Nat → Bool) (first n : Nat) (hf : first ≤ n) :
+    (List.range n).find? (fun bit => p bit && decide (first ≤ bit)) =
+      (List.range' first (n - first)).find? p := by
+  have hr : List.range n = List.range first ++ List.range' first (n - first) := by
+    simpa only [List.range_eq_range', Nat.zero_add] using
+      nov21search_RangeSplit 0 n first hf
+  rw [hr, nov21search_FindAppend]
+  have hzero : (List.range first).find? (fun bit => p bit && decide (first ≤ bit)) = none := by
+    apply nov21search_FindNone
+    intro bit hb
+    have hbit := List.mem_range.mp hb
+    simp only [show ¬ first ≤ bit by omega, decide_false, Bool.and_false]
+  have hrest : (List.range' first (n - first)).find?
+      (fun bit => p bit && decide (first ≤ bit)) =
+      (List.range' first (n - first)).find? p := by
+    apply nov21search_FindCongr
+    intro bit hb
+    obtain ⟨i, hi, he⟩ := List.mem_range'.mp hb
+    have hbit : first ≤ bit := by omega
+    simp only [hbit, decide_true, Bool.and_true]
+  rw [hzero, hrest]
+  all_goals rfl
+
+private theorem nov21search_InitialHit (xs : List Bool) (chunk first : Nat) (hf : first < 64) :
+    (nov21search_WordHit (and_int (packedPrefix xs chunk 64)
+      (shl_int u64Max (int (first : Int))))).map (fun bit => chunk * 64 + bit) =
+      (List.range' (chunk * 64 + first) (64 - first)).find? (fun i => xs.getD i false) := by
+  have hbits : ∀ bit, bit < 64 →
+      packedBit (and_int (packedPrefix xs chunk 64) (shl_int u64Max (int (first : Int)))) bit =
+        (xs.getD (chunk * 64 + bit) false && decide (first ≤ bit)) := by
+    intro bit hb
+    rw [scalar_packedBit_and, packedWord_bit xs chunk bit hb,
+      rangeSingleHighMaskBit first bit (by omega) hb]
+  unfold nov21search_WordHit
+  rw [← nov21search_FindRange]
+  have he := nov21search_FindCongr (List.range 64)
+    (packedBit (and_int (packedPrefix xs chunk 64) (shl_int u64Max (int (first : Int)))))
+    (fun bit => xs.getD (chunk * 64 + bit) false && decide (first ≤ bit))
+    (fun bit hb => hbits bit (List.mem_range.mp hb))
+  rw [he, nov21search_MaskedRange _ first 64 (by omega)]
+  rw [← List.map_add_range' first (64 - first) 1 (a := chunk * 64), List.find?_map]
+  all_goals rfl
+
+private theorem nov21search_DropBits (xs : List Bool) (start : Nat) :
+    (List.range (xs.length - start)).map (fun i => xs.getD (start + i) false) = xs.drop start := by
+  apply List.ext_getElem
+  · simp only [List.length_map, List.length_range, List.length_drop]
+  · intro i hi hj
+    simp only [List.getElem_map, List.getElem_range, List.getElem_drop]
+    exact (List.getElem_eq_getD _).symm
+
+private theorem nov21search_ForwardList (xs : List Bool) (start : Nat) :
+    ((List.range' start (xs.length - start)).find? (fun i => xs.getD i false)).map
+      (fun i => int ((i + 1 : Nat) : Int)) =
+      ((xs.drop start).findIdx? id).map (fun i => int ((start + i + 1 : Nat) : Int)) := by
+  have hf := congrArg (fun bs : List Bool => bs.findIdx? id) (nov21search_DropBits xs start)
+  simp only [List.findIdx?_map, Function.comp_def, id_eq] at hf
+  rw [List.range'_eq_map_range, List.find?_map, nov21search_FindRange]
+  simp only [Function.comp_def, Option.map_map]
+  rw [hf]
+
+private theorem nov21search_TruePadding (xs : List Bool) (start stop : Nat)
+    (hs : start ≤ xs.length) (he : xs.length ≤ stop) :
+    (List.range' start (stop - start)).find? (fun i => xs.getD i false) =
+      (List.range' start (xs.length - start)).find? (fun i => xs.getD i false) := by
+  rw [nov21search_RangeSplit start (stop - start) (xs.length - start) (by omega),
+    nov21search_FindAppend]
+  have htail : (List.range' (start + (xs.length - start))
+      (stop - start - (xs.length - start))).find? (fun i => xs.getD i false) = none := by
+    apply nov21search_FindNone
+    intro i hi
+    obtain ⟨j, hj, heq⟩ := List.mem_range'.mp hi
+    have hindex : xs.length ≤ i := by omega
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none hindex, Option.getD_none]
+  rw [htail]
+  cases (List.range' start (xs.length - start)).find? (fun i => xs.getD i false) <;> rfl
+
+private theorem nov21search_WithinChunk (start : I64) (hp : 0 < start.val) :
+    mod64 (start - int 1) = int (((start.val.toNat - 1) % 64 : Nat) : Int) := by
+  have hb := start.property.2
+  change start.val ≤ 9223372036854775807 at hb
+  have hn : start.val.toNat ≤ 9223372036854775807 := by omega
+  have he : int ((start.val.toNat - 1 + 1 : Nat) : Int) = start := by
+    have hc : ((start.val.toNat - 1 + 1 : Nat) : Int) = start.val := by omega
+    rw [hc]
+    exact searchNativeIntSelf start
+  rw (occs := .pos [1]) [← he]
+  rw [searchIntSubOne _ (by omega)]
+  apply Subtype.ext
+  rw [scalar_mod64_val, packedInt_val _ (by omega), packedInt_val _ (by omega)]
+  omega
+
+private theorem nov21search_NativeOr (a b : Option Nat) :
+    (a.map (fun i => int ((i + 1 : Nat) : Int))).or
+        (b.map (fun i => int ((i + 1 : Nat) : Int))) =
+      (a.or b).map (fun i => int ((i + 1 : Nat) : Int)) := by
+  cases a <;> rfl
+
+private theorem nov21search_NextFromRuns (s : State) (start chunk within nc next base : I64)
+    (stored : U64) (later : Option I64)
+    (hs : div64 (start - int 1) + int 1 = chunk)
+    (hm : mod64 (start - int 1) = within)
+    (hi : shl_int (chunk - int 1) (int 6) = base)
+    (hj : chunk + int 1 = next)
+    (hr : (mutableGet 0 chunk).run s = (.ok stored, s))
+    (hl : (mutableLength 0).run s = (.ok nc, s))
+    (hloop : (forIn (intRange next nc) (none, ()) nov21search_NextStep).run s =
+      (.ok (nov21search_Return later), s)) :
+    (unsafeBitFindNext trailingZerosWord 0 start).run s =
+      (.ok ((if and_int stored (shl_int u64Max within) != u64 0 then
+        some (base + trailingZerosWord (and_int stored (shl_int u64Max within)) + int 1)
+        else none).or later), s) := by
+  unfold nov21search_NextStep at hloop
+  simp only [unsafeBitFindNext, hs, hm, shape_run_bind, hr, hi]
+  by_cases h : (and_int stored (shl_int u64Max within) != u64 0) = true
+  · simp only [h, ite_true, shape_run_pure]
+    all_goals rfl
+  · simp only [h, Bool.false_eq_true, ite_false, shape_run_bind, hl, hj, hloop, nov21search_Return]
+    cases later <;> rfl
+
+private theorem nov21search_CanonicalNext (xs : List Bool) (start : I64)
+    (hn : xs.length ≤ 9223372036854775807) (hp : 0 < start.val)
+    (hb : start.val ≤ (xs.length : Int)) :
+    (bitArrayFindNext id (unsafeBitFindNext trailingZerosWord) (vectorBits xs) start).run
+      (initWords (encodeBits xs)) = (findForwardSpec xs start true, initWords (encodeBits xs)) := by
+  let offset := start.val.toNat - 1
+  let chunk := offset / 64
+  let within := offset % 64
+  let word := and_int (packedPrefix xs chunk 64) (shl_int u64Max (int (within : Int)))
+  let first := (List.range' offset (64 - within)).find? (fun i => xs.getD i false)
+  let rest := (List.range' ((chunk + 1) * 64)
+    ((wordCount xs.length - (chunk + 1)) * 64)).find? (fun i => xs.getD i false)
+  have hoff : offset < xs.length := by dsimp only [offset]; omega
+  have hwithin : within < 64 := by dsimp only [within]; omega
+  have hchunk : chunk < wordCount xs.length := by dsimp only [chunk]; unfold wordCount; omega
+  have hdecomp : chunk * 64 + within = offset := by dsimp only [chunk, within]; omega
+  have hnative : chunk * 64 ≤ 9223372036854775807 ∧ chunk + 1 ≤ 9223372036854775807 := by
+    unfold wordCount at hchunk
+    omega
+  have hlow : ¬ start ≤ int 0 := by change ¬ start.val ≤ 0; omega
+  have hhigh : ¬ start > int (xs.length : Int) := by
+    change ¬ (int (xs.length : Int)).val < start.val
+    rw [packedInt_val xs.length (by omega)]
+    omega
+  have hstart := searchChunkStart start hp
+  change div64 (start - int 1) + int 1 = int ((chunk + 1 : Nat) : Int) at hstart
+  have hmod := nov21search_WithinChunk start hp
+  change mod64 (start - int 1) = int (within : Int) at hmod
+  have hread := nov21search_CanonicalRead xs (by omega) chunk hchunk
+  have hloop := nov21search_NextChunks xs hn (chunk + 1) (by omega)
+  have hnext : int ((chunk + 1 : Nat) : Int) + int 1 =
+      int ((chunk + 1 + 1 : Nat) : Int) := packedInt_add _ _
+  have hfirst := congrArg (Option.map (fun i : Nat => int ((i + 1 : Nat) : Int)))
+    (nov21search_InitialHit xs chunk within hwithin)
+  simp only [Option.map_map, Function.comp_def, hdecomp] at hfirst
+  change (nov21search_WordHit word).map (fun bit => int ((chunk * 64 + bit + 1 : Nat) : Int)) =
+      first.map (fun i => int ((i + 1 : Nat) : Int)) at hfirst
+  have hjoin : first.or rest =
+      (List.range' offset (wordCount xs.length * 64 - offset)).find? (fun i => xs.getD i false) := by
+    dsimp only [first, rest]
+    rw [← nov21search_FindAppend]
+    have he : (chunk + 1) * 64 = offset + (64 - within) := by omega
+    have hc : 64 - within + (wordCount xs.length - (chunk + 1)) * 64 =
+        wordCount xs.length * 64 - offset := by omega
+    rw [he, List.range'_append_1, hc]
+  have hspec : (first.or rest).map (fun i => int ((i + 1 : Nat) : Int)) =
+      ((xs.drop offset).findIdx? id).map (fun i => int ((start.val.toNat + i : Nat) : Int)) := by
+    rw [hjoin, nov21search_TruePadding xs offset _ (by omega)
+      (by unfold wordCount; omega), nov21search_ForwardList]
+    apply congrArg (fun f : Nat → I64 => ((xs.drop offset).findIdx? id).map f)
+    funext i
+    exact congrArg (fun n : Nat => int (n : Int)) (by dsimp only [offset]; omega)
+  have hrun : (unsafeBitFindNext trailingZerosWord 0 start).run (initWords (encodeBits xs)) =
+      (.ok ((first.or rest).map (fun i => int ((i + 1 : Nat) : Int))), initWords (encodeBits xs)) := by
+    have hlen := packedObserve_initialLength (encodeBits xs)
+    rw [packedEncoded_length] at hlen
+    have hi : shl_int (int ((chunk + 1 : Nat) : Int) - int 1) (int 6) =
+        int ((chunk * 64 : Nat) : Int) :=
+      (congrArg (fun p => shl_int p (int 6)) (searchIntSubOne chunk hnative.2)).trans
+        (searchChunkShift chunk hnative.1)
+    have hr := nov21search_NextFromRuns _ start _ _ _ _ _ _ _ hstart hmod hi hnext hread hlen hloop
+    have hw := (nov21search_WordResult word (chunk * 64)).trans hfirst
+    refine hr.trans (congrArg (fun r => ((.ok r : Except Error (Option I64)), initWords (encodeBits xs))) ?_)
+    change ((if word != u64 0 then
+        some (int ((chunk * 64 : Nat) : Int) + trailingZerosWord word + int 1)
+        else none).or (rest.map (fun i => int ((i + 1 : Nat) : Int)))) = _
+    rw [hw, nov21search_NativeOr]
+  have hpred : (fun bit : Bool => bit == true) = id := by funext bit; cases bit <;> rfl
+  simp only [bitArrayFindNext, vectorBits, id_eq, hlow, hhigh, ite_false, pure_bind]
+  rw [hrun, hspec]
+  simp only [findForwardSpec, Int.ofNat_eq_coe, hlow, hhigh, ite_false, hpred]
+  cases (xs.drop offset).findIdx? id <;> rfl
+
+private theorem nov21search_TrailingNot (word : U64) :
+    trailingZerosWord (not_int word) = trailingOnesWord word := by
+  have hm : (List.range 64).map (packedBit (not_int word)) =
+      (List.range 64).map (fun bit => !packedBit word bit) := by
+    apply List.map_congr_left
+    intro bit hb
+    exact scalar_packedBit_not word bit (List.mem_range.mp hb)
+  have h := congrArg (fun bs : List Bool => int ((bs.findIdx? id).getD 64 : Int)) hm
+  simpa only [List.findIdx?_map, Function.comp_def, id_eq, packedBit,
+    trailingZerosWord, trailingOnesWord, Int.ofNat_eq_coe] using h
+
+private theorem nov21search_FalseChunkHit (xs : List Bool) (chunk : Nat) :
+    (nov21search_WordHit (not_int (packedPrefix xs chunk 64))).map
+      (fun bit => chunk * 64 + bit) =
+      (List.range' (chunk * 64) 64).find? (fun i => !xs.getD i false) := by
+  have hm : (List.range 64).map (packedBit (not_int (packedPrefix xs chunk 64))) =
+      (List.range 64).map (fun bit => !xs.getD (chunk * 64 + bit) false) := by
+    apply List.map_congr_left
+    intro bit hb
+    rw [scalar_packedBit_not _ bit (List.mem_range.mp hb),
+      packedWord_bit xs chunk bit (List.mem_range.mp hb)]
+  have hf := congrArg (fun bs : List Bool => bs.findIdx? id) hm
+  simp only [List.findIdx?_map, Function.comp_def, id_eq] at hf
+  rw [nov21search_WordHit, hf, List.range'_eq_map_range, List.find?_map,
+    nov21search_FindRange]
+  all_goals rfl
+
+private def nov21search_NextNotStep (i : I64) (_ : Option (Option I64) × Unit) :
+    BitMutationM (ForInStep (Option (Option I64) × Unit)) := do
+  let word ← mutableGet 0 i
+  if word != u64Max then
+    return .done (some (some
+      (shl_int (i - int 1) (int 6) + trailingOnesWord word + int 1)), ())
+  return .yield (none, ())
+
+private theorem nov21search_NextNotStepFromRead (s : State) (i base : I64) (word : U64)
+    (hi : shl_int (i - int 1) (int 6) = base)
+    (hr : (mutableGet 0 i).run s = (.ok word, s)) :
+    (nov21search_NextNotStep i (none, ())).run s =
+    (.ok (nov21search_ReturnStep (if not_int word != u64 0 then
+      some (base + trailingZerosWord (not_int word) + int 1) else none)), s) := by
+  simp only [nov21search_NextNotStep, shape_run_bind, hr, hi,
+    searchNotNonzero, nov21search_TrailingNot]
+  exact nov21search_StepChoice _ _ _
+
+private theorem nov21search_NextNotStepRun (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807) (chunk : Nat) (hc : chunk < wordCount xs.length) :
+    (nov21search_NextNotStep (int ((chunk + 1 : Nat) : Int)) (none, ())).run
+      (initWords (encodeBits xs)) =
+      (.ok (nov21search_ReturnStep
+        (((List.range' (chunk * 64) 64).find? (fun i => !xs.getD i false)).map
+          (fun i => int ((i + 1 : Nat) : Int)))), initWords (encodeBits xs)) := by
+  have hb : chunk * 64 ≤ 9223372036854775807 ∧ chunk + 1 ≤ 9223372036854775807 := by
+    unfold wordCount at hc
+    omega
+  have hr := nov21search_CanonicalRead xs (by omega) chunk hc
+  have hi : shl_int (int ((chunk + 1 : Nat) : Int) - int 1) (int 6) =
+      int ((chunk * 64 : Nat) : Int) :=
+    (congrArg (fun i => shl_int i (int 6)) (searchIntSubOne chunk hb.2)).trans
+      (searchChunkShift chunk hb.1)
+  have hs := nov21search_NextNotStepFromRead _ _ _ _ hi hr
+  have hh := congrArg (Option.map (fun i : Nat => int ((i + 1 : Nat) : Int)))
+    (nov21search_FalseChunkHit xs chunk)
+  simp only [Option.map_map, Function.comp_def] at hh
+  have he := (nov21search_WordResult (not_int (packedPrefix xs chunk 64)) (chunk * 64)).trans hh
+  with_reducible exact hs.trans (congrArg
+    (fun r => ((.ok (nov21search_ReturnStep r) : Except Error _), initWords (encodeBits xs))) he)
+
+private theorem nov21search_NextNotChunks (xs : List Bool)
+    (hn : xs.length ≤ 9223372036854775807) (a b : Nat)
+    (hab : a ≤ b) (hb : b ≤ wordCount xs.length) :
+    (forIn (intRange (int ((a + 1 : Nat) : Int)) (int (b : Int)))
+      (none, ()) nov21search_NextNotStep).run (initWords (encodeBits xs)) =
+      (.ok (nov21search_Return
+        (((List.range' (a * 64) ((b - a) * 64)).find?
+          (fun i => !xs.getD i false)).map (fun i => int ((i + 1 : Nat) : Int)))),
+        initWords (encodeBits xs)) := by
+  rw [nov21search_IntRange a b hab (by unfold wordCount at hb; omega), List.forIn_map]
+  have hl := nov21search_FirstLoop
+    (fun j => nov21search_NextNotStep (int ((j + 1 : Nat) : Int)))
+    (initWords (encodeBits xs))
+    (fun j => ((List.range' (j * 64) 64).find? (fun i => !xs.getD i false)).map
+      (fun i => int ((i + 1 : Nat) : Int)))
+    (List.range' a (b - a))
+    (by
+      intro j hj
+      obtain ⟨k, hk, he⟩ := List.mem_range'.mp hj
+      apply nov21search_NextNotStepRun xs hn j
+      omega)
+  rw [hl, nov21search_ChunkFind]
+
+private theorem nov21search_InitialFalseHit (xs : List Bool) (chunk first : Nat) (hf : first < 64) :
+    (nov21search_WordHit (not_int (or_int (packedPrefix xs chunk 64)
+      (not_int (shl_int u64Max (int (first : Int))))))).map (fun bit => chunk * 64 + bit) =
+      (List.range' (chunk * 64 + first) (64 - first)).find? (fun i => !xs.getD i false) := by
+  rw [searchNotOrNot]
+  have hbits : ∀ bit, bit < 64 →
+      packedBit (and_int (not_int (packedPrefix xs chunk 64)) (shl_int u64Max (int (first : Int)))) bit =
+        (!xs.getD (chunk * 64 + bit) false && decide (first ≤ bit)) := by
+    intro bit hb
+    rw [scalar_packedBit_and, scalar_packedBit_not _ bit hb,
+      packedWord_bit xs chunk bit hb, rangeSingleHighMaskBit first bit (by omega) hb]
+  unfold nov21search_WordHit
+  rw [← nov21search_FindRange]
+  have he := nov21search_FindCongr (List.range 64)
+    (packedBit (and_int (not_int (packedPrefix xs chunk 64)) (shl_int u64Max (int (first : Int)))))
+    (fun bit => !xs.getD (chunk * 64 + bit) false && decide (first ≤ bit))
+    (fun bit hb => hbits bit (List.mem_range.mp hb))
+  rw [he, nov21search_MaskedRange _ first 64 (by omega)]
+  rw [← List.map_add_range' first (64 - first) 1 (a := chunk * 64), List.find?_map]
+  all_goals rfl
+
+private theorem nov21search_LowOnes (xs : List Bool) (chunk first bit : Nat)
+    (hf : first ≤ 64) (hb : bit < 64) :
+    packedBit (or_int (packedPrefix xs chunk 64)
+      (not_int (shl_int u64Max (int (first : Int))))) bit =
+      if bit < first then true else xs.getD (chunk * 64 + bit) false := by
+  rw [packedBit_or, packedWord_bit xs chunk bit hb,
+    scalar_packedBit_not _ bit hb, rangeSingleHighMaskBit first bit hf hb]
+  by_cases hi : bit < first
+  · simp only [hi, show ¬ first ≤ bit by omega, decide_false,
+      Bool.not_false, Bool.or_true, ite_true]
+  · simp only [hi, show first ≤ bit by omega, decide_true,
+      Bool.not_true, Bool.or_false, ite_false]
+
+private theorem nov21search_LastWordList (xs : List Bool) (base len first : Nat)
+    (word : U64) (hsize : base + len = xs.length) (hlen : len ≤ 64) (hf : first ≤ len)
+    (hword : ∀ bit, bit < 64 → packedBit word bit =
+      if bit < first then true else xs.getD (base + bit) false) :
+    (List.range 64).map (packedBit word) =
+      List.replicate first true ++
+        (List.range (len - first)).map (fun bit => xs.getD (base + first + bit) false) ++
+        List.replicate (64 - len) false := by
+  have hr : List.range 64 =
+      (List.range first ++ List.range' first (len - first)) ++ List.range' len (64 - len) := by
+    rw [List.range_eq_range', nov21search_RangeSplit 0 64 len hlen,
+      nov21search_RangeSplit 0 len first hf]
+    simp only [Nat.zero_add, ← List.range_eq_range']
+  rw [hr]
+  simp only [List.map_append]
+  have hhead : (List.range first).map (packedBit word) = List.replicate first true := by
+    have he : (List.range first).map (packedBit word) = (List.range first).map (fun _ => true) := by
+      apply List.map_congr_left
+      intro bit hb
+      have hh := List.mem_range.mp hb
+      rw [hword bit (by omega), if_pos hh]
+    simpa only [List.map_const', List.length_range] using he
+  have hmid : (List.range' first (len - first)).map (packedBit word) =
+      (List.range (len - first)).map (fun bit => xs.getD (base + first + bit) false) := by
+    rw [List.range'_eq_map_range, List.map_map]
+    apply List.map_congr_left
+    intro bit hb
+    have hh := List.mem_range.mp hb
+    simp only [Function.comp_def, hword (first + bit) (by omega),
+      show ¬ first + bit < first by omega, ite_false, Nat.add_assoc]
+  have htail : (List.range' len (64 - len)).map (packedBit word) =
+      List.replicate (64 - len) false := by
+    rw [List.range'_eq_map_range, List.map_map]
+    have he : (List.range (64 - len)).map (fun bit => packedBit word (len + bit)) =
+        (List.range (64 - len)).map (fun _ => false) := by
+      apply List.map_congr_left
+      intro bit hb
+      have hh := List.mem_range.mp hb
+      have hi : xs.length ≤ base + (len + bit) := by omega
+      simp only [hword (len + bit) (by omega), show ¬ len + bit < first by omega,
+        ite_false, List.getD_eq_getElem?_getD, List.getElem?_eq_none hi, Option.getD_none]
+    simpa only [Function.comp_def, List.map_const', List.length_range] using he
+  rw [hhead, hmid, htail]
+
+private theorem nov21search_LastResult (xs : List Bool) (hp : 0 < xs.length)
+    (hn : xs.length ≤ 9223372036854775807) (first : Nat) (word : U64)
+    (hf : first ≤ xs.length - (wordCount xs.length - 1) * 64)
+    (hword : ∀ bit, bit < 64 → packedBit word bit =
+      if bit < first then true else xs.getD ((wordCount xs.length - 1) * 64 + bit) false) :
+    (if word != maskEndArray (vectorBits xs) then
+      some (int (((wordCount xs.length - 1) * 64 : Nat) : Int) + trailingOnesWord word + int 1)
+      else none) =
+      ((List.range' ((wordCount xs.length - 1) * 64 + first)
+        (xs.length - (wordCount xs.length - 1) * 64 - first)).find?
+          (fun i => !xs.getD i false)).map (fun i => int ((i + 1 : Nat) : Int)) := by
+  let base := (wordCount xs.length - 1) * 64
+  let len := xs.length - base
+  let bits := (List.range (len - first)).map (fun bit => xs.getD (base + first + bit) false)
+  have hbase : base ≤ xs.length := packedGrouping_lastStartBound xs.length
+  have hlen : len ≤ 64 := packedGrouping_tailBound xs.length
+  have hsize : base + len = xs.length := by dsimp only [len]; omega
+  have hparts := nov21search_LastWordList xs base len first word hsize hlen hf hword
+  have hmask : ∀ bit, bit < 64 → packedBit (maskEndArray (vectorBits xs)) bit =
+      decide (base + bit < xs.length) := by
+    intro bit hb
+    exact packedMask_last_bit xs.length bit hp (by omega)
+  have hzero : word = maskEndArray (vectorBits xs) ↔ bits.findIdx? (!·) = none := by
+    constructor
+    · intro he
+      apply List.findIdx?_eq_none_iff.mpr
+      intro value hv
+      obtain ⟨bit, hb, hv⟩ := List.mem_map.mp hv
+      subst value
+      have hh := List.mem_range.mp hb
+      have hw := hword (first + bit) (by omega)
+      rw [he, hmask (first + bit) (by omega)] at hw
+      simp only [show ¬ first + bit < first by omega, ite_false,
+        show base + (first + bit) < xs.length by omega, decide_true] at hw
+      simp only [Nat.add_assoc] at hw ⊢
+      rw [← hw]
+      all_goals rfl
+    · intro he
+      have hall := List.findIdx?_eq_none_iff.mp he
+      apply packedBit_ext
+      intro bit hb
+      rw [hword bit hb, hmask bit hb]
+      by_cases hfirst : bit < first
+      · simp only [hfirst, ite_true, show base + bit < xs.length by omega, decide_true]
+      · simp only [hfirst, ite_false]
+        by_cases hbit : bit < len
+        · have hh : xs.getD (base + bit) false ∈ bits := by
+            apply List.mem_map.mpr
+            refine ⟨bit - first, List.mem_range.mpr (by omega), ?_⟩
+            have hi : base + first + (bit - first) = base + bit := by omega
+            rw [hi]
+          have hv := hall _ hh
+          have hindex : base + bit < xs.length := by omega
+          change xs.getD (base + bit) false = decide (base + bit < xs.length)
+          cases heq : xs.getD (base + bit) false <;> simp only [heq, Bool.not_false,
+            Bool.not_true, Bool.true_eq_false, hindex, decide_true] at hv ⊢
+        · have hindex : xs.length ≤ base + bit := by omega
+          change xs.getD (base + bit) false = decide (base + bit < xs.length)
+          simp only [show ¬ base + bit < xs.length by omega, decide_false,
+            List.getD_eq_getElem?_getD, List.getElem?_eq_none hindex, Option.getD_none]
+  have hright : ((List.range' (base + first) (len - first)).find?
+      (fun i => !xs.getD i false)).map (fun i => int ((i + 1 : Nat) : Int)) =
+      (bits.findIdx? (!·)).map (fun i => int ((base + first + i + 1 : Nat) : Int)) := by
+    have hfind : bits.findIdx? (!·) =
+        (List.range (len - first)).findIdx? (fun bit => !xs.getD (base + first + bit) false) := by
+      simp only [bits, List.findIdx?_map, Function.comp_def]
+    rw [List.range'_eq_map_range, List.find?_map, nov21search_FindRange]
+    simp only [Function.comp_def, Option.map_map, hfind]
+  change (if word != maskEndArray (vectorBits xs) then
+      some (int (base : Int) + trailingOnesWord word + int 1) else none) = _
+  rw [hright]
+  cases hh : bits.findIdx? (!·) with
+  | none =>
+    have he := hzero.mpr hh
+    simp only [he, bne_self_eq_false, Bool.false_eq_true, ite_false, Option.map_none]
+  | some i =>
+    have he : word ≠ maskEndArray (vectorBits xs) := by
+      intro h
+      have hz := hzero.mp h
+      rw [hh] at hz
+      cases hz
+    have hcount : trailingOnesWord word = int ((i + first : Nat) : Int) := by
+      have hc : trailingOnesWord word =
+          int ((((List.range 64).map (packedBit word)).findIdx? (!·)).getD 64 : Int) := by
+        simp only [List.findIdx?_map, Function.comp_def, packedBit, trailingOnesWord, Int.ofNat_eq_coe]
+      rw [hc, hparts]
+      change int (((List.replicate first true ++ bits ++
+        List.replicate (64 - len) false).findIdx? (!·)).getD 64 : Int) = _
+      simp [List.findIdx?_append, List.findIdx?_replicate, hh]
+    simp only [bne_iff_ne.mpr he, ite_true, hcount, Option.map_some, packedInt_add]
+    congr 2
+    omega
+
+private theorem nov21search_ForwardListNot (xs : List Bool) (start : Nat) :
+    ((List.range' start (xs.length - start)).find? (fun i => !xs.getD i false)).map
+      (fun i => int ((i + 1 : Nat) : Int)) =
+      ((xs.drop start).findIdx? (!·)).map (fun i => int ((start + i + 1 : Nat) : Int)) := by
+  have hf := congrArg (fun bs : List Bool => bs.findIdx? (!·)) (nov21search_DropBits xs start)
+  simp only [List.findIdx?_map, Function.comp_def] at hf
+  rw [List.range'_eq_map_range, List.find?_map, nov21search_FindRange]
+  simp only [Function.comp_def, Option.map_map]
+  rw [hf]
+
+private theorem nov21search_RunChoice (condition : Bool) (yes no : Option I64) (s : State) :
+    ((if condition then pure yes else pure no) : BitMutationM (Option I64)).run s =
+      (.ok (if condition then yes else no), s) := by
+  cases condition <;> rfl
+
+private theorem nov21search_NextNotInteriorFromRuns (B : BitVector) (s : State)
+    (start chunk within nc next last base lastBase : I64) (stored finalWord : U64)
+    (middle : Option I64) (hhandle : B.chunks = 0)
+    (hlow : ¬ start ≤ int 0) (hhigh : ¬ start > B.len)
+    (hlen : (mutableLength 0).run s = (.ok nc, s)) (hnz : (nc == int 0) = false)
+    (hstart : div64 (start - int 1) + int 1 = chunk)
+    (hmod : mod64 (start - int 1) = within) (hinterior : chunk < nc)
+    (hnext : chunk + int 1 = next) (hsub : nc - int 1 = last)
+    (hbase : shl_int (chunk - int 1) (int 6) = base)
+    (hlastBase : shl_int last (int 6) = lastBase)
+    (hread : (mutableGet 0 chunk).run s = (.ok stored, s))
+    (hfinal : (mutableGet 0 nc).run s = (.ok finalWord, s))
+    (hloop : (forIn (intRange next last) (none, ()) nov21search_NextNotStep).run s =
+      (.ok (nov21search_Return middle), s)) :
+    let masked := or_int stored (not_int (shl_int u64Max within))
+    (bitArrayFindNextNot trailingOnesWord B start).run s =
+      (.ok ((if masked != u64Max then some (base + trailingOnesWord masked + int 1) else none).or
+        (middle.or (if finalWord != maskEndArray B then
+          some (lastBase + trailingOnesWord finalWord + int 1) else none))), s) := by
+  dsimp only
+  unfold nov21search_NextNotStep at hloop
+  simp only [bitArrayFindNextNot, hlow, hhigh, hhandle, ite_false, pure_bind,
+    shape_run_bind, hlen, hnz, Bool.false_eq_true, hstart, hmod, hinterior, ite_true, hread, hbase]
+  by_cases h : (or_int stored (not_int (shl_int u64Max within)) != u64Max) = true
+  · simp only [h, ite_true, shape_run_pure]
+    all_goals rfl
+  · simp only [h, Bool.false_eq_true, ite_false, hnext, hsub, shape_run_bind, hloop, nov21search_Return]
+    cases middle with
+    | some index => simp only [Option.map_some, shape_run_pure]; all_goals rfl
+    | none =>
+      simp only [Option.map_none, shape_run_bind, hfinal, hsub, hlastBase]
+      exact nov21search_RunChoice _ _ _ _
+
+private theorem nov21search_NextNotLastFromRuns (B : BitVector) (s : State)
+    (start chunk within nc last lastBase : I64) (finalWord : U64)
+    (hhandle : B.chunks = 0) (hlow : ¬ start ≤ int 0) (hhigh : ¬ start > B.len)
+    (hlen : (mutableLength 0).run s = (.ok nc, s)) (hnz : (nc == int 0) = false)
+    (hstart : div64 (start - int 1) + int 1 = chunk)
+    (hmod : mod64 (start - int 1) = within) (hnlast : ¬ chunk < nc)
+    (hsub : nc - int 1 = last) (hlastBase : shl_int last (int 6) = lastBase)
+    (hfinal : (mutableGet 0 nc).run s = (.ok finalWord, s)) :
+    let masked := or_int finalWord (not_int (shl_int u64Max within))
+    (bitArrayFindNextNot trailingOnesWord B start).run s =
+      (.ok (if masked != maskEndArray B then some (lastBase + trailingOnesWord masked + int 1)
+        else none), s) := by
+  dsimp only
+  simp only [bitArrayFindNextNot, hlow, hhigh, hhandle, pure_bind, shape_run_bind, hlen, hnz,
+    Bool.false_eq_true, hstart, hmod, hnlast, ite_false, hfinal, hsub, hlastBase]
+  exact nov21search_RunChoice _ _ _ _
+
+private theorem nov21search_CanonicalNextNot (xs : List Bool) (start : I64)
+    (hn : xs.length ≤ 9223372036854775807) (hp : 0 < start.val)
+    (hb : start.val ≤ (xs.length : Int)) :
+    (bitArrayFindNextNot trailingOnesWord (vectorBits xs) start).run
+      (initWords (encodeBits xs)) = (findForwardSpec xs start false, initWords (encodeBits xs)) := by
+  let offset := start.val.toNat - 1
+  let chunk := offset / 64
+  let within := offset % 64
+  let last := wordCount xs.length - 1
+  let tail := xs.length - last * 64
+  let finalWord := packedPrefix xs last 64
+  let word := or_int (packedPrefix xs chunk 64) (not_int (shl_int u64Max (int (within : Int))))
+  let whole := (List.range' offset (xs.length - offset)).find? (fun i => !xs.getD i false)
+  let native := fun i : Nat => int ((i + 1 : Nat) : Int)
+  have hpos : 0 < xs.length := by omega
+  have hoff : offset < xs.length := by dsimp only [offset]; omega
+  have hwithin : within < 64 := by dsimp only [within]; omega
+  have hchunk : chunk < wordCount xs.length := by dsimp only [chunk]; unfold wordCount; omega
+  have hcount : 0 < wordCount xs.length := by unfold wordCount; omega
+  have hdecomp : chunk * 64 + within = offset := by dsimp only [chunk, within]; omega
+  have hlast : last + 1 = wordCount xs.length := by dsimp only [last]; omega
+  have hbase := packedGrouping_lastStartBound xs.length
+  change last * 64 ≤ xs.length at hbase
+  have hlastsmall : last * 64 ≤ 9223372036854775807 ∧ last + 1 ≤ 9223372036854775807 := by
+    dsimp only [last]
+    unfold wordCount
+    omega
+  have hchunksmall : chunk * 64 ≤ 9223372036854775807 ∧ chunk + 1 ≤ 9223372036854775807 := by
+    unfold wordCount at hchunk
+    omega
+  have hlow : ¬ start ≤ int 0 := by change ¬ start.val ≤ 0; omega
+  have hhigh : ¬ start > int (xs.length : Int) := by
+    change ¬ (int (xs.length : Int)).val < start.val
+    rw [packedInt_val xs.length (by omega)]
+    omega
+  have hnonzero : (int (wordCount xs.length) == int 0) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    intro he
+    have hv := congrArg Subtype.val he
+    rw [packedInt_val (wordCount xs.length) (by unfold wordCount; omega)] at hv
+    change ((wordCount xs.length : Nat) : Int) = 0 at hv
+    omega
+  have hstart := searchChunkStart start hp
+  change div64 (start - int 1) + int 1 = int ((chunk + 1 : Nat) : Int) at hstart
+  have hmod := nov21search_WithinChunk start hp
+  change mod64 (start - int 1) = int (within : Int) at hmod
+  have hread := nov21search_CanonicalRead xs (by omega) chunk hchunk
+  have hfinalread := nov21search_CanonicalRead xs (by omega) last (by dsimp only [last]; omega)
+  rw [hlast] at hfinalread
+  have hsub : int (wordCount xs.length) - int 1 = int (last : Int) :=
+    packedObserve_subOne _ (by unfold wordCount; omega) hcount
+  have hlen := packedObserve_initialLength (encodeBits xs)
+  rw [packedEncoded_length] at hlen
+  have hlastBase := searchChunkShift last hlastsmall.1
+  have hspec : whole.map native =
+      ((xs.drop offset).findIdx? (!·)).map (fun i => int ((start.val.toNat + i : Nat) : Int)) := by
+    dsimp only [whole, native]
+    rw [nov21search_ForwardListNot]
+    apply congrArg (fun f : Nat → I64 => ((xs.drop offset).findIdx? (!·)).map f)
+    funext i
+    exact congrArg (fun n : Nat => int (n : Int)) (by dsimp only [offset]; omega)
+  have hrun : (bitArrayFindNextNot trailingOnesWord (vectorBits xs) start).run
+      (initWords (encodeBits xs)) = (.ok (whole.map native), initWords (encodeBits xs)) := by
+    by_cases hinterior : chunk < last
+    · let first := (List.range' offset (64 - within)).find? (fun i => !xs.getD i false)
+      let middle := (List.range' ((chunk + 1) * 64) ((last - (chunk + 1)) * 64)).find?
+        (fun i => !xs.getD i false)
+      let finish := (List.range' (last * 64) tail).find? (fun i => !xs.getD i false)
+      have hbranch : int ((chunk + 1 : Nat) : Int) < int (wordCount xs.length) := by
+        change (int ((chunk + 1 : Nat) : Int)).val < (int (wordCount xs.length)).val
+        rw [packedInt_val (chunk + 1) hchunksmall.2,
+          packedInt_val (wordCount xs.length) (by unfold wordCount; omega)]
+        omega
+      have hfirst : (if word != u64Max then
+          some (int ((chunk * 64 : Nat) : Int) + trailingOnesWord word + int 1) else none) =
+          first.map native := by
+        have hw := nov21search_WordResult (not_int word) (chunk * 64)
+        rw [searchNotNonzero, nov21search_TrailingNot] at hw
+        have hi := congrArg (Option.map native) (nov21search_InitialFalseHit xs chunk within hwithin)
+        simp only [Option.map_map, Function.comp_def, hdecomp] at hi
+        exact hw.trans hi
+      have hfinish : (if finalWord != maskEndArray (vectorBits xs) then
+          some (int ((last * 64 : Nat) : Int) + trailingOnesWord finalWord + int 1) else none) =
+          finish.map native := by
+        have h := nov21search_LastResult xs hpos hn 0 finalWord (by omega)
+          (by intro bit hb; simpa only [Nat.not_lt_zero, ite_false] using packedWord_bit xs last bit hb)
+        simpa only [Nat.add_zero, Nat.sub_zero] using h
+      have hloop := nov21search_NextNotChunks xs hn (chunk + 1) last (by omega)
+        (by dsimp only [last]; omega)
+      have hnext : int ((chunk + 1 : Nat) : Int) + int 1 =
+          int ((chunk + 1 + 1 : Nat) : Int) := packedInt_add _ _
+      have hjoin : first.or (middle.or finish) = whole := by
+        dsimp only [first, middle, finish, whole]
+        rw [← nov21search_FindAppend, ← nov21search_FindAppend]
+        have hmid : (chunk + 1) * 64 + (last - (chunk + 1)) * 64 = last * 64 := by omega
+        have hfirstend : offset + (64 - within) = (chunk + 1) * 64 := by omega
+        have hsize : 64 - within + ((last - (chunk + 1)) * 64 + tail) = xs.length - offset := by
+          dsimp only [tail]
+          omega
+        rw [← hmid, List.range'_append_1, ← hfirstend, List.range'_append_1, hsize]
+      have hjoined : (first.map native).or ((middle.map native).or (finish.map native)) = whole.map native := by
+        rw [nov21search_NativeOr, nov21search_NativeOr, hjoin]
+      have hbaseRun : shl_int (int ((chunk + 1 : Nat) : Int) - int 1) (int 6) =
+          int ((chunk * 64 : Nat) : Int) :=
+        (congrArg (fun i => shl_int i (int 6)) (searchIntSubOne chunk hchunksmall.2)).trans
+          (searchChunkShift chunk hchunksmall.1)
+      have hr := nov21search_NextNotInteriorFromRuns (vectorBits xs) _ start _ _ _ _ _ _ _ _ _ _
+        rfl hlow hhigh hlen hnonzero hstart hmod hbranch hnext hsub hbaseRun hlastBase hread hfinalread hloop
+      refine hr.trans (congrArg (fun r => ((.ok r : Except Error (Option I64)), initWords (encodeBits xs))) ?_)
+      change ((if word != u64Max then
+          some (int ((chunk * 64 : Nat) : Int) + trailingOnesWord word + int 1) else none).or
+        ((middle.map native).or (if finalWord != maskEndArray (vectorBits xs) then
+          some (int ((last * 64 : Nat) : Int) + trailingOnesWord finalWord + int 1) else none))) = _
+      rw [hfirst, hfinish, hjoined]
+    · have he : chunk = last := by dsimp only [last] at hinterior ⊢; omega
+      have hbranch : ¬ int ((chunk + 1 : Nat) : Int) < int (wordCount xs.length) := by
+        rw [he, hlast]
+        exact Int.lt_irrefl _
+      have hwithinTail : within ≤ tail := by dsimp only [tail]; omega
+      let lastMasked := or_int finalWord (not_int (shl_int u64Max (int (within : Int))))
+      have hresult := nov21search_LastResult xs hpos hn within lastMasked hwithinTail
+        (by
+          intro bit hb
+          exact nov21search_LowOnes xs last within bit (by omega) hb)
+      have hfirstindex : last * 64 + within = offset := by omega
+      have hrestsize : xs.length - last * 64 - within = xs.length - offset := by omega
+      rw [hfirstindex, hrestsize] at hresult
+      have hr := nov21search_NextNotLastFromRuns (vectorBits xs) _ start _ _ _ _ _ _
+        rfl hlow hhigh hlen hnonzero hstart hmod hbranch hsub hlastBase hfinalread
+      refine hr.trans (congrArg (fun r => ((.ok r : Except Error (Option I64)), initWords (encodeBits xs))) ?_)
+      exact hresult
+  rw [hrun, hspec]
+  have hpred : (fun bit : Bool => bit == false) = (!·) := by funext bit; cases bit <;> rfl
+  simp only [findForwardSpec, Int.ofNat_eq_coe, hlow, hhigh, ite_false, hpred]
+  cases (xs.drop offset).findIdx? (!·) <;> rfl
+
+theorem FindAgrees_proven : FindAgrees := by
+  intro xs start hn
+  dsimp only
+  by_cases hlow : start ≤ int 0
+  · have h := b5FindBoundary xs start (initWords (encodeBits xs)) (Or.inl hlow)
+    exact ⟨congrArg Prod.fst h.1, congrArg Prod.fst h.2.1,
+      congrArg Prod.fst h.2.2.1, congrArg Prod.fst h.2.2.2⟩
+  · by_cases hhigh : start > int (xs.length : Int)
+    · have h := b5FindBoundary xs start (initWords (encodeBits xs)) (Or.inr hhigh)
+      exact ⟨congrArg Prod.fst h.1, congrArg Prod.fst h.2.1,
+        congrArg Prod.fst h.2.2.1, congrArg Prod.fst h.2.2.2⟩
+    · have hp : 0 < start.val := by change ¬ start.val ≤ 0 at hlow; omega
+      have hb : start.val ≤ (xs.length : Int) := by
+        change ¬ (int (xs.length : Int)).val < start.val at hhigh
+        rw [packedInt_val xs.length (by omega)] at hhigh
+        omega
+      exact ⟨congrArg Prod.fst (nov21search_CanonicalNext xs start hn hp hb),
+        congrArg Prod.fst (nov21search_CanonicalNextNot xs start hn hp hb),
+        congrArg Prod.fst (nov21search_CanonicalPrev xs start (by omega) hp hb),
+        congrArg Prod.fst (nov21search_CanonicalPrevNot xs start (by omega) hp hb)⟩
+
+theorem FindAgreesReasonable_proven : FindAgreesReasonable :=
+  FindAgreesReasonable_weaken FindAgrees_proven
+end Part1Search
+
+def entriesFindnext1 : List JuliaLean.Registry.Entry := [
+  { id := "bitarrays-count-init-wrap", juliaFile := "base/bitarray.jl", juliaFns := ["count(::BitArray; init)", "bitcount"],
+    statement := "count(B; init) returns the same value as count(v; init) on Vector{Bool}, init plus the number of true elements, for every BitInteger type of init.", source := "count docstring (base/reduce.jl:1067-1090); invariant: BitArray behaves as Array{Bool}",
+    status := .refuted, prop := ``JuliaLean.BitArrays.CountAgrees,
+    rprop := some ``_root_.JuliaLean.BitArrays.CountAgreesReasonable,
+    rweaken := some ``_root_.JuliaLean.BitArrays.CountAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.BitArrays.CountAgreesReasonable_refuted,
+    thm := some ``JuliaLean.BitArrays.countAgrees_refuted,
+    issue := "See bugs/bitarrays-count-init-wrap.yaml" },
+  { id := "bitarrays-count-any-all", juliaFile := "base/bitarray.jl", juliaFns := ["count(::BitArray)", "any(::BitArray)", "all(::BitArray)"],
+    statement := "For valid BitArrays with length less than typemax(Int)/2, count, any, and all agree with the logical bits.", source := "base/bitarray.jl:1439-1447,1715-1745",
+    status := .proven, prop := ``Layer2.CountAnyAllAgrees, thm := some ``Layer2.CountAnyAllAgrees_proven },
+  { id := "bitarrays-find", juliaFile := "base/bitarray.jl", juliaFns := ["findnext(::BitArray, ::Integer)", "findprev(::BitArray, ::Integer)", "findnextnot", "findprevnot", "findnext(!, ::BitArray, i)", "findprev(!, ::BitArray, i)"],
+    statement := "findnext and findprev (for true, and through findnextnot/findprevnot for false) agree with the generic methods on Vector{Bool} for every Int start, including the BoundsError cases.", source := "findnext/findprev docstrings (base/array.jl); invariant: BitVector behaves as Vector{Bool}",
+    rprop := some ``JuliaLean.Proofs.base.bitarray.FindAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.FindAgreesReasonable_weaken,
+    rstatus := .proven, rthm := some ``Part1Search.FindAgreesReasonable_proven,
+    status := .proven, prop := ``FindAgrees, thm := some ``Part1Search.FindAgrees_proven }
 ]
 
 end JuliaLean.Proofs.base.bitarray

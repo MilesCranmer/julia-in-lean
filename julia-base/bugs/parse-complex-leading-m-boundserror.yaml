@@ -1,0 +1,87 @@
+id: parse-complex-leading-m-boundserror
+title: "tryparse(Complex{T}, s) and parse(Complex{T}, s) throw BoundsError when the last m/i/j is a leading 'm'"
+priority: P1
+kind: crash
+area: ParsePrint
+files: [base/parse.jl]
+functions:
+  - "tryparse_internal(::Type{Complex{T}}, ::DenseUTF8String, ::Int, ::Int, ::Bool)"
+  - "tryparse(::Type{Complex{S}}, ::AbstractString)"
+  - "parse(::Type{T}, ::AbstractString) where T<:Complex"
+summary: |
+  `tryparse(ComplexF64, "m")`, `tryparse(ComplexF64, "max")`, `tryparse(ComplexF64, "mean")`,
+  `tryparse(ComplexF64, "month")`, and `tryparse(Complex{Int}, "m")` all throw `BoundsError`
+  instead of returning `nothing`. Likewise `parse(ComplexF64, "max")` throws `BoundsError`
+  instead of `ArgumentError`. Any string whose last `'m'`, `'i'`, or `'j'` character is `'m'`
+  at byte index 1 hits an out-of-bounds read at `s[0]`.
+likelihood: |
+  High for table/CSV parsing or user input validation using `tryparse(ComplexF64, field)`:
+  common English words and unit strings starting with `'m'` that contain no `'i'`, `'j'`,
+  or second `'m'` ("m", "max", "mean", "month", "mass", "mode", "meter") crash the caller
+  with `BoundsError` instead of returning `nothing`.
+maybe_intended: ""
+reproducer: |
+  tryparse(ComplexF64, "m")      # throws BoundsError instead of returning nothing
+  tryparse(ComplexF64, "max")    # throws BoundsError instead of returning nothing
+  tryparse(ComplexF64, "mean")   # throws BoundsError instead of returning nothing
+  parse(ComplexF64, "max")       # throws BoundsError instead of ArgumentError
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    tryparse(ComplexF64, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    parse(ComplexF64, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    tryparse(ComplexF64, "max") => BoundsError: BoundsError: attempt to access 3-codeunit String at index [0]
+    parse(ComplexF64, "max") => BoundsError: BoundsError: attempt to access 3-codeunit String at index [0]
+    tryparse(ComplexF64, "mean") => BoundsError: BoundsError: attempt to access 4-codeunit String at index [0]
+    parse(ComplexF64, "mean") => BoundsError: BoundsError: attempt to access 4-codeunit String at index [0]
+    tryparse(ComplexF64, "month") => BoundsError: BoundsError: attempt to access 5-codeunit String at index [0]
+    parse(ComplexF64, "month") => BoundsError: BoundsError: attempt to access 5-codeunit String at index [0]
+    tryparse(Complex{Int}, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    tryparse(ComplexF64, " max") => nothing
+    REPRODUCED parse-complex-leading-m-boundserror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    tryparse(ComplexF64, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    parse(ComplexF64, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    tryparse(ComplexF64, "max") => BoundsError: BoundsError: attempt to access 3-codeunit String at index [0]
+    parse(ComplexF64, "max") => BoundsError: BoundsError: attempt to access 3-codeunit String at index [0]
+    tryparse(ComplexF64, "mean") => BoundsError: BoundsError: attempt to access 4-codeunit String at index [0]
+    parse(ComplexF64, "mean") => BoundsError: BoundsError: attempt to access 4-codeunit String at index [0]
+    tryparse(ComplexF64, "month") => BoundsError: BoundsError: attempt to access 5-codeunit String at index [0]
+    parse(ComplexF64, "month") => BoundsError: BoundsError: attempt to access 5-codeunit String at index [0]
+    tryparse(Complex{Int}, "m") => BoundsError: BoundsError: attempt to access 1-codeunit String at index [0]
+    tryparse(ComplexF64, " max") => nothing
+    REPRODUCED parse-complex-leading-m-boundserror
+reproduced: {release: true, nightly: true}
+expected: |
+  `tryparse(Complex{T}, s)` returns `nothing` for invalid strings such as `"m"`, `"max"`,
+  `"mean"`, and `"month"`, and `parse(Complex{T}, s)` throws `ArgumentError`.
+promised_by: |
+  `tryparse` docstring (base/parse.jl:240-248): "Like `parse`, except returns `nothing` if
+  the string does not contain a valid number." `parse` docstring (base/parse.jl:10-13):
+  raises an `ArgumentError` when the string does not contain a valid number.
+cause: |
+  In base/parse.jl:303-309 (`tryparse_internal(::Type{Complex{T}}, s::DenseUTF8String, i, e, raise)`):
+  when `findprev(in(('m','i','j')), s, e)` returns `iᵢ == 1` with `s[1] == 'm'`, line 305
+  computes `iᵢ = prevind(s, iᵢ)` which is `0`, and line 306 unconditionally evaluates
+  `s[iᵢ] != 'i'` (`s[0]`), throwing `BoundsError`.
+possible_fix: |
+  Guard the lookup with `if iᵢ < i || s[iᵢ] != 'i'` (or `if iᵢ < firstindex(s) || s[iᵢ] != 'i'`)
+  before indexing `s[iᵢ]` in base/parse.jl:306.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia tryparse Complex BoundsError"
+    - 'JuliaLang/julia parse Complex "m" BoundsError'
+    - "JuliaLang/julia tryparse_internal Complex"
+  notes: |
+    GitHub issue searches found no duplicate. #49946 and #34855 concern reversed
+    "1im+1" ordering, not the out-of-bounds `s[0]` access on leading `'m'`.
+lean:
+  property: JuliaLean.Proofs.Bugs.StringsAndParsing.ComplexLeadingMBoundsError.TryparseComplexNoBoundsError
+  theorem: JuliaLean.Proofs.Bugs.StringsAndParsing.ComplexLeadingMBoundsError.TryparseComplexNoBoundsError_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.ComplexLeadingMBoundsError.TryparseComplexNoBoundsError_refuted
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.ComplexLeadingMBoundsError.TryparseComplexNoBoundsErrorReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StringsAndParsing.lean.

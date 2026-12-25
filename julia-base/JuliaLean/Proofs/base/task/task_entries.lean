@@ -8,10 +8,25 @@ import JuliaLean.Proofs.base.linked_list.wellformed
 import JuliaLean.Proofs.base.scopedvalues.task_properties
 import JuliaLean.Proofs.base.atomics.task_properties
 import JuliaLean.Proofs.base.task.method_entries
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Tasks
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def AsyncMapDynamicNTasksTerminatesReasonable : Prop :=
+  ∀ ntasks : Int, ReasonableInt ntasks → 0 < dynamicWorkerCount ntasks
+
+theorem AsyncMapDynamicNTasksTerminatesReasonable_weaken :
+    AsyncMapDynamicNTasksTerminates → AsyncMapDynamicNTasksTerminatesReasonable :=
+  fun h ntasks _ => h ntasks
+
+theorem AsyncMapDynamicNTasksTerminatesReasonable_refuted :
+    ¬ AsyncMapDynamicNTasksTerminatesReasonable := by
+  intro claimed
+  have negative := claimed (-1) (by decide)
+  simp [dynamicWorkerCount] at negative
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -20,6 +35,10 @@ def entries : List Entry := [
     statement := "Every integer returned initially by the documented zero-argument ntasks form either starts at least one worker or is rejected, so nonempty asyncmap input cannot block forever on its first dispatch."
     source := "base/asyncmap.jl:18-21,116-150"
     status := .refuted, prop := ``AsyncMapDynamicNTasksTerminates, thm := some ``asyncMapDynamicNTasksTerminates_refuted
+    rprop := some ``AsyncMapDynamicNTasksTerminatesReasonable
+    rweaken := some ``AsyncMapDynamicNTasksTerminatesReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``AsyncMapDynamicNTasksTerminatesReasonable_refuted
     issue := "none found (queries: asyncmap ntasks function negative; asyncmap hang ntasks; asyncmap dynamic ntasks)"
     notes := "ntasks=() -> -1 starts no workers; the first put! on the unbuffered channel blocks forever. Confirmed on 1.13.2 and nightly bbfa0ce4150. P2 because the negative dynamic count is an edge input." },
   { id := "tasks-state-monotone", juliaFile := "base/task.jl"

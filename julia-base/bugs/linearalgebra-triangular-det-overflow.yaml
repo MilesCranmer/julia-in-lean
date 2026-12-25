@@ -1,0 +1,77 @@
+id: linearalgebra-triangular-det-overflow
+title: "Triangular determinant overflows although its exact Float64 result is one"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/triangular.jl]
+functions: ["det(::UpperTriangular{Float64})", "det(::LowerTriangular{Float64})"]
+summary: |
+  det of upper- and lower-triangular matrices with diagonal entries
+  [2^600, 2^600, 2^-600, 2^-600] returns Inf. The exact determinant is one,
+  and reordering the same exactly representable factors returns 1.0. A
+  high-precision reference also rounds to 1.0 in Float64.
+likelihood: |
+  Triangular matrices with entries at different physical scales occur in
+  factorizations, preconditioners, and unit conversions. Every input is a
+  normal Float64 value, and the true determinant is exactly representable.
+maybe_intended: |
+  Scalar multiplication may overflow, but determinant is a matrix-level
+  operation whose finite exact result is representable. Its result should not
+  depend on the storage order of commutative diagonal factors.
+reproducer: |
+  Stored at repro/linearalgebra-triangular-det-overflow.jl. Run with
+  `julia repro/linearalgebra-triangular-det-overflow.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    values = [4.149515568880993e180, 4.149515568880993e180, 2.409919865102884e-181, 2.409919865102884e-181]
+    det(UpperTriangular(Diagonal(values))) = Inf
+    det(LowerTriangular(Diagonal(values))) = Inf
+    reordered product = 1.0
+    BigFloat reference rounded to Float64 = 1.0
+    small control = 1.0
+    REPRODUCED linearalgebra-triangular-det-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    values = [4.149515568880993e180, 4.149515568880993e180, 2.409919865102884e-181, 2.409919865102884e-181]
+    det(UpperTriangular(Diagonal(values))) = Inf
+    det(LowerTriangular(Diagonal(values))) = Inf
+    reordered product = 1.0
+    BigFloat reference rounded to Float64 = 1.0
+    small control = 1.0
+    REPRODUCED linearalgebra-triangular-det-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Both determinant calls return 1.0, the exact product and the result obtained
+  by stable reassociation of the same exact factors.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  triangular.jl:3017-3019 implements these determinants as the direct product
+  of the diagonal entries. The mathematical determinant of a triangular
+  matrix is that product.
+cause: |
+  triangular.jl:3019 evaluates prod over the diagonal in storage order. The
+  first two entries multiply to Inf before the reciprocal powers of two can
+  cancel them, so the finite determinant is lost.
+possible_fix: |
+  Accumulate floating-point triangular determinants with explicit mantissa and
+  exponent scaling, then restore the final exponent after all factors have
+  been combined. Preserve zero and nonfinite determinant semantics.
+duplicates:
+  issues:
+    - {number: 1893, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl UpperTriangular LowerTriangular det overflow product order'
+    - 'repo:JuliaLang/LinearAlgebra.jl triangular determinant finite exact Inf'
+    - 'repo:JuliaLang/julia UpperTriangular determinant overflow finite'
+  notes: |
+    No exact duplicate was identified. LinearAlgebra issue 1893 concerns the
+    integer Tridiagonal recurrence. The report
+    linearalgebra-diagonal-det-overflow covers a separate Diagonal dispatch and
+    Float16 example; this report covers the triangular methods in triangular.jl
+    and demonstrates the same failure class for normal Float64 values.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

@@ -57,3 +57,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.ListNoArgumentError
   theorem: JuliaLean.Markdown.listNoArgumentError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.ListNoArgumentErrorReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

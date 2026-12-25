@@ -20,6 +20,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Proofs.base.array.array
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -140,6 +141,35 @@ def ByteFillSpec : Prop :=
       | .ok x =>
         (.ok a, fun address => if a.1 ≤ address ∧ address < a.1 + a.2
           then some x else old address)
+
+theorem byteFillSpec_functionMemory : JuliaLean.Proofs.base.array.ByteFillSpec := by
+  intro Byte Z memset hmemset already asTyped convert a v old hlen
+  have hcount :
+      (JInt.rem .u64 (JInt.wrap .i64 (a.2 : Int))).val.toNat = a.2 := by
+    have hi :
+        IntTy.i64.min ≤ (a.2 : Int) ∧
+        (a.2 : Int) ≤ IntTy.i64.max := by
+      constructor <;>
+        simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;>
+        omega
+    have hu :
+        IntTy.u64.min ≤ (a.2 : Int) ∧
+        (a.2 : Int) ≤ IntTy.u64.max := by
+      constructor <;>
+        simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;>
+        omega
+    change
+      (wrapInt .u64 (wrapInt .i64 (a.2 : Int))).toNat = a.2
+    rw [wrapInt_of_inRange .i64 (a.2 : Int) hi,
+      wrapInt_of_inRange .u64 (a.2 : Int) hu, Int.toNat_natCast]
+  cases ha : already v with
+  | false =>
+      cases hc : convert v <;>
+        simp only [fillBytes, ha, Bool.false_eq_true, ite_false, hc, stateExcept_bind,
+          stateExcept_pure, stateExceptLift_run, hmemset, hcount]
+  | true =>
+      simp only [fillBytes, ha, Bool.true_eq, ite_true, stateExcept_bind,
+        stateExcept_pure, hmemset, hcount]
 
 abbrev constructorFiller {α : Type} (indices : List Nat → List I) :=
   arrayShapeFiller (α := α) id indices
@@ -353,7 +383,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -395,6 +425,99 @@ def ByteFillSpec : Prop :=
       ∃ after, run = .ok ((address, len), after) ∧
         JuliaLean.base.cmem.fillEffect heap after (bytePtr address) (JInt.wrap .u64 len)
           (JInt.wrap .u8 x.val))
+
+theorem byteFillSpec_proven : ByteFillSpec := by
+  intro ops hops e address len x heap he hlen hvalid
+  have hconvert :
+      x.convertTo ops e =
+        if e.min ≤ x.val ∧ x.val ≤ e.max then
+          .ok (JInt.wrap e x.val)
+        else .error .inexact := by
+    cases x with
+    | bit t v => exact bitinteger_array_conversion e v
+    | bool b => exact hops.1 e (if b then 1 else 0)
+    | big v => exact hops.1 e v
+  have hbitRange : IntegerValue.isBit e x = true →
+      e.min ≤ x.val ∧ x.val ≤ e.max := by
+    intro hb
+    cases x with
+    | bit t v =>
+        have ht : t = e := by simpa [IntegerValue.isBit] using hb
+        subst t
+        exact v.property
+    | bool b => simp [IntegerValue.isBit] at hb
+    | big v => simp [IntegerValue.isBit] at hb
+  have hcount :
+      JInt.rem .u64 (JInt.wrap .i64 (len : Int)) =
+        JInt.wrap .u64 (len : Int) := by
+    have hfits :
+        IntTy.i64.min ≤ (len : Int) ∧ (len : Int) ≤ IntTy.i64.max := by
+      constructor <;>
+        simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;> omega
+    have hval := wrapInt_of_inRange .i64 (len : Int) hfits
+    apply Subtype.ext
+    change wrapInt .u64 (wrapInt .i64 (len : Int)) = wrapInt .u64 (len : Int)
+    rw [hval]
+  constructor
+  · intro hout
+    have hbit : IntegerValue.isBit e x = false := by
+      cases hb : IntegerValue.isBit e x with
+      | false => rfl
+      | true => exact False.elim (hout (hbitRange hb))
+    have hc : x.convertTo ops e = .error .inexact := by
+      rw [hconvert, if_neg hout]
+    simp [fillBytes, hbit, hc, StateT.run, StateT.bind,
+      StateT.lift, StateT.pure, Bind.bind, Pure.pure, Except.bind, Except.pure]
+  · intro hlo hhi
+    have hx : e.min ≤ x.val ∧ x.val ≤ e.max := ⟨hlo, hhi⟩
+    have hc : x.convertTo ops e = .ok (JInt.wrap e x.val) := by
+      rw [hconvert, if_pos hx]
+    have hcin : -(2 ^ 31 : Int) ≤ x.val ∧ x.val < 2 ^ 31 := by
+      rcases he with he | he
+      · subst e
+        have hv : 0 ≤ x.val ∧ x.val ≤ 255 := by
+          simpa [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] using hx
+        omega
+      · subst e
+        have hv : -128 ≤ x.val ∧ x.val ≤ 127 := by
+          simpa [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] using hx
+        omega
+    have h32 : IntTy.i32.min ≤ x.val ∧ x.val ≤ IntTy.i32.max := by
+      constructor <;>
+        simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;> omega
+    have hxval : (JInt.wrap e x.val).val = x.val :=
+      wrapInt_of_inRange e x.val hx
+    have hcint :
+        (fun v : JInt e => JuliaLean.base.cmem.cintFromInt v.val)
+          (JInt.wrap e x.val) = .ok (JInt.wrap .i32 x.val) := by
+      change JuliaLean.base.cmem.cintFromInt (JInt.wrap e x.val).val =
+        .ok (JInt.wrap .i32 x.val)
+      rw [hxval]
+      unfold JuliaLean.base.cmem.cintFromInt
+      rw [if_pos hcin]
+    obtain ⟨after, result, hmemset, _, hfill⟩ :=
+      JuliaLean.Proofs.base.cmem.memsetByteValue_proven
+        (fun v : JInt e => JuliaLean.base.cmem.cintFromInt v.val)
+        (fun c : JInt .u64 => .ok c)
+        heap (bytePtr address) (JInt.wrap e x.val) (JInt.wrap .u64 len)
+        (JInt.wrap .i32 x.val) (JInt.wrap .u64 len) hcint rfl
+        (by
+          simpa [JuliaLean.Proofs.base.cmem.cvoidPointer,
+            JuliaLean.base.pointer.convertPtrType] using hvalid)
+    have hfill' :
+        JuliaLean.base.cmem.fillEffect heap after (bytePtr address)
+          (JInt.wrap .u64 len) (JInt.wrap .u8 x.val) := by
+      have h32val : (JInt.wrap .i32 x.val).val = x.val :=
+        wrapInt_of_inRange .i32 x.val h32
+      rw [h32val] at hfill
+      simpa [JuliaLean.Proofs.base.cmem.cvoidPointer,
+        JuliaLean.base.pointer.convertPtrType] using hfill
+    refine ⟨after, ?_, hfill'⟩
+    cases hbit : IntegerValue.isBit e x <;>
+      simp [fillBytes, byteCall, hbit, hc, hcount, hmemset,
+        StateT.run, StateT.bind, StateT.lift, StateT.pure, StateT.get, StateT.set,
+        MonadState.get, MonadStateOf.get, MonadState.set, MonadStateOf.set, getThe,
+        Bind.bind, Pure.pure, Except.bind, Except.pure]
 
 def heapStoreRef {α : Type} (ref : Nat × I) (x : α) : VectorM α Unit :=
   modify fun heap => heap.set ref.1 ((heap[ref.1]?.getD []).set (ref.2.val - 1).toNat (some x))
@@ -509,7 +632,7 @@ def FillDimensionsSpec : Prop :=
       filledOutcome l (typeOf v) (mixed.map dimensionArgument) (.ok v) heap ∧
     (fill587 (heapAllocateValues layout ops (typeOf v)) (heapFillAll (fun _ => true) id (fun x => .ok x))
       v []).run heap = filledOutcome l (typeOf v) ([] : List IntegerValue) (.ok v) heap
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -521,7 +644,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6b
+namespace layer6b
 open JuliaLean JuliaLean.base.array
 
 def ByteFillSpec : Prop :=
@@ -736,7 +859,7 @@ theorem byteFillSpec : ByteFillSpec := by
           StateT.run, StateT.bind, StateT.lift, StateT.pure, StateT.get, StateT.set,
           MonadState.get, MonadStateOf.get, MonadState.set, MonadStateOf.set, getThe,
           Bind.bind, Pure.pure, Except.bind, Except.pure]
-end round6b
+end layer6b
 end JuliaLean.Proofs.base.array
 
 
@@ -887,17 +1010,17 @@ theorem allocError_none (l : MemoryLayout) (ds : List Int) (h : arrayAllocError 
 
 /-- `Array{T,N}(undef, dims)` for dimensions of every `Integer` type. -/
 theorem heapAllocateValues_run {Tag : Type} (layout : Tag → Option MemoryLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
-    (hl : layout T = some l) (dims : List round4.IntegerValue) (heap : VectorHeap α) :
-    (round4.heapAllocateValues layout ops T dims).run heap =
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
+    (hl : layout T = some l) (dims : List layer4.IntegerValue) (heap : VectorHeap α) :
+    (layer4.heapAllocateValues layout ops T dims).run heap =
       if dims.any (fun d => !decide (IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max)) then
         .error .inexact
       else allocOutcome l T (dims.map (·.val)) heap := by
-  have hmap : ∀ (f : round4.IntegerValue → VectorM α I),
+  have hmap : ∀ (f : layer4.IntegerValue → VectorM α I),
       (∀ d (h : VectorHeap α), (f d).run h =
         if IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max then .ok (JInt.wrap .i64 d.val, h)
         else .error .inexact) →
-      ∀ ds : List round4.IntegerValue, (ds.mapM f).run heap =
+      ∀ ds : List layer4.IntegerValue, (ds.mapM f).run heap =
       if ds.any (fun d => !decide (IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max)) then
         .error .inexact
       else .ok (ds.map (fun d => JInt.wrap .i64 d.val), heap) := by
@@ -912,7 +1035,7 @@ theorem heapAllocateValues_run {Tag : Type} (layout : Tag → Option MemoryLayou
         cases hany : ds.any (fun d => !decide (IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max)) <;>
           simp [hd, hany] <;> rfl
       · simp [hd]
-  simp only [round4.heapAllocateValues, vector_bind_run]
+  simp only [layer4.heapAllocateValues, vector_bind_run]
   erw [hmap _ ?hfgoal]
   cases hany : dims.any (fun d => !decide (IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max))
   · simp only [Bool.false_eq_true, ite_false]
@@ -958,13 +1081,13 @@ theorem fillFresh_run {Tag β : Type} (a : HeapArray Tag) (heap : VectorHeap α)
     (hs : heap[a.handle]? = some (List.replicate a.dimensions.prod none))
     (hP : a.dimensions.prod < 2 ^ 63)
     (already : β → Bool) (asTyped : β → α) (convert : β → Except Error α) (v : β) :
-    (round4.heapFillAll already asTyped convert a v).run heap =
+    (layer4.heapFillAll already asTyped convert a v).run heap =
       (if already v then .ok (asTyped v) else convert v).map (fun x =>
         (a, heap.set a.handle (List.replicate a.dimensions.prod (some x)))) := by
   have hfill := fillTyped_fresh (fun a : HeapArray Tag =>
     (pure (intRange one (JInt.wrap .i64 (a.dimensions.prod : Int))) : VectorM α (List I)))
     a heap hs _ (vector_pure_run _ _) (fresh_wrap_val a hP)
-  simp only [round4.heapFillAll, fillBang]
+  simp only [layer4.heapFillAll, fillBang]
   cases ha : already v
   · simp only [Bool.false_eq_true, ite_false, vector_bind_run, vector_lift_run]
     cases convert v with
@@ -975,19 +1098,19 @@ theorem fillFresh_run {Tag β : Type} (a : HeapArray Tag) (heap : VectorHeap α)
 
 /-- Allocation of `Integer` dimensions followed by `fill!` with an element computed in between. -/
 theorem allocFill_run {Tag β : Type} (layout : Tag → Option MemoryLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
-    (hl : layout T = some l) (dims : List round4.IntegerValue) (heap : VectorHeap α)
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
+    (hl : layout T = some l) (dims : List layer4.IntegerValue) (heap : VectorHeap α)
     (already : β → Bool) (asTyped : β → α) (convert : β → Except Error α) (ev : Except Error β) :
     (do
-      let a ← round4.heapAllocateValues layout ops T dims
+      let a ← layer4.heapAllocateValues layout ops T dims
       let e ← (liftM ev : VectorM α β)
-      let _ ← round4.heapFillAll already asTyped convert a e
+      let _ ← layer4.heapFillAll already asTyped convert a e
       pure a).run heap =
-      round4.filledOutcome l T dims (ev.bind fun v => if already v then .ok (asTyped v) else convert v)
+      layer4.filledOutcome l T dims (ev.bind fun v => if already v then .ok (asTyped v) else convert v)
         heap := by
   simp only [vector_bind_run]
   rw [heapAllocateValues_run layout ops hops T l hl]
-  unfold round4.filledOutcome
+  unfold layer4.filledOutcome
   cases hany : dims.any (fun d => !decide (IntTy.i64.min ≤ d.val ∧ d.val ≤ IntTy.i64.max))
   · simp only [Bool.false_eq_true, ite_false]
     unfold allocOutcome
@@ -1008,7 +1131,7 @@ theorem allocFill_run {Tag β : Type} (layout : Tag → Option MemoryLayout)
         cases (if already v = true then Except.ok (asTyped v) else convert v) with
         | error e => rfl
         | ok x =>
-          simp only [Except.map, vector_pure_run, round4.freshHeapArray, List.map_map]
+          simp only [Except.map, vector_pure_run, layer4.freshHeapArray, List.map_map]
           rw [List.set_append_right _ _ (Nat.le_refl _)]
           simp
           rfl
@@ -1017,19 +1140,19 @@ theorem allocFill_run {Tag β : Type} (layout : Tag → Option MemoryLayout)
 
 /-- Allocation of `Integer` dimensions followed by `fill!` with a given value. -/
 theorem allocFillValue_run {Tag β : Type} (layout : Tag → Option MemoryLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
-    (hl : layout T = some l) (dims : List round4.IntegerValue) (heap : VectorHeap α)
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (T : Tag) (l : MemoryLayout)
+    (hl : layout T = some l) (dims : List layer4.IntegerValue) (heap : VectorHeap α)
     (already : β → Bool) (asTyped : β → α) (convert : β → Except Error α) (v : β) :
     (do
-      let a ← round4.heapAllocateValues layout ops T dims
-      let _ ← round4.heapFillAll already asTyped convert a v
+      let a ← layer4.heapAllocateValues layout ops T dims
+      let _ ← layer4.heapFillAll already asTyped convert a v
       pure a).run heap =
-      round4.filledOutcome l T dims (if already v then .ok (asTyped v) else convert v) heap := by
+      layer4.filledOutcome l T dims (if already v then .ok (asTyped v) else convert v) heap := by
   have h := allocFill_run layout ops hops T l hl dims heap already asTyped convert (.ok v)
   simp only [vector_bind_run, vector_lift_run, Except.map, Except.bind] at h ⊢
   exact h
 
-theorem fillDimensionsSpec : round4.FillDimensionsSpec := by
+theorem fillDimensionsSpec : layer4.FillDimensionsSpec := by
   intro Tag α layout ops typeOf v l heap dims mixed hops hl
   dsimp only
   have key := fun ds => allocFillValue_run layout ops hops (typeOf v) l hl ds heap
@@ -1041,7 +1164,7 @@ theorem fillDimensionsSpec : round4.FillDimensionsSpec := by
   · simp only [fillMixedDims, fill586]; exact key _
   · simp only [fill587]; exact key []
 
-theorem constantArraySpec : round4.ConstantArraySpec := by
+theorem constantArraySpec : layer4.ConstantArraySpec := by
   intro Tag α β layout ops target float64 lt lf element already asTyped convert heap dims mixed
     hops hlt hlf
   dsimp only
@@ -1065,13 +1188,13 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
  theorem MultidimcovArrayV2Fill_proven : JuliaLean.Proofs.base.array.CompleteFillSpec :=
   ⟨fillContentsSpec, abstractFillSpec⟩
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -1107,6 +1230,19 @@ def FillTypedIdentityAndErrors : Prop :=
     (∀ result, (fillTyped keys set a value).run before = (.ok result, after) → result = a) ∧
     (∀ error, (keys a).run before = (.error error, after) →
       (fillTyped keys set a value).run before = (.error error, after))
+
+theorem FillTypedIdentityAndErrors_proven : FillTypedIdentityAndErrors := by
+  intro W A E K Keys _ keys set a value before after
+  constructor
+  · intro result h
+    simp only [fillTyped, stateExcept_bind, stateExcept_pure] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · exact Except.ok.inj (congrArg Prod.fst h).symm
+  · intro error h
+    simp only [fillTyped, stateExcept_bind, h]
 end JuliaLean.Proofs.base.array.Completion
 
 
@@ -1163,6 +1299,35 @@ def ConstantMixedDimensions : Prop :=
     (JuliaLean.base.array.Completion3.constantMixedDims (fun n => call 0 (.ok n))
       (fun value dims => call 1 (.ok (value, dims))) value encoded).run initial =
         (.ok (value, normalized), initial ++ conversions ++ [1])
+
+private theorem fillDimensionCall_run (event : Nat) (value : T) (initial : List Nat) :
+    (call event (.ok value)).run initial = (.ok value, initial ++ [event]) := rfl
+
+private theorem fillMixedDimensionValues_run (T : Type) (dims : List (Sum T T))
+    (initial : List Nat) :
+    ((dims.map (fun d => match d with
+      | .inl value => Dim.integer value
+      | .inr stop => Dim.oneTo ⟨stop⟩)).mapM
+        (dimValue (fun n => call 0 (.ok n)))).run initial =
+      (.ok (dims.map (fun d => match d with | .inl n => n | .inr n => n)),
+        initial ++ dims.filterMap
+          (fun d => match d with | .inl _ => none | .inr _ => some 0)) := by
+  induction dims generalizing initial with
+  | nil => simp [stateExcept_pure]
+  | cons d dims ih =>
+    cases d <;>
+      simp only [List.map_cons, List.mapM_cons, dimValue, oneToEndpoint, toDimInteger,
+        stateExcept_bind, stateExcept_pure, fillDimensionCall_run, ih,
+        List.filterMap_cons, List.append_assoc, List.singleton_append]
+
+theorem FillMixedDimensions_proven : FillMixedDimensions := by
+  intro T E value dims initial
+  dsimp only
+  simp only [JuliaLean.base.array.Completion3.fillMixedDims, stateExcept_bind,
+    fillMixedDimensionValues_run, fillDimensionCall_run, List.append_assoc]
+
+theorem ConstantMixedDimensions_proven : ConstantMixedDimensions :=
+  FillMixedDimensions_proven
 end JuliaLean.Proofs.base.array.Completion3
 
 
@@ -1308,6 +1473,330 @@ def FillScalarNativeContract : Prop :=
     (value : NativeFillValue Values kind) (before : NativeCopyWorld State),
     NativeFillObserve (nativeFillScalar Values kind native value) before =
       NativeFillRequest Values kind native value before
+
+private theorem scalarFill_observe_pure (value : A) (before : World) :
+    NativeFillObserve (pure value : NativeFillM World A) before =
+      some (.ok (value, before)) := rfl
+
+private theorem scalarFill_observe_bind (action : NativeFillM World A)
+    (next : A → NativeFillM World B) (before : World) :
+    NativeFillObserve (action >>= next) before =
+      match NativeFillObserve action before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (value, after)) => NativeFillObserve (next value) after := by
+  simp only [NativeFillObserve, NativeCopyObserve, ExceptT.run, ExceptT.mk,
+    bind, pure, ExceptT.bind, ExceptT.bindCont, ExceptT.pure]
+  rcases h : action before with _ | (error | ⟨error | (error | (error | value)), after⟩) <;>
+    simp only [h, Option.bind] <;> rfl
+
+private theorem scalarFill_observe_lift (action : NativeCopyM World A) (before : World) :
+    NativeFillObserve (nativeFillLift action) before =
+      NativeFillPromote (NativeCopyObserve action before) := by
+  simp only [NativeFillObserve, NativeFillPromote, NativeCopyObserve, nativeFillLift,
+    ExceptT.lift, ExceptT.run, ExceptT.mk, Functor.map, ExceptT.map,
+    bind, pure, ExceptT.bind, ExceptT.bindCont, ExceptT.pure]
+  rcases h : action before with _ | (error | ⟨error | (error | value), after⟩) <;>
+    simp only [h, Option.bind] <;> rfl
+
+private theorem scalarFill_while_observe
+    (step : S → NativeFillM World (Sum A S)) (initial : S) (before : World) :
+    NativeFillObserve (nativeFillWhile step initial) before =
+      match NativeFillObserve (step initial) before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (.inl value, after)) => some (.ok (value, after))
+      | some (.ok (.inr next, after)) =>
+          NativeFillObserve (nativeFillWhile step next) after := by
+  unfold NativeFillObserve NativeCopyObserve nativeFillWhile
+  simp only [ExceptT.run, ExceptT.mk]
+  rw [JuliaLean.base.io.whileLoop.eq_def]
+  simp only [ExceptT.run, bind, pure]
+  rcases h : step initial before with
+    _ | (error | ⟨error | (error | (error | (value | next))), after⟩) <;>
+    simp only [h, Option.bind] <;> rfl
+
+private theorem scalarFill_range_ok (value : A) :
+    (nativeFillRange (.ok value) : NativeFillM World A) = pure value := rfl
+
+private theorem scalarFill_iterate_one :
+    nativeFillIterate ⟨one⟩ = .ok (some (one, one)) := by decide
+
+private theorem scalarFill_iterateState_one :
+    nativeFillIterateState ⟨one⟩ one = .ok none := by decide
+
+private theorem scalarFill_forIn_observe (initial : A)
+    (action : I → A → NativeFillM World (ForInStep A)) (before : World) :
+    NativeFillObserve (forIn (⟨⟨one⟩⟩ : NativeFillIndices) initial action) before =
+      match NativeFillObserve (action one initial) before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (.done value, after)) => some (.ok (value, after))
+      | some (.ok (.yield value, after)) => some (.ok (value, after)) := by
+  let step : Option I × A → NativeFillM World (Sum A (Option I × A)) :=
+    fun state => do
+      let next ← nativeFillRange (match state.1 with
+        | none => nativeFillIterate ⟨one⟩
+        | some previous => nativeFillIterateState ⟨one⟩ previous)
+      match next with
+      | none => pure (.inl state.2)
+      | some (value, token) =>
+          match ← action value state.2 with
+          | .done result => pure (.inl result)
+          | .yield result => pure (.inr (some token, result))
+  change NativeFillObserve (nativeFillWhile step (none, initial)) before = _
+  rw [scalarFill_while_observe]
+  simp only [step, scalarFill_observe_bind, scalarFill_iterate_one,
+    scalarFill_range_ok, scalarFill_observe_pure]
+  cases h : NativeFillObserve (action one initial) before with
+  | none => simp [h]
+  | some result =>
+      rcases result with error | ⟨result, after⟩
+      · simp [h]
+      · cases result with
+        | done result => simp [h, scalarFill_observe_pure]
+        | yield result =>
+            simp only [h, scalarFill_observe_pure]
+            rw [scalarFill_while_observe]
+            simp only [step, scalarFill_observe_bind, scalarFill_iterateState_one,
+              scalarFill_range_ok, scalarFill_observe_pure]
+
+private theorem scalarFill_length (array : NativeCopyArray T)
+    (hdim : array.dimensions = []) :
+    nativeCopyLength (.array array) = one := by
+  rcases array with ⟨identity, reference, dimensions⟩
+  cases hdim
+  rfl
+
+private theorem scalarFill_eachindex (array : NativeCopyArray T)
+    (hdim : array.dimensions = []) :
+    (nativeFillEachindex array : NativeFillM (NativeCopyWorld State) NativeFillIndices) =
+      pure ⟨⟨one⟩⟩ := by
+  rcases array with ⟨identity, reference, dimensions⟩
+  cases hdim
+  rfl
+
+private theorem scalarFill_set_protocol (native : NativeFillBoundary State T)
+    (array : NativeCopyArray T) (value : T) (hdim : array.dimensions = []) :
+    nativeFillSet native array value one =
+      (do
+        let reference ← nativeFillLift (native.memoryrefNew array.ref one false)
+        nativeFillLift (native.memoryrefSet reference value .notAtomic false)
+        pure array) := by
+  have hbounds : JuliaLean.base.essentials.checkboundsBool one one = true := by decide
+  simp only [nativeFillSet, setindexScalar, Bool.true_eq, ite_true, id_eq,
+    setindexTyped, nativeFillBounds, scalarFill_length array hdim, hbounds,
+    nativeFillOriginRef]
+  rfl
+
+private theorem scalarFill_ordinary (native : NativeFillBoundary State T)
+    (array : NativeCopyArray T) (value : T) (hdim : array.dimensions = [])
+    (before : NativeCopyWorld State) :
+    NativeFillObserve (do
+      let _ ← nativeFillOrdinary native array value
+      pure array) before = NativeFillOtherRequest native array value before := by
+  simp only [nativeFillOrdinary, fillBang, Bool.true_eq, ite_true, id_eq, fillTyped,
+    scalarFill_eachindex array hdim, scalarFill_observe_bind, scalarFill_observe_pure,
+    scalarFill_forIn_observe, scalarFill_set_protocol native array value hdim,
+    scalarFill_observe_lift]
+  simp only [NativeFillOtherRequest, one]
+  cases hr : NativeCopyObserve (native.memoryrefNew array.ref (JInt.wrap .i64 1) false) before with
+  | none =>
+      simp [NativeFillPromote, hr]
+  | some result =>
+      rcases result with ⟨error, afterReference⟩ | ⟨reference, afterReference⟩
+      · simp [NativeFillPromote, hr]
+      · cases hs : NativeCopyObserve
+          (native.memoryrefSet reference value .notAtomic false) afterReference with
+        | none =>
+            simp [NativeFillPromote, NativeCopyReturn, hr, hs, scalarFill_observe_pure]
+        | some result =>
+            rcases result with ⟨error, afterStore⟩ | ⟨result, afterStore⟩
+            · simp [NativeFillPromote, NativeCopyReturn, hr, hs, scalarFill_observe_pure]
+            · cases result
+              simp [NativeFillPromote, NativeCopyReturn, hr, hs, scalarFill_observe_pure]
+
+private theorem scalarFill_pointer (reference : NativeCopyRef T) :
+    nativeCopyPointer reference = NativeCopyCvoidAddress reference := by
+  unfold nativeCopyPointer JuliaLean.base.pointer.unsafeConvertMemoryRefCvoid
+    NativeCopyCvoidAddress
+  by_cases hu : reference.mem.arrayElement = 2 ∨ reference.mem.layoutBytes.val = 0
+  · have hb : (reference.mem.arrayElement == 2 || reference.mem.layoutBytes.val == 0) = true := by
+      simpa only [Bool.or_eq_true, beq_iff_eq] using hu
+    simp only [hb, ite_true, if_pos hu, JuliaLean.base.pointer.unsafeConvertMemoryCvoid]
+    congr 1
+    apply Subtype.ext
+    change wrapInt .u64 (reference.mem.ptr.address.val +
+      wrapInt .u64 (reference.ptr_or_offset.val * wrapInt .u64 reference.mem.layoutBytes.val)) =
+        wrapInt .u64 ((reference.mem.ptr.address.val +
+          reference.ptr_or_offset.val * reference.mem.layoutBytes.val) % (2 : Int) ^ 64)
+    simp [wrapInt, IntTy.signed, IntTy.bits, Int.add_emod, Int.mul_emod]
+  · have hb : (reference.mem.arrayElement == 2 || reference.mem.layoutBytes.val == 0) = false := by
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+      exact ⟨fun h => hu (.inl h), fun h => hu (.inr h)⟩
+    simp only [hb, Bool.false_eq_true, ite_false, if_neg hu]
+    congr 1
+    apply Subtype.ext
+    change reference.ptr_or_offset.val =
+      wrapInt .u64 (wrapInt .u64 reference.ptr_or_offset.val)
+    rw [JuliaLean.Proofs.base.int.wrapInt_wrapInt, JuliaLean.Proofs.base.int.wrapInt_val]
+
+private theorem scalarFill_convert {s t : IntTy} (value : JInt s)
+    (hvalue : t.min ≤ value.val ∧ value.val ≤ t.max) :
+    JuliaLean.base.int.convert t value = .ok (JInt.wrap t value.val) := by
+  unfold JuliaLean.base.int.convert JInt.convert
+  rw [dif_pos hvalue]
+  congr 1
+  apply Subtype.ext
+  exact (wrapInt_of_inRange t value.val hvalue).symm
+
+private theorem scalarFill_memset_observe {t : IntTy} (ccall : NativeMemset)
+    (pointer : JuliaLean.base.pointer.Ptr Unit) (value : JInt t)
+    (hvalue : IntTy.i32.min ≤ value.val ∧ value.val ≤ IntTy.i32.max)
+    (before : NativeCopyWorld State) :
+    NativeFillObserve (nativeFillMemset ccall pointer value (JInt.wrap .u64 1)) before =
+      let changed := ccall before.bytes (JuliaLean.base.pointer.convertPtrType pointer)
+        (JInt.wrap .i32 value.val) (JInt.wrap .u64 1)
+      some (.ok (changed.2, { before with bytes := changed.1 })) := by
+  have hc : JuliaLean.base.int.convert .u64 (JInt.wrap .u64 1) =
+      .ok (JInt.wrap .u64 1) := by decide
+  simp only [nativeFillMemset, scalarFill_convert value hvalue, hc]
+  rfl
+
+private theorem scalarFill_byte {t : IntTy} (native : NativeFillBoundary State (JInt t))
+    (array : NativeCopyArray (JInt t)) (value : JInt t)
+    (hdim : array.dimensions = [])
+    (hvalue : IntTy.i32.min ≤ value.val ∧ value.val ≤ IntTy.i32.max)
+    (before : NativeCopyWorld State) :
+    NativeFillObserve (do
+      let _ ← nativeFillByte native array value
+      pure array) before = NativeFillByteRequest native array value.val before := by
+  have hc : JInt.rem .u64 one = JInt.wrap .u64 1 := rfl
+  have hp : JuliaLean.base.pointer.convertPtrType (nativeCopyPointer array.ref) =
+      NativeCopyCvoidAddress array.ref := scalarFill_pointer array.ref
+  simp only [nativeFillByte, fillBytes, scalarFill_observe_bind, scalarFill_observe_pure,
+    Bool.true_eq, ite_true, id_eq, scalarFill_length array hdim, hc]
+  rw [scalarFill_memset_observe native.memset _ value hvalue before]
+  simp only [scalarFill_observe_pure, scalarFill_observe_lift, hp]
+  cases hg : NativeCopyObserve
+      (native.gcPreserveEnd (native.gcPreserveBegin array.ref))
+      { before with bytes := (native.memset before.bytes (NativeCopyCvoidAddress array.ref)
+          (JInt.wrap .i32 value.val) (JInt.wrap .u64 1)).1 } with
+  | none =>
+      simp [NativeFillByteRequest, NativeFillPromote, NativeCopyReturn, hg,
+        scalarFill_observe_pure]
+  | some result =>
+      rcases result with error | ⟨result, after⟩
+      · simp [NativeFillByteRequest, NativeFillPromote, NativeCopyReturn, hg,
+          scalarFill_observe_pure]
+      · cases result
+        simp [NativeFillByteRequest, NativeFillPromote, NativeCopyReturn, hg,
+          scalarFill_observe_pure]
+
+private theorem scalarFill_allocation_observe (allocation : NativeAllocationBoundary State T)
+    (before : NativeCopyWorld State) :
+    NativeCopyObserve (nativeArrayUndef allocation []) before =
+      NativeUndefRequest allocation [] before :=
+  Similar421NativeContract_proven State T allocation before zero ⟨[], by decide⟩
+
+private theorem scalarFill_allocation_shape (allocation : NativeAllocationBoundary State T)
+    (dimensions : List I) (before after : NativeCopyWorld State) (array : NativeCopyArray T)
+    (h : NativeUndefRequest allocation dimensions before = some (.ok (array, after))) :
+    array.dimensions = dimensions := by
+  have hcontinue {A : Type} (action : LayoutM (NativeCopyWorld State) A)
+      (start : NativeCopyWorld State)
+      (next : A → NativeCopyWorld State → NativeCopyResult (NativeCopyWorld State) (NativeCopyArray T))
+      (hn : ∀ value middle, next value middle = some (.ok (array, after)) →
+        array.dimensions = dimensions)
+      (hc : NativeAllocationContinue action start next = some (.ok (array, after))) :
+      array.dimensions = dimensions := by
+    unfold NativeAllocationContinue at hc
+    split at hc
+    · cases hc
+    · cases hc
+    · exact hn _ _ hc
+  have hheader (memory : NativeCopyMemory T) (start : NativeCopyWorld State) :
+      NativeHeaderRequest allocation dimensions memory start = some (.ok (array, after)) →
+      array.dimensions = dimensions := by
+    unfold NativeHeaderRequest
+    refine hcontinue _ _ _ ?_
+    intro identity middle hh
+    have hp := Except.ok.inj (Option.some.inj hh)
+    exact (congrArg (fun p : NativeCopyArray T × NativeCopyWorld State => p.1.dimensions) hp).symm
+  unfold NativeUndefRequest at h
+  split at h
+  · cases h
+  · cases hl : allocation.layout with
+    | none => simp [NativeMemoryRequest, hl] at h
+    | some metadata =>
+      let count := (NativeRequestedCount dimensions % (2 : Int) ^ 64).toNat
+      let bytes := count * (if metadata.isboxed then 8 else metadata.size) +
+        (if metadata.isunion then count else 0)
+      have step : (if count = 0 then NativeAllocationContinue allocation.empty before
+          (NativeHeaderRequest allocation dimensions) else
+        if count < 2 ^ 63 - 2 ∧ bytes < 2 ^ 63 - 2 then
+          NativeAllocationContinue (allocation.allocate count) before
+            (NativeHeaderRequest allocation dimensions)
+        else some (.error (.inl (.argument
+          "invalid GenericMemory size: the number of elements is either negative or too large for system address width"), before))) =
+          some (.ok (array, after)) := by
+        simpa only [NativeMemoryRequest, hl, count, bytes] using h
+      by_cases hz : count = 0
+      · rw [if_pos hz] at step
+        exact hcontinue _ _ _ hheader step
+      · rw [if_neg hz] at step
+        split at step
+        · exact hcontinue _ _ _ hheader step
+        · cases step
+
+
+theorem FillScalarNativeContract_proven : FillScalarNativeContract := by
+  intro State OtherType Values kind
+  cases kind with
+  | uint8 =>
+      intro native value before
+      have hvalue : IntTy.i32.min ≤ value.val ∧ value.val ≤ IntTy.i32.max := by
+        have h := value.property
+        change 0 ≤ value.val ∧ value.val ≤ 255 at h
+        change -2147483648 ≤ value.val ∧ value.val ≤ 2147483647
+        omega
+      simp only [nativeFillScalar, NativeFillRequest, fill587, scalarFill_observe_bind,
+        scalarFill_observe_lift, scalarFill_allocation_observe]
+      cases h : NativeUndefRequest native.allocation [] before with
+      | none => rfl
+      | some result =>
+        rcases result with ⟨error, after⟩ | ⟨array, after⟩
+        · rfl
+        · exact scalarFill_byte native array value
+            (scalarFill_allocation_shape native.allocation [] before after array h) hvalue after
+  | int8 =>
+      intro native value before
+      have hvalue : IntTy.i32.min ≤ value.val ∧ value.val ≤ IntTy.i32.max := by
+        have h := value.property
+        change -128 ≤ value.val ∧ value.val ≤ 127 at h
+        change -2147483648 ≤ value.val ∧ value.val ≤ 2147483647
+        omega
+      simp only [nativeFillScalar, NativeFillRequest, fill587, scalarFill_observe_bind,
+        scalarFill_observe_lift, scalarFill_allocation_observe]
+      cases h : NativeUndefRequest native.allocation [] before with
+      | none => rfl
+      | some result =>
+        rcases result with ⟨error, after⟩ | ⟨array, after⟩
+        · rfl
+        · exact scalarFill_byte native array value
+            (scalarFill_allocation_shape native.allocation [] before after array h) hvalue after
+  | other key =>
+      intro native value before
+      simp only [nativeFillScalar, NativeFillRequest, fill587, scalarFill_observe_bind,
+        scalarFill_observe_lift, scalarFill_allocation_observe]
+      cases h : NativeUndefRequest native.allocation [] before with
+      | none => rfl
+      | some result =>
+        rcases result with ⟨error, after⟩ | ⟨array, after⟩
+        · rfl
+        · have step := scalarFill_ordinary native array value
+            (scalarFill_allocation_shape native.allocation [] before after array h) after
+          simpa only [scalarFill_observe_bind, NativeFillPromote] using step
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -1373,21 +1862,21 @@ def entriesFill1 : List JuliaLean.Registry.Entry := [
       "$fname@633", "$fname@634", "$fname@635", "$fname@636", "$fname@637", "$fname@642", "$fname@647"],
     statement := "`zeros`/`ones` (array.jl:611-651, the `$fname` methods; docstrings at array.jl:590-628: \"Create an `Array`, with element type `T`, of all zeros with size specified by `dims`\") on the heap, with `$felt(T)` (`zero(T)`/`one(T)`, number.jl, user-extensible: any value or error) and `fill!`'s conversion: `zeros(T, dims::Integer...)` for dimensions of every `Integer` type (mixed types, `Bool` and `BigInt` included), `zeros(dims...)` with the default `Float64`, `zeros(T, ())` (zero dimensions, one element) and `zeros(T, dims)` with `Integer`/`OneTo` dimensions (`to_dim`) each give `filledResult`.",
     source := "base/array.jl:590-628, array.jl:611-651", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.ConstantArraySpec, thm := some ``opusGrowth.constantArraySpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.ConstantArraySpec, thm := some ``opusGrowth.constantArraySpec,
     notes := "" },
   { id := "multidimcov-array-v2-fill-dims", juliaFile := "base/array.jl",
     juliaFns := ["fill(v, dims::DimOrInd...)", "fill(v, ::NTuple{N,Union{Integer,OneTo}})",
       "fill(v, ::NTuple{N,Integer})", "fill(v, ::NTuple{N,DimOrInd})", "fill(v, ::Tuple{})"],
     statement := "`fill(v, dims)` (array.jl:583-587; docstring at array.jl:535-582: \"Create an array of size `dims` with every location set to `value`\") on the heap, for dimensions of every `Integer` type (and `OneTo`s, `to_dim`): `Array{typeof(v),N}(undef, dims)` (or `similar(Array{typeof(v),N}, dims)` for `OneTo`s) then `fill!(a, v)`: `filledResult` with element type `typeof(v)` and every slot `v`.",
     source := "base/array.jl:535-582, array.jl:583-587", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.FillDimensionsSpec, thm := some ``opusGrowth.fillDimensionsSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.FillDimensionsSpec, thm := some ``opusGrowth.fillDimensionsSpec,
     notes := "" },
   { id := "multidimcov-array-v2-fill-bytes", juliaFile := "base/array.jl",
     juliaFns := ["fill!(::Union{Array{UInt8},Array{Int8}}, ::Integer)"],
     statement := "Byte-array fill converts every Integer argument, using int.ofBool for Bool and installed remT for UInt ABI conversion. Successful calls fill every byte in the array window and preserve bytes outside it; failed element conversion propagates InexactError.",
     source := "base/array.jl:473-480", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round6b.ByteFillSpec,
-    thm := some ``JuliaLean.Proofs.base.array.round6b.byteFillSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer6b.ByteFillSpec,
+    thm := some ``JuliaLean.Proofs.base.array.layer6b.byteFillSpec,
     notes := "" }
 ]
 def entriesFill2 : List JuliaLean.Registry.Entry := [
@@ -1395,7 +1884,7 @@ def entriesFill2 : List JuliaLean.Registry.Entry := [
     juliaFns := ["fill!(::AbstractArray{T}, x)", "_fill!(::AbstractArray{T}, ::T)"],
     statement := "`fill!(A::AbstractArray{T}, x)` and `_fill!(A, x)` (array.jl:368, 373; docstring at array.jl:335-366: \"Fill array `A` with the value `x`. If `x` is an object reference, all elements will refer to the same object.\") for every `AbstractArray`: for Arrays of every shape on the shared heap with `eachindex(A) = 1:length(A)` and array.jl's `_setindex!`, and for any mutable array type with lawful `eachindex`/`setindex!` (`MutableArrayInterface`). A value already of type `T` is stored, otherwise `convert(T, x)` (user-extensible, a parameter with no law) decides: its error propagates with the array unchanged; otherwise every element of `A` becomes the value and `A` is returned (the heap: every slot of its memory, every other heap object unchanged).",
     source := "base/array.jl:335-366, array.jl:368", status := .proven,
-    prop := ``CompleteFillSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2Fill_proven,
+    prop := ``CompleteFillSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2Fill_proven,
     notes := "" }
 ]
 def entriesFill3 : List JuliaLean.Registry.Entry := [
@@ -1408,8 +1897,8 @@ def entriesFill3 : List JuliaLean.Registry.Entry := [
 { id := "array-fill-typed-identity-and-errors", juliaFile := "base/array.jl",
   juliaFns := ["_fill!(A::AbstractArray{T}, x::T) where T"],
   statement := "For every live iterator implementation, fill returns its original array handle on success and retains an eachindex failure before any write.",
-  source := "base/array.jl:373-378", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion.FillTypedIdentityAndErrors, thm := none,
+  source := "base/array.jl:373-378", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion.FillTypedIdentityAndErrors, thm := some ``JuliaLean.Proofs.base.array.Completion.FillTypedIdentityAndErrors_proven,
   notes := "User-selected methods remain explicit operations at the original call sites. No callee correctness law is assumed." }
 ]
 def entriesFill4 : List JuliaLean.Registry.Entry := [
@@ -1422,8 +1911,8 @@ def entriesFill4 : List JuliaLean.Registry.Entry := [
 { id := "array-fill-mixed-dimensions", juliaFile := "base/array.jl",
   juliaFns := ["fill(v, dims::NTuple{N, Union{Integer, OneTo}}) where {N}"],
   statement := "Mixed integer/OneTo dimension tuples preserve integer values, convert each OneTo endpoint once in tuple order, then forward the normalized dimensions.",
-  source := "base/array.jl:584-584", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion3.FillMixedDimensions, thm := none,
+  source := "base/array.jl:584-584", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion3.FillMixedDimensions, thm := some ``JuliaLean.Proofs.base.array.Completion3.FillMixedDimensions_proven,
   notes := "Source order and error/state observations are retained. User-selected operations remain explicit; fixed Base helpers use their installed models." },
 { id := "array-constant-varargs-arguments", juliaFile := "base/array.jl",
   juliaFns := ["$fname(dims::DimOrInd...)"],
@@ -1446,8 +1935,8 @@ def entriesFill4 : List JuliaLean.Registry.Entry := [
 { id := "array-constant-mixed-dimensions", juliaFile := "base/array.jl",
   juliaFns := ["$fname(::Type{T}, dims::NTuple{N, Union{Integer, OneTo}}) where {T,N}"],
   statement := "Mixed integer/OneTo dimension tuples preserve integer values, convert each OneTo endpoint once in tuple order, then forward the normalized dimensions.",
-  source := "base/array.jl:636-636", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion3.ConstantMixedDimensions, thm := none,
+  source := "base/array.jl:636-636", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion3.ConstantMixedDimensions, thm := some ``JuliaLean.Proofs.base.array.Completion3.ConstantMixedDimensions_proven,
   notes := "Source order and error/state observations are retained. User-selected operations remain explicit; fixed Base helpers use their installed models." }
 ]
 def entriesFill5 : List JuliaLean.Registry.Entry := [
@@ -1478,9 +1967,9 @@ def entriesFill6 : List JuliaLean.Registry.Entry := [
      juliaFns := ["fill"],
      statement := "For fill(v, ()), every scalar type and value requests a one-element rank-zero Array, propagates all allocation/native errors and divergence, and returns the constructed Array identity after the exact native fill request. UInt8/Int8 select one memset byte with signed Cint preservation and ordered GC end; every other type requests Core memoryrefnew at index one with false bounds flag, then sends its successful returned reference and the original value to one not_atomic/false Core store. Native partial effects are retained without content or freshness laws.",
      source := "base/array.jl:534-587; invariant; base/array.jl:368-378,473-480,1031-1041; base/cmem.jl:40-43",
-     status := .todo,
+     status := .proven,
      prop := ``JuliaLean.Proofs.base.array.Models1Group13.FillScalarNativeContract,
-     thm := none }
+     thm := some ``JuliaLean.Proofs.base.array.Models1Group13.FillScalarNativeContract_proven }
 ]
 end JuliaLean.Proofs.base.array
 

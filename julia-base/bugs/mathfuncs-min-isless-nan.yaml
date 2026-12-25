@@ -68,6 +68,10 @@ duplicates:
     report.
   queries: ["min NaN isless", "min docstring NaN", "Document NaN policy", "min negative zero", "gh search issues 'minmax NaN' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search prs 'minmax NaN' --repo JuliaLang/julia --limit 100 --json number,title,state,url"]
 lean:
-  property: JuliaLean.Proofs.base.math.Round6.minIslessIncludingNaN
-  theorem: JuliaLean.ChatGPT.Batch3.Group2.MathfuncsMinIslessNan_refuted
-covers: [mathfuncs-bigfloat-extrema-order]
+  property: JuliaLean.Proofs.base.math.Layer6.minIslessIncludingNaN
+  theorem: JuliaLean.Derived.Topic3.Group2.MathfuncsMinIslessNan_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.math.Layer6.minIslessIncludingNaNReasonable_refuted (`JuliaLean/Proofs/base/math.lean`)
+    - JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable_refuted (`JuliaLean/Proofs/base/math.lean`)
+covers: [mathfuncs-bigfloat-extrema-order, native-extrema-documented-order, mathfuncs-native-extrema-documented-order]

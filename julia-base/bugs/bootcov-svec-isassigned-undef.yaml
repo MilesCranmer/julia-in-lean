@@ -27,6 +27,9 @@ reproducer: |
   if isassigned(v, 1)
       println("REPRODUCED bootcov-svec-isassigned-undef")
   end
+  one = ccall(:jl_alloc_svec, Any, (Int,), 1)::Core.SimpleVector
+  println("one-slot isassigned = ", isassigned(one, 1))
+  isassigned(one, 1) && println("REPRODUCED essentials-svec-isassigned-documentation")
 output:
   release: |
     length(v)        = 2
@@ -34,12 +37,16 @@ output:
     child exit code for v[1]: 0
     isassigned(v, 1) = true
     REPRODUCED bootcov-svec-isassigned-undef
+    one-slot isassigned = true
+    REPRODUCED essentials-svec-isassigned-documentation
   nightly: |
     length(v)        = 2
     v[1] returned
     child exit code for v[1]: 0
     isassigned(v, 1) = true
     REPRODUCED bootcov-svec-isassigned-undef
+    one-slot isassigned = true
+    REPRODUCED essentials-svec-isassigned-documentation
 reproduced: {release: true, nightly: true}
 expected: |
   isassigned(v, 1) == false for a slot holding an undefined reference.
@@ -59,3 +66,8 @@ duplicates:
 lean:
   property: JuliaLean.BootCov.Arrays.SvecIsassignedCorrect
   theorem: JuliaLean.BootCov.Arrays.svecIsassignedCorrect_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.BootCov.Arrays.SvecIsassignedCorrectReasonable_refuted (`JuliaLean/Proofs/base/boot.lean`)
+    - JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedDocumentationReasonable_refuted (`JuliaLean/Proofs/base/essentials.lean`)
+covers: [essentials-svec-isassigned-documentation]

@@ -2,6 +2,7 @@ import JuliaLean.base.complex
 import JuliaLean.base.special.exp
 import JuliaLean.base.special.trig
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 set_option maxRecDepth 100000
 set_option maxHeartbeats 10000000
@@ -11,18 +12,17 @@ namespace JuliaLean.Proofs.base.complex.CisImaginaryAxis
 
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion (Fl)
+open JuliaLean.Reasonable
 
 /-- Bind the source `cis_Complex` body to its native Float64 callees.
-The exponential and trigonometric pair are computed in source order, then
-their actual results are supplied to the pure body for its two products.
+The body propagates the selected scalar `sincos` outcome.
 Source: base/complex.jl:592-596; base/special/trig.jl:174-200;
 base/special/exp.jl:207-231,325-332. -/
 def nativeCis (z : JuliaLean.base.complex.Complex (FV .f64)) :
-    Jl (JuliaLean.base.complex.Complex (FV .f64)) := do
-  let scale := JuliaLean.base.special.exp.exp (T := .f64) (neg_float z.im)
-  let pair ← JuliaLean.base.special.trig.sincos .f64 z.re
-  return JuliaLean.base.complex.cis_Complex neg_float
-    (fun _ => scale) (fun _ => pair) mul_float z
+    Jl (JuliaLean.base.complex.Complex (FV .f64)) :=
+  JuliaLean.base.complex.cis_Complex (fun x : FV .f64 => neg_float x)
+    (JuliaLean.base.special.exp.exp (T := .f64))
+    (JuliaLean.base.special.trig.sincos .f64) mul_float z
 
 /-- On the finite imaginary axis, exp(i*z) is positive real. Its imaginary
 coordinate is exactly zero even when its real coordinate overflows.
@@ -53,6 +53,30 @@ theorem imaginaryAxisIsReal_refuted : ¬ ImaginaryAxisIsReal := by
   rw [hz] at hn'
   cases hn'
 
+private theorem numerical_cis_input_reasonable : ReasonableFl input := by
+  right
+  right
+  decide
+
+def ImaginaryAxisIsRealReasonable : Prop :=
+  ∀ y : FV .f64, ReasonableFl y → y.isfinite = true →
+    ∃ w, nativeCis ⟨Fl.zero false, y⟩ = .ok w ∧ w.im.iszero = true
+
+theorem ImaginaryAxisIsRealReasonable_weaken :
+    ImaginaryAxisIsReal → ImaginaryAxisIsRealReasonable := by
+  intro h y _ hy
+  apply h y hy
+
+theorem ImaginaryAxisIsRealReasonable_refuted :
+    ¬ ImaginaryAxisIsRealReasonable := by
+  intro h
+  obtain ⟨w, hw, hz⟩ := h input numerical_cis_input_reasonable (by decide)
+  have hn := nativeCis_imaginary_not_zero
+  rw [hw] at hn
+  have hn' : w.im.iszero = false := Except.ok.inj hn
+  rw [hz] at hn'
+  cases hn'
+
 def entries : List JuliaLean.Registry.Entry :=
   [{ id := "complex-cis-spurious-nan"
      juliaFile := "base/complex.jl"
@@ -62,4 +86,8 @@ def entries : List JuliaLean.Registry.Entry :=
      status := .refuted
      prop := ``ImaginaryAxisIsReal
      thm := some ``imaginaryAxisIsReal_refuted
+     rprop := some ``ImaginaryAxisIsRealReasonable
+     rweaken := some ``ImaginaryAxisIsRealReasonable_weaken
+     rstatus := .refuted
+     rthm := some ``ImaginaryAxisIsRealReasonable_refuted
      issue := "none found (queries: cis NaN overflow; cis overflow; cis NaN)" }]

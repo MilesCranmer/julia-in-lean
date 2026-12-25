@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.StringFieldWidth
   theorem: JuliaLean.Printf.stringFieldWidth_refuted
+  notes: |
+    JuliaLean.Printf.StringFieldWidthReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

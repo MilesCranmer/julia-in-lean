@@ -1,0 +1,97 @@
+id: complex-exp2-exp10-phase-precision
+title: "Complex exp2 and exp10 lose phase accuracy for large finite imaginary parts"
+priority: P2
+kind: wrong-result
+area: Complex
+files: [base/complex.jl, base/special/exp.jl]
+functions: ["exp2(::ComplexF64)", "exp10(::ComplexF64)"]
+summary: |
+  exp2(0.0 + 1.0e12im) differs from a 512-bit reference by 3.08e-6, and
+  exp10 at the same input differs by 2.14e-4. Both exact results lie on the
+  unit circle. Inputs with imaginary part 1.0 agree with the same reference
+  to ordinary Float64 accuracy.
+likelihood: |
+  Large phase arguments arise in Fourier methods, oscillatory integrals, wave
+  propagation, and long-time evolution. An imaginary part of 1e12 is finite
+  and far from any Float64 limit, while the returned values have magnitude one.
+maybe_intended: |
+  Ordinary floating-point rounding cannot explain errors of 3e-6 and 2e-4 in
+  results of order one. The real exponential factor is exactly one here; the
+  error comes solely from reducing a prematurely rounded phase.
+reproducer: |
+  setprecision(BigFloat, 512) do
+      z = complex(0.0, 1.0e12)
+      control = complex(0.0, 1.0)
+
+      for f in (exp2, exp10)
+          got = f(z)
+          expected = ComplexF64(f(Complex{BigFloat}(z)))
+          control_got = f(control)
+          control_expected = ComplexF64(f(Complex{BigFloat}(control)))
+
+          println(nameof(f), "(", z, ") = ", got)
+          println("expected = ", expected)
+          println("absolute error = ", abs(got - expected))
+          println("control error = ", abs(control_got - control_expected))
+
+          @assert abs(got - expected) > 1.0e-6
+          @assert isapprox(control_got, control_expected; rtol=2eps(Float64))
+      end
+  end
+
+  println("REPRODUCED complex-exp2-exp10-phase-precision")
+output:
+  release: |
+    exp2(0.0 + 1.0e12im) = -0.4584477355644489 + 0.8887213701469259im
+    expected = -0.45844499584057763 + 0.888722783430656im
+    absolute error = 3.082767878503213e-6
+    control error = 0.0
+    exp10(0.0 + 1.0e12im) = -0.22485509820321606 - 0.9743922130292412im
+    expected = -0.22506402173212509 - 0.9743439773107655im
+    absolute error = 0.00021441950813455812
+    control error = 2.482534153247273e-16
+    REPRODUCED complex-exp2-exp10-phase-precision
+  nightly: |
+    exp2(0.0 + 1.0e12im) = -0.4584477355644489 + 0.8887213701469259im
+    expected = -0.45844499584057763 + 0.888722783430656im
+    absolute error = 3.082767878503213e-6
+    control error = 0.0
+    exp10(0.0 + 1.0e12im) = -0.22485509820321606 - 0.9743922130292412im
+    expected = -0.22506402173212509 - 0.9743439773107655im
+    absolute error = 0.00021441950813455812
+    control error = 2.482534153247273e-16
+    REPRODUCED complex-exp2-exp10-phase-precision
+reproduced: {release: true, nightly: true}
+expected: |
+  Match evaluation of the same ComplexF64 input in 512-bit BigFloat followed
+  by one conversion to ComplexF64, to normal Float64 accuracy.
+promised_by: |
+  base/special/exp.jl:351-375 at f755f49a defines exp2(z) and exp10(z) as 2^z
+  and 10^z. For a purely imaginary input each exact result has magnitude one,
+  so no overflow or underflow limits the demonstrated calculation.
+cause: |
+  base/complex.jl:775-788 computes theta as imag(z)*log(T(base)) in Float64,
+  then calls sincos(theta). Multiplication rounds the full phase before argument
+  reduction. At imag(z)=1e12, that rounding loses low phase bits which become
+  order-1e-6 to order-1e-4 errors after reduction modulo 2pi.
+possible_fix: |
+  Reduce imag(z)*log(base) modulo 2pi without first rounding the full product to
+  T, using split constants and compensated argument reduction before sincos.
+duplicates:
+  issues: []
+  prs:
+    - {number: 24497, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia exp2 sincos Complex accuracy large imaginary'
+    - 'repo:JuliaLang/julia exp10 sincos Complex accuracy large imaginary'
+    - 'repo:JuliaLang/julia complex exponential phase precision'
+  notes: |
+    No exact duplicate was identified. PR 24497 introduced the current complex
+    exp2 and exp10 methods. complex-exp10-phase-overflow covers overflow of the
+    same phase product near floatmax; this report uses a moderate finite phase
+    and isolates accuracy loss. complex-exp2-exp10-cispi-intermediate-overflow
+    concerns overflow of the scalar magnitude rather than phase reduction.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

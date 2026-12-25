@@ -81,6 +81,13 @@ duplicates:
     - isdone take
     - isempty take Stateful
     - zip Stateful advance
+    - 'repo:JuliaLang/julia is:issue "take" "stateful"'
 lean:
   property: JuliaLean.Proofs.base.iterators.TakeIsemptyCorrect
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsTakeIsdoneZero_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsTakeIsdoneZero_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.StatefulEmptiness.TakeSoundReasonable_refuted (`JuliaLean/Proofs/base/iterators/emptiness_stateful.lean`)
+    - JuliaLean.Proofs.base.iterators.TakeIsemptyCorrectReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)
+covers:
+  - iterators-take-stateful-emptiness

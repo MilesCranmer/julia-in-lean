@@ -1,0 +1,68 @@
+id: versionnumbers-leading-zero-components
+title: "VersionNumber accepts SemVer numeric components with leading zeroes"
+priority: P2
+kind: wrong-result
+area: VersionNumbers
+files: [base/version.jl]
+functions:
+  - "tryparse(::Type{VersionNumber}, ::AbstractString)"
+  - "split_idents"
+summary: |
+  Julia documents `VersionNumber` as following semantic versioning, but the parser accepts
+  leading zeroes in numeric core and prerelease components. For example, `tryparse(VersionNumber,
+  "01.2.3")` returns `v"1.2.3"`, and `tryparse(VersionNumber, "1.2.3-01")` returns
+  `v"1.2.3-1"`. Distinct invalid spellings collapse to valid-looking versions.
+likelihood: |
+  Code that validates semantic-version strings can accept malformed registry tags or user input.
+  Leading-zero spellings also collide with the corresponding canonical version when used as keys.
+maybe_intended: ""
+reproducer: |
+  cases = ("01.2.3", "1.02.3", "1.2.03", "1.2.3-01")
+  for text in cases
+      println(text, " => ", repr(tryparse(VersionNumber, text)))
+  end
+  println("REPRODUCED versionnumbers-leading-zero-components")
+output:
+  release: |
+    01.2.3 => v"1.2.3"
+    1.02.3 => v"1.2.3"
+    1.2.03 => v"1.2.3"
+    1.2.3-01 => v"1.2.3-1"
+    REPRODUCED versionnumbers-leading-zero-components
+  nightly: |
+    01.2.3 => v"1.2.3"
+    1.02.3 => v"1.2.3"
+    1.2.03 => v"1.2.3"
+    1.2.3-01 => v"1.2.3-1"
+    REPRODUCED versionnumbers-leading-zero-components
+reproduced: {release: true, nightly: true}
+expected: |
+  `tryparse(VersionNumber, s)` should return `nothing` for numeric core or prerelease
+  components with leading zeroes, as required by the SemVer grammar described by the
+  `VersionNumber` docstring.
+promised_by: |
+  The `VersionNumber` docstring in `base/version.jl` says the type follows the semantic
+  versioning specification. SemVer 2.0.0 rejects leading zeroes in major, minor, patch,
+  and numeric prerelease identifiers.
+cause: |
+  `VERSION_REGEX` in `base/version.jl` matches each core component with `\d+`, which accepts
+  leading zeroes. `tryparse` then converts each match with `parse(VInt, ...)`, discarding the
+  spelling. `split_idents` similarly converts numeric prerelease identifiers with
+  `parse(UInt64, ident)` without checking for a leading zero.
+possible_fix: |
+  Require each numeric core component to match `0|[1-9][0-9]*`, and reject numeric prerelease
+  identifiers with multiple digits beginning in zero before converting them.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia VersionNumber leading zeros semver"
+    - "JuliaLang/julia VersionNumber prerelease leading zero"
+  notes: |
+    No matching upstream issue was found. The other VersionNumber reports cover overflow,
+    identifier character classes, and range formatting, not leading-zero components.
+lean:
+  property: JuliaLean.Proofs.Bugs.TomlAndVersions.VersionNumberLeadingZeroSemver.VersionNumberRejectsLeadingZeroComponents
+  theorem: JuliaLean.Proofs.Bugs.TomlAndVersions.VersionNumberLeadingZeroSemver.VersionNumberRejectsLeadingZeroComponents_refuted
+  notes: |
+    The property and its reasonable-input version both have compiled refutations in
+    `JuliaLean/Proofs/Bugs/TomlAndVersions.lean`.

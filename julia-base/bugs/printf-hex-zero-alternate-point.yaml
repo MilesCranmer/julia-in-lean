@@ -46,3 +46,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.HexZeroHash
   theorem: JuliaLean.Printf.hexZeroHash_refuted
+  notes: |
+    JuliaLean.Printf.HexZeroHashReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

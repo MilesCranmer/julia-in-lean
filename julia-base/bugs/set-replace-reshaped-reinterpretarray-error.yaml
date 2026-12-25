@@ -1,0 +1,80 @@
+id: set-replace-reshaped-reinterpretarray-error
+title: "replace throws ErrorException on reinterpret(reshape, ...) arrays with smaller target eltype"
+priority: P2
+kind: wrong-exception
+area: Arrays
+files: [base/set.jl, base/reinterpretarray.jl]
+functions: ["replace(A, old_new::Pair...)", "replace(new::Callable, A)", "_replace!(new::Callable, res::AbstractArray, A::AbstractArray, count::Int)"]
+summary: |
+  Both replace(A, old => new) and replace(f, A) throw ErrorException on any
+  ReshapedReinterpretArray whose target element type is smaller than the parent
+  element type (for example A = reinterpret(reshape, Int32, Int64[1, 2])).
+  _replace! allocates res = similar(A, T) (a plain Matrix{Int32} with
+  IndexLinear) and then iterates for i in eachindex(A), writing res[i] = y.
+  Because A has custom IndexStyle IndexSCartesian2{2}, eachindex(A) yields
+  Base.SCartesianIndex2{2} tokens that Matrix{Int32} does not support in
+  setindex!. Meanwhile replace!(A, ...) and replace(collect(A), ...) succeed.
+likelihood: |
+  Affects every out-of-place replace call on reinterpret(reshape, T, A) when
+  sizeof(T) < sizeof(eltype(A)), such as viewing ComplexF64 vectors as 2xN
+  Float64 matrices or NTuple arrays as matrices.
+maybe_intended: ""
+reproducer: |
+  A = reinterpret(reshape, Int32, Int64[1, 2])
+  replace(collect(A), Int32(1) => Int32(9))  # Int32[9 2; 0 0]
+  replace(A, Int32(1) => Int32(9))           # ErrorException: setindex! for Matrix{Int32} with types Tuple{Base.SCartesianIndex2{2}} is not supported
+  replace(x -> x + Int32(1), A)              # same ErrorException
+output:
+  release: |
+    collect replace pair: Int32[9 2; 0 0]
+    replace(A, 1=>9)    : setindex! for Matrix{Int32} with types Tuple{Base.SCartesianIndex2{2}} is not supported
+    replace(f, A)       : setindex! for Matrix{Int32} with types Tuple{Base.SCartesianIndex2{2}} is not supported
+    REPRODUCED set-replace-reshaped-reinterpretarray-error
+  nightly: |
+    collect replace pair: Int32[9 2; 0 0]
+    replace(A, 1=>9)    : setindex! for Matrix{Int32} with types Tuple{Base.SCartesianIndex2{2}} is not supported
+    replace(f, A)       : setindex! for Matrix{Int32} with types Tuple{Base.SCartesianIndex2{2}} is not supported
+    REPRODUCED set-replace-reshaped-reinterpretarray-error
+reproduced: {release: true, nightly: true}
+expected: |
+  replace(A, Int32(1) => Int32(9)) should return Int32[9 2; 0 0] (matching
+  replace(collect(A), Int32(1) => Int32(9))) and replace(x -> x + Int32(1), A)
+  should return Int32[2 3; 1 1].
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/set.jl:808-820 and 869-873 document replace(A, old_new::Pair...) and
+  replace(new, A) as returning a copy of collection A with matching elements
+  replaced. ReshapedReinterpretArray is a standard Base AbstractArray subtype
+  (base/reinterpretarray.jl:9).
+cause: |
+  In base/set.jl:957-973, _replace!(new, res::AbstractArray, A::AbstractArray,
+  count::Int) iterates `for i in eachindex(A)` and executes `res[i] = y` (lines
+  960, 968, 971) assuming that `eachindex(A)` tokens are valid indices for `res`.
+  For ReshapedReinterpretArray with aligned_sizeof(T) < aligned_sizeof(S) and
+  IndexLinear parent, IndexStyle(A) is IndexSCartesian2{K}()
+  (base/reinterpretarray.jl:263-269), so eachindex(A) yields SCartesianIndex2{K}
+  (line 287), whereas res = similar(A, T) delegates to similar(A.parent, T, d)
+  (line 231), producing a plain Matrix{T} that rejects SCartesianIndex2.
+possible_fix: |
+  Use `eachindex(res, A)` (or `zip(eachindex(res), eachindex(A))`) in the
+  out-of-place branches of `_replace!` in base/set.jl:957-973 instead of
+  `eachindex(A)`.
+duplicates:
+  issues:
+    - {number: 52925, state: closed, relation: related}
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "SCartesianIndex2"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "replace reinterpret"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "replace SCartesianIndex2"'
+  notes: |
+    No exact upstream duplicate found. Closed issue #52925 reported a related
+    SCartesianIndex2 failure in copyto_unaliased! / isassigned, not replace.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArrayAliasing.SetReplaceReinterpret.ReplaceMatchesElementwiseMap
+  theorem: JuliaLean.Proofs.Bugs.ArrayAliasing.SetReplaceReinterpret.replaceMatchesElementwiseMap_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.SetReplaceReinterpret.replaceMatchesElementwiseMap_refuted
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.SetReplaceReinterpret.replaceMatchesElementwiseMap_reasonable_refuted
+    Companion witness theorem: replace_reshaped_reinterpret_fails in
+    JuliaLean/Proofs/Bugs/ArrayAliasing.lean.

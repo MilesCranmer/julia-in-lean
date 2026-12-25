@@ -1,0 +1,100 @@
+id: paths-normpath-hidden-drive-windows
+covers:
+  - paths-normpath-idempotent
+  - paths-normpath-canonical
+  - paths-normpath-lexical
+  - paths-normpath-isdirpath
+title: "Windows normpath exposes a drive after removing a leading dot component"
+priority: P3
+kind: wrong-result
+area: Paths
+files: [base/path.jl]
+functions: ["normpath(::String)", "splitdrive(::String)", "isabspath(::String)", "isdirpath(::String)"]
+summary: |
+  Under the pinned Windows implementation, normpath("./C:") returns "C:" and
+  a second normpath call returns "C:.", so normalization is not idempotent.
+  The first call also changes the parsed drive from empty to "C:" and changes
+  isdirpath from false to true. Likewise, normpath("./C:/x") changes a relative
+  path into the absolute path "C:\\x".
+likelihood: |
+  Low. These inputs contain a colon in a component that precedes Windows drive
+  parsing only because of the leading dot component. Path manipulation is
+  lexical and does not require the path to exist, but ordinary callers rarely
+  construct this spelling deliberately.
+maybe_intended: |
+  No. The normpath docstring promises removal of dot entries and canonical
+  separators. Turning a relative path into an absolute path, changing its drive,
+  and producing a result that changes again on the next call are not required by
+  that normalization.
+reproducer: |
+  Run repro/paths-normpath-hidden-drive-windows.jl. It selects the matching
+  Windows source harness for Julia 1.13.2 or the pinned nightly. Each harness
+  copies that version's Windows path definitions into a module and forces only
+  the Windows branch conditions to true. This exercises both versions' actual
+  Windows-branch source on Linux; it is not a run on Windows.
+output:
+  release: |
+    normpath("./C:") = "C:"
+    normpath(normpath("./C:")) = "C:."
+    drives before/after = ("", "C:")
+    isdirpath before/after = (false, true)
+    normpath("./C:/x") = "C:\\x"
+    isabspath before/after = (false, true)
+    REPRODUCED paths-normpath-hidden-drive-windows
+  nightly: |
+    normpath("./C:") = "C:"
+    normpath(normpath("./C:")) = "C:."
+    drives before/after = ("", "C:")
+    isdirpath before/after = (false, true)
+    normpath("./C:/x") = "C:\\x"
+    isabspath before/after = (false, true)
+    REPRODUCED paths-normpath-hidden-drive-windows
+reproduced: {release: true, nightly: true}
+expected: |
+  Normalization should preserve whether the input is relative and should reach a
+  fixed point after one call. Removing the dot component must not reinterpret the
+  following component as a drive specification.
+promised_by: |
+  normpath docstring, base/path.jl:541-544, says that normalization removes "."
+  and ".." entries and changes separators to the system's canonical separator.
+  The input's relative or absolute meaning and drive are otherwise unchanged.
+cause: |
+  base/path.jl:555-586 computes isabs, isdir, and drive from the original path,
+  then removes the leading "." component and concatenates the remainder without
+  checking whether the cleaned spelling has acquired Windows drive syntax. The
+  next call classifies the newly exposed "C:" as a drive and therefore follows a
+  different path.
+possible_fix: |
+  Preserve a leading relative marker when removing dot components would expose a
+  drive specification, so the cleaned spelling cannot be reclassified as an
+  absolute or drive-relative path on the next call.
+duplicates:
+  issues: []
+  prs:
+    - number: 60677
+      state: merged
+      relation: related
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "normpath idempotent"'
+    - 'gh search issues --repo JuliaLang/julia "normpath relative absolute"'
+    - 'gh search issues --repo JuliaLang/julia "normpath drive letter"'
+    - 'gh search issues --repo JuliaLang/julia "isdirpath C: Windows"'
+    - 'gh search prs --repo JuliaLang/julia "normpath Windows idempotent"'
+    - 'gh search prs --repo JuliaLang/julia "splitdrive normpath Windows"'
+  notes: |
+    No direct duplicate was found. PR #60677 replaced the regex-based path
+    implementation with the pinned code and explicitly aimed to preserve existing
+    behavior. The bug reproduces through both versions' own Windows definitions,
+    so it predates that PR. Issues #20375, #20912, #23646, and #40237 concern
+    other Windows drive and relpath semantics.
+lean:
+  property: JuliaLean.Proofs.base.path.NormpathIdempotent
+  theorem: JuliaLean.Proofs.base.path.normpathIdempotent_refuted
+  notes: |
+    The same witness also proves normpathCanonical_refuted,
+    normpathLexical_refuted, and normpathIsdirpath_refuted.
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.path.NormpathIdempotentReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)
+    - JuliaLean.Proofs.base.path.NormpathCanonicalReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)
+    - JuliaLean.Proofs.base.path.NormpathLexicalReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)
+    - JuliaLean.Proofs.base.path.NormpathIsdirpathReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)

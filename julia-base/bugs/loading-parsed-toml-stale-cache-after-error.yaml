@@ -1,0 +1,72 @@
+id: loading-parsed-toml-stale-cache-after-error
+title: "Base.parsed_toml returns stale data after a failed refresh"
+priority: P2
+kind: wrong-result
+area: Loading
+files: [base/loading.jl]
+functions: ["Base.parsed_toml", "get_updated_dict"]
+summary: |
+  After Base.parsed_toml caches a valid Project.toml, replacing the file with
+  invalid TOML makes the next call throw a TOML syntax error. That failed refresh
+  stores the replacement's file metadata and checksum alongside the old
+  dictionary before parsing. A second call on the unchanged invalid file sees
+  matching cached metadata and returns the old dictionary without parsing it.
+likelihood: |
+  This can occur when a Project.toml or Manifest.toml changes to invalid TOML
+  while Julia is running and code queries it more than once. The later query
+  silently uses data from the previous file contents.
+maybe_intended: ""
+reproducer: |
+  dir = mktempdir()
+  path = joinpath(dir, "Project.toml")
+  write(path, "")
+  Base.parsed_toml(path)
+  sleep(1.1)
+  write(path, "@\n")
+  Base.parsed_toml(path)  # throws TOML.ParserError
+  Base.parsed_toml(path)  # incorrectly returns the cached empty Dict
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    initial: Dict{String, Any}()
+    refresh 1: (Base.TOML.ParserError, "TOML Parser error: invalid bare key character: '@'")
+    refresh 2: Dict{String, Any}()
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    initial: Dict{String, Any}()
+    refresh 1: (Base.TOML.ParserError, "TOML Parser error: invalid bare key character: '@'")
+    refresh 2: Dict{String, Any}()
+reproduced: {release: true, nightly: true}
+expected: |
+  Each call on the invalid file should throw a TOML syntax error. A failed refresh
+  must not make the old dictionary appear to describe the replacement file.
+promised_by: |
+  Base.parsed_toml parses the current Project.toml or Manifest.toml contents;
+  it must not return a dictionary cached for earlier contents after rejecting
+  the current file as invalid. In base/loading.jl:236-254, get_updated_dict
+  publishes the replacement fingerprint before parsing it.
+cause: |
+  get_updated_dict updates the cached inode, modification time, size, and hash
+  before tomlParse completes. When tomlParse throws, the old dictionary remains
+  in the cache with that new fingerprint. On the next call, unchanged metadata
+  takes the cache-hit path and returns the old dictionary.
+possible_fix: |
+  Publish the new fingerprint and dictionary only after parsing succeeds, or
+  remove the cached entry when parsing fails.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia parsed_toml"
+    - "JuliaLang/julia TOML cache parse error"
+    - "JuliaLang/julia loading stale TOML cache"
+  notes: |
+    Searches found no exact upstream issue. JuliaLang/julia #48511 concerns a
+    data race in identify_package and locate_package, not TOML cache refresh.
+lean:
+  property: JuliaLean.Proofs.base.loading.ExtendedContracts.InvalidReplacement.FailedRefreshRejected
+  theorem: JuliaLean.Proofs.base.loading.ExtendedContracts.InvalidReplacement.FailedRefreshRejected_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.base.loading.ExtendedContracts.InvalidReplacement.FailedRefreshRejected_refuted
+    - JuliaLean.Proofs.base.loading.ExtendedContracts.InvalidReplacement.FailedRefreshRejectedReasonable_refuted
+    Both are in JuliaLean/Proofs/base/loading/ExtendedContracts.lean.

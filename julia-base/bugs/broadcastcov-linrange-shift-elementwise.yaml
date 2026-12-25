@@ -53,6 +53,39 @@ possible_fix: |
 duplicates:
   issues: []
   queries: ["LinRange broadcast scalar rounding", "range broadcast not elementwise"]
+covers:
+  - gaps-lin-add-f64
+  - gaps-lin-add-f32
+  - gaps-lin-add-f16
+  - gaps-lin-sub-f64
+  - gaps-lin-sub-f32
+  - gaps-lin-sub-f16
+  - gaps-lin-mul-f64
+  - gaps-lin-mul-f32
+  - gaps-lin-mul-f16
+  - gaps-ops-broadcast-add
+  - gaps-ops-broadcast-sub
+  - gaps-ops-float16-add
+  - gaps-ops-float16-sub
+  - gaps-ops-float32-add
+  - gaps-ops-float32-sub
 lean:
   property: JuliaLean.BroadcastCov.Refutations.LinRangeShiftElementwise
   theorem: JuliaLean.BroadcastCov.Refutations.linRangeShiftElementwise_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Add64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Add32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Add16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Sub64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Sub32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Sub16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Mul64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Mul32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Mul16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.BroadcastAddConsistencyReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.BroadcastSubConsistencyReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallAddF16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallSubF16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallAddF32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallSubF32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)

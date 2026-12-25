@@ -1,11 +1,13 @@
 import JuliaLean.base.file
 import JuliaLean.Registry.Types
+import JuliaLean.Proofs.base.int
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.file
 
 open JuliaLean.Registry
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.file
 
@@ -86,12 +88,99 @@ def DiskStatByteAccountingCorrect : Prop :=
         total.val = used.val + available.val
     | _, _, _ => True
 
-end Round1
+open JuliaLean.Reasonable
+
+private def ReasonableDiskProducts (s : DiskStat) : Prop :=
+  ReasonableJInt s.bsize ∧ ReasonableJInt s.blocks ∧ ReasonableJInt s.bavail
+
+private theorem diskProduct (a b : U64) (ha : ReasonableJInt a) (hb : ReasonableJInt b) :
+    ∃ v : I64,
+      JInt.convert "convert" .i64 (JuliaLean.base.int.mul a b).val = .ok v ∧
+      v.val = a.val * b.val ∧ 0 ≤ v.val ∧ v.val ≤ 4611686018427387904 := by
+  have ha0 : 0 ≤ a.val := a.property.1
+  have hb0 : 0 ≤ b.val := b.property.1
+  have hp0 := Int.mul_nonneg ha0 hb0
+  have hp := JuliaLean.Proofs.base.int.mul_natAbs_le ha hb
+  have hpabs : (a.val * b.val).natAbs ≤ 4611686018427387904 := hp
+  have hpmax : a.val * b.val ≤ 4611686018427387904 := by
+    have he := Int.natAbs_of_nonneg hp0
+    omega
+  have hunsigned : IntTy.min .u64 ≤ a.val * b.val ∧ a.val * b.val ≤ IntTy.max .u64 := by
+    change 0 ≤ _ ∧ _ ≤ 18446744073709551615
+    omega
+  have hsigned : IntTy.min .i64 ≤ a.val * b.val ∧ a.val * b.val ≤ IntTy.max .i64 := by
+    change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+    omega
+  refine ⟨⟨_, hsigned⟩, ?_, rfl, hp0, hpmax⟩
+  rw [JuliaLean.base.int.mul, JuliaLean.Proofs.base.int.mul_int_val,
+    wrapInt_of_inRange .u64 _ hunsigned]
+  simp [JInt.convert, hsigned]
+
+def DiskStatStoredFieldsCorrectReasonable : Prop :=
+  ∀ (s : DiskStat), ReasonableDiskProducts s → s.fspare.length = 4 →
+    diskStatProperty (World := Unit) s .ftype () =
+      some (.ok (.unsigned s.ftype, ())) ∧
+    diskStatProperty (World := Unit) s .bsize () =
+      some (.ok (.unsigned s.bsize, ())) ∧
+    diskStatProperty (World := Unit) s .blocks () =
+      some (.ok (.unsigned s.blocks, ())) ∧
+    diskStatProperty (World := Unit) s .bfree () =
+      some (.ok (.unsigned s.bfree, ())) ∧
+    diskStatProperty (World := Unit) s .bavail () =
+      some (.ok (.unsigned s.bavail, ())) ∧
+    diskStatProperty (World := Unit) s .files () =
+      some (.ok (.unsigned s.files, ())) ∧
+    diskStatProperty (World := Unit) s .ffree () =
+      some (.ok (.unsigned s.ffree, ()))
+
+theorem DiskStatStoredFieldsCorrectReasonable_weaken (h : DiskStatStoredFieldsCorrect) :
+    DiskStatStoredFieldsCorrectReasonable := fun s _ => h s
+
+theorem DiskStatStoredFieldsCorrectReasonable_proven : DiskStatStoredFieldsCorrectReasonable := by
+  intro s ⟨hs, hb, ha⟩ _
+  obtain ⟨t, ht, _⟩ := diskProduct s.bsize s.blocks hs hb
+  obtain ⟨a, hta, _⟩ := diskProduct s.bsize s.bavail hs ha
+  simp [diskStatProperty, ht, hta, JuliaLean.base.io.liftJl, bind, pure]
+
+def DiskStatByteAccountingCorrectReasonable : Prop :=
+  ∀ (s : DiskStat), ReasonableDiskProducts s → s.fspare.length = 4 →
+    let exactTotal := s.bsize.val * s.blocks.val
+    let exactAvailable := s.bsize.val * s.bavail.val
+    let totalFits := 0 ≤ exactTotal ∧ exactTotal < (2 : Int) ^ 63
+    let availableFits := 0 ≤ exactAvailable ∧ exactAvailable < (2 : Int) ^ 63
+    let totalResult := diskStatProperty (World := Unit) s .total ()
+    let availableResult := diskStatProperty (World := Unit) s .available ()
+    let usedResult := diskStatProperty (World := Unit) s .used ()
+    ByteObservationCorrect totalFits exactTotal totalResult ∧
+    ByteObservationCorrect availableFits exactAvailable availableResult ∧
+    ByteObservationCorrect (totalFits ∧ availableFits) (exactTotal - exactAvailable) usedResult ∧
+    match totalResult, availableResult, usedResult with
+    | some (.ok (.signed total, ())), some (.ok (.signed available, ())),
+        some (.ok (.signed used, ())) =>
+        total.val = used.val + available.val
+    | _, _, _ => True
+
+theorem DiskStatByteAccountingCorrectReasonable_weaken (h : DiskStatByteAccountingCorrect) :
+    DiskStatByteAccountingCorrectReasonable := fun s _ => h s
+
+theorem DiskStatByteAccountingCorrectReasonable_proven : DiskStatByteAccountingCorrectReasonable := by
+  intro s ⟨hs, hb, ha⟩ _
+  obtain ⟨t, ht, htv, ht0, htm⟩ := diskProduct s.bsize s.blocks hs hb
+  obtain ⟨a, hta, hav, ha0, ham⟩ := diskProduct s.bsize s.bavail hs ha
+  have hf : IntTy.min .i64 ≤ t.val - a.val ∧ t.val - a.val ≤ IntTy.max .i64 := by
+    change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+    omega
+  have hu : (JuliaLean.base.int.sub t a).val = t.val - a.val := by
+    rw [JuliaLean.base.int.sub, JuliaLean.Proofs.base.int.sub_int_val, wrapInt_of_inRange .i64 _ hf]
+  simp [diskStatProperty, ht, hta, JuliaLean.base.io.liftJl, bind, pure,
+    ByteObservationCorrect, hu, htv, hav]
+
+end Layer1
 
 end JuliaLean.Proofs.base.file
 
-namespace JuliaLean.ChatGPT.Batch4.Group23
-open JuliaLean JuliaLean.base.file JuliaLean.Proofs.base.file.Round1
+namespace JuliaLean.Derived.Topic4.Group23
+open JuliaLean JuliaLean.base.file JuliaLean.Proofs.base.file.Layer1
 
 def diskStatCounterexample : DiskStat where
   ftype := JInt.wrap .u64 0
@@ -104,18 +193,18 @@ def diskStatCounterexample : DiskStat where
   fspare := List.replicate 4 (JInt.wrap .u64 0)
 
 theorem FilesDiskstatStoredFields_refuted :
-    ¬ JuliaLean.Proofs.base.file.Round1.DiskStatStoredFieldsCorrect := by
+    ¬ JuliaLean.Proofs.base.file.Layer1.DiskStatStoredFieldsCorrect := by
   intro h
   have bad := (h diskStatCounterexample (by decide)).2.1
   cases bad
 
 theorem FilesDiskstatByteAccounting_refuted :
-    ¬ JuliaLean.Proofs.base.file.Round1.DiskStatByteAccountingCorrect := by
+    ¬ JuliaLean.Proofs.base.file.Layer1.DiskStatByteAccountingCorrect := by
   intro h
   have bad := (h diskStatCounterexample (by decide)).2.1
   exact bad (by decide)
 
-end JuliaLean.ChatGPT.Batch4.Group23
+end JuliaLean.Derived.Topic4.Group23
 
 namespace JuliaLean.Proofs.base.file
 open JuliaLean.Registry
@@ -206,14 +295,20 @@ def entries : List Entry := [
     juliaFns := ["getproperty(::DiskStat, ::Symbol)", "propertynames(::DiskStat)", "diskstat"],
     statement := "Reading any advertised stored DiskStat property (ftype, bsize, blocks, bfree, bavail, files, ffree) returns the stored field, independently of whether the derived byte totals fit in Int64.",
     source := "base/file.jl:1664-1695 (DiskStat, getproperty, propertynames)", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.file.Round1.DiskStatStoredFieldsCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group23.FilesDiskstatStoredFields_refuted,
+    prop := ``JuliaLean.Proofs.base.file.Layer1.DiskStatStoredFieldsCorrect, thm := some ``JuliaLean.Derived.Topic4.Group23.FilesDiskstatStoredFields_refuted,
+    rprop := some ``Layer1.DiskStatStoredFieldsCorrectReasonable,
+    rweaken := some ``Layer1.DiskStatStoredFieldsCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer1.DiskStatStoredFieldsCorrectReasonable_proven,
     issue := "none found; related PR #42959 (queries: issues: DiskStat InexactError; issues: diskstat overflow; prs: DiskStat; issues: DiskStat)",
     notes := "Expected refutation: getproperty converts bsize*blocks to Int64 first, so bsize=1, blocks=typemax(UInt64) makes s.bsize throw InexactError." },
   { id := "files-diskstat-byte-accounting", juliaFile := "base/file.jl",
     juliaFns := ["getproperty(::DiskStat, ::Symbol)", "diskstat"],
     statement := "DiskStat total and available are exact when their byte counts are representable, used is exact when both are, and successful readings satisfy total = used + available; an unrepresentable total does not make a representable available count fail.",
     source := "base/file.jl:1664-1700 (DiskStat, getproperty, diskstat)", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.file.Round1.DiskStatByteAccountingCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group23.FilesDiskstatByteAccounting_refuted,
+    prop := ``JuliaLean.Proofs.base.file.Layer1.DiskStatByteAccountingCorrect, thm := some ``JuliaLean.Derived.Topic4.Group23.FilesDiskstatByteAccounting_refuted,
+    rprop := some ``Layer1.DiskStatByteAccountingCorrectReasonable,
+    rweaken := some ``Layer1.DiskStatByteAccountingCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer1.DiskStatByteAccountingCorrectReasonable_proven,
     issue := "none found; related PR #42959 (queries: issues: DiskStat InexactError; issues: diskstat overflow; prs: DiskStat; issues: DiskStat)",
     notes := "Expected refutation: bsize=1, blocks=typemax(UInt64), bavail=0 makes available throw InexactError because the total is converted first." }
 ]

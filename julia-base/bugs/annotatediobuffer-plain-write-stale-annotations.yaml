@@ -1,0 +1,88 @@
+id: annotatediobuffer-plain-write-stale-annotations
+title: "write(::AnnotatedIOBuffer, s) for plain String/SubString/AbstractString/UInt8 fails to clear stale annotations when overwriting before EOF"
+priority: P1
+kind: wrong-result
+area: Strings
+files: [base/strings/annotated_io.jl]
+functions:
+  - "Base.write(::Base.AnnotatedIOBuffer, ::Union{SubString{String}, String})"
+  - "Base.write(::Base.AnnotatedIOBuffer, ::AbstractString)"
+  - "Base.write(::Base.AnnotatedIOBuffer, ::UInt8)"
+summary: |
+  When `write(io::AnnotatedIOBuffer, astr::AnnotatedString)` overwrites existing bytes before
+  `eof(io)`, it clears pre-existing annotations in the overwritten byte span via
+  `_clear_annotations_in_region!(io.annotations, offset+1:offset+ncodeunits(astr))`
+  (`base/strings/annotated_io.jl:38`).
+
+  However, the methods for plain unannotated `String`, `SubString{String}`, `AbstractString`,
+  `StringViewAndSub`, and `UInt8` (`annotated_io.jl:45-48`) forward directly to `write(io.io, ...)`
+  without clearing `io.annotations`. Consequently, seeking back into an `AnnotatedIOBuffer` and
+  overwriting annotated bytes with plain unannotated text silently attaches the previous bytes'
+  stale annotations to the newly written text: overwriting `AnnotatedString("hello", [(1:5, :face, :red)])`
+  at position 0 with `"world"` produces `AnnotatedString("world", [(1:5, :face, :red)])`,
+  contradicting `write(io, AnnotatedString("world"))` which returns `AnnotatedString("world", [])`.
+likelihood: |
+  High for any code that reuses or edits an `AnnotatedIOBuffer` via `seek` / `seekstart` and
+  writes plain `String`, `SubString`, or byte values (e.g. `print(io, "world")` or
+  `write(io, "world")`): old annotations silently bleed onto unannotated overwritten text.
+maybe_intended: ""
+reproducer: |
+  using Base: AnnotatedString, AnnotatedIOBuffer
+  io = AnnotatedIOBuffer()
+  write(io, AnnotatedString("hello", [(1:5, :face, :red)]))
+  seekstart(io)
+  write(io, "world")
+  read(seekstart(io), AnnotatedString)
+  # returns AnnotatedString("world", [(1:5, :face, :red)]) instead of AnnotatedString("world", [])
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    overwrite with String          => AnnotatedString{String}("world", [(1:5, :face, :red)])
+    overwrite with SubString       => AnnotatedString{String}("world", [(1:5, :face, :red)])
+    overwrite with UInt8('W')      => AnnotatedString{String}("Wello", [(1:5, :face, :red)])
+    overwrite with AnnotatedString => AnnotatedString{String}("world", [])
+    REPRODUCED annotatediobuffer-plain-write-stale-annotations
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    overwrite with String          => AnnotatedString{String}("world", [(1:5, :face, :red)])
+    overwrite with SubString       => AnnotatedString{String}("world", [(1:5, :face, :red)])
+    overwrite with UInt8('W')      => AnnotatedString{String}("Wello", [(1:5, :face, :red)])
+    overwrite with AnnotatedString => AnnotatedString{String}("world", [])
+    REPRODUCED annotatediobuffer-plain-write-stale-annotations
+reproduced: {release: true, nightly: true}
+expected: |
+  Overwriting bytes in an `AnnotatedIOBuffer` with plain unannotated `String`, `SubString`,
+  `AbstractString`, or `UInt8` clears existing annotations over the overwritten byte range,
+  matching `write(io, AnnotatedString(s))` (so `"world"` has `annotations == []` and overwriting
+  byte 1 with `UInt8('W')` leaves `[(2:5, :face, :red)]`).
+promised_by: |
+  `AnnotatedIOBuffer` write consistency (`base/strings/annotated_io.jl:35-48,111-119`):
+  overwriting bytes in an `AnnotatedIOBuffer` replaces both the bytes and their annotations;
+  a plain `String` has no annotations and must behave identically to `AnnotatedString(s)`.
+cause: |
+  `base/strings/annotated_io.jl:45-48` delegate `write(io::AnnotatedIOBuffer, x)` for
+  `AbstractString`, `Union{SubString{String}, String}`, `StringViewAndSub`, and `UInt8` directly
+  to `write(io.io, ...)` without checking `!eof(io)` and calling
+  `_clear_annotations_in_region!(io.annotations, offset+1:offset+nb)`.
+possible_fix: |
+  When `!eof(io)`, record `offset = position(io.io)` before `nb = write(io.io, x)` and, if
+  `nb > 0`, call `_clear_annotations_in_region!(io.annotations, offset+1:offset+nb)` in the
+  plain string / `UInt8` `write(::AnnotatedIOBuffer, ...)` methods.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia AnnotatedIOBuffer write clear OR _insert_annotations missing OR relpath SubString"
+    - "JuliaLang/julia AnnotatedIOBuffer"
+  notes: |
+    No duplicate found in JuliaLang/julia. Existing issues #54195 and #54196 concerned
+    `write(::IO, ::AnnotatedChar)` return type and missing `AnnotatedString(::AnnotatedChar)`
+    constructor, and the `stringscovb-aio-*` reports concern `write(::AnnotatedIOBuffer, ::AnnotatedIOBuffer)`
+    and empty `AnnotatedString` writes, not plain `String`/`SubString`/`UInt8` overwrites.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferPlainWriteStale.PlainWriteAgreesWithEmptyAnnotatedWrite
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferPlainWriteStale.PlainWriteAgreesWithEmptyAnnotatedWrite_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferPlainWriteStale.PlainWriteAgreesWithEmptyAnnotatedWrite_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferPlainWriteStale.PlainWriteAgreesWithEmptyAnnotatedWriteReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

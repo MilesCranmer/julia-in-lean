@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.sort.SortDimsChecked
   theorem: JuliaLean.Proofs.base.sort.sortDimsChecked_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.SortDimsCheckedReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

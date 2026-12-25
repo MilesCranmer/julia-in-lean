@@ -1,0 +1,68 @@
+id: datatype-inline-union-field-size-overflow
+title: "Inline Union selector overflows the 31-bit field-size descriptor"
+priority: P3
+kind: wrong-result
+area: CodegenLayout
+files: [src/datatype.c, src/julia.h, src/cgutils.cpp]
+functions: ["jl_islayout_inline", "jl_compute_field_offsets", "jl_get_layout", "jl_field_size", "emit_getfield_knownidx"]
+covers: [layout-ext-union-field-size-preserved, layout-ext-codegen-selector-address]
+summary: |
+  An inline isbits Union whose largest payload is exactly 2^31-1 bytes passes the datatype
+  field-size limit check. Adding the selector byte makes the intended field size 2^31, which
+  cannot fit the 31-bit jl_fielddesc32_t size member and is stored as zero. The enclosing
+  datatype still reports a total size of 2^31 bytes, so its header and field descriptor disagree.
+likelihood: |
+  Very low. The reproducer constructs the large payload from 31 recursively doubled isbits
+  types, so it needs only a small type graph and no large allocation, but ordinary programs
+  rarely define a field whose inline representation approaches two gigabytes.
+maybe_intended: |
+  Julia intentionally limits field sizes and offsets to compact descriptor widths. Rejecting an
+  unrepresentable type would be reasonable, but silently storing zero while accepting the type
+  is not a coherent representation of that limit.
+reproducer: |
+  # The script builds the 2^31-1 byte payload from 31 recursively doubled isbits types.
+  include("repro/datatype-inline-union-field-size-overflow.jl")
+output:
+  release: |
+    payload sizeof = 2147483647
+    holder sizeof = 2147483648
+    layout size = 2147483648
+    field descriptor type = 0
+    stored field size = 0
+    expected field size = 2147483648
+    MISMATCH
+    REPRODUCED datatype-inline-union-field-size-overflow
+  nightly: |
+    payload sizeof = 2147483647
+    holder sizeof = 2147483648
+    layout size = 2147483648
+    field descriptor type = 0
+    stored field size = 0
+    expected field size = 2147483648
+    MISMATCH
+    REPRODUCED datatype-inline-union-field-size-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Layout construction should reject the type before installing a descriptor that cannot hold
+  the field size, or use a representation that preserves the 2147483648-byte field extent.
+promised_by: |
+  src/datatype.c:729-879 builds field descriptors consumed by every runtime and codegen field
+  access. src/julia.h:697-713 defines the descriptor size as the field extent, so an installed
+  descriptor must represent the same interval as the enclosing layout.
+cause: |
+  src/datatype.c:759 checks the Union payload against 2^31-1 before line 765 adds the selector
+  byte. Line 827 assigns the resulting 2^31 size to jl_fielddesc32_t::size, whose 31-bit
+  definition at src/julia.h:709-713 truncates it to zero. jl_get_layout then sees the already
+  truncated zero and selects an 8-bit descriptor.
+possible_fix: |
+  After adding the selector byte, reject field sizes above 2^31-1 before assigning desc[i].size.
+duplicates:
+  issues: []
+  queries: ["inline Union field size overflow", "jl_fielddesc32 size overflow", "Union selector byte overflow datatype", "2147483648 datatype layout field", "isbits Union selector size"]
+lean:
+  property: JuliaLean.Codegen.Layout.Ext.StoredFieldSizesSound
+  theorem: JuliaLean.Codegen.Layout.Ext.storedFieldSizesSound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Codegen.Layout.Ext.StoredFieldSizesSoundReasonable_refuted (`JuliaLean/Codegen/Layout/Ext/Properties.lean`)
+    - JuliaLean.Codegen.Layout.Ext.CodegenSelectorAddressAgreementReasonable_refuted (`JuliaLean/Codegen/Layout/Ext/Properties.lean`)

@@ -2,6 +2,7 @@ import JuliaLean.base.regex
 import JuliaLean.base.strings.util
 import JuliaLean.base.strings.search
 import JuliaLean.Proofs.base.regex.iterator_trace
+import JuliaLean.Reasonable
 
 /-!
 # Properties of the regex wrappers
@@ -220,5 +221,107 @@ theorem eachmatchOffsetsValid_refuted : ¬ EachmatchOffsetsValid := by
   intro h
   have := h reLookMal sAMal msLookMal eachLookMal_agrees (rm sAMal 3 0 0) (by decide +kernel) (by decide +kernel)
   revert this; decide +kernel
+
+end JuliaLean.RegexUnicode.Core
+
+namespace JuliaLean.RegexUnicode.Core
+
+open JuliaLean JuliaLean.Strings JuliaLean.Reasonable
+
+private abbrev regexCoreTierString (s : JStr) : Prop :=
+  ReasonableInt (s.bytes.length : Int) ∧
+  ∀ b ∈ s.bytes, ReasonableInt (b.toNat : Int)
+
+private abbrev regexCoreTierOptions (re : Regex) : Prop :=
+  ReasonableInt (re.matchOptions.toNat : Int)
+
+private theorem regexCore_offset_witness (r : RJl (Option RegexMatch)) (off : JInt64)
+    (h : r.map (fun m => m.map (·.offset)) = .ok (some off)) :
+    ∃ m, r = .ok (some m) ∧ m.offset = off := by
+  cases r with
+  | error e => cases h
+  | ok value =>
+    cases value with
+    | none => cases h
+    | some m =>
+      change (Except.ok (some m.offset) : RJl (Option JInt64)) = .ok (some off) at h
+      exact ⟨m, rfl, Option.some.inj (Except.ok.inj h)⟩
+
+private theorem regexCore_zero_not_bounds :
+    findnextRe reA sABC (ix 0) ≠ .error (.str boundsErr) := by
+  intro hb
+  have he := startBelow_agrees.1
+  rw [hb] at he
+  change false = true at he
+  cases he
+
+private theorem regexCore_inside_valid_utf8 :
+    ¬ (isvalidAt sEA (ix 2) = true ∨ (ix 2).val = sEA.bytes.length + 1) := by
+  decide
+
+private theorem regexCore_inside_malformed :
+    isvalidAt sAMal (rm sAMal 3 0 0).offset ≠ true := by
+  decide
+
+end JuliaLean.RegexUnicode.Core
+
+namespace JuliaLean.RegexUnicode.Core
+
+open JuliaLean JuliaLean.Strings JuliaLean.Reasonable
+
+def FindnextBelowBoundsErrorReasonable : Prop :=
+  ∀ (re : Regex) (s : JStr) (i : JInt64),
+    regexCoreTierOptions re → regexCoreTierString s → ReasonableJInt i →
+    i.val < 1 → findnextRe re s i = .error (.str boundsErr)
+
+theorem FindnextBelowBoundsErrorReasonable_weaken :
+    FindnextBelowBoundsError → FindnextBelowBoundsErrorReasonable := by
+  intro h re s i _ _ _ hi
+  apply h re s i hi
+
+theorem FindnextBelowBoundsErrorReasonable_refuted :
+    ¬ FindnextBelowBoundsErrorReasonable := by
+  intro h
+  apply regexCore_zero_not_bounds
+  apply h reA sABC (ix 0) (by decide) (by decide) (by decide) (by decide)
+
+/-- m is the returned match; its offset and capture fields stay unrestricted. -/
+def MatchOffsetValidReasonable : Prop :=
+  ∀ (re : Regex) (s : JStr) (i : JInt64) (m : RegexMatch),
+    regexCoreTierOptions re → regexCoreTierString s → ReasonableJInt i →
+    isvalidStr s = true → 1 ≤ i.val → i.val ≤ s.bytes.length + 1 →
+    regexMatch re s i = .ok (some m) →
+    isvalidAt s m.offset = true ∨ m.offset.val = s.bytes.length + 1
+
+theorem MatchOffsetValidReasonable_weaken :
+    MatchOffsetValid → MatchOffsetValidReasonable := by
+  intro h re s i m _ _ _ hs hlo hhi hr
+  apply h re s i m hs hlo hhi hr
+
+theorem MatchOffsetValidReasonable_refuted : ¬ MatchOffsetValidReasonable := by
+  intro h
+  obtain ⟨m, hm, hoff⟩ := regexCore_offset_witness _ _ emptyEA_agrees.1
+  have hb := h reEmpty sEA (ix 2) m
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hm
+  rw [hoff] at hb
+  exact regexCore_inside_valid_utf8 hb
+
+/-- ms and its elements are iterator outputs, so none is bounded here. -/
+def EachmatchOffsetsValidReasonable : Prop :=
+  ∀ (re : Regex) (s : JStr) (ms : List RegexMatch),
+    regexCoreTierOptions re → regexCoreTierString s →
+    EachTrace re s false startState (.ok ms) →
+    ∀ m ∈ ms, m.offset.val ≤ s.bytes.length → isvalidAt s m.offset = true
+
+theorem EachmatchOffsetsValidReasonable_weaken :
+    EachmatchOffsetsValid → EachmatchOffsetsValidReasonable := by
+  intro h re s ms _ _ ht m hm hlo
+  apply h re s ms ht m hm hlo
+
+theorem EachmatchOffsetsValidReasonable_refuted : ¬ EachmatchOffsetsValidReasonable := by
+  intro h
+  apply regexCore_inside_malformed
+  apply h reLookMal sAMal msLookMal (by decide) (by decide) eachLookMal_agrees
+    (rm sAMal 3 0 0) (by decide) (by decide)
 
 end JuliaLean.RegexUnicode.Core

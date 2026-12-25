@@ -1,0 +1,76 @@
+id: delimitedfiles-writedlm-integer-delimiter-strings
+title: "writedlm throws on string cells with a documented printable integer delimiter"
+priority: P2
+kind: wrong-exception
+area: DelimitedFiles
+files: [stdlib/DelimitedFiles/src/DelimitedFiles.jl]
+functions:
+  - "writedlm(::IO, ::AbstractMatrix, delim)"
+  - "DelimitedFiles.writedlm_cell(::IO, ::AbstractString, delim, ::Bool)"
+summary: |
+  writedlm documents that a delimiter may be any printable Julia object. An integer delimiter
+  works for numeric cells, but the same delimiter with ordinary string cells throws MethodError
+  before writing anything. A multi-character string delimiter works as a control.
+likelihood: |
+  Numeric or symbolic separators are uncommon but explicitly supported and useful in generated
+  text. Mixed and string-valued tables are routine DelimitedFiles inputs, so whether a documented
+  delimiter works unexpectedly depends on the cell types.
+maybe_intended: |
+  The docstring expressly permits any printable object and only says Char and AbstractString are
+  typical. The generic writer prints integer delimiters successfully between numeric cells, which
+  confirms that non-string delimiters are part of the implementation's accepted surface.
+reproducer: |
+  using DelimitedFiles
+
+  values = ["left" "right"]
+  println("String delimiter control = ", repr(sprint(io -> writedlm(io, values, "::"))))
+  println("integer delimiter numeric control = ", repr(sprint(io -> writedlm(io, [2 3], 1))))
+
+  try
+      output = sprint(io -> writedlm(io, values, 1))
+      println("integer delimiter string output = ", repr(output))
+  catch err
+      println("integer delimiter string error type = ", nameof(typeof(err)))
+      err isa MethodError && println("REPRODUCED delimitedfiles-writedlm-integer-delimiter-strings")
+  end
+output:
+  release: |
+    String delimiter control = "left::right\n"
+    integer delimiter numeric control = "213\n"
+    integer delimiter string error type = MethodError
+    REPRODUCED delimitedfiles-writedlm-integer-delimiter-strings
+  nightly: |
+    String delimiter control = "left::right\n"
+    integer delimiter numeric control = "213\n"
+    integer delimiter string error type = MethodError
+    REPRODUCED delimitedfiles-writedlm-integer-delimiter-strings
+reproduced: {release: true, nightly: true}
+expected: |
+  writedlm prints "left1right\n", quoting a string cell only when its rendered content contains
+  the rendered delimiter or another character that requires quoting.
+promised_by: |
+  stdlib/DelimitedFiles/src/DelimitedFiles.jl:821-827 says delim can be any printable Julia
+  object, typically a Char or AbstractString. Lines 761-772 use generic printing for both the
+  delimiter and cells.
+cause: |
+  stdlib/DelimitedFiles/src/DelimitedFiles.jl:756-757 calls occursin(dlm, elt) for every
+  non-AbstractChar delimiter and AbstractString cell. occursin has no method for an Int and a
+  String, even though the generic writer can print that delimiter.
+possible_fix: |
+  Render a non-character, non-string delimiter once and test that string representation when
+  deciding whether a cell needs quotes. Reuse the same rendered delimiter when writing so the
+  quoting test and emitted bytes agree.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaData/DelimitedFiles.jl --state all --search "writedlm integer delimiter"'
+    - 'gh issue list --repo JuliaData/DelimitedFiles.jl --state all --search "writedlm any printable delimiter"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "DelimitedFiles occursin delimiter MethodError"'
+    - 'gh pr list --repo JuliaData/DelimitedFiles.jl --state all --search "writedlm non string delimiter string cell"'
+  notes: |
+    Searches in the DelimitedFiles and Julia repositories found no exact issue or pull request.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

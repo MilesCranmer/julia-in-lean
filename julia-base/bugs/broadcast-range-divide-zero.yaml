@@ -1,0 +1,76 @@
+id: broadcast-range-divide-zero
+title: "Broadcasting division of a range by zero returns only NaNs"
+priority: P2
+kind: wrong-result
+area: Broadcast
+files: [base/broadcast.jl, base/range.jl]
+functions:
+  - "broadcasted(::DefaultArrayStyle{1}, ::typeof(/), ::AbstractRange, ::Number)"
+summary: |
+  `(-3:3) ./ 0` materializes as seven NaNs. Applying the same division to the
+  collected range gives the IEEE elementwise result: three negative infinities,
+  NaN for zero divided by zero, and three positive infinities.
+likelihood: |
+  Integer ranges and zero divisors are ordinary inputs. Code that relies on IEEE
+  infinities to retain the sign and position of nonzero values instead loses every
+  element of the range.
+maybe_intended: |
+  The specialization preserves a lazy range, but broadcast is documented as applying
+  the function over the container elements. No affine range can represent this result.
+reproducer: |
+  r = -3:3
+
+  got = collect(r ./ 0)
+  expected = collect(r) ./ 0
+  control = collect(r ./ 2)
+  control_expected = collect(r) ./ 2
+
+  println("range ./ 0       = ", got)
+  println("collected ./ 0   = ", expected)
+  println("range ./ 2       = ", control)
+  println("collected ./ 2   = ", control_expected)
+
+  if !isequal(got, expected) && isequal(control, control_expected)
+      println("REPRODUCED broadcast-range-divide-zero")
+  end
+output:
+  release: |
+    range ./ 0       = [NaN, NaN, NaN, NaN, NaN, NaN, NaN]
+    collected ./ 0   = [-Inf, -Inf, -Inf, NaN, Inf, Inf, Inf]
+    range ./ 2       = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]
+    collected ./ 2   = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]
+    REPRODUCED broadcast-range-divide-zero
+  nightly: |
+    range ./ 0       = [NaN, NaN, NaN, NaN, NaN, NaN, NaN]
+    collected ./ 0   = [-Inf, -Inf, -Inf, NaN, Inf, Inf, Inf]
+    range ./ 2       = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]
+    collected ./ 2   = [-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5]
+    REPRODUCED broadcast-range-divide-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  The materialized broadcast has the same elements as `collect(r) ./ 0`.
+promised_by: |
+  base/broadcast.jl:785-792 says broadcasting applies the function over the elements
+  of container arguments and indexes them elementwise.
+cause: |
+  base/broadcast.jl:1230 divides only the first value and step, then constructs
+  `range(-Inf, step=Inf, length=7)`. Reconstructing values from an infinite start and
+  infinite step produces NaN at every index instead of dividing each source element.
+possible_fix: |
+  Do not use the range-preserving specialization when the divided start or step is
+  nonfinite. Return a normal Broadcasted expression so division runs elementwise.
+duplicates:
+  issues:
+    - {number: 45446, state: open, relation: related}
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "broadcast range divide zero"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "range ./ 0 NaN"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "broadcast division zero NaN Inf"'
+  notes: |
+    Issue #45446 covers multiplication of a finite range by Inf. It has the same
+    representability problem but does not report broadcast division by zero.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

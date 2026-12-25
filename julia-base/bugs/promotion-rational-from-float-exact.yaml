@@ -49,5 +49,8 @@ duplicates:
     - {number: 61297, state: merged, relation: related}
   queries: ["Rational float conversion inexact", "Rational{Int32} Float32 overflow", "rationalize tol=0 inexact", "rationalize", "Rational InexactError", "Rational Float32 constructor"]
 lean:
-  property: JuliaLean.Proofs.base.rational.Round4.from_float_exact
-  theorem: JuliaLean.Proofs.base.rational.Round4.from_float_exact_refuted
+  property: JuliaLean.Proofs.base.rational.Layer4.from_float_exact
+  theorem: JuliaLean.Proofs.base.rational.Layer4.from_float_exact_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Layer4.from_float_exactReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/ConversionTiers.lean`) compiles with the same witness.

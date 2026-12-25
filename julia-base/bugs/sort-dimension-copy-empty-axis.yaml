@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.sort.DimensionCopyEmptyAxis
   theorem: JuliaLean.Proofs.base.sort.dimensionCopyEmptyAxis_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.DimensionCopyEmptyAxisReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

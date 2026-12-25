@@ -13051,7 +13051,7 @@ end FloatRoundDirections
 
 end JuliaLean.Proofs.base.float
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 open JuliaLean.Proofs.base.float
 
 theorem FloatGenericIntegerDecomposition_proven : JuliaLean.Proofs.base.float.GenericIntegerDecomposition := by
@@ -13070,7 +13070,7 @@ theorem FloatGenericRealTypeBounds_proven : JuliaLean.Proofs.base.float.GenericR
 theorem FloatGenericFloatingInterfaces_proven : JuliaLean.Proofs.base.float.GenericFloatingInterfaces := by
   exact genericFloatingInterfaces_proven
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
 namespace JuliaLean.Proofs.base.float
 open JuliaLean.Registry
@@ -13099,13 +13099,13 @@ def entries : List Entry := [
     juliaFns := ["typemin(::Type{Float16})", "typemax(::Type{Float16})", "typemin(::Type{Float32})", "typemax(::Type{Float32})", "typemin(::Type{Float64})", "typemax(::Type{Float64})", "typemin(Real)", "typemax(Real)"]
     statement := "For Float16, Float32, Float64, and every BitInteger subtype, both type-level and value-level typemin and typemax bound every non-NaN value below and above."
     source := "base/float.jl:962-970"
-    status := .proven, prop := ``GenericRealTypeBounds, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.FloatGenericRealTypeBounds_proven },
+    status := .proven, prop := ``GenericRealTypeBounds, thm := some ``JuliaLean.Derived.Topic4.Group16.FloatGenericRealTypeBounds_proven },
   { id := "float-generic-floating-interfaces"
     juliaFile := "base/float.jl"
     juliaFns := ["floatmin(AbstractFloat)", "floatmax(AbstractFloat)", "floatmin()", "floatmax()", "float(::Type{T<:AbstractFloat})", "float(AbstractArray{<:AbstractFloat})"]
     statement := "For every IEEEFloat format, value-level floatmin is the smallest positive normal value (with prevfloat subnormal) and floatmax is the greatest finite value (with nextfloat infinite); float leaves AbstractFloat types and already-floating arrays unchanged."
     source := "base/float.jl:385,1019,1045-1048,1166"
-    status := .proven, prop := ``GenericFloatingInterfaces, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.FloatGenericFloatingInterfaces_proven },
+    status := .proven, prop := ``GenericFloatingInterfaces, thm := some ``JuliaLean.Derived.Topic4.Group16.FloatGenericFloatingInterfaces_proven },
 
   { id := "float-finite-remainder-exact"
     juliaFile := "base/float.jl"
@@ -13158,13 +13158,13 @@ def entries : List Entry := [
     juliaFns := ["isfinite(::Real)", "isinf(::Real)"]
     statement := "Real classification agrees with a nonzero decomposition denominator, for independently typed numerator and exponent components."
     source := "base/float.jl:706,716"
-    status := .proven, prop := ``GenericRealClassification, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.FloatGenericRealClassification_proven },
+    status := .proven, prop := ``GenericRealClassification, thm := some ``JuliaLean.Derived.Topic4.Group16.FloatGenericRealClassification_proven },
   { id := "float-generic-integer-finite"
     juliaFile := "base/float.jl"
     juliaFns := ["isnan(::Number)", "isfinite(::Integer)", "isfinite(::Real)"]
     statement := "Every Integer subtype, including unbounded integers, is finite, non-NaN and non-infinite under its exact decomposition."
     source := "base/float.jl:703,706-707,716,745"
-    status := .proven, prop := ``GenericIntegerFinite, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.FloatGenericIntegerFinite_proven },
+    status := .proven, prop := ``GenericIntegerFinite, thm := some ``JuliaLean.Derived.Topic4.Group16.FloatGenericIntegerFinite_proven },
   { id := "float-generic-parity"
     juliaFile := "base/float.jl"
     juliaFns := ["iseven(::AbstractFloat)", "isodd(::AbstractFloat)"]
@@ -13188,7 +13188,7 @@ def entries : List Entry := [
     juliaFns := ["decompose(::Integer)"]
     statement := "Every Integer representation has a nonzero denominator and reconstructs its mathematical integer value exactly."
     source := "base/float.jl:745"
-    status := .proven, prop := ``GenericIntegerDecomposition, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.FloatGenericIntegerDecomposition_proven },
+    status := .proven, prop := ``GenericIntegerDecomposition, thm := some ``JuliaLean.Derived.Topic4.Group16.FloatGenericIntegerDecomposition_proven },
   { id := "float-generic-array-conversion"
     juliaFile := "base/float.jl"
     juliaFns := ["float(::AbstractArray{T})"]

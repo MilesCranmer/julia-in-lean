@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.ReduceCov.Fold.ReduceNumberFirst
   theorem: JuliaLean.ReduceCov.Fold.reduceNumberFirst_refuted
+  notes: |
+    JuliaLean.Proofs.base.reduce.ReduceNumberFirstReasonable_refuted
+    (`JuliaLean/Proofs/base/reduce.lean`) compiles with the same witness.

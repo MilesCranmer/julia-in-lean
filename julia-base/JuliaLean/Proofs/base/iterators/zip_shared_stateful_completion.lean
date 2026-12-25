@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.base.iterators
 import JuliaLean.Registry.Types
 
@@ -114,6 +115,30 @@ theorem noAdvanceOnCompletion_refuted : ¬ NoAdvanceOnCompletion := by
     decide
   exact different wrong
 
+open JuliaLean.Reasonable
+
+def NoAdvanceOnCompletionReasonable : Prop :=
+  ∀ (first : JInt64) (tail right : List JInt64) (next : Option JInt64),
+    ReasonableJInt first → ReasonableInt tail.length → ReasonableInt right.length →
+    (∀ x ∈ tail, ReasonableJInt x) → (∀ x ∈ right, ReasonableJInt x) →
+    observation (first :: tail) right = some (.ok (true, next)) → next = some first
+
+theorem NoAdvanceOnCompletionReasonable_weaken :
+    NoAdvanceOnCompletion → NoAdvanceOnCompletionReasonable := by
+  intro h first tail right next _ _ _ _ _
+  apply h first tail right next
+
+theorem NoAdvanceOnCompletionReasonable_refuted : ¬ NoAdvanceOnCompletionReasonable := by
+  intro h
+  have bad := h (JInt.lit .i64 10) [JInt.lit .i64 20]
+    [JInt.lit .i64 1] (some (JInt.lit .i64 20))
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    singleton_shared_inner_finishes
+  have different : (some (JInt.lit .i64 20) : Option JInt64) ≠
+      some (JInt.lit .i64 10) := by decide
+  exact different bad
+
+
 open JuliaLean.Registry
 
 def entries : List Entry := [
@@ -125,6 +150,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``NoAdvanceOnCompletion
     thm := some ``noAdvanceOnCompletion_refuted
+    rprop := some ``JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.NoAdvanceOnCompletionReasonable
+    rweaken := some ``JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.NoAdvanceOnCompletionReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.NoAdvanceOnCompletionReasonable_refuted
     issue := "Related: JuliaLang/julia#47790 (shared Stateful zip length); no exact nested completion report found."
     notes := "The outer zip's isdone scan sees false for the shared inner zip before either inner call runs. It advances the independent first input, then the inner zip consumes its sole shared element and ends without a row." }
 ]

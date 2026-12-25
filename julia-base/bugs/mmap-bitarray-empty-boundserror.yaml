@@ -1,0 +1,85 @@
+id: mmap-bitarray-empty-boundserror
+title: "Mmap.mmap(io, BitArray, dims) crashes with BoundsError on chunks[end] when any dimension is 0"
+priority: P1
+kind: crash
+area: Mmap
+files: [stdlib/Mmap/src/Mmap.jl]
+functions:
+  - "Mmap.mmap"
+summary: |
+  In `stdlib/Mmap/src/Mmap.jl:549-569`, `Mmap.mmap(io::IO, ::Type{<:BitArray}, dims::NTuple{N,Integer}, ...)`
+  computes `nc = Base.num_bit_chunks(n)` and calls `chunks = mmap(io, Vector{UInt64}, (nc,), ...)`.
+  Whenever `prod(dims) == 0` (e.g. `dims = (0,)` or `(0, 5)`), `nc == 0` and `chunks` is an empty
+  `UInt64[]` vector, yet lines 556 and 558 unconditionally index `chunks[end]`, crashing with
+  `BoundsError(UInt64[], (0,))` on both read-write and read-only streams.
+  By contrast, `Mmap.mmap(io, Vector{UInt8}, (0,))` succeeds and returns `UInt8[]` (line 429),
+  and anonymous `Mmap.mmap(BitArray{N}, (0,))` on master explicitly returns `BitArray{N}(undef, dims)`
+  when `n == 0` (line 590).
+likelihood: |
+  Empty dimensions routinely arise in generic array/pipeline code (e.g. empty datasets or zero-row
+  masks). While `Mmap.mmap` on `Array` handles zero-length dimensions cleanly, the `BitArray`
+  method unconditionally crashes with an internal `BoundsError`.
+maybe_intended: ""
+reproducer: |
+  using Mmap
+  mktemp() do path, io
+      write(io, zeros(UInt8, 16)); flush(io); seekstart(io)
+      Mmap.mmap(io, Vector{UInt8}, (0,)) # => UInt8[] (works)
+      Mmap.mmap(io, BitArray, (0,))      # => BoundsError(UInt64[], (0,))
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    file mmap(io, Vector{UInt8}, (0,)) => Vector{UInt8} size=(0,)
+    file mmap(io, BitArray, (1,))      => BitVector size=(1,)
+    rw mmap(io, BitArray, (0,))        => BoundsError: BoundsError(UInt64[], (0,))
+    ro mmap(io, BitMatrix, (0, 5))     => BoundsError: BoundsError(UInt64[], (0,))
+    REPRODUCED mmap-bitarray-empty-boundserror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    file mmap(io, Vector{UInt8}, (0,)) => Vector{UInt8} size=(0,)
+    file mmap(io, BitArray, (1,))      => BitVector size=(1,)
+    rw mmap(io, BitArray, (0,))        => BoundsError: BoundsError(UInt64[], (0,))
+    ro mmap(io, BitMatrix, (0, 5))     => BoundsError: BoundsError(UInt64[], (0,))
+    REPRODUCED mmap-bitarray-empty-boundserror
+reproduced: {release: true, nightly: true}
+expected: |
+  `Mmap.mmap(io, BitArray, (0,))` and `Mmap.mmap(io, BitMatrix, (0, 5))` should return an empty
+  `BitArray` of the requested dimensions (just like `Mmap.mmap(io, Array{T,N}, dims)` when
+  `len == 0` and anonymous `Mmap.mmap(BitArray{N}, dims)` when `n == 0`).
+promised_by: |
+  `Mmap.mmap(io, BitArray, [dims, offset])` docstring (`stdlib/Mmap/src/Mmap.jl:512-518`), which
+  states it "works in the same way, and has the same arguments, as `mmap`", together with
+  `Mmap.mmap(io, Array{T,N}, dims)` at line 429 (`len == 0 && return Array{T}(undef, dims)`) and
+  `Mmap.mmap(BitArray{N}, dims)` at line 590 (`n == 0 && return BitArray{N}(undef, dims)`).
+cause: |
+  In `stdlib/Mmap/src/Mmap.jl:555-561`:
+  ```julia
+  if !isreadonly(io)
+      chunks[end] &= Base._msk_end(n)
+  else
+      if chunks[end] != chunks[end] & Base._msk_end(n)
+          throw(ArgumentError(...))
+      end
+  end
+  ```
+  Neither branch checks `nc > 0` (or `!isempty(chunks)`) before indexing `chunks[end]`.
+possible_fix: |
+  Guard lines 555-561 with `if nc > 0` (or return `BitArray{N}(undef, dims)` early when `n == 0`,
+  after validating `isopen(io)`).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia Mmap BitArray empty OR "chunks[end]" OR "BoundsError"'
+    - 'JuliaLang/julia "Mmap.mmap" BitArray'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapBitArrayEmptyBoundsError.MmapBitArrayEmptySucceeds
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapBitArrayEmptyBoundsError.MmapBitArrayEmptySucceeds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapBitArrayEmptyBoundsError.MmapBitArrayEmptySucceeds_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapBitArrayEmptyBoundsError.MmapBitArrayEmptySucceedsReasonable_refuted
+    Also proved `witness_empty_bitvector_rw_boundserror`, `witness_empty_bitmatrix_ro_boundserror`,
+    and `control_nonempty_bitarray_succeeds` in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

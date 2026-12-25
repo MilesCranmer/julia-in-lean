@@ -48,5 +48,8 @@ duplicates:
   issues: []
   queries: ["isbitsunion", "isbitsunion 127", "union 127 isbits", "Union 127 types inline"]
 lean:
-  property: JuliaLean.Proofs.base.array.round6b.IsBitsUnionSpec
-  theorem: JuliaLean.Proofs.base.array.round6b.isBitsUnionSpec_refuted
+  property: JuliaLean.Proofs.base.array.layer6b.IsBitsUnionSpec
+  theorem: JuliaLean.Proofs.base.array.layer6b.isBitsUnionSpec_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.IsBitsUnionSpecReasonable_refuted (`JuliaLean/Proofs/base/array/array.lean`)

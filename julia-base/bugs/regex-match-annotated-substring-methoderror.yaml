@@ -1,0 +1,116 @@
+id: regex-match-annotated-substring-methoderror
+title: "match(::Regex, ::AnnotatedString{SubString{String}}) (and chopprefix/chopsuffix) crashes with MethodError in Base._annotatedmatch (and passes outer SubString offset to @inbounds raw_substring)"
+priority: P1
+kind: crash
+area: RegexUnicode
+files: [base/regex.jl]
+functions:
+  - "Base.match(::Regex, ::Base.AnnotatedString)"
+  - "Base._annotatedmatch"
+  - "Base.chopprefix(::AbstractString, ::Regex)"
+  - "Base.chopsuffix(::AbstractString, ::Regex)"
+summary: |
+  In `base/regex.jl:456-478`, `match(re::Regex, str::AnnotatedString)` runs
+  `m = match(re, str.string)` and wraps the result via
+  `_annotatedmatch(m::RegexMatch{S}, str::AnnotatedString{S}) where {S<:AbstractString}`.
+  However, when `str` wraps a `SubString{String}` (a completely ordinary
+  `Base.AnnotatedString{SubString{String}}` constructed via
+  `AnnotatedString(SubString("abcdef", 5, 6), ...)`), `match(re, str.string)` flattens the
+  matched substring to `SubString{String}` (`base/regex.jl:442-446`) and returns a
+  `RegexMatch{String}` rather than `RegexMatch{SubString{String}}`.
+  Calling `_annotatedmatch(m::RegexMatch{String}, str::AnnotatedString{SubString{String}})`
+  therefore fails the equal-type-parameter constraint `S` and crashes with
+  `MethodError: no method matching _annotatedmatch(::RegexMatch{String}, ::Base.AnnotatedString{SubString{String}})`.
+  The same crash breaks `chopprefix(::AnnotatedString{SubString{String}}, ::Regex)` and
+  `chopsuffix(::AnnotatedString{SubString{String}}, ::Regex)`.
+
+  Moreover, even inside `_annotatedmatch` (`base/regex.jl:458, 461`), the body computes
+  `@inbounds raw_substring(str, m.match.offset + 1, m.match.ncodeunits)`, where
+  `m.match.offset` is measured from the root `"abcdef"` (`offset = 4`, giving `first_index = 5`
+  against `ncodeunits(str) = 2`), so widening the type parameter without subtracting
+  `str.string.offset` (or using `m.offset` / `m.offsets`) would construct an out-of-bounds
+  substring under `@inbounds`.
+likelihood: |
+  Triggered on any `match`, `chopprefix`, or `chopsuffix` call with a `Regex` on an
+  `AnnotatedString{SubString{String}}` (such as an annotated view over a substring from
+  `split`, `strip`, or `SubString`), even though `eachmatch` and `match(::Regex, ::AnnotatedString{String})`
+  both work.
+maybe_intended: ""
+reproducer: |
+  as_sub = Base.AnnotatedString(SubString("abcdef", 5, 6), [(1:2, :a, 1)])
+  match(r"e", as_sub)        # => MethodError: no method matching _annotatedmatch(::RegexMatch{String}, ::Base.AnnotatedString{SubString{String}})
+  chopprefix(as_sub, r"e")   # => MethodError
+  chopsuffix(as_sub, r"f")   # => MethodError
+  # Control:
+  match(r"e", Base.AnnotatedString("ef", [(1:2, :a, 1)]))  # => RegexMatch("e")
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    match(r"e", AnnotatedString(SubString))      => MethodError f=_annotatedmatch args=(RegexMatch{String}, Base.AnnotatedString{SubString{String}})
+    chopprefix(AnnotatedString(SubString), r"e") => MethodError
+    chopsuffix(AnnotatedString(SubString), r"f") => MethodError
+    control match(r"e", AnnotatedString(String)) => RegexMatch{Base.AnnotatedString{String}} offset=1 ncodeunits=1
+    REPRODUCED regex-match-annotated-substring-methoderror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    match(r"e", AnnotatedString(SubString))      => MethodError f=_annotatedmatch args=(RegexMatch{String}, Base.AnnotatedString{SubString{String}})
+    chopprefix(AnnotatedString(SubString), r"e") => MethodError
+    chopsuffix(AnnotatedString(SubString), r"f") => MethodError
+    control match(r"e", AnnotatedString(String)) => RegexMatch{Base.AnnotatedString{String}} offset=1 ncodeunits=1
+    REPRODUCED regex-match-annotated-substring-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  `match(r"e", AnnotatedString(SubString("abcdef", 5, 6), [(1:2, :a, 1)]))` should return a
+  `RegexMatch{AnnotatedString{SubString{String}}}` with match `"e"` (preserving its annotation
+  and relative offset `1`), and `chopprefix` / `chopsuffix` should succeed without throwing
+  `MethodError`.
+promised_by: |
+  `Base.match(::Regex, ::Base.AnnotatedString)` (`base/regex.jl:466-478`) accepts any
+  `AnnotatedString` whose `.string` supports `match` (including `DenseUTF8String = Union{String, SubString{String}}`),
+  matching `eachmatch(::Regex, ::AnnotatedString)` (`base/regex.jl:742-743`).
+cause: |
+  In `base/regex.jl:456-464`:
+  ```julia
+  function _annotatedmatch(m::RegexMatch{S}, str::AnnotatedString{S}) where {S<:AbstractString}
+      RegexMatch{AnnotatedString{S}}(
+          (@inbounds raw_substring(str, m.match.offset + 1, m.match.ncodeunits)),
+          Union{Nothing,SubString{AnnotatedString{S}}}[
+              if !isnothing(cap)
+                  (@inbounds raw_substring(str, cap.offset + 1, cap.ncodeunits))
+              end for cap in m.captures],
+          m.offset, m.offsets, m.regex)
+  end
+  ```
+  `match(::Regex, ::SubString{String})` returns `RegexMatch{String}` rather than
+  `RegexMatch{SubString{String}}`, violating the shared type parameter `S`, and `m.match.offset` /
+  `cap.offset` are relative to the root `String` rather than `str` (unlike `m.offset` / `m.offsets`).
+possible_fix: |
+  Allow distinct string parameters `_annotatedmatch(m::RegexMatch, str::AnnotatedString{S}) where {S<:AbstractString}`
+  and index `str` using the match-relative 1-based offsets `m.offset` and `m.offsets[i]`
+  (rather than `m.match.offset + 1` / `cap.offset + 1`, which include any outer `SubString` offset):
+  ```julia
+  function _annotatedmatch(m::RegexMatch, str::AnnotatedString{S}) where {S<:AbstractString}
+      RegexMatch{AnnotatedString{S}}(
+          (@inbounds raw_substring(str, m.offset, m.match.ncodeunits)),
+          Union{Nothing,SubString{AnnotatedString{S}}}[
+              if !isnothing(cap)
+                  (@inbounds raw_substring(str, m.offsets[i], cap.ncodeunits))
+              end for (i, cap) in enumerate(m.captures)],
+          m.offset, m.offsets, m.regex)
+  end
+  ```
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia _annotatedmatch OR ("AnnotatedString" "SubString" match)'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.RegexMatchAnnotatedSubString.MatchAnnotatedDenseStrSucceeds
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.RegexMatchAnnotatedSubString.MatchAnnotatedDenseStrSucceeds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.RegexMatchAnnotatedSubString.MatchAnnotatedDenseStrSucceeds_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.RegexMatchAnnotatedSubString.MatchAnnotatedDenseStrSucceedsReasonable_refuted
+    Also proved `witness_annotated_substring_methoderror` and `control_annotated_plain_string` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

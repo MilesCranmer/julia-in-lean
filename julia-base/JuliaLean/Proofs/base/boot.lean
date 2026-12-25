@@ -3,6 +3,7 @@ import JuliaLean.Registry.Types
 import JuliaLean.base.boot
 import JuliaLean.base.essentials
 import JuliaLean.base.expr
+import JuliaLean.Reasonable
 
 
 section
@@ -1398,6 +1399,37 @@ theorem helperSemantics : HelperSemantics := by
     simp only [checkedTruncUint, throwInexact]
     by_cases h : x.val = (zextInt t (truncInt To x)).val <;> simp [h]
 
+open JuliaLean.Reasonable
+
+private theorem boot_appendix_minus_one_reasonable :
+    ReasonableJInt (JInt.lit .i8 (-1)) := by
+  change 1 ≤ (2 : Nat) ^ 31
+  have positive : 0 < (2 : Nat) ^ 31 := Nat.pow_pos (by decide)
+  omega
+
+/-- The conversion-name claim, restricted only on its integer input. -/
+def WideningErrorNamesConvertReasonable : Prop :=
+  ∀ (To : IntTy) (x : BuiltinInt),
+    (match x with
+      | .int _ value => ReasonableJInt value
+      | .bool _ => True) →
+    x.bits ≤ To.bits →
+    ∀ e, ctor To x = .error e → e = .inexact "convert" To.name
+
+theorem WideningErrorNamesConvertReasonable_weaken :
+    WideningErrorNamesConvert → WideningErrorNamesConvertReasonable := by
+  intro h To x _ width e run
+  apply h To x width e run
+
+/-- Reasonable witness: UInt16(Int8(-1)) reports the function symbol trunc. -/
+theorem WideningErrorNamesConvertReasonable_refuted :
+    ¬ WideningErrorNamesConvertReasonable := by
+  intro h
+  have bad := h .u16 (.int .i8 (JInt.lit .i8 (-1)))
+    boot_appendix_minus_one_reasonable (by decide)
+    (.inexact "trunc" "UInt16") rfl
+  simp at bad
+
 end JuliaLean.BootCov.IntConv
 
 end
@@ -1759,7 +1791,69 @@ namespace JuliaLean.BootCov.Arrays
 open JuliaLean
 open JuliaLean.BootCov
 open JuliaLean.BootCov.IntConv
-open JuliaLean.ReinterpretArrays
+open JuliaLean.base.boot (checkedMulDims)
+
+local notation "checkedDims" =>
+  (JuliaLean.base.boot.checkedDims (m := Jl) (JlError.argumentError "invalid Array dimensions"))
+local notation "checkedSmul" => JuliaLean.base.boot.checked_smul_int
+local notation "uleTypemax" =>
+  (JuliaLean.base.int.ule_int JuliaLean.base.boot.typemax_Int)
+
+def dimensionLoopResult (dimensions : List JInt64) (accumulator : JInt64)
+    (overflow negative zero : Bool) : JInt64 × Bool :=
+  let result := JuliaLean.base.boot._checked_mul_dims_loop
+    accumulator overflow negative zero dimensions
+  (result.1, result.2.2.1 || (result.2.1 && !result.2.2.2))
+
+local notation "checkedMulDimsLoop" => dimensionLoopResult
+
+theorem dimensionLoopResult_nil (a : JInt64) (overflow negative zero : Bool) :
+    dimensionLoopResult [] a overflow negative zero =
+      (a, negative || (overflow && !zero)) := rfl
+
+theorem dimensionLoopResult_cons (dimension : JInt64) (dimensions : List JInt64)
+    (a : JInt64) (overflow negative zero : Bool) :
+    dimensionLoopResult (dimension :: dimensions) a overflow negative zero =
+      dimensionLoopResult dimensions (checkedSmul a dimension).1
+        (overflow || (checkedSmul a dimension).2)
+        (negative || uleTypemax dimension) (zero || (dimension.val == 0)) := rfl
+
+theorem nativeMultiplySpec (left right : JInt .i64) :
+    (checkedSmul left right).1.val = wrapInt .i64 (left.val * right.val) ∧
+    ((checkedSmul left right).2 = false ↔
+      IntTy.i64.min ≤ left.val * right.val ∧ left.val * right.val ≤ IntTy.i64.max) := by
+  unfold JuliaLean.base.boot.checked_smul_int JuliaLean.C.jlCheckedSmulInt
+    JuliaLean.C.checkedInteger
+  dsimp only [ite_true]
+  rw [JuliaLean.Proofs.base.int.fromJInt_toInt left rfl,
+    JuliaLean.Proofs.base.int.fromJInt_toInt right rfl,
+    JuliaLean.Proofs.base.int.toJInt_ofInt_val]
+  refine ⟨rfl, ?_⟩
+  simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]
+  change (¬ left.val * right.val < -(2 : Int)^63 ∧
+      ¬ left.val * right.val ≥ (2 : Int)^63) ↔
+    -(2 : Int)^63 ≤ left.val * right.val ∧ left.val * right.val ≤ (2 : Int)^63 - 1
+  omega
+
+theorem nativeUleMaxEq (dim : JInt .i64) :
+    uleTypemax dim = decide (¬ (0 ≤ dim.val ∧ dim.val < IntTy.i64.max)) := by
+  unfold JuliaLean.base.int.ule_int JuliaLean.C.jlUleInt
+  have hmax : (JuliaLean.C.fromJInt JuliaLean.base.boot.typemax_Int).toNat = 2^63 - 1 :=
+    by decide
+  have hdim : ((JuliaLean.C.fromJInt dim).toNat : Int) =
+      dim.val % ((2 ^ 64 : Nat) : Int) := JuliaLean.Proofs.base.int.fromJInt_toNat dim
+  have hprop := dim.property
+  change -(2 : Int)^63 ≤ dim.val ∧ dim.val ≤ (2 : Int)^63 - 1 at hprop
+  have hmod : dim.val % ((2 ^ 64 : Nat) : Int) =
+      if 0 ≤ dim.val then dim.val else dim.val + (2 : Int)^64 := by omega
+  rw [hmax]
+  change decide (2^63 - 1 ≤ (JuliaLean.C.fromJInt dim).toNat) =
+    decide (¬ (0 ≤ dim.val ∧ dim.val < (2 : Int)^63 - 1))
+  by_cases h : 0 ≤ dim.val ∧ dim.val < (2 : Int)^63 - 1
+  · have hlt : (JuliaLean.C.fromJInt dim).toNat < 2^63 - 1 := by omega
+    simp [h, Nat.not_le.mpr hlt] <;> omega
+  · have hle : 2^63 - 1 ≤ (JuliaLean.C.fromJInt dim).toNat := by omega
+    simp [h, hle] <;> omega
 -- Source: base/essentials.jl:385-388
 -- placed here to break an import cycle with essentials
 
@@ -1886,11 +1980,8 @@ def prodVals : List JInt64 → Int
 
 theorem uleTypemax_false {x : JInt64} (h : uleTypemax x = false) :
     0 ≤ x.val ∧ x.val < IntTy.max .i64 := by
-  simp only [uleTypemax, decide_eq_false_iff_not, not_or] at h
-  have := x.property.2
-  have h1 := h.1
-  have h2 := h.2
-  constructor <;> omega
+  rw [nativeUleMaxEq] at h
+  simpa only [decide_eq_false_iff_not, Decidable.not_not] using h
 
 theorem loop_sound : ∀ (d : List JInt64) (a : JInt64) (ovflw neg zero : Bool) (P : Int),
     (zero = true → a.val = 0 ∧ P = 0) → (ovflw = false → a.val = P) →
@@ -1901,24 +1992,20 @@ theorem loop_sound : ∀ (d : List JInt64) (a : JInt64) (ovflw neg zero : Bool) 
   induction d with
   | nil =>
     intro a ovflw neg zero P hz ho h
-    simp only [checkedMulDimsLoop, Bool.or_eq_false_iff, Bool.and_eq_false_iff,
+    simp only [dimensionLoopResult_nil, Bool.or_eq_false_iff, Bool.and_eq_false_iff,
       Bool.not_eq_false'] at h
     refine ⟨?_, h.1, by simp⟩
-    simp only [checkedMulDimsLoop, prodVals, Int.mul_one]
+    simp only [dimensionLoopResult_nil, prodVals, Int.mul_one]
     rcases h.2 with h2 | h2
     · exact ho h2
     · rw [(hz h2).1, (hz h2).2]
   | cons di d ih =>
     intro a ovflw neg zero P hz ho h
-    simp only [checkedMulDimsLoop] at h ⊢
-    have hmul : (checkedSmul a di).1.val = wrapInt .i64 (a.val * di.val) := rfl
-    have hov : (checkedSmul a di).2 = false →
-        IntTy.min .i64 ≤ a.val * di.val ∧ a.val * di.val ≤ IntTy.max .i64 := by
-      intro h'
-      simp only [checkedSmul, decide_eq_false_iff_not, Decidable.not_not] at h'
-      exact h'
+    simp only [dimensionLoopResult_cons] at h ⊢
+    have hmul := (nativeMultiplySpec a di).1
+    have hov := (nativeMultiplySpec a di).2.mp
     have r := ih (checkedSmul a di).1 (ovflw || (checkedSmul a di).2) (neg || uleTypemax di)
-      (zero || decide (di.val = 0)) (P * di.val) ?_ ?_ h
+      (zero || (di.val == 0)) (P * di.val) ?_ ?_ h
     · simp only [Bool.or_eq_false_iff] at r
       refine ⟨?_, r.2.1.1, ?_⟩
       · rw [r.1, prodVals, Int.mul_assoc]
@@ -1929,7 +2016,7 @@ theorem loop_sound : ∀ (d : List JInt64) (a : JInt64) (ovflw neg zero : Bool) 
         · exact r.2.2 x hx
     · intro hz'
       rw [hmul]
-      simp only [Bool.or_eq_true, decide_eq_true_eq] at hz'
+      simp only [Bool.or_eq_true, beq_iff_eq] at hz'
       rcases hz' with hz' | hz'
       · obtain ⟨ha, hP⟩ := hz hz'
         rw [ha, hP]; simp [wrapInt, IntTy.signed, IntTy.bits]
@@ -1938,9 +2025,9 @@ theorem loop_sound : ∀ (d : List JInt64) (a : JInt64) (ovflw neg zero : Bool) 
       simp only [Bool.or_eq_false_iff] at ho'
       rw [hmul, wrapInt_of_inRange .i64 _ (hov ho'.2), ho ho'.1]
 
-theorem checkedDims_ge2 (d : List JInt64) (hd : 2 ≤ d.length) :
-    checkedDims d = if (checkedMulDims d).2 then .error (.argumentError "invalid Array dimensions")
-      else .ok (checkedMulDims d).1 := by
+theorem checkedDims_ge2 {ε : Type} (invalid : ε) (d : List JInt64) (hd : 2 ≤ d.length) :
+    (JuliaLean.base.boot.checkedDims invalid d : Except ε JInt64) =
+      if (checkedMulDims d).2 then .error invalid else .ok (checkedMulDims d).1 := by
   match d, hd with
   | [_, _], _ => rfl
   | _ :: _ :: _ :: _, _ => rfl
@@ -1965,10 +2052,19 @@ def CheckedDimsSound : Prop :=
         ∀ x ∈ d, 0 ≤ x.val ∧ x.val < IntTy.max .i64) ∧
     (∀ e, checkedDims d = .error e → e = .argumentError "invalid Array dimensions"))
 
-theorem checkedDimsSound : CheckedDimsSound := by
+theorem checkedDimsSoundFor {ε : Type} (invalid : ε) :
+    ((JuliaLean.base.boot.checkedDims invalid [] : Except ε JInt64) = .ok (JInt.lit .i64 1)) ∧
+    (∀ dimension, (JuliaLean.base.boot.checkedDims invalid [dimension] : Except ε JInt64) =
+      .ok dimension) ∧
+    (∀ dimensions : List JInt64, 2 ≤ dimensions.length →
+      (∀ volume, (JuliaLean.base.boot.checkedDims invalid dimensions : Except ε JInt64) =
+        .ok volume → volume.val = prodVals dimensions ∧
+          ∀ dimension ∈ dimensions, 0 ≤ dimension.val ∧ dimension.val < IntTy.max .i64) ∧
+      (∀ error, (JuliaLean.base.boot.checkedDims invalid dimensions : Except ε JInt64) =
+        .error error → error = invalid)) := by
   refine ⟨rfl, fun _ => rfl, ?_⟩
   intro d hd
-  rw [checkedDims_ge2 d hd]
+  rw [checkedDims_ge2 invalid d hd]
   refine ⟨?_, ?_⟩
   · intro p hp
     split at hp
@@ -1981,13 +2077,9 @@ theorem checkedDimsSound : CheckedDimsSound := by
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hb
         have hm := uleTypemax_false hb.1.2
         have hn := uleTypemax_false hb.2
-        have hov : IntTy.min .i64 ≤ m.val * n.val ∧ m.val * n.val ≤ IntTy.max .i64 := by
-          have h1 := hb.1.1
-          simp only [checkedSmul, decide_eq_false_iff_not, Decidable.not_not] at h1
-          exact h1
+        have hov := (nativeMultiplySpec m n).2.mp hb.1.1
         refine ⟨?_, ?_⟩
-        · show wrapInt .i64 (m.val * n.val) = _
-          rw [wrapInt_of_inRange .i64 _ hov]
+        · rw [(nativeMultiplySpec m n).1, wrapInt_of_inRange .i64 _ hov]
           simp [prodVals]
         · intro x hx
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -2004,6 +2096,8 @@ theorem checkedDimsSound : CheckedDimsSound := by
         · exact uleTypemax_false (r.2.2 x (by simpa using hx))
   · intro e he
     split at he <;> cases he <;> rfl
+
+theorem checkedDimsSound : CheckedDimsSound := checkedDimsSoundFor _
 
 /-- The `Array{T,N}(undef, dims...)` constructors (`base/boot.jl:821-847`, every
 dimension count, the tuple forms and the `Array{T}` and `Vector{T}()` forms) either throw
@@ -2041,17 +2135,15 @@ theorem memoryUndef_err {maxLen : Nat} (h : maxLen < 2 ^ 63) {m : JInt64} {e : E
 theorem viaDims_ok {maxLen : Nat} (h : maxLen < 2 ^ 63) {d : List JInt64} (hd : 2 ≤ d.length)
     {A : Arr} (hA : arrayN maxLen d = .ok A) :
     A.dims = d ∧ (A.ref.mem.length : Int) = prodVals d ∧ A.ref.off = 0 ∧ ∀ x ∈ d, 0 ≤ x.val := by
-  have s := checkedDimsSound.2.2 d hd
+  have s := (checkedDimsSoundFor (Exc.argument "invalid Array dimensions")).2.2 d hd
   unfold arrayN at hA
-  cases hc : checkedDims d with
+  cases hc : (JuliaLean.base.boot.checkedDims (Exc.argument "invalid Array dimensions") d : R JInt64) with
   | error e =>
     rw [hc] at hA
-    have := s.2 e hc
-    subst this
     cases hA
   | ok p =>
     rw [hc] at hA
-    simp only [ofJl, bind, Except.bind, newAsMemoryref] at hA
+    simp only [bind, Except.bind, newAsMemoryref] at hA
     cases hm : memoryUndef maxLen p with
     | error e => rw [hm] at hA; cases hA
     | ok mem =>
@@ -2064,19 +2156,19 @@ theorem viaDims_ok {maxLen : Nat} (h : maxLen < 2 ^ 63) {d : List JInt64} (hd : 
 
 theorem viaDims_err {maxLen : Nat} (h : maxLen < 2 ^ 63) {d : List JInt64} (hd : 2 ≤ d.length)
     {e : Exc} (hA : arrayN maxLen d = .error e) : ∃ msg, e = .argument msg := by
-  have s := checkedDimsSound.2.2 d hd
+  have s := (checkedDimsSoundFor (Exc.argument "invalid Array dimensions")).2.2 d hd
   unfold arrayN at hA
-  cases hc : checkedDims d with
+  cases hc : (JuliaLean.base.boot.checkedDims (Exc.argument "invalid Array dimensions") d : R JInt64) with
   | error e' =>
     rw [hc] at hA
     have := s.2 e' hc
     subst this
-    simp only [ofJl, bind, Except.bind] at hA
+    simp only [bind, Except.bind] at hA
     cases hA
     exact ⟨_, rfl⟩
   | ok p =>
     rw [hc] at hA
-    simp only [ofJl, bind, Except.bind, newAsMemoryref] at hA
+    simp only [bind, Except.bind, newAsMemoryref] at hA
     cases hm : memoryUndef maxLen p with
     | error e' => rw [hm] at hA; cases hA; exact memoryUndef_err h hm
     | ok mem => rw [hm] at hA; cases hA
@@ -2087,7 +2179,9 @@ theorem arrayCtorShape : ArrayCtorShape := by
   · intro A hA
     match d with
     | [] =>
-      simp only [arrayUndef, arrayN, checkedDims, ofJl, bind, Except.bind, newAsMemoryref] at hA
+      simp only [arrayUndef, arrayN, JuliaLean.base.boot.checkedDims,
+        JuliaLean.base.boot.checked_dims0, Pure.pure, Except.pure,
+        bind, Except.bind, newAsMemoryref] at hA
       cases hm : memoryUndef maxLen (JInt.lit .i64 1) with
       | error e => rw [hm] at hA; cases hA
       | ok mem =>
@@ -2114,7 +2208,9 @@ theorem arrayCtorShape : ArrayCtorShape := by
   · intro e hA
     match d with
     | [] =>
-      simp only [arrayUndef, arrayN, checkedDims, ofJl, bind, Except.bind, newAsMemoryref] at hA
+      simp only [arrayUndef, arrayN, JuliaLean.base.boot.checkedDims,
+        JuliaLean.base.boot.checked_dims0, Pure.pure, Except.pure,
+        bind, Except.bind, newAsMemoryref] at hA
       cases hm : memoryUndef maxLen (JInt.lit .i64 1) with
       | error e' => rw [hm] at hA; cases hA; exact memoryUndef_err h hm
       | ok mem => rw [hm] at hA; cases hA
@@ -2129,22 +2225,26 @@ theorem arrayCtorShape : ArrayCtorShape := by
       | nil => exact viaDims_err h (by simp) hA
       | cons q rest => exact viaDims_err h (by simp) hA
 
-/-- The `Symbol` constructors (`base/boot.jl:858-873`): `Symbol(s::String)` and
-`Symbol(a::Vector{UInt8})` build the symbol with exactly the given bytes (for a vector,
-the bytes visible through its reference), throw `ArgumentError` when a byte is `0x00`,
-and `Symbol(s::Symbol)` is `s`. -/
+/-- The String and byte-vector constructors preserve the bytes after NUL and
+length validation, and the existing Symbol constructor is identity.
+Source: `base/boot.jl:858-873`; `src/symbol.c:21,79-87,114-118`. -/
 def SymbolCtors : Prop :=
-  (∀ b : List Nat, 0 ∉ b → symbolOfString b = .ok b) ∧
+  (∀ b : List Nat, 0 ∉ b → b.length ≤ maxSymbolNameLength → symbolOfString b = .ok b) ∧
   (∀ b : List Nat, 0 ∈ b → ∃ msg, symbolOfString b = .error (.argument msg)) ∧
+  (∀ b : List Nat, 0 ∉ b → maxSymbolNameLength < b.length →
+    symbolOfString b = .error (.argument "Symbol name too long")) ∧
   (∀ (a : List Nat) (off len : Nat), symbolOfVector a off len = symbolOfString ((a.drop off).take len)) ∧
   (∀ s, symbolOfSymbol s = s)
 
 theorem symbolCtors : SymbolCtors := by
-  refine ⟨?_, ?_, ?_, fun _ => rfl⟩
+  refine ⟨?_, ?_, ?_, ?_, fun _ => rfl⟩
+  · intro b h hlen
+    simp [symbolOfString, symbolN, List.contains_iff_mem, h, Nat.not_lt.mpr hlen]
   · intro b h
-    simp [symbolOfString, symbolN, h]
-  · intro b h
-    exact ⟨"Symbol name may not contain \\0", by simp [symbolOfString, symbolN, h]⟩
+    exact ⟨"Symbol name may not contain \\0",
+      by simp [symbolOfString, symbolN, List.contains_iff_mem, h]⟩
+  · intro b h hlen
+    simp [symbolOfString, symbolN, List.contains_iff_mem, h, hlen]
   · intro a off len
     simp only [symbolOfVector, symbolOfString]
     rw [List.take_of_length_le (Nat.le_refl _)]
@@ -2368,6 +2468,7 @@ def entries : List Entry := [
     statement := "A failing integer conversion that does not narrow the bit width reports convert, not trunc, as the failing function."
     source := "base/boot.jl:1049-1051 (check_sign_bit comment: if x is signed then bitsizeof(x) === bitsizeof(To))", status := .refuted
     prop := ``IntConv.WideningErrorNamesConvert, thm := some ``IntConv.wideningErrorNamesConvert_refuted
+    rprop := some ``IntConv.WideningErrorNamesConvertReasonable, rweaken := some ``IntConv.WideningErrorNamesConvertReasonable_weaken, rstatus := .refuted, rthm := some ``IntConv.WideningErrorNamesConvertReasonable_refuted
     issue := "none found (queries: InexactError trunc UInt16 Int8, check_sign_bit, InexactError trunc convert widening, InexactError: trunc negative unsigned, InexactError trunc message misleading, InexactError says trunc, bitsizeof check_top_bit, InexactError convert vs trunc)"
     notes := "UInt16(Int8(-1)) throws InexactError(:trunc, UInt16, -1) while UInt16(Int16(-1)) throws InexactError(:convert, ...). Same on 1.13.2." },
   { id := "bootcov-boot-signed-unsigned", juliaFile := "base/boot.jl"
@@ -2460,8 +2561,9 @@ def entries : List Entry := [
     prop := ``Arrays.ArrayConversions, thm := some ``Arrays.arrayConversions },
   { id := "bootcov-boot-symbol", juliaFile := "base/boot.jl"
     juliaFns := ["_Symbol", "Symbol(::String)", "Symbol(::Vector{UInt8})", "Symbol(::Symbol)"]
-    statement := "Symbol(s) builds the symbol with exactly the bytes of s (for a vector, those visible through its reference), throws ArgumentError for a NUL byte, and Symbol(::Symbol) is the identity."
-    source := "Symbol docstring; base/boot.jl:858-873; src/symbol.c:114-119", status := .proven
+    statement := "Symbol(s) preserves the visible bytes of a String or UInt8 vector when NUL-free and within MAX_SYM_LEN. NUL raises ArgumentError first; otherwise an excessive length raises ArgumentError. Symbol(::Symbol) is identity."
+    source := "Symbol docstring; base/boot.jl:858-873; src/symbol.c:21,79-87,114-118", status := .proven
+    notes := "The byte limit is the 64-bit runtime limit for an interned name, not a restriction on String or vector inputs."
     prop := ``Arrays.SymbolCtors, thm := some ``Arrays.symbolCtors },
   { id := "bootcov-boot-markers", juliaFile := "base/boot.jl"
     juliaFns := ["@nospecialize(x)", "Expr(args...)", "@latestworld", "@inline", "@noinline", "@nospecializeinfer", "@_boundscheck"]
@@ -3056,6 +3158,174 @@ theorem allocExprHeapInvariant_proven : AllocExprHeapInvariant := by
     refine ⟨vector, by simp [M.readArgs, after], ?_⟩
     simpa [vector, List.getElem?_map, indexed]
 
+private theorem validMacroSymbol (name : M.SymbolName)
+    (length : name.length ≤ IntTy.i64.max.toNat) (nul : (0 : UInt8) ∉ name) :
+    ValidSymbolName name :=
+  ⟨length, fun byte member zero => nul (zero ▸ member)⟩
+
+theorem latestworldHeapInvariant_proven : LatestworldHeapInvariant := by
+  intro L heap valid
+  exact allocExprHeapInvariant_proven L heap (M.symbolName "latestworld") [] (by simp)
+    valid (validMacroSymbol _ (by decide +kernel) (by decide +kernel)) (by simp)
+
+private theorem validMacroTag {L : Type} (heap : M.Heap L) (tag : M.SymbolName)
+    (valid : ValidSymbolName tag) :
+    ∀ value ∈ [(.symbol tag : M.Value L)], ValidValue heap value := by
+  intro value member
+  rcases List.mem_singleton.mp member with rfl
+  exact valid
+
+theorem inlineHeapInvariant_proven : InlineHeapInvariant := by
+  intro L heap valid
+  exact allocExprHeapInvariant_proven L heap (M.symbolName "meta") [.symbol (M.symbolName "inline")]
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    valid (validMacroSymbol _ (by decide +kernel) (by decide +kernel))
+      (validMacroTag heap (M.symbolName "inline") (validMacroSymbol _ (by decide +kernel) (by decide +kernel)))
+
+theorem noinlineHeapInvariant_proven : NoinlineHeapInvariant := by
+  intro L heap valid
+  exact allocExprHeapInvariant_proven L heap (M.symbolName "meta") [.symbol (M.symbolName "noinline")]
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    valid (validMacroSymbol _ (by decide +kernel) (by decide +kernel))
+      (validMacroTag heap (M.symbolName "noinline") (validMacroSymbol _ (by decide +kernel) (by decide +kernel)))
+
+theorem nospecializeinferHeapInvariant_proven : NospecializeinferHeapInvariant := by
+  intro L heap valid
+  exact allocExprHeapInvariant_proven L heap (M.symbolName "meta") [.symbol (M.symbolName "nospecializeinfer")]
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    valid (validMacroSymbol _ (by decide +kernel) (by decide +kernel))
+      (validMacroTag heap (M.symbolName "nospecializeinfer")
+        (validMacroSymbol _ (by decide +kernel) (by decide +kernel)))
+
+theorem boundscheckHeapInvariant_proven : BoundscheckHeapInvariant := by
+  intro L heap valid
+  exact allocExprHeapInvariant_proven L heap (M.symbolName "boundscheck") [] (by simp)
+    valid (validMacroSymbol _ (by decide +kernel) (by decide +kernel)) (by simp)
+
+private theorem nestedMacroAllocation {L : Type} (heap : M.Heap L)
+    (innerHead outerHead : M.SymbolName) (args : List (M.Value L))
+    (size : args.length ≤ IntTy.i64.max.toNat) (valid : ValidHeap heap)
+    (innerValid : ValidSymbolName innerHead) (outerValid : ValidSymbolName outerHead)
+    (argsValid : ∀ value ∈ args, ValidValue heap value) :
+    let inner := M.allocExpr innerHead args size heap
+    let outer := M.allocExpr outerHead [inner.1] (by simp only [List.length_cons, List.length_nil]; decide)
+      inner.2
+    ValidHeap outer.2 ∧ PreservesOldHeap heap outer.2 ∧ AllocationCount heap outer.2 2 ∧
+    ∃ outerRef outerArgs innerRef innerArgs,
+      outer.1 = .exprRef outerRef ∧ outerRef ≠ innerRef ∧ outerArgs ≠ innerArgs ∧
+      FreshExprNode heap outer.2 outerRef outerArgs outerHead 1 ∧
+      FreshExprNode heap outer.2 innerRef innerArgs innerHead args.length ∧
+      HasSlot outer.2 outerArgs 0 (.exprRef innerRef) ∧
+      ∀ i value, args[i]? = some value → HasSlot outer.2 innerArgs i value := by
+  intro inner outer
+  have step1 := allocExprHeapInvariant_proven L heap innerHead args size valid innerValid argsValid
+  have oneValid : ∀ value ∈ [inner.1], ValidValue inner.2 value := by
+    intro value member
+    rcases List.mem_singleton.mp member with rfl
+    simp [inner, M.allocExpr, ValidValue]
+  have step2 := allocExprHeapInvariant_proven L inner.2 outerHead [inner.1]
+    (by simp only [List.length_cons, List.length_nil]; decide) step1.1 outerValid oneValid
+  refine ⟨step2.1,
+    ⟨fun ref cell h => step2.2.1.1 ref cell (step1.2.1.1 ref cell h),
+     fun ref vector h => step2.2.1.2 ref vector (step1.2.1.2 ref vector h)⟩,
+    by simp [inner, outer, M.allocExpr, AllocationCount, Nat.add_assoc], ?_⟩
+  let innerVector : M.VectorAny L := ⟨args.map some, by simpa only [List.length_map] using size⟩
+  let innerCell : M.ExprCell := ⟨some innerHead, some heap.argsVectors.length⟩
+  let outerVector : M.VectorAny L :=
+    ⟨[some inner.1], by simp only [List.length_cons, List.length_nil]; decide⟩
+  let outerCell : M.ExprCell := ⟨some outerHead, some inner.2.argsVectors.length⟩
+  have innerExpr : M.readExpr outer.2 heap.expressions.length = some innerCell :=
+    step2.2.1.1 _ _ (by simp [M.readExpr, inner, M.allocExpr, innerCell])
+  have innerArgs : M.readArgs outer.2 heap.argsVectors.length = some innerVector :=
+    step2.2.1.2 _ _ (by simp [M.readArgs, inner, M.allocExpr, innerVector])
+  have outerExpr : M.readExpr outer.2 inner.2.expressions.length = some outerCell := by
+    simp [M.readExpr, outer, M.allocExpr, outerCell]
+  have outerArgs : M.readArgs outer.2 inner.2.argsVectors.length = some outerVector := by
+    simp [M.readArgs, outer, M.allocExpr, outerVector]
+  refine ⟨inner.2.expressions.length, inner.2.argsVectors.length,
+    heap.expressions.length, heap.argsVectors.length, rfl,
+    by simp [inner, M.allocExpr], by simp [inner, M.allocExpr], ?_, ?_,
+    ⟨outerVector, outerArgs, rfl⟩, ?_⟩
+  · exact ⟨by simp [M.readExpr, inner, M.allocExpr], by simp [M.readArgs, inner, M.allocExpr],
+      outerCell, outerVector, outerExpr, outerArgs, rfl, rfl, rfl⟩
+  · exact ⟨by simp [M.readExpr], by simp [M.readArgs], innerCell, innerVector,
+      innerExpr, innerArgs, rfl, rfl, by simp [innerVector]⟩
+  · intro i value atIndex
+    exact ⟨innerVector, innerArgs, by simp [innerVector, List.getElem?_map, atIndex]⟩
+
+theorem nospecializeHeapInvariant_proven : NospecializeHeapInvariant := by
+  intro L heap x valid xValid
+  have argsValid : ∀ value ∈ [(.symbol (M.symbolName "nospecialize") : M.Value L), x],
+      ValidValue heap value := by
+    intro value member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · exact validMacroSymbol (M.symbolName "nospecialize") (by decide +kernel) (by decide +kernel)
+    · exact xValid
+  obtain ⟨afterValid, preserves, count, outer, outerArgs, inner, innerArgs, eq, ne, neArgs,
+    outerNode, innerNode, outerSlot, innerSlots⟩ :=
+    nestedMacroAllocation heap (M.symbolName "meta") (M.symbolName "escape") _ (by
+      simp only [List.length_cons, List.length_nil]; decide) valid
+      (validMacroSymbol _ (by decide +kernel) (by decide +kernel))
+      (validMacroSymbol _ (by decide +kernel) (by decide +kernel)) argsValid
+  exact ⟨afterValid, preserves, count, outer, outerArgs, inner, innerArgs, eq, ne, neArgs,
+    outerNode, innerNode, outerSlot, innerSlots 0 _ rfl, innerSlots 1 _ rfl⟩
+
+private theorem macroNotCore {L : Type} (mod : M.Value L) (notCore : mod ≠ .coreModule) :
+    M.isInternal mod = false := by
+  cases mod <;> simp_all [M.isInternal]
+
+private theorem purityMacroAllocation {L : Type} (flavor : PurityFlavor) (heap : M.Heap L)
+    (args : List (M.Value L)) (arity : args.length = 11) (valid : ValidHeap heap)
+    (bools : ∀ value ∈ args, ValidValue heap value)
+    (flags : ∀ effect, ∃ b : Bool, args[effectPosition effect]? = some (.bool b) ∧
+      (b = true ↔ EffectEnabled flavor effect))
+    (size : args.length ≤ IntTy.i64.max.toNat) :
+    let inner := M.allocExpr (M.symbolName "purity") args size heap
+    let outer := M.allocExpr (M.symbolName "meta") [inner.1] (by
+      simp only [List.length_cons, List.length_nil]; decide) inner.2
+    PurityObservation flavor heap outer.2 outer.1 := by
+  obtain ⟨afterValid, frame, count, outer, outerArgs, inner, innerArgs, eq, ne, neArgs,
+    outerNode, innerNode, outerSlot, innerSlots⟩ :=
+    nestedMacroAllocation heap (M.symbolName "purity") (M.symbolName "meta") args size valid
+      (validMacroSymbol _ (by decide +kernel) (by decide +kernel))
+      (validMacroSymbol _ (by decide +kernel) (by decide +kernel)) bools
+  refine ⟨afterValid, frame, count, outer, outerArgs, inner, innerArgs, eq, ne, neArgs,
+    outerNode, arity ▸ innerNode, outerSlot, ?_⟩
+  intro effect
+  obtain ⟨enabled, indexed, expected⟩ := flags effect
+  exact ⟨enabled, innerSlots _ _ indexed, expected⟩
+
+theorem totalMetaHeapInvariant_proven : TotalMetaHeapInvariant := by
+  intro L heap mod valid
+  constructor
+  · rintro rfl
+    let flags : List (M.Value L) :=
+      [.bool true, .bool true, .bool true, .bool true, .bool false, .bool true, .bool true,
+       .bool true, .bool false, .bool false, .bool true]
+    exact purityMacroAllocation .total heap flags rfl valid
+      (by simp [flags, ValidValue]) (by
+        intro e; cases e <;> refine ⟨_, rfl, ?_⟩ <;> simp [EffectEnabled])
+      (by change 11 ≤ IntTy.i64.max.toNat; decide)
+  · intro notCore
+    simp [M.totalMetaMacro, macroNotCore mod notCore, Pure.pure]
+    exact ⟨rfl, rfl⟩
+
+theorem foldableMetaHeapInvariant_proven : FoldableMetaHeapInvariant := by
+  intro L heap mod valid
+  constructor
+  · rintro rfl
+    let flags : List (M.Value L) :=
+      [.bool true, .bool true, .bool false, .bool true, .bool false, .bool true, .bool true,
+       .bool true, .bool false, .bool false, .bool true]
+    exact purityMacroAllocation .foldable heap flags rfl valid
+      (by simp [flags, ValidValue]) (by
+        intro e; cases e <;> refine ⟨_, rfl, ?_⟩ <;> simp [EffectEnabled])
+      (by change 11 ≤ IntTy.i64.max.toNat; decide)
+  · intro notCore
+    simp [M.foldableMetaMacro, macroNotCore mod notCore, Pure.pure]
+    exact ⟨rfl, rfl⟩
+
 /-- Entries to concatenate into the parent namespace's entriesModels2Group1.
 The allocator entry covers a necessary dependency only; it does not certify
 the complete public Expr(args...) method.
@@ -3066,27 +3336,27 @@ def entriesHeapMacros : List Entry := [
     juliaFns := ["nospecialize(x)", "Core._expr (valid-head allocation dependency)"]
     statement := "Core.@nospecialize builds distinct fresh escape and metadata nodes with distinct fresh argument vectors, keeps the original argument reference, and preserves arbitrary valid shared or cyclic heaps."
     source := "base/boot.jl:324-326; base/docs/basedocs.jl:712-719; syntax-construction identity and frame invariant"
-    status := .todo
+    status := .proven
     prop := ``NospecializeHeapInvariant
-    thm := none
+    thm := some ``nospecializeHeapInvariant_proven
     notes := "Includes every valid represented input and heap, with sharing, cycles and undefined old fields/slots. Depends on the concrete allocExpr dependency." },
   { id := "boot-expr-allocation-graph"
     juliaFile := "base/boot.jl"
     juliaFns := ["Core._expr (valid Symbol head and native-sized argument tuple)"]
     statement := "The concrete valid-head allocation dependency creates one fresh Expr and one fresh initialized argument vector, retaining exact argument identities and every old object."
     source := "base/boot.jl:327; base/docs/basedocs.jl:712-719; allocation/graph invariant for valid Expr construction"
-    status := .todo
+    status := .proven
     prop := ``AllocExprHeapInvariant
-    thm := none
+    thm := some ``allocExprHeapInvariant_proven
     notes := "Necessary runtime dependency only. Does not establish coverage for unrestricted queue row 327, invalid/missing heads, or resource-exhaustion behavior; resource exhaustion is abstracted by the model." },
   { id := "boot-latestworld-freshness"
     juliaFile := "base/boot.jl"
     juliaFns := ["latestworld()", "Core._expr (valid-head allocation dependency)"]
     statement := "Core.@latestworld creates one fresh empty latestworld expression and fresh argument vector while preserving the old heap."
     source := "base/boot.jl:329; base/docs/basedocs.jl:712-719; marker freshness and frame invariant"
-    status := .todo
+    status := .proven
     prop := ``LatestworldHeapInvariant
-    thm := none
+    thm := some ``latestworldHeapInvariant_proven
     notes := "Depends on allocExpr. All valid old heaps, including cyclic/shared/undefined contents, are quantified." },
   { id := "boot-internal-module-identity"
     juliaFile := "base/boot.jl"
@@ -3102,55 +3372,55 @@ def entriesHeapMacros : List Entry := [
     juliaFns := ["_total_meta()", "_is_internal(__module__)", "Core._expr (valid-head allocation dependency)"]
     statement := "In Core, the total macro constructs fresh nested metadata/purity nodes with all eleven named effects; outside Core it returns false and leaves the heap exactly unchanged."
     source := "base/boot.jl:333-346; base/expr.jl:848-861,948-991; purity flag, identity and frame invariants"
-    status := .todo
+    status := .proven
     prop := ``TotalMetaHeapInvariant
-    thm := none
+    thm := some ``totalMetaHeapInvariant_proven
     notes := "Registered dependencies: isInternal and allocExpr. Flags are specified by named EffectsOverride fields and logical conditions rather than a copied Bool list." },
   { id := "boot-foldable-meta-effects"
     juliaFile := "base/boot.jl"
     juliaFns := ["_foldable_meta()", "_is_internal(__module__)", "Core._expr (valid-head allocation dependency)"]
     statement := "In Core, the foldable macro constructs fresh nested metadata/purity nodes with the eleven named effects and no nothrow promise; outside Core it returns false without changing the heap."
     source := "base/boot.jl:348-361; base/expr.jl:816-833,948-991; purity flag, identity and frame invariants"
-    status := .todo
+    status := .proven
     prop := ``FoldableMetaHeapInvariant
-    thm := none
+    thm := some ``foldableMetaHeapInvariant_proven
     notes := "Registered dependencies: isInternal and allocExpr. The boot-specific task/memory flags are included. All valid old heaps are quantified." },
   { id := "boot-inline-freshness"
     juliaFile := "base/boot.jl"
     juliaFns := ["inline()", "Core._expr (valid-head allocation dependency)"]
     statement := "The zero-argument Core.@inline macro creates fresh metadata and argument-vector identities containing the inline tag, preserving all old objects."
     source := "base/boot.jl:363; base/docs/basedocs.jl:712-719; marker identity/frame invariant"
-    status := .todo
+    status := .proven
     prop := ``InlineHeapInvariant
-    thm := none
+    thm := some ``inlineHeapInvariant_proven
     notes := "Depends on allocExpr; does not cover Base's other @inline forms." },
   { id := "boot-noinline-freshness"
     juliaFile := "base/boot.jl"
     juliaFns := ["noinline()", "Core._expr (valid-head allocation dependency)"]
     statement := "The zero-argument Core.@noinline macro creates fresh metadata and argument-vector identities containing the noinline tag, preserving all old objects."
     source := "base/boot.jl:364; base/docs/basedocs.jl:712-719; marker identity/frame invariant"
-    status := .todo
+    status := .proven
     prop := ``NoinlineHeapInvariant
-    thm := none
+    thm := some ``noinlineHeapInvariant_proven
     notes := "Depends on allocExpr; does not cover Base's other @noinline forms." },
   { id := "boot-nospecializeinfer-freshness"
     juliaFile := "base/boot.jl"
     juliaFns := ["nospecializeinfer()", "Core._expr (valid-head allocation dependency)"]
     statement := "Core.@nospecializeinfer creates fresh metadata and argument-vector identities with the exact inference tag, leaving every old heap object unchanged."
     source := "base/boot.jl:365; base/docs/basedocs.jl:712-719; marker identity/frame invariant"
-    status := .todo
+    status := .proven
     prop := ``NospecializeinferHeapInvariant
-    thm := none
+    thm := some ``nospecializeinferHeapInvariant_proven
     notes := "Depends on allocExpr; inputs include every valid old heap." },
   { id := "boot-boundscheck-freshness"
     juliaFile := "base/boot.jl"
     juliaFns := ["_boundscheck()", "Core._expr (valid-head allocation dependency)"]
     statement := "Core.@_boundscheck creates a fresh empty boundscheck marker and argument vector without modifying any existing object."
     source := "base/boot.jl:367; base/docs/basedocs.jl:712-719; marker identity/frame invariant"
-    status := .todo
+    status := .proven
     prop := ``BoundscheckHeapInvariant
-    thm := none
-    notes := "Depends on allocExpr; all properties are unproved and registered todo." }
+    thm := some ``boundscheckHeapInvariant_proven
+    notes := "Depends on allocExpr; inputs include every valid old heap." }
 ]
 
 end JuliaLean.Proofs.base.boot.Models2Group1
@@ -3837,7 +4107,7 @@ theorem aBIOverrideFields_proven : ABIOverrideFields := by
   rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
 end
 
-/-- Entries for the sixteen additive immutable-constructor models. The parent
+/-- Entries for the sixteen immutable-constructor models. The enclosing
 proof namespace concatenates these into entriesModels2Group1. -/
 def constructorEntries : List Entry := [
   { id := "boot-constructor-error-exception", juliaFile := "base/boot.jl"
@@ -4560,6 +4830,111 @@ def TypeVarBoundErrorPrecedence : Prop :=
       HasTypeVarError heap (typeVar2 (.symbol name) upper heap)
         "TypeVar" "upper bound" .type upper)
 
+private theorem typeVarLowerValid {L : Type} (v : TypeVarValue L) :
+    (!typeVarIsBottom v && !typeVarIsType v && !typeVarIsVariable v) = false ↔
+      TypeVarAdmissible v := by
+  cases v <;> simp [typeVarIsBottom, typeVarIsType, typeVarIsVariable, TypeVarAdmissible]
+
+private theorem typeVarUpperGuard {L : Type} (v : TypeVarValue L) :
+    (!typeVarIsAny v && !typeVarIsType v && !typeVarIsVariable v) =
+      (!typeVarIsBottom v && !typeVarIsType v && !typeVarIsVariable v) := by
+  cases v <;> rfl
+
+private theorem typeVarLowerInvalid {L : Type} (v : TypeVarValue L)
+    (h : ¬TypeVarAdmissible v) :
+    (!typeVarIsBottom v && !typeVarIsType v && !typeVarIsVariable v) = true := by
+  cases hg : (!typeVarIsBottom v && !typeVarIsType v && !typeVarIsVariable v) with
+  | false => exact (h ((typeVarLowerValid v).mp hg)).elim
+  | true => rfl
+
+private theorem newTypeVar_fresh {L : Type} (heap : TypeVarHeap L) (name : TypeVarName)
+    (lb ub : TypeVarValue L) (valid : TypeVarHeapValid heap)
+    (hlv : TypeVarValueValid heap lb) (huv : TypeVarValueValid heap ub)
+    (hl : TypeVarAdmissible lb) (hu : TypeVarAdmissible ub) :
+    HasFreshTypeVar heap (newTypeVar name lb ub heap) name lb ub := by
+  let cell : TypeVarCell L := ⟨some name, some lb, some ub⟩
+  let after : TypeVarHeap L := ⟨heap.cells ++ [cell]⟩
+  have ran : newTypeVar name lb ub heap = (.ok (.typevarRef heap.cells.length), after) := by
+    unfold newTypeVar
+    rw [(typeVarLowerValid lb).mpr hl, typeVarUpperGuard ub,
+      (typeVarLowerValid ub).mpr hu] <;> rfl
+  have extend (value : TypeVarValue L) (h : TypeVarValueValid heap value) :
+      TypeVarValueValid after value := by
+    cases value <;> simp [TypeVarValueValid, after] at h ⊢ <;> omega
+  refine ⟨heap.cells.length, cell, after, ran, Nat.le_refl _, ?_, ?_, ?_,
+    rfl, rfl, rfl, ?_, ?_⟩
+  · simp [after]
+  · simp [after]
+  · simp [typeVarCellAt, after]
+  · intro ref href
+    simp [typeVarCellAt, after, List.getElem?_append_left href]
+  · intro current hm
+    change current ∈ heap.cells ++ [cell] at hm
+    rcases List.mem_append.mp hm with old | new
+    · obtain ⟨lower, upper⟩ := valid current old
+      exact ⟨fun v h => extend v (lower v h), fun v h => extend v (upper v h)⟩
+    · have he := List.mem_singleton.mp new
+      subst current
+      constructor
+      · intro v h
+        have he : lb = v := Option.some.inj h
+        subst v
+        exact extend lb hlv
+      · intro v h
+        have he : ub = v := Option.some.inj h
+        subst v
+        exact extend ub huv
+
+theorem typeVarOneArgumentFields_proven : TypeVarOneArgumentFields := by
+  intro L heap name valid
+  exact newTypeVar_fresh heap name .bottom .anyType valid trivial trivial
+    (Or.inl rfl) (Or.inr (Or.inl rfl))
+
+theorem typeVarTwoArgumentFields_proven : TypeVarTwoArgumentFields := by
+  intro L heap name ub valid huv hu
+  exact newTypeVar_fresh heap name .bottom ub valid trivial huv (Or.inl rfl) hu
+
+theorem typeVarThreeArgumentFields_proven : TypeVarThreeArgumentFields := by
+  intro L heap name lb ub valid hlv huv hl hu
+  exact newTypeVar_fresh heap name lb ub valid hlv huv hl hu
+
+private theorem typeVar_error {L : Type} (heap : TypeVarHeap L)
+    (func context : String) (expected : TypeVarExpected) (got : TypeVarValue L) :
+    HasTypeVarError heap
+      (.error ⟨.typeError func, context, expected, got⟩, heap)
+      func context expected got :=
+  ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem typeVarNameErrorPrecedence_proven : TypeVarNameErrorPrecedence := by
+  intro L heap name lb ub _ _ _ _ hn
+  cases name
+  case symbol => exact (hn _ rfl).elim
+  all_goals
+    exact ⟨typeVar_error heap "typeassert" "" .symbol _,
+      typeVar_error heap "typeassert" "" .symbol _,
+      typeVar_error heap "typeassert" "" .symbol _⟩
+
+theorem typeVarBoundErrorPrecedence_proven : TypeVarBoundErrorPrecedence := by
+  intro L heap name lb ub _ _ _
+  have upper (value : TypeVarValue L) (hl : TypeVarAdmissible value)
+      (hu : ¬TypeVarAdmissible ub) :
+      HasTypeVarError heap (newTypeVar name value ub heap) "TypeVar" "upper bound" .type ub := by
+    have eq : newTypeVar name value ub heap =
+        (.error ⟨.typeError "TypeVar", "upper bound", .type, ub⟩, heap) := by
+      unfold newTypeVar
+      rw [(typeVarLowerValid value).mpr hl, typeVarUpperGuard ub, typeVarLowerInvalid ub hu] <;> rfl
+    rw [eq]
+    exact typeVar_error heap "TypeVar" "upper bound" .type ub
+  refine ⟨?_, fun hl hu => upper lb hl hu, fun hu => upper .bottom (Or.inl rfl) hu⟩
+  intro hl
+  have eq : newTypeVar name lb ub heap =
+      (.error ⟨.typeError "TypeVar", "lower bound", .type, lb⟩, heap) := by
+    unfold newTypeVar
+    rw [typeVarLowerInvalid lb hl] <;> rfl
+  change HasTypeVarError heap (newTypeVar name lb ub heap) "TypeVar" "lower bound" .type lb
+  rw [eq]
+  exact typeVar_error heap "TypeVar" "lower bound" .type lb
+
 /-- Registry entries for the three complete public methods and the concrete
 runtime/type-assertion helpers on which their properties depend. -/
 def typeVarEntries : List Entry := [
@@ -4567,21 +4942,21 @@ def typeVarEntries : List Entry := [
     juliaFns := ["TypeVar(@nospecialize(n))"]
     statement := "For every Symbol name, TypeVar allocates one fresh mutable object, preserves the name, initializes bottom/Any bounds, and leaves all old heap cells unchanged."
     source := "base/boot.jl:370; src/builtins.c:2210-2224; independent freshness and stored-field invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeVarOneArgumentFields_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.TypeVarOneArgumentFields
-    notes := "Covers newTypeVar and typeVarAssertName dependencies. Logical allocation; no physical resource-exhaustion model. No proofs supplied." },
+    notes := "Covers newTypeVar and typeVarAssertName dependencies. Logical allocation; no physical resource-exhaustion model." },
   { id := "boot-typevar-two-fields", juliaFile := "base/boot.jl"
     juliaFns := ["TypeVar(@nospecialize(n), @nospecialize(ub))"]
     statement := "TypeVar with an upper bound allocates fresh identity, defaults its lower bound to bottom, and preserves every accepted upper bound including existing TypeVar references and types with free variables."
     source := "base/boot.jl:371; src/builtins.c:2210-2224; independent field/identity invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeVarTwoArgumentFields_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.TypeVarTwoArgumentFields
     notes := "No subtype or free-variable restriction; input validity is only the representation invariant. Covers the concrete runtime helper." },
   { id := "boot-typevar-three-fields", juliaFile := "base/boot.jl"
     juliaFns := ["TypeVar(@nospecialize(n), @nospecialize(lb), @nospecialize(ub))"]
     statement := "TypeVar preserves both accepted bound objects and the Symbol name in a fully initialized fresh mutable object, with no subtype condition and no mutation of pre-existing objects."
     source := "base/boot.jl:372; src/builtins.c:2210-2224; independent field/freshness invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeVarThreeArgumentFields_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.TypeVarThreeArgumentFields
     notes := "Covers all accepted runtime kinds, free variables, bound aliases, cycles, and the newTypeVar dependency." },
   { id := "boot-typevar-name-error-order", juliaFile := "base/boot.jl"
@@ -4589,7 +4964,7 @@ def typeVarEntries : List Entry := [
       "TypeVar(@nospecialize(n), @nospecialize(lb), @nospecialize(ub))"]
     statement := "A nonsymbol TypeVar name raises the original typeassert TypeError before any bound validation, with its original offending value and no heap change."
     source := "base/boot.jl:370-372; invariant of n::Symbol evaluation order"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeVarNameErrorPrecedence_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.TypeVarNameErrorPrecedence
     notes := "Covers typeVarAssertName and all three public methods; original exception class and context retained." },
   { id := "boot-typevar-bound-error-order", juliaFile := "base/boot.jl"
@@ -4597,7 +4972,7 @@ def typeVarEntries : List Entry := [
       "TypeVar(@nospecialize(n), @nospecialize(lb), @nospecialize(ub))"]
     statement := "TypeVar rejects non-type/non-TypeVar bounds, including TypeApp, in lower-before-upper order with the correct original offending value, TypeError context and unchanged heap."
     source := "base/boot.jl:371-372; src/builtins.c:2210-2224"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeVarBoundErrorPrecedence_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.TypeVarBoundErrorPrecedence
     notes := "Explicitly fixes the legacy isBound acceptance of TypeApp. Covers newTypeVar and its concrete runtime-kind predicates; no callee laws." }
 ]
@@ -4820,20 +5195,163 @@ def GenericTypeErrorSemantics : Prop :=
     | some (.error (error, (after, trace))) =>
         TypeErrorTraceContract encoding func context expected got before (.error (error, after)) trace
 
-/-- Independent generic-constructor properties, all intentionally unproved. -/
+private theorem constructorFieldFits {L : Type} (target : ConstructorFieldTarget)
+    (value : ClassifiedConstructorValue L) :
+    constructorFieldAccepts target value.kind = true ↔ SourceFieldFits target value := by
+  cases target <;> cases value <;> rename_i kind payload <;> cases kind <;>
+    simp [constructorFieldAccepts, SourceFieldFits]
+
+theorem genericDomainErrorSemantics_proven : GenericDomainErrorSemantics := by
+  intro W L encoding dispatch val msg before
+  cases accepts : constructorFieldAccepts .abstractString msg.kind with
+  | true =>
+    have fits := (constructorFieldFits .abstractString msg).mp accepts
+    simp only [domainErrorCtor, prepareConstructorField, finishConstructorField, accepts, ite_true,
+      Bind.bind, Pure.pure, Option.bind, DomainErrorTraceContract]
+    exact ⟨msg, Or.inl ⟨fits, rfl, rfl, rfl⟩, fits, rfl, rfl⟩
+  | false =>
+    have rejects : ¬ SourceFieldFits .abstractString msg := by
+      simpa [accepts] using (constructorFieldFits .abstractString msg).mpr
+    cases result : dispatch.convert .abstractString msg before with
+    | none =>
+      simp [domainErrorCtor, prepareConstructorField, accepts, observeGenericConstructorDispatch,
+        observeGenericConstructorCall, Bind.bind, Option.bind, result, DomainErrorDispatchDiverges, rejects]
+    | some outcome =>
+      cases outcome with
+      | error failure =>
+        rcases failure with ⟨error, after⟩
+        simp [domainErrorCtor, prepareConstructorField, accepts, observeGenericConstructorDispatch,
+          observeGenericConstructorCall, Bind.bind, Option.bind, result, DomainErrorTraceContract]
+        exact Or.inl ⟨rejects, rfl⟩
+      | ok output =>
+        rcases output with ⟨prepared, after⟩
+        cases valid : constructorFieldAccepts .abstractString prepared.kind with
+        | true =>
+          simp [domainErrorCtor, prepareConstructorField, finishConstructorField, accepts,
+            observeGenericConstructorDispatch, observeGenericConstructorCall, Bind.bind,
+            Pure.pure, Option.bind, result, valid, DomainErrorTraceContract]
+          exact ⟨prepared, Or.inr ⟨rejects, rfl⟩,
+            (constructorFieldFits .abstractString prepared).mp valid, rfl, rfl⟩
+        | false =>
+          have invalid : ¬ SourceFieldFits .abstractString prepared := by
+            simpa [valid] using (constructorFieldFits .abstractString prepared).mpr
+          simp [domainErrorCtor, prepareConstructorField, finishConstructorField, accepts,
+            observeGenericConstructorDispatch, observeGenericConstructorCall, Bind.bind,
+            Pure.pure, Option.bind, throw, throwThe, MonadExceptOf.throw, result, valid,
+            DomainErrorTraceContract]
+          exact Or.inr ⟨prepared, Or.inr ⟨rejects, rfl⟩, invalid, rfl⟩
+
+private theorem prepareField_observed {W L : Type}
+    (dispatch : GenericConstructorDispatch (CoreM W L) L)
+    (target : ConstructorFieldTarget) (input : ClassifiedConstructorValue L)
+    (before : W) (events : List (GenericConstructorEvent W L)) :
+    match prepareConstructorField (observeGenericConstructorDispatch dispatch)
+      target input (before, events) with
+    | none => ¬ SourceFieldFits target input ∧ dispatch.convert target input before = none
+    | some (.error (error, (after, observed))) =>
+        ∃ added, observed = events ++ added ∧ FailedFieldTrace target input before error after added
+    | some (.ok (prepared, (after, observed))) =>
+        ∃ added, observed = events ++ added ∧
+          PreparedFieldTrace target input before prepared after added ∧
+          PreparedFieldRun dispatch target input before prepared after := by
+  cases accepts : constructorFieldAccepts target input.kind with
+  | true =>
+    have fits := (constructorFieldFits target input).mp accepts
+    simp only [prepareConstructorField, accepts, ite_true, Pure.pure]
+    exact ⟨[], (List.append_nil _).symm, Or.inl ⟨fits, rfl, rfl, rfl⟩, Or.inl ⟨fits, rfl, rfl⟩⟩
+  | false =>
+    have rejects : ¬ SourceFieldFits target input := by
+      simpa [accepts] using (constructorFieldFits target input).mpr
+    cases result : dispatch.convert target input before with
+    | none =>
+      simp [prepareConstructorField, accepts, observeGenericConstructorDispatch,
+        observeGenericConstructorCall, result, rejects]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨prepared, after⟩
+      · simp only [prepareConstructorField, accepts, Bool.false_eq_true, ite_false,
+          observeGenericConstructorDispatch, observeGenericConstructorCall, result]
+        exact ⟨_, rfl, rejects, rfl⟩
+      · simp only [prepareConstructorField, accepts, Bool.false_eq_true, ite_false,
+          observeGenericConstructorDispatch, observeGenericConstructorCall, result]
+        exact ⟨_, rfl, Or.inr ⟨rejects, rfl⟩, Or.inr ⟨rejects, result⟩⟩
+
+theorem genericTypeErrorSemantics_proven : GenericTypeErrorSemantics := by
+  intro W L encoding dispatch func context expected got before
+  have first := prepareField_observed dispatch .symbol func before []
+  cases firstRun : prepareConstructorField (observeGenericConstructorDispatch dispatch)
+      .symbol func (before, []) with
+  | none =>
+    rw [firstRun] at first
+    simpa only [typeErrorCtor, Bind.bind, Option.bind, firstRun, TypeErrorDispatchDiverges] using
+      (Or.inl first : TypeErrorDispatchDiverges dispatch func context before)
+  | some result =>
+    rcases result with ⟨error, after, trace⟩ | ⟨preparedFunc, middle, trace⟩
+    · rw [firstRun] at first
+      obtain ⟨added, eq, failure⟩ := first
+      have h : trace = added := by simpa using eq
+      simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, TypeErrorTraceContract, h]
+      exact Or.inl failure
+    · rw [firstRun] at first
+      obtain ⟨firstTrace, firstEq, firstReady, firstSource⟩ := first
+      have firstTraceEq : trace = firstTrace := by simpa using firstEq
+      have second := prepareField_observed dispatch .context context middle trace
+      cases secondRun : prepareConstructorField (observeGenericConstructorDispatch dispatch)
+          .context context (middle, trace) with
+      | none =>
+        rw [secondRun] at second
+        simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, secondRun, TypeErrorDispatchDiverges]
+        exact Or.inr ⟨preparedFunc, middle, firstSource, second⟩
+      | some result =>
+        rcases result with ⟨error, after, events⟩ | ⟨preparedContext, after, events⟩
+        · rw [secondRun] at second
+          obtain ⟨secondTrace, secondEq, failure⟩ := second
+          simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, secondRun, TypeErrorTraceContract]
+          exact Or.inr (Or.inl ⟨preparedFunc, middle, firstTrace, secondTrace, firstReady,
+            failure, secondEq.trans (congrArg (· ++ secondTrace) firstTraceEq)⟩)
+        · rw [secondRun] at second
+          obtain ⟨secondTrace, secondEq, secondReady, _⟩ := second
+          have eventsEq := secondEq.trans (congrArg (· ++ secondTrace) firstTraceEq)
+          cases validFunc : constructorFieldAccepts .symbol preparedFunc.kind with
+          | false =>
+            have bad : ¬ SourceFieldFits .symbol preparedFunc := by
+              simpa [validFunc] using (constructorFieldFits .symbol preparedFunc).mpr
+            simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, secondRun, finishConstructorField,
+              validFunc, Bool.false_eq_true, ite_false, throw, throwThe, MonadExceptOf.throw,
+              TypeErrorTraceContract]
+            exact Or.inr (Or.inr ⟨preparedFunc, preparedContext, middle, firstTrace, secondTrace,
+              firstReady, secondReady, eventsEq, Or.inl ⟨bad, rfl⟩⟩)
+          | true =>
+            have good := (constructorFieldFits .symbol preparedFunc).mp validFunc
+            cases validContext : constructorFieldAccepts .context preparedContext.kind with
+            | false =>
+              have bad : ¬ SourceFieldFits .context preparedContext := by
+                simpa [validContext] using (constructorFieldFits .context preparedContext).mpr
+              simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, secondRun, finishConstructorField,
+                validFunc, validContext, ite_true, Bool.false_eq_true, ite_false,
+                Pure.pure, throw, throwThe, MonadExceptOf.throw, TypeErrorTraceContract]
+              exact Or.inr (Or.inr ⟨preparedFunc, preparedContext, middle, firstTrace, secondTrace,
+                firstReady, secondReady, eventsEq, Or.inr ⟨good, bad, rfl⟩⟩)
+            | true =>
+              simp only [typeErrorCtor, Bind.bind, Option.bind, firstRun, secondRun, finishConstructorField,
+                validFunc, validContext, ite_true, Pure.pure, TypeErrorTraceContract]
+              exact ⟨preparedFunc, preparedContext, middle, firstTrace, secondTrace, firstReady,
+                secondReady, eventsEq, good, (constructorFieldFits .context preparedContext).mp validContext,
+                rfl, rfl, rfl, rfl⟩
+
+/-- Independent generic-constructor properties. -/
 def genericConstructorEntries : List Entry := [
   { id := "boot-generic-domain-error", juliaFile := "base/boot.jl"
     juliaFns := ["DomainError(@nospecialize(val), @nospecialize(msg))"]
     statement := "DomainError preserves val; an accepted AbstractString message bypasses conversion. Otherwise it preserves the exact custom conversion call, effects, exceptions and divergence, stores an accepted returned message, or reports a raw-new TypeError with the returned wrong value."
     source := "base/boot.jl:518-523; field-storage and effect invariant; base/essentials.jl:1468-1488"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.boot.Models2Group1.GenericDomainErrorSemantics, thm := none },
+    status := .proven, thm := some ``genericDomainErrorSemantics_proven
+    prop := ``JuliaLean.Proofs.base.boot.Models2Group1.GenericDomainErrorSemantics },
   { id := "boot-generic-type-error", juliaFile := "base/boot.jl"
     juliaFns := ["TypeError(func, context, @nospecialize(expected::Type), @nospecialize(got))"]
     statement := "TypeError retains expected and got, bypasses unnecessary conversion, evaluates required func and context conversions in order before raw-new checks, preserves custom errors/state/divergence, and reports the first incompatible prepared field with the correct expected type and returned value."
     source := "base/boot.jl:524-535; field/evaluation-order invariant; base/essentials.jl:1468-1488"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.boot.Models2Group1.GenericTypeErrorSemantics, thm := none },
+    status := .proven, thm := some ``genericTypeErrorSemantics_proven
+    prop := ``JuliaLean.Proofs.base.boot.Models2Group1.GenericTypeErrorSemantics },
 ]
 
 end JuliaLean.Proofs.base.boot.Models2Group1
@@ -4883,17 +5401,20 @@ def LineNumberSymbolFields : Prop :=
     HasLineNumberFields (lineNumberNode2Ctor encoding line .nothing) line
       (nothingV encoding.runtime)
 
-/-- Every NUL-free concrete String is stored as the interned Symbol with
-exactly its original bytes, including empty and invalid-UTF-8 Strings. The line
-is unchanged. All pure representations are quantified without correctness
-laws. This registered property depends on lineNumberSymbol and the installed
-symbolOfString/symbolN dependencies. Source: `base/boot.jl:711-714,864-868`. -/
+/-- A NUL-free String file within the runtime Symbol byte limit is stored
+with its original bytes, including empty and invalid-UTF-8 names. Longer names
+raise the Symbol length error before node allocation.
+Source: `base/boot.jl:711-714,864-868`; `src/symbol.c:21,79-87,114-118`. -/
 def LineNumberStringBytes : Prop :=
   ∀ (W L : Type) (encoding : LineNumberEncoding W L) (line : JInt .i64)
     (s : LineNumberString),
     (0 : UInt8) ∉ s.bytes →
-    HasLineNumberFields (lineNumberNode2Ctor encoding line (.string s)) line
-      (encoding.symbolBytes (s.bytes.map UInt8.toNat))
+    (s.bytes.length ≤ JuliaLean.BootCov.Arrays.maxSymbolNameLength →
+      HasLineNumberFields (lineNumberNode2Ctor encoding line (.string s)) line
+        (encoding.symbolBytes (s.bytes.map UInt8.toNat))) ∧
+    (JuliaLean.BootCov.Arrays.maxSymbolNameLength < s.bytes.length →
+      lineNumberNode2Ctor encoding line (.string s) =
+        .error { exception := .argument "Symbol name too long", typeErrorPayload := none })
 
 /-- A concrete String containing any NUL byte raises ArgumentError during
 Symbol construction. It must not reach the raw-new TypeError path or produce
@@ -4922,35 +5443,89 @@ def LineNumberInvalidFileError : Prop :=
       (lineNumberTypeErrorFields payload).lookup "expected" = some encoding.fileType ∧
       (lineNumberTypeErrorFields payload).lookup "got" = some file
 
-/-- Registered independent coverage for row 711 and its reused concrete
-String-to-Symbol dependency. No proofs or callee-correctness assumptions. -/
+private theorem byteMap_hasNul (bytes : List UInt8) :
+    (0 : Nat) ∈ bytes.map UInt8.toNat ↔ (0 : UInt8) ∈ bytes := by
+  constructor
+  · intro h
+    obtain ⟨b, hb, he⟩ := List.mem_map.mp h
+    have he' : b = (0 : UInt8) := UInt8.toNat_inj.mp he
+    simpa only [he'] using hb
+  · intro h
+    exact List.mem_map.mpr ⟨0, h, rfl⟩
+
+private theorem symbolOfByteMap (bytes : List UInt8) :
+    JuliaLean.BootCov.Arrays.symbolOfString (bytes.map UInt8.toNat) =
+      JuliaLean.BootCov.Arrays.symbolN (bytes.map UInt8.toNat) := by
+  unfold JuliaLean.BootCov.Arrays.symbolOfString
+  exact congrArg JuliaLean.BootCov.Arrays.symbolN List.take_length
+
+theorem lineNumberStringBytes_proven : LineNumberStringBytes := by
+  intro W L encoding line s hnul
+  have hzero := mt (byteMap_hasNul s.bytes).mp hnul
+  constructor
+  · intro hlen
+    have h : lineNumberSymbol encoding s = .ok (encoding.symbolBytes (s.bytes.map UInt8.toNat)) := by
+      simp [lineNumberSymbol, symbolOfByteMap,
+        JuliaLean.BootCov.Arrays.symbolN, List.contains_iff_mem, hzero, Nat.not_lt.mpr hlen]
+    refine ⟨.lineNumberNode line (encoding.symbolBytes (s.bytes.map UInt8.toNat)), ?_, rfl, rfl⟩
+    rw [lineNumberNode2Ctor, h] <;> rfl
+  · intro hlen
+    have h : lineNumberSymbol encoding s =
+        .error { exception := .argument "Symbol name too long", typeErrorPayload := none } := by
+      simp [lineNumberSymbol, symbolOfByteMap,
+        JuliaLean.BootCov.Arrays.symbolN, List.contains_iff_mem, hzero, hlen]
+    rw [lineNumberNode2Ctor, h] <;> rfl
+
+theorem lineNumberSymbolFields_proven : LineNumberSymbolFields := by
+  intro W L encoding line symbol
+  exact ⟨⟨.lineNumberNode line symbol, rfl, rfl, rfl⟩,
+    ⟨.lineNumberNode line (nothingV encoding.runtime), rfl, rfl, rfl⟩⟩
+
+theorem lineNumberStringNulError_proven : LineNumberStringNulError := by
+  intro W L encoding line s hnul
+  let message := "Symbol name may not contain \\0"
+  have hz : (0 : Nat) ∈ s.bytes.map UInt8.toNat :=
+    List.mem_map.mpr ⟨0, hnul, rfl⟩
+  have h : lineNumberSymbol encoding s =
+      .error { exception := .argument message, typeErrorPayload := none } := by
+    simp [lineNumberSymbol, symbolOfByteMap,
+      JuliaLean.BootCov.Arrays.symbolN, List.contains_iff_mem, hz, message]
+  refine ⟨{ exception := .argument message, typeErrorPayload := none }, message, ?_, rfl, rfl⟩
+  rw [lineNumberNode2Ctor, h] <;> rfl
+
+theorem lineNumberInvalidFileError_proven : LineNumberInvalidFileError := by
+  intro W L encoding line file
+  exact ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Independent coverage for the LineNumberNode constructor and its installed
+String-to-Symbol dependency. -/
 def lineNumberEntries : List Entry := [
   { id := "boot-line-number-symbol-fields", juliaFile := "base/boot.jl"
     juliaFns := ["LineNumberNode(l::Int, @nospecialize(f))"]
     statement := "LineNumberNode retains every native Int line and stores Symbol file objects unchanged, with nothing accepted as the singleton file value."
     source := "base/boot.jl:133-136,711-714; doc/src/devdocs/ast.md, Line numbers; independent field invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``lineNumberSymbolFields_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.LineNumberSymbolFields
     notes := "Full Symbol/Nothing cases; original payloads and aliases retained. All pure encodings are quantified." },
   { id := "boot-line-number-string-bytes", juliaFile := "base/boot.jl"
     juliaFns := ["LineNumberNode(l::Int, @nospecialize(f))"]
-    statement := "A NUL-free concrete String file becomes the Symbol with exactly its original bytes, including empty and invalid-UTF-8 names, while the native Int line is retained."
-    source := "base/boot.jl:711-714,864-868; byte and stored-field invariant"
-    status := .todo, thm := none
+    statement := "A NUL-free concrete String file within MAX_SYM_LEN becomes the Symbol with exactly its original bytes, including empty and invalid-UTF-8 names, while the native Int line is retained. A longer NUL-free name raises ArgumentError before node construction."
+    source := "base/boot.jl:711-714,864-868; src/symbol.c:21,79-87,114-118"
+    status := .proven, thm := some ``lineNumberStringBytes_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.LineNumberStringBytes
-    notes := "Registers the lineNumberSymbol helper dependency; calls installed BootCov.Arrays.symbolOfString and symbolN on native-sized UInt8 input bytes." },
+    notes := "Length is a byte count. The oversized-name exception has message `Symbol name too long`; the separate NUL entry covers NUL precedence." },
   { id := "boot-line-number-nul-error", juliaFile := "base/boot.jl"
     juliaFns := ["LineNumberNode(l::Int, @nospecialize(f))"]
     statement := "A concrete String containing NUL raises ArgumentError in Symbol construction, before any raw-new TypeError or node result."
     source := "base/boot.jl:711-714,864-868; installed Symbol NUL rejection invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``lineNumberStringNulError_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.LineNumberStringNulError
     notes := "Full NUL-error domain; depends on lineNumberSymbol and its concrete installed Symbol helper. No Unicode-validity premise." },
   { id := "boot-line-number-file-type-error", juliaFile := "base/boot.jl"
     juliaFns := ["LineNumberNode(l::Int, @nospecialize(f))"]
     statement := "All other file values fail the raw-new check with TypeError(:new, empty context, Union{Symbol,Nothing}, original value), retaining the exact offending object."
     source := "base/boot.jl:133-136,711-714; raw-new field invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``lineNumberInvalidFileError_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.LineNumberInvalidFileError
     notes := "Includes custom AbstractString subtypes; no generic conversion, isa, or fieldtype callback. Exception class and transparent fields retained." }
 ]
@@ -5227,6 +5802,47 @@ def CheckedMulDimsPairInvariant : Prop :=
   ∀ left right : I64,
     DimensionPairObservation [left, right] (_checked_mul_dims2 left right)
 
+private theorem dimensionFlag_false (dim : I64) :
+    JuliaLean.base.int.ule_int typemax_Int dim = false ↔
+      0 ≤ dim.val ∧ dim.val < IntTy.max .i64 := by
+  rw [JuliaLean.BootCov.Arrays.nativeUleMaxEq]
+  simp only [decide_eq_false_iff_not, Decidable.not_not]
+
+theorem checkedMulDimsSingletonInvariant_proven : CheckedMulDimsSingletonInvariant := by
+  intro dim
+  have product : DimensionProduct [dim] = dim.val := by
+    change dim.val * 1 = dim.val
+    exact Int.mul_one _
+  unfold DimensionPairObservation AdmissibleDimensions
+  rw [product]
+  refine ⟨(wrapInt_of_inRange .i64 _ dim.property).symm, ?_⟩
+  change (JuliaLean.base.int.ule_int typemax_Int dim = false) ↔ _
+  simp only [dimensionFlag_false, List.mem_singleton, forall_eq]
+  have bounds := dim.property
+  omega
+
+theorem dimensionSignedMultiplyInvariant_proven : DimensionSignedMultiplyInvariant :=
+  JuliaLean.BootCov.Arrays.nativeMultiplySpec
+
+theorem checkedMulDimsPairInvariant_proven : CheckedMulDimsPairInvariant := by
+  intro left right
+  have product : DimensionProduct [left, right] = left.val * right.val := by
+    change left.val * (right.val * 1) = left.val * right.val
+    rw [Int.mul_one]
+  unfold DimensionPairObservation AdmissibleDimensions
+  rw [product]
+  have multiply := JuliaLean.BootCov.Arrays.nativeMultiplySpec left right
+  refine ⟨multiply.1, ?_⟩
+  change ((checked_smul_int left right).2 || JuliaLean.base.int.ule_int typemax_Int left ||
+    JuliaLean.base.int.ule_int typemax_Int right) = false ↔ _
+  simp only [Bool.or_eq_false_iff, multiply.2, dimensionFlag_false, List.mem_cons,
+    List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+  constructor
+  · rintro ⟨⟨⟨_, upper⟩, hl⟩, hr⟩
+    exact ⟨⟨hl, hr⟩, Int.mul_nonneg hl.1 hr.1, upper⟩
+  · rintro ⟨⟨hl, hr⟩, lower, upper⟩
+    exact ⟨⟨⟨Int.le_trans (by decide) lower, upper⟩, hl⟩, hr⟩
+
 /-- The raw variadic helper obeys the mathematical-product specification over
 every representable tail tuple, including an empty tail. The additional zero
 clause makes the source's overflow-recovery behavior explicit: a zero anywhere
@@ -5241,6 +5857,146 @@ def CheckedMulDimsVariadicInvariant : Prop :=
     DimensionPairObservation dims result ∧
     ((∀ dim ∈ dims, 0 ≤ dim.val ∧ dim.val < IntTy.max .i64) →
       (∃ dim ∈ dims, dim.val = 0) → result.2 = false ∧ result.1.val = 0)
+
+section
+open JuliaLean.BootCov.Arrays
+
+private theorem dimensionProduct_cons (dim : I64) (dims : List I64) :
+    DimensionProduct (dim :: dims) = dim.val * DimensionProduct dims := rfl
+
+private theorem dimensionProduct_eq_prodVals (dims : List I64) :
+    DimensionProduct dims = prodVals dims := by
+  induction dims with
+  | nil => rfl
+  | cons dim rest ih => rw [dimensionProduct_cons, prodVals, ih]
+
+private theorem dimensionProduct_nonneg (dims : List I64)
+    (good : ∀ dim ∈ dims, 0 ≤ dim.val) : 0 ≤ DimensionProduct dims := by
+  induction dims with
+  | nil => decide
+  | cons dim dims ih =>
+    rw [dimensionProduct_cons]
+    exact Int.mul_nonneg (good dim (by simp)) (ih (fun x hx => good x (by simp [hx])))
+
+private theorem dimensionProduct_positive (dims : List I64)
+    (good : ∀ dim ∈ dims, 0 < dim.val) : 0 < DimensionProduct dims := by
+  induction dims with
+  | nil => decide
+  | cons dim dims ih =>
+    rw [dimensionProduct_cons]
+    exact Int.mul_pos (good dim (by simp)) (ih (fun x hx => good x (by simp [hx])))
+
+private theorem dimensionProduct_zero (dims : List I64)
+    (zero : ∃ dim ∈ dims, dim.val = 0) : DimensionProduct dims = 0 := by
+  induction dims with
+  | nil => simp at zero
+  | cons dim dims ih =>
+    obtain ⟨x, hx, eq⟩ := zero
+    rw [dimensionProduct_cons]
+    rcases List.mem_cons.mp hx with rfl | member
+    · simp [eq]
+    · simp [ih ⟨x, member, eq⟩]
+
+private theorem dimensionLoop_wrapped (dims : List I64) (a : I64)
+    (overflow negative zero : Bool) :
+    (dimensionLoopResult dims a overflow negative zero).1.val =
+      wrapInt .i64 (a.val * DimensionProduct dims) := by
+  induction dims generalizing a overflow negative zero with
+  | nil =>
+    rw [dimensionLoopResult_nil]
+    change a.val = wrapInt .i64 (a.val * 1)
+    rw [Int.mul_one, wrapInt_of_inRange .i64 _ a.property]
+  | cons dim dims ih =>
+    rw [dimensionLoopResult_cons, ih, (nativeMultiplySpec a dim).1,
+      JuliaLean.Proofs.base.int.wrapInt_mul_left, dimensionProduct_cons, Int.mul_assoc]
+
+private theorem dimensionLoop_accepts_zero (dims : List I64) (a : I64)
+    (overflow zero : Bool) (good : ∀ dim ∈ dims, 0 ≤ dim.val ∧ dim.val < IntTy.i64.max)
+    (hasZero : zero = true ∨ ∃ dim ∈ dims, dim.val = 0) :
+    (dimensionLoopResult dims a overflow false zero).2 = false := by
+  induction dims generalizing a overflow zero with
+  | nil =>
+    have eq : zero = true := hasZero.resolve_right (by simp)
+    simp [dimensionLoopResult_nil, eq]
+  | cons dim dims ih =>
+    rw [dimensionLoopResult_cons, (dimensionFlag_false dim).mpr (good dim (by simp)),
+      Bool.false_or]
+    apply ih _ _ _ (fun x hx => good x (by simp [hx]))
+    rcases hasZero with hz | ⟨x, hx, eq⟩
+    · exact Or.inl (by simp [hz])
+    · rcases List.mem_cons.mp hx with rfl | member
+      · exact Or.inl (by simp [eq])
+      · exact Or.inr ⟨x, member, eq⟩
+
+private theorem dimensionLoop_accepts_positive (dims : List I64) (a : I64)
+    (nonneg : 0 ≤ a.val)
+    (good : ∀ dim ∈ dims, 0 < dim.val ∧ dim.val < IntTy.i64.max)
+    (size : a.val * DimensionProduct dims ≤ IntTy.i64.max) :
+    (dimensionLoopResult dims a false false false).2 = false := by
+  induction dims generalizing a with
+  | nil => rfl
+  | cons dim dims ih =>
+    have hd := good dim (by simp)
+    have tailGood : ∀ x ∈ dims, 0 < (x : I64).val ∧ x.val < IntTy.i64.max :=
+      fun x hx => good x (by simp [hx])
+    have tailPositive := dimensionProduct_positive dims (fun x hx => (tailGood x hx).1)
+    have nonnegMul := Int.mul_nonneg nonneg (Int.le_of_lt hd.1)
+    have mulFits : IntTy.i64.min ≤ a.val * dim.val ∧ a.val * dim.val ≤ IntTy.i64.max := by
+      refine ⟨Int.le_trans (by decide) nonnegMul, ?_⟩
+      rw [dimensionProduct_cons, ← Int.mul_assoc] at size
+      have le := Int.mul_le_mul_of_nonneg_left (show 1 ≤ DimensionProduct dims by omega) nonnegMul
+      simpa only [Int.mul_one] using Int.le_trans le size
+    have exactMul : (checked_smul_int a dim).1.val = a.val * dim.val :=
+      (nativeMultiplySpec a dim).1.trans (wrapInt_of_inRange .i64 _ mulFits)
+    have nonzero : dim.val ≠ 0 := by have := hd.1; omega
+    have noZero : (dim.val == 0) = false := by simp [nonzero]
+    rw [dimensionLoopResult_cons, (nativeMultiplySpec a dim).2.mpr mulFits,
+      (dimensionFlag_false dim).mpr ⟨Int.le_of_lt hd.1, hd.2⟩, noZero, Bool.false_or]
+    apply ih _ (by rw [exactMul]; exact nonnegMul) tailGood
+    rw [exactMul, Int.mul_assoc, ← dimensionProduct_cons]
+    exact size
+
+private theorem checkedMulDimsVariadic_observation (first : I64) (tail : List I64) :
+    DimensionPairObservation (first :: tail) (_checked_mul_dimsN first tail) := by
+  change DimensionPairObservation (first :: tail)
+    (dimensionLoopResult tail first false (JuliaLean.base.int.ule_int typemax_Int first) false)
+  refine ⟨by rw [dimensionProduct_cons, dimensionLoop_wrapped], ?_⟩
+  constructor
+  · intro accepted
+    obtain ⟨exactProduct, firstFlag, tailFlags⟩ := loop_sound tail first false
+      (JuliaLean.base.int.ule_int typemax_Int first) false first.val (by simp)
+      (fun _ => rfl) accepted
+    have good : ∀ dim ∈ first :: tail, 0 ≤ dim.val ∧ dim.val < IntTy.i64.max := by
+      intro dim member
+      rcases List.mem_cons.mp member with rfl | member
+      · exact (dimensionFlag_false _).mp firstFlag
+      · exact (dimensionFlag_false _).mp (tailFlags dim member)
+    refine ⟨good, dimensionProduct_nonneg _ (fun dim hx => (good dim hx).1), ?_⟩
+    rw [dimensionProduct_cons, dimensionProduct_eq_prodVals, ← exactProduct]
+    exact (dimensionLoopResult tail first false
+      (JuliaLean.base.int.ule_int typemax_Int first) false).1.property.2
+  · rintro ⟨good, _, size⟩
+    have firstGood := good first (by simp)
+    rw [(dimensionFlag_false first).mpr firstGood]
+    have tailGood : ∀ dim ∈ tail, 0 ≤ (dim : I64).val ∧ dim.val < IntTy.i64.max :=
+      fun dim hx => good dim (List.mem_cons_of_mem _ hx)
+    by_cases zero : ∃ dim ∈ tail, dim.val = 0
+    · exact dimensionLoop_accepts_zero tail first false false tailGood (Or.inr zero)
+    · apply dimensionLoop_accepts_positive tail first firstGood.1 _ size
+      intro dim member
+      have notZero : dim.val ≠ 0 := fun hz => zero ⟨dim, member, hz⟩
+      have nonneg := (tailGood dim member).1
+      exact ⟨by omega, (tailGood dim member).2⟩
+
+theorem checkedMulDimsVariadicInvariant_proven : CheckedMulDimsVariadicInvariant := by
+  intro first tail
+  have observed := checkedMulDimsVariadic_observation first tail.values
+  refine ⟨observed, ?_⟩
+  intro good zero
+  have exactZero := dimensionProduct_zero (first :: tail.values) zero
+  exact ⟨observed.2.mpr ⟨good, by rw [exactZero]; decide, by rw [exactZero]; decide⟩,
+    observed.1.trans (by rw [exactZero]; rfl)⟩
+end
 
 /-- The empty public checked_dims result is the multiplicative identity,
 specified algebraically without repeating its constant return expression.
@@ -5306,7 +6062,36 @@ def CheckedDimsVarargsInvariant : Prop :=
     (dims : JuliaLean.base.boot.Models2Group1.DimensionTuple) (world : W),
     CheckedDimensionsObservation dims.values world
       (objV ops (.argumentError (strV ops "invalid Array dimensions")))
-      (JuliaLean.base.boot.Models2Group1.checkedDimsVarargs ops dims world)
+      (JuliaLean.base.boot.checked_dimsN (m := CoreM W L)
+        (objV ops (.argumentError (strV ops "invalid Array dimensions"))) dims.values world)
+
+private theorem checkedMulDims_observation (dims : List I64) :
+    DimensionPairObservation dims (checkedMulDims dims) := by
+  match dims with
+  | [] =>
+    refine ⟨rfl, ?_⟩
+    simp [checkedMulDims, _checked_mul_dims0, AdmissibleDimensions, DimensionProduct]
+    decide
+  | [dim] => exact checkedMulDimsSingletonInvariant_proven dim
+  | [left, right] => exact checkedMulDimsPairInvariant_proven left right
+  | first :: a :: b :: tail => exact checkedMulDimsVariadic_observation first (a :: b :: tail)
+
+theorem checkedDimsVarargsInvariant_proven : CheckedDimsVarargsInvariant := by
+  intro W L ops dims world
+  obtain ⟨product, accepts⟩ := checkedMulDims_observation dims.values
+  cases flag : (checkedMulDims dims.values).2 with
+  | false =>
+    have good := accepts.mp flag
+    have fits : IntTy.i64.min ≤ DimensionProduct dims.values ∧
+        DimensionProduct dims.values ≤ IntTy.i64.max :=
+      ⟨Int.le_trans (by decide) good.2.1, good.2.2⟩
+    simp only [checked_dimsN, flag, Bool.false_eq_true, ite_false, Pure.pure,
+      CheckedDimensionsObservation]
+    exact ⟨good, product.trans (wrapInt_of_inRange .i64 _ fits), trivial⟩
+  | true =>
+    simp only [checked_dimsN, flag, ite_true, throwThe, MonadExceptOf.throw,
+      CheckedDimensionsObservation]
+    exact ⟨fun good => by simpa [flag] using accepts.mpr good, trivial, trivial⟩
 
 /-- Entries to concatenate into the assigned proof namespace's
 entriesModels2Group1. Existing properties and proof status remain unchanged.
@@ -5326,36 +6111,36 @@ def entriesDimensions : List Entry := [
     juliaFns := ["_checked_mul_dims(m::Int)"]
     statement := "The singleton helper retains the native value and rejects exactly negative or typemax(Int) dimensions."
     source := "Invariant; base/boot.jl:783"
-    status := .todo
+    status := .proven
     prop := ``CheckedMulDimsSingletonInvariant
-    thm := none
+    thm := some ``checkedMulDimsSingletonInvariant_proven
     notes := "Reuses JuliaLean.base.boot._checked_mul_dims1 over all native Int inputs." },
   { id := "boot-dims-signed-multiply"
     juliaFile := "base/boot.jl"
     juliaFns := ["Intrinsics.checked_smul_int(::Int, ::Int) (dimension-helper dependency)"]
     statement := "Native checked signed multiplication returns the wrapped exact product and flags precisely mathematical products outside the signed native interval."
     source := "Dependency invariant; base/boot.jl:785,800; installed C checked-signed-multiply model"
-    status := .todo
+    status := .proven
     prop := ``DimensionSignedMultiplyInvariant
-    thm := none
+    thm := some ``dimensionSignedMultiplyInvariant_proven
     notes := "Reuses JuliaLean.base.boot.checked_smul_int and its installed JuliaLean.C implementation; no new primitive or assumed callee law." },
   { id := "boot-dims-pair-volume"
     juliaFile := "base/boot.jl"
     juliaFns := ["_checked_mul_dims(m::Int, n::Int)"]
     statement := "Two dimensions return the wrapped exact volume and reject exactly invalid individual dimensions or an unrepresentable nonnegative volume."
     source := "Invariant; base/boot.jl:784-791"
-    status := .todo
+    status := .proven
     prop := ``CheckedMulDimsPairInvariant
-    thm := none
+    thm := some ``checkedMulDimsPairInvariant_proven
     notes := "Reuses JuliaLean.base.boot._checked_mul_dims2; independent mathematical product and interval specification." },
   { id := "boot-dims-vararg-volume"
     juliaFile := "base/boot.jl"
     juliaFns := ["_checked_mul_dims(m::Int, d::Int...)"]
     statement := "Every representable variadic dimension tuple has the wrapped mathematical volume and exact rejection flag; a zero cancels earlier multiplication overflow without legitimizing negative or typemax dimensions."
     source := "Invariant; base/boot.jl:792-809; base/runtime_internals.jl:624-630,716-723"
-    status := .todo
+    status := .proven
     prop := ``CheckedMulDimsVariadicInvariant
-    thm := none
+    thm := some ``checkedMulDimsVariadicInvariant_proven
     notes := "Reuses JuliaLean.base.boot._checked_mul_dimsN and _checked_mul_dims_loop. Covers an empty tail and all UInt32-bounded tuple arities; no loop counter can wrap." },
   { id := "boot-checked-dims-empty"
     juliaFile := "base/boot.jl"
@@ -5380,10 +6165,10 @@ def entriesDimensions : List Entry := [
     juliaFns := ["checked_dims(d::Int...)"]
     statement := "The raw vararg body terminates without world changes, returns the exact volume exactly for admissible dimensions, and otherwise throws the specified ArgumentError; every invocation arity is included."
     source := "Invariant; base/boot.jl:814-818; base/runtime_internals.jl:624-630,716-723"
-    status := .todo
+    status := .proven
     prop := ``CheckedDimsVarargsInvariant
-    thm := none
-    notes := "New complete Models2Group1.checkedDimsVarargs. Concrete dependencies are the existing helper dispatcher/0/1/2/N bodies and Models2Group1.argumentErrorCtor, whose own field property is registered separately. CoreOps fields used here are pure String/object embeddings only." }
+    thm := some ``checkedDimsVarargsInvariant_proven
+    notes := "Complete source checked_dimsN body. Concrete dependencies are the existing helper dispatcher/0/1/2/N bodies and the immutable ArgumentError object. CoreOps fields used here are pure String/object embeddings only." }
 ]
 
 end JuliaLean.Proofs.base.boot.Models2Group1
@@ -5904,84 +6689,241 @@ def NativeSignedUnsignedExactRange : Prop :=
   (∀ x : JInt .i128,
     NativeConversionContract .u128 (.int .i128 x) (nativeUnsignedFromInt128 x))
 
-/-- New todo entries for the 130 complete native source rows. -/
+section
+open JuliaLean.BootCov.IntConv
+
+private theorem nativeCtorErrorName (target : IntTy) (input : BuiltinInt)
+    (error : BootCov.Exc) (run : ctor target input = .error error) :
+    error = .inexact (if target.bits = input.bits then "convert" else "trunc") target.name := by
+  cases input with
+  | bool value => cases target <;> contradiction
+  | int source value =>
+    cases target <;> cases source <;>
+      simp only [ctor, BootCov.IntConv.toInt8, BootCov.IntConv.toInt16, BootCov.IntConv.toInt32,
+        BootCov.IntConv.toInt64, BootCov.IntConv.toInt128, BootCov.IntConv.toUInt8,
+        BootCov.IntConv.toUInt16, BootCov.IntConv.toUInt32, BootCov.IntConv.toUInt64,
+        BootCov.IntConv.toUInt128, bind_checkSignBit,
+        checkedTruncSint, checkedTruncUint, throwInexact, BuiltinInt.bits, IntTy.bits,
+        pure, Except.pure] at run ⊢ <;>
+      (repeat' split at run) <;> simp_all
+
+private theorem nativeCtorContract (target : IntTy) (input : BuiltinInt) :
+    NativeConversionContract target input (refineNativeResult target input (ctor target input)) := by
+  have result := (ctorExact target input).1
+  cases outcome : ctor target input with
+  | ok value =>
+    rw [outcome] at result
+    change (target.min ≤ input.value ∧ input.value ≤ target.max) ∧ value.val = input.value
+    split at result
+    · rename_i fits
+      exact ⟨fits, Option.some.inj result⟩
+    · contradiction
+  | error error =>
+    rw [outcome] at result
+    change ¬(target.min ≤ input.value ∧ input.value ≤ target.max) ∧
+      target = target ∧ input = input ∧ _
+    refine ⟨?_, rfl, rfl, nativeCtorErrorName target input error outcome⟩
+    intro fits
+    simp [resultVal, fits] at result
+end
+
+open JuliaLean.base.boot in
+private theorem nativeSextValue {target source : IntTy} (x : JInt source)
+    (width : source.bits < target.bits) (signed : source.signed = true)
+    (fits : target.min ≤ x.val ∧ x.val ≤ target.max) :
+    (JuliaLean.base.int.sext_int target x width).val = x.val := by
+  unfold JuliaLean.base.int.sext_int
+  have eq : JuliaLean.C.jlSextInt target.bits (JuliaLean.C.fromJInt x) =
+      .ok (BitVec.ofInt target.bits (JuliaLean.C.fromJInt x).toInt) := by
+    simp [JuliaLean.C.jlSextInt, Nat.not_le.mpr width, bind, Except.bind, pure, Except.pure]
+  rw [JuliaLean.Proofs.base.int.okOf_eq eq]
+  rw [JuliaLean.Proofs.base.int.fromJInt_toInt x signed,
+    JuliaLean.Proofs.base.int.toJInt_ofInt_val, wrapInt_of_inRange target _ fits]
+
+private theorem nativeZextValue {target source : IntTy} (x : JInt source)
+    (width : source.bits < target.bits) (unsigned : source.signed = false)
+    (fits : target.min ≤ x.val ∧ x.val ≤ target.max) :
+    (JuliaLean.base.int.zext_int target x width).val = x.val := by
+  unfold JuliaLean.base.int.zext_int
+  have eq : JuliaLean.C.jlZextInt target.bits (JuliaLean.C.fromJInt x) =
+      .ok (BitVec.ofInt target.bits (JuliaLean.C.fromJInt x).toNat) := by
+    simp [JuliaLean.C.jlZextInt, Nat.not_le.mpr width, bind, Except.bind, pure, Except.pure]
+  rw [JuliaLean.Proofs.base.int.okOf_eq eq]
+  rw [JuliaLean.Proofs.base.int.fromJInt_toNat_unsigned x unsigned,
+    JuliaLean.Proofs.base.int.toJInt_ofInt_val, wrapInt_of_inRange target _ fits]
+
+private theorem nativeIntegerBranch (target source : IntTy) (x : JInt source) :
+    NativeConversionContract target (.int source x)
+      (refineNativeResult target (.int source x) (BootCov.IntConv.ctor target (.int source x))) :=
+  nativeCtorContract target (.int source x)
+
+private theorem nativeIdentity {target : IntTy} (W L : Type) (x : JInt target) (world : W) :
+    NativePureValue (pure x : CoreM W L (JInt target)) x.val world :=
+  ⟨x, rfl, rfl⟩
+
+private theorem nativeBool {target : IntTy} (W L : Type) (b : Bool) (world : W)
+    (fits : target.min ≤ 0 ∧ 1 ≤ target.max) :
+    NativePureValue (pure (boolBits target b) : CoreM W L (JInt target))
+      (if b then 1 else 0) world := by
+  refine ⟨_, rfl, ?_⟩
+  change wrapInt target (if b then 1 else 0) = _
+  apply wrapInt_of_inRange
+  cases b <;> simp only [Bool.false_eq_true, if_false, if_true] <;> omega
+
+macro "native_sext" target:term:max : term =>
+  `(fun _ _ x _ => by
+    refine ⟨_, rfl, nativeSextValue (target := $target) x (by decide) rfl ?_⟩
+    exact ⟨Int.le_trans (by decide) x.property.1, Int.le_trans x.property.2 (by decide)⟩)
+
+macro "native_zext" target:term:max : term =>
+  `(fun _ _ x _ => by
+    refine ⟨_, rfl, nativeZextValue (target := $target) x (by decide) rfl ?_⟩
+    exact ⟨Int.le_trans (by decide) x.property.1, Int.le_trans x.property.2 (by decide)⟩)
+
+theorem nativeInt8ExactRange_proven : NativeInt8ExactRange :=
+  ⟨nativeIdentity, nativeIntegerBranch .i8 .i16, nativeIntegerBranch .i8 .i32,
+    nativeIntegerBranch .i8 .i64, nativeIntegerBranch .i8 .i128, nativeIntegerBranch .i8 .u8,
+    nativeIntegerBranch .i8 .u16, nativeIntegerBranch .i8 .u32, nativeIntegerBranch .i8 .u64,
+    nativeIntegerBranch .i8 .u128, (fun W L b world => nativeBool W L b world (by decide)),
+    nativeCtorContract .i8⟩
+
+theorem nativeInt16ExactRange_proven : NativeInt16ExactRange :=
+  ⟨native_sext .i16, nativeIdentity, nativeIntegerBranch .i16 .i32, nativeIntegerBranch .i16 .i64,
+    nativeIntegerBranch .i16 .i128, native_zext .i16, nativeIntegerBranch .i16 .u16,
+    nativeIntegerBranch .i16 .u32, nativeIntegerBranch .i16 .u64, nativeIntegerBranch .i16 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .i16⟩
+
+theorem nativeInt32ExactRange_proven : NativeInt32ExactRange :=
+  ⟨native_sext .i32, native_sext .i32, nativeIdentity, nativeIntegerBranch .i32 .i64,
+    nativeIntegerBranch .i32 .i128, native_zext .i32, native_zext .i32, nativeIntegerBranch .i32 .u32,
+    nativeIntegerBranch .i32 .u64, nativeIntegerBranch .i32 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .i32⟩
+
+theorem nativeInt64ExactRange_proven : NativeInt64ExactRange :=
+  ⟨native_sext .i64, native_sext .i64, native_sext .i64, nativeIdentity, nativeIntegerBranch .i64 .i128,
+    native_zext .i64, native_zext .i64, native_zext .i64, nativeIntegerBranch .i64 .u64,
+    nativeIntegerBranch .i64 .u128, (fun W L b world => nativeBool W L b world (by decide)),
+    nativeCtorContract .i64⟩
+
+theorem nativeInt128ExactRange_proven : NativeInt128ExactRange :=
+  ⟨native_sext .i128, native_sext .i128, native_sext .i128, native_sext .i128, nativeIdentity,
+    native_zext .i128, native_zext .i128, native_zext .i128, native_zext .i128, nativeIntegerBranch .i128 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .i128⟩
+
+theorem nativeUInt8ExactRange_proven : NativeUInt8ExactRange :=
+  ⟨nativeIntegerBranch .u8 .i8, nativeIntegerBranch .u8 .i16, nativeIntegerBranch .u8 .i32,
+    nativeIntegerBranch .u8 .i64, nativeIntegerBranch .u8 .i128, nativeIdentity, nativeIntegerBranch .u8 .u16,
+    nativeIntegerBranch .u8 .u32, nativeIntegerBranch .u8 .u64, nativeIntegerBranch .u8 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .u8⟩
+
+theorem nativeUInt16ExactRange_proven : NativeUInt16ExactRange :=
+  ⟨nativeIntegerBranch .u16 .i8, nativeIntegerBranch .u16 .i16, nativeIntegerBranch .u16 .i32,
+    nativeIntegerBranch .u16 .i64, nativeIntegerBranch .u16 .i128, native_zext .u16, nativeIdentity,
+    nativeIntegerBranch .u16 .u32, nativeIntegerBranch .u16 .u64, nativeIntegerBranch .u16 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .u16⟩
+
+theorem nativeUInt32ExactRange_proven : NativeUInt32ExactRange :=
+  ⟨nativeIntegerBranch .u32 .i8, nativeIntegerBranch .u32 .i16, nativeIntegerBranch .u32 .i32,
+    nativeIntegerBranch .u32 .i64, nativeIntegerBranch .u32 .i128, native_zext .u32, native_zext .u32,
+    nativeIdentity, nativeIntegerBranch .u32 .u64, nativeIntegerBranch .u32 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .u32⟩
+
+theorem nativeUInt64ExactRange_proven : NativeUInt64ExactRange :=
+  ⟨nativeIntegerBranch .u64 .i8, nativeIntegerBranch .u64 .i16, nativeIntegerBranch .u64 .i32,
+    nativeIntegerBranch .u64 .i64, nativeIntegerBranch .u64 .i128, native_zext .u64, native_zext .u64,
+    native_zext .u64, nativeIdentity, nativeIntegerBranch .u64 .u128,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .u64⟩
+
+theorem nativeUInt128ExactRange_proven : NativeUInt128ExactRange :=
+  ⟨nativeIntegerBranch .u128 .i8, nativeIntegerBranch .u128 .i16, nativeIntegerBranch .u128 .i32,
+    nativeIntegerBranch .u128 .i64, nativeIntegerBranch .u128 .i128, native_zext .u128, native_zext .u128,
+    native_zext .u128, native_zext .u128, nativeIdentity,
+    (fun W L b world => nativeBool W L b world (by decide)), nativeCtorContract .u128⟩
+
+theorem nativeSignedUnsignedExactRange_proven : NativeSignedUnsignedExactRange :=
+  ⟨nativeIntegerBranch .i8 .u8, nativeIntegerBranch .u8 .i8, nativeIntegerBranch .i16 .u16,
+    nativeIntegerBranch .u16 .i16, nativeIntegerBranch .i32 .u32, nativeIntegerBranch .u32 .i32,
+    nativeIntegerBranch .i64 .u64, nativeIntegerBranch .u64 .i64, nativeIntegerBranch .i128 .u128,
+    nativeIntegerBranch .u128 .i128⟩
+
+/-- Entries for the 130 complete native source rows. -/
 def nativeConversionEntries : List Entry := [
   { id := "boot-native-int8-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toInt8(x::Int8)", "toInt8(x::Int16)", "toInt8(x::Int32)", "toInt8(x::Int64)", "toInt8(x::Int128)", "toInt8(x::UInt8)", "toInt8(x::UInt16)", "toInt8(x::UInt32)", "toInt8(x::UInt64)", "toInt8(x::UInt128)", "toInt8(x::Bool)", "Int8(x::BuiltinInts)"]
     statement := "All eleven concrete toInt8 overloads and the Int8 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1071-1081,1184; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeInt8ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeInt8ExactRange },
   { id := "boot-native-int16-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toInt16(x::Int8)", "toInt16(x::Int16)", "toInt16(x::Int32)", "toInt16(x::Int64)", "toInt16(x::Int128)", "toInt16(x::UInt8)", "toInt16(x::UInt16)", "toInt16(x::UInt32)", "toInt16(x::UInt64)", "toInt16(x::UInt128)", "toInt16(x::Bool)", "Int16(x::BuiltinInts)"]
     statement := "All eleven concrete toInt16 overloads and the Int16 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1082-1092,1185; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeInt16ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeInt16ExactRange },
   { id := "boot-native-int32-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toInt32(x::Int8)", "toInt32(x::Int16)", "toInt32(x::Int32)", "toInt32(x::Int64)", "toInt32(x::Int128)", "toInt32(x::UInt8)", "toInt32(x::UInt16)", "toInt32(x::UInt32)", "toInt32(x::UInt64)", "toInt32(x::UInt128)", "toInt32(x::Bool)", "Int32(x::BuiltinInts)"]
     statement := "All eleven concrete toInt32 overloads and the Int32 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1093-1103,1186; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeInt32ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeInt32ExactRange },
   { id := "boot-native-int64-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toInt64(x::Int8)", "toInt64(x::Int16)", "toInt64(x::Int32)", "toInt64(x::Int64)", "toInt64(x::Int128)", "toInt64(x::UInt8)", "toInt64(x::UInt16)", "toInt64(x::UInt32)", "toInt64(x::UInt64)", "toInt64(x::UInt128)", "toInt64(x::Bool)", "Int64(x::BuiltinInts)"]
     statement := "All eleven concrete toInt64 overloads and the Int64 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1104-1114,1187; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeInt64ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeInt64ExactRange },
   { id := "boot-native-int128-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toInt128(x::Int8)", "toInt128(x::Int16)", "toInt128(x::Int32)", "toInt128(x::Int64)", "toInt128(x::Int128)", "toInt128(x::UInt8)", "toInt128(x::UInt16)", "toInt128(x::UInt32)", "toInt128(x::UInt64)", "toInt128(x::UInt128)", "toInt128(x::Bool)", "Int128(x::BuiltinInts)"]
     statement := "All eleven concrete toInt128 overloads and the Int128 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1115-1125,1188; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeInt128ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeInt128ExactRange },
   { id := "boot-native-uint8-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toUInt8(x::Int8)", "toUInt8(x::Int16)", "toUInt8(x::Int32)", "toUInt8(x::Int64)", "toUInt8(x::Int128)", "toUInt8(x::UInt8)", "toUInt8(x::UInt16)", "toUInt8(x::UInt32)", "toUInt8(x::UInt64)", "toUInt8(x::UInt128)", "toUInt8(x::Bool)", "UInt8(x::BuiltinInts)"]
     statement := "All eleven concrete toUInt8 overloads and the UInt8 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1126-1136,1189; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeUInt8ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeUInt8ExactRange },
   { id := "boot-native-uint16-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toUInt16(x::Int8)", "toUInt16(x::Int16)", "toUInt16(x::Int32)", "toUInt16(x::Int64)", "toUInt16(x::Int128)", "toUInt16(x::UInt8)", "toUInt16(x::UInt16)", "toUInt16(x::UInt32)", "toUInt16(x::UInt64)", "toUInt16(x::UInt128)", "toUInt16(x::Bool)", "UInt16(x::BuiltinInts)"]
     statement := "All eleven concrete toUInt16 overloads and the UInt16 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1137-1147,1190; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeUInt16ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeUInt16ExactRange },
   { id := "boot-native-uint32-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toUInt32(x::Int8)", "toUInt32(x::Int16)", "toUInt32(x::Int32)", "toUInt32(x::Int64)", "toUInt32(x::Int128)", "toUInt32(x::UInt8)", "toUInt32(x::UInt16)", "toUInt32(x::UInt32)", "toUInt32(x::UInt64)", "toUInt32(x::UInt128)", "toUInt32(x::Bool)", "UInt32(x::BuiltinInts)"]
     statement := "All eleven concrete toUInt32 overloads and the UInt32 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1148-1158,1191; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeUInt32ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeUInt32ExactRange },
   { id := "boot-native-uint64-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toUInt64(x::Int8)", "toUInt64(x::Int16)", "toUInt64(x::Int32)", "toUInt64(x::Int64)", "toUInt64(x::Int128)", "toUInt64(x::UInt8)", "toUInt64(x::UInt16)", "toUInt64(x::UInt32)", "toUInt64(x::UInt64)", "toUInt64(x::UInt128)", "toUInt64(x::Bool)", "UInt64(x::BuiltinInts)"]
     statement := "All eleven concrete toUInt64 overloads and the UInt64 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1159-1169,1192; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeUInt64ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeUInt64ExactRange },
   { id := "boot-native-uint128-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["toUInt128(x::Int8)", "toUInt128(x::Int16)", "toUInt128(x::Int32)", "toUInt128(x::Int64)", "toUInt128(x::Int128)", "toUInt128(x::UInt8)", "toUInt128(x::UInt16)", "toUInt128(x::UInt32)", "toUInt128(x::UInt64)", "toUInt128(x::UInt128)", "toUInt128(x::Bool)", "UInt128(x::BuiltinInts)"]
     statement := "All eleven concrete toUInt128 overloads and the UInt128 BuiltinInts constructor return the exact mathematical input iff it lies in the target range; otherwise the original target/input and exact source error-function Symbol are retained in InexactError. Installed pure branches terminate without state changes."
     source := "base/boot.jl:1170-1180,1193; doc/src/manual/integers-and-floating-point-numbers.md, Integer Types; base/boot.jl:1045-1069"
     notes := "Reuses existing source-mirrored native arithmetic and error ordering; new results refine lost exception payloads. Full native/Bool domains, mathematical specification, no callee laws. The registered public property depends on refineNativeResult and the installed native table helpers; no generic-helper source-row coverage is claimed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeUInt128ExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeUInt128ExactRange },
   { id := "boot-native-signed-unsigned-exact-range", juliaFile := "base/boot.jl"
     juliaFns := ["Signed(x::UInt8)", "Unsigned(x::Int8)", "Signed(x::UInt16)", "Unsigned(x::Int16)", "Signed(x::UInt32)", "Unsigned(x::Int32)", "Signed(x::UInt64)", "Unsigned(x::Int64)", "Signed(x::UInt128)", "Unsigned(x::Int128)"]
     statement := "Each same-width Signed/Unsigned native constructor returns the exact input iff representable and otherwise throws InexactError(:convert) retaining the true target and complete original typed value."
     source := "base/boot.jl:1206-1215; native integer range and exact conversion invariant"
     notes := "All ten concrete source methods; calls their completed integer constructors, with no arbitrary conversion callback or assumed callee law."
-    status := .todo, thm := none
+    status := .proven, thm := some ``nativeSignedUnsignedExactRange_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NativeSignedUnsignedExactRange }
 ]
 
@@ -6127,6 +7069,71 @@ def IntegerIEEEInvariant : Prop :=
     NativeFloatOutcome ops encode .i64 input world
       (JuliaLean.base.boot.Models2Group1.FloatConversion.integer ops encode input world)
 
+open JuliaLean.Reasonable
+
+def IsIntegerIEEEInvariantReasonable : Prop :=
+  ∀ (kind : FT) (value : FV kind), ReasonableFl value →
+    (isIntegerFloat value = true ↔ ∃ z : Int, ExactIEEEInteger ⟨kind, value⟩ z)
+
+theorem IsIntegerIEEEInvariantReasonable_weaken :
+    IsIntegerIEEEInvariant → IsIntegerIEEEInvariantReasonable := by
+  intro h kind value _
+  exact h kind value
+
+def NativeIEEEConstructorsInvariantReasonable : Prop :=
+  ∀ (W L : Type) (ops : CoreOps W L) (encode : IEEEInput → L)
+    (input : IEEEInput) (world : W), ReasonableFl input.value →
+    NativeFloatOutcome ops encode .i64 input world (int64FromIEEE ops encode input world) ∧
+    NativeFloatOutcome ops encode .u64 input world (uint64FromIEEE ops encode input world)
+
+theorem NativeIEEEConstructorsInvariantReasonable_weaken :
+    NativeIEEEConstructorsInvariant → NativeIEEEConstructorsInvariantReasonable :=
+  fun h W L ops encode input world _ => h W L ops encode input world
+
+def FloatOrBoolReasonable : FloatOrBool → Prop
+  | .float value => ReasonableFl value.value
+  | .bool _ => True
+
+def SignedIEEEBoolInvariantReasonable : Prop :=
+  ∀ (W L : Type) (ops : CoreOps W L) (encode : IEEEInput → L)
+    (input : FloatOrBool) (world : W), FloatOrBoolReasonable input →
+    match input with
+    | .float value =>
+        NativeFloatOutcome ops encode .i64 value world
+          (JuliaLean.base.boot.Models2Group1.FloatConversion.signed ops encode input world)
+    | .bool value =>
+        NativeBoolOutcome .i64 value world
+          (JuliaLean.base.boot.Models2Group1.FloatConversion.signed ops encode input world)
+
+theorem SignedIEEEBoolInvariantReasonable_weaken :
+    SignedIEEEBoolInvariant → SignedIEEEBoolInvariantReasonable :=
+  fun h W L ops encode input world _ => h W L ops encode input world
+
+def UnsignedIEEEBoolInvariantReasonable : Prop :=
+  ∀ (W L : Type) (ops : CoreOps W L) (encode : IEEEInput → L)
+    (input : FloatOrBool) (world : W), FloatOrBoolReasonable input →
+    match input with
+    | .float value =>
+        NativeFloatOutcome ops encode .u64 value world
+          (JuliaLean.base.boot.Models2Group1.FloatConversion.unsigned ops encode input world)
+    | .bool value =>
+        NativeBoolOutcome .u64 value world
+          (JuliaLean.base.boot.Models2Group1.FloatConversion.unsigned ops encode input world)
+
+theorem UnsignedIEEEBoolInvariantReasonable_weaken :
+    UnsignedIEEEBoolInvariant → UnsignedIEEEBoolInvariantReasonable :=
+  fun h W L ops encode input world _ => h W L ops encode input world
+
+def IntegerIEEEInvariantReasonable : Prop :=
+  ∀ (W L : Type) (ops : CoreOps W L) (encode : IEEEInput → L)
+    (input : IEEEInput) (world : W), ReasonableFl input.value →
+    NativeFloatOutcome ops encode .i64 input world
+      (JuliaLean.base.boot.Models2Group1.FloatConversion.integer ops encode input world)
+
+theorem IntegerIEEEInvariantReasonable_weaken :
+    IntegerIEEEInvariant → IntegerIEEEInvariantReasonable :=
+  fun h W L ops encode input world _ => h W L ops encode input world
+
 /-- Add these entries to the assigned proof namespace's entriesModels2Group1.
 The two dependency entries cover the concrete closure used by the three queued
 public methods; no extra queue rows are claimed for those dependencies.
@@ -6140,6 +7147,7 @@ def entriesFloatConversions : List Entry := [
     status := .todo
     prop := ``IsIntegerIEEEInvariant
     thm := none
+    rprop := some ``IsIntegerIEEEInvariantReasonable, rweaken := some ``IsIntegerIEEEInvariantReasonable_weaken
     notes := "Required concrete closure in Models2Group1.FloatConversion.isIntegerFloat; uses only installed raw-bit IEEE C intrinsic models. No other group's queue is claimed." },
   { id := "boot-native-ieee-constructors"
     juliaFile := "base/float.jl"
@@ -6149,6 +7157,8 @@ def entriesFloatConversions : List Entry := [
     status := .todo
     prop := ``NativeIEEEConstructorsInvariant
     thm := none
+    rprop := some ``NativeIEEEConstructorsInvariantReasonable,
+    rweaken := some ``NativeIEEEConstructorsInvariantReasonable_weaken
     notes := "Covers int64FromIEEE/uint64FromIEEE, fromInt64/fromUInt64, truncFloat, unsafeTruncInt64/unsafeTruncUInt64, and their installed C primitives. These are necessary local dependencies only; the supplied base/float.lean import is unavailable and was not compiled." },
   { id := "boot-signed-ieee-bool"
     juliaFile := "base/boot.jl"
@@ -6158,6 +7168,7 @@ def entriesFloatConversions : List Entry := [
     status := .todo
     prop := ``SignedIEEEBoolInvariant
     thm := none
+    rprop := some ``SignedIEEEBoolInvariantReasonable, rweaken := some ``SignedIEEEBoolInvariantReasonable_weaken
     notes := "Complete closed union dispatch in Models2Group1.FloatConversion.signed. Quantifies all three IEEE bit-pattern domains and both Bool values, with arbitrary pure representation embeddings and no behavior callbacks." },
   { id := "boot-unsigned-ieee-bool"
     juliaFile := "base/boot.jl"
@@ -6167,6 +7178,7 @@ def entriesFloatConversions : List Entry := [
     status := .todo
     prop := ``UnsignedIEEEBoolInvariant
     thm := none
+    rprop := some ``UnsignedIEEEBoolInvariantReasonable, rweaken := some ``UnsignedIEEEBoolInvariantReasonable_weaken
     notes := "Complete closed union dispatch in Models2Group1.FloatConversion.unsigned. The source's rounded typemax-plus-one bound is computed in each IEEE format, not approximated using host arithmetic." },
   { id := "boot-integer-ieee"
     juliaFile := "base/boot.jl"
@@ -6176,6 +7188,7 @@ def entriesFloatConversions : List Entry := [
     status := .todo
     prop := ``IntegerIEEEInvariant
     thm := none
+    rprop := some ``IntegerIEEEInvariantReasonable, rweaken := some ``IntegerIEEEInvariantReasonable_weaken
     notes := "Complete concrete Int64 constructor call in Models2Group1.FloatConversion.integer. No finiteness or range premise narrows the source union." }
 ]
 
@@ -6234,6 +7247,23 @@ def ParameterizedAddressSpaceBits : Prop :=
 
 section
 open JuliaLean JuliaLean.base.boot JuliaLean.base.boot.Models2Group1
+
+theorem parameterizedPointerBits_proven : ParameterizedPointerBits := by
+  intro P target input
+  have cast : ∀ x : PointerInput P,
+      PointerCastOutcome target (PointerInputAddress x) (pointerCtor target x) := by
+    intro x
+    cases h : target.isConcrete with
+    | false =>
+      simp [pointerCtor, h, Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
+        MonadExceptOf.throw, PointerCastOutcome]
+    | true =>
+      cases x <;>
+        simp [pointerCtor, h, Bind.bind, Pure.pure, Except.pure, PointerCastOutcome,
+          PointerInputAddress, JuliaLean.BootCov.IntConv.ptrOfInt,
+          JuliaLean.BootCov.IntConv.ptrOfUInt, JuliaLean.BootCov.IntConv.ptrOfPtr,
+          JuliaLean.BootCov.IntConv.bitcastInt, JInt.wrap, JuliaLean.BootCov.IntConv.wrap_u64]
+  exact ⟨cast input, cast (.signed (JInt.lit .i64 0))⟩
 
 theorem parameterizedAddressSpaceBits_proven : ParameterizedAddressSpaceBits := by
   intro P target x
@@ -6324,7 +7354,7 @@ def entriesMetadata : List Entry := [
     juliaFns := ["(PT::Type{Ptr{T}} where T)(x::Union{Int,UInt,Ptr}=0)"]
     statement := "Ptr bitcasts reject nonconcrete target metadata, otherwise preserve all native address bits and target parameters; the omitted argument yields the target null pointer."
     source := "base/boot.jl:1203; native pointer bitcast and null-pointer invariants"
-    status := .todo, prop := ``ParameterizedPointerBits, thm := none
+    status := .proven, prop := ``ParameterizedPointerBits, thm := some ``parameterizedPointerBits_proven
     notes := "Covers pointerCtor and the optional-argument pointerDefault dependency. Existing concrete bitcast models are used; no pointer is dereferenced." },
   { id := "boot-parameterized-address-space", juliaFile := "base/boot.jl"
     juliaFns := ["(AS::Type{AddrSpace{Backend}} where Backend)(x::UInt8)"]
@@ -6383,6 +7413,7 @@ end JuliaLean.Proofs.base.boot.Models2Group1
 namespace JuliaLean.Proofs.base.boot.Models2Group1
 
 open JuliaLean JuliaLean.base.boot JuliaLean.Registry
+open JuliaLean.BootCov.Arrays (maxSymbolNameLength symbolN symbolOfString symbolOfVector)
 
 /-!
 Independent coverage for the existing concrete Symbol models. Raw storage is
@@ -6425,49 +7456,123 @@ def HasSymbolBytes (result : JuliaLean.BootCov.R (List Nat)) (size : Nat)
   ∃ bytes, result = .ok bytes ∧ bytes.length = size ∧
     ∀ i, i < size → bytes[i]? = byteAt i
 
-/-- Symbol(s::String) preserves every byte of each NUL-free native-sized
-String, including empty and invalid-UTF-8 names. This uses indexed observations
-instead of restating the installed helper's take/contains body.
-Source: `base/boot.jl:864-868`; `doc/src/manual/strings.md` permits invalid UTF-8;
-`doc/src/manual/metaprogramming.md`, Symbols, describes interned names. -/
+/-- A NUL-free String within the Symbol byte limit retains every original
+byte, including empty and invalid-UTF-8 names.
+Source: `base/boot.jl:864-868`; `src/symbol.c:21,79-87,114-118`;
+`doc/src/manual/strings.md`, Code Units; `doc/src/manual/metaprogramming.md`, Symbols. -/
 def SymbolStringByteObservations : Prop :=
-  ∀ s : SymbolStorage, (0 : UInt8) ∉ s.bytes →
+  ∀ s : SymbolStorage, (0 : UInt8) ∉ s.bytes → s.bytes.length ≤ maxSymbolNameLength →
     HasSymbolBytes (JuliaLean.BootCov.Arrays.symbolOfString (s.bytes.map UInt8.toNat))
       s.bytes.length (fun i => s.bytes[i]?.map UInt8.toNat)
 
-/-- The concrete String constructor rejects exactly the inputs containing NUL,
-and the rejection is ArgumentError rather than another exception class.
-Source: `base/boot.jl:864-868`; installed symbolOfString/symbolN runtime rule. -/
+/-- The installed Symbol name checks distinguish the NUL and length errors,
+with NUL taking precedence. A name passes exactly when neither check fails.
+Source: `src/symbol.c:21,79-87,114-118`. -/
+def SymbolValidationOutcome (hasNul : Prop) (size : Nat) :
+    JuliaLean.BootCov.R (List Nat) → Prop
+  | .ok _ => ¬hasNul ∧ size ≤ maxSymbolNameLength
+  | .error (.argument message) =>
+    (hasNul ∧ message = "Symbol name may not contain \\0") ∨
+    (¬hasNul ∧ maxSymbolNameLength < size ∧ message = "Symbol name too long")
+  | .error _ => False
+
+/-- Full validation for `Symbol(s::String)`. Source: `base/boot.jl:864-868`. -/
 def SymbolStringNulExactly : Prop :=
   ∀ s : SymbolStorage,
-    ((∃ message, JuliaLean.BootCov.Arrays.symbolOfString (s.bytes.map UInt8.toNat) =
-      .error (.argument message)) ↔ (0 : UInt8) ∈ s.bytes) ∧
-    ∀ error, JuliaLean.BootCov.Arrays.symbolOfString (s.bytes.map UInt8.toNat) = .error error →
-      ∃ message, error = .argument message
+    SymbolValidationOutcome ((0 : UInt8) ∈ s.bytes) s.bytes.length
+      (symbolOfString (s.bytes.map UInt8.toNat))
 
 /-- Symbol(Array{UInt8,1}) reads exactly the visible array window, retaining
 byte order and excluding all prefix/suffix bytes of its backing storage.
-NUL outside the visible window does not reject an otherwise valid name.
-Source: `base/boot.jl:869-872`; exact-count and indexed-byte invariant. -/
+Only NUL-free windows within the Symbol byte limit succeed.
+Source: `base/boot.jl:869-872`; `src/symbol.c:21,79-87,114-118`. -/
 def SymbolArrayByteObservations : Prop :=
   ∀ a : SymbolArrayWindow,
     (∀ i, i < a.length → a.storage.bytes[a.offset + i]? ≠ some (0 : UInt8)) →
+    a.length ≤ maxSymbolNameLength →
     HasSymbolBytes
       (JuliaLean.BootCov.Arrays.symbolOfVector (a.storage.bytes.map UInt8.toNat)
         a.offset a.length)
       a.length (fun i => a.storage.bytes[a.offset + i]?.map UInt8.toNat)
 
-/-- Exactly a NUL in the visible array window causes ArgumentError. Prefix or
-suffix NUL bytes outside the window are irrelevant. No other exception class
-is returned for a valid native-sized Array{UInt8,1} representation.
-Source: `base/boot.jl:869-872`; concrete installed symbolOfVector/symbolN rule. -/
+/-- Full validation for `Symbol(a::Array{UInt8,1})`. Both conditions inspect
+only the visible window. Source: `base/boot.jl:869-872`. -/
 def SymbolArrayNulExactly : Prop :=
   ∀ a : SymbolArrayWindow,
-    ((∃ message, JuliaLean.BootCov.Arrays.symbolOfVector (a.storage.bytes.map UInt8.toNat)
-      a.offset a.length = .error (.argument message)) ↔
-      ∃ i, i < a.length ∧ a.storage.bytes[a.offset + i]? = some (0 : UInt8)) ∧
-    ∀ error, JuliaLean.BootCov.Arrays.symbolOfVector (a.storage.bytes.map UInt8.toNat)
-      a.offset a.length = .error error → ∃ message, error = .argument message
+    SymbolValidationOutcome
+      (∃ i, i < a.length ∧ a.storage.bytes[a.offset + i]? = some (0 : UInt8)) a.length
+      (symbolOfVector (a.storage.bytes.map UInt8.toNat) a.offset a.length)
+
+private theorem symbolN_validation (bytes : List Nat) :
+    SymbolValidationOutcome (0 ∈ bytes) bytes.length (symbolN bytes) := by
+  by_cases hn : 0 ∈ bytes
+  · simp [symbolN, SymbolValidationOutcome, List.contains_iff_mem, hn]
+  · by_cases hl : maxSymbolNameLength < bytes.length
+    · simp [symbolN, SymbolValidationOutcome, List.contains_iff_mem, hn, hl]
+    · simp [symbolN, SymbolValidationOutcome, List.contains_iff_mem, hn, hl, Nat.le_of_not_gt hl]
+
+theorem symbolStringByteObservations_proven : SymbolStringByteObservations := by
+  intro s hn hl
+  have h := JuliaLean.BootCov.Arrays.symbolCtors.1 (s.bytes.map UInt8.toNat)
+    (mt (byteMap_hasNul s.bytes).mp hn) (by simpa only [List.length_map] using hl)
+  refine ⟨s.bytes.map UInt8.toNat, h, by simp, ?_⟩
+  intro i _
+  rw [List.getElem?_map]
+
+theorem symbolStringNulExactly_proven : SymbolStringNulExactly := by
+  intro s
+  simpa only [symbolOfByteMap, List.length_map, byteMap_hasNul] using
+    symbolN_validation (s.bytes.map UInt8.toNat)
+
+private def symbolWindow (a : SymbolArrayWindow) : List UInt8 :=
+  (a.storage.bytes.drop a.offset).take a.length
+
+private theorem symbolOfVector_window (a : SymbolArrayWindow) :
+    symbolOfVector (a.storage.bytes.map UInt8.toNat) a.offset a.length =
+      symbolN ((symbolWindow a).map UInt8.toNat) := by
+  simp only [symbolOfVector, ← List.map_drop, ← List.map_take, symbolWindow]
+
+private theorem symbolWindow_length (a : SymbolArrayWindow) :
+    (symbolWindow a).length = a.length := by
+  have h := a.inBounds
+  simp only [symbolWindow, List.length_take, List.length_drop]
+  exact Nat.min_eq_left (by omega)
+
+private theorem symbolWindow_byte (a : SymbolArrayWindow) (i : Nat) (hi : i < a.length) :
+    (symbolWindow a)[i]? = a.storage.bytes[a.offset + i]? := by
+  simp [symbolWindow, List.getElem?_take, List.getElem?_drop, hi, Nat.add_comm]
+
+private theorem symbolWindow_hasNul (a : SymbolArrayWindow) :
+    (0 : UInt8) ∈ symbolWindow a ↔
+      ∃ i, i < a.length ∧ a.storage.bytes[a.offset + i]? = some (0 : UInt8) := by
+  constructor
+  · intro h
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp h
+    have hin := (List.getElem?_eq_some_iff.mp hi).choose
+    rw [symbolWindow_length] at hin
+    exact ⟨i, hin, (symbolWindow_byte a i hin).symm.trans hi⟩
+  · rintro ⟨i, hi, hzero⟩
+    exact List.mem_iff_getElem?.mpr ⟨i, (symbolWindow_byte a i hi).trans hzero⟩
+
+theorem symbolArrayByteObservations_proven : SymbolArrayByteObservations := by
+  intro a hn hl
+  have hzero : (0 : Nat) ∉ (symbolWindow a).map UInt8.toNat := by
+    intro h
+    obtain ⟨i, hi, he⟩ := (symbolWindow_hasNul a).mp ((byteMap_hasNul _).mp h)
+    exact hn i hi he
+  have hlen : ((symbolWindow a).map UInt8.toNat).length ≤ maxSymbolNameLength := by
+    simpa only [List.length_map, symbolWindow_length] using hl
+  refine ⟨(symbolWindow a).map UInt8.toNat, ?_, by simp [symbolWindow_length], ?_⟩
+  · simp only [symbolOfVector_window,
+      symbolN, List.contains_iff_mem, hzero, Nat.not_lt.mpr hlen, if_false]
+  · intro i hi
+    rw [List.getElem?_map, symbolWindow_byte a i hi]
+
+theorem symbolArrayNulExactly_proven : SymbolArrayNulExactly := by
+  intro a
+  simpa only [symbolOfVector_window,
+    List.length_map, symbolWindow_length, byteMap_hasNul, symbolWindow_hasNul] using
+    symbolN_validation ((symbolWindow a).map UInt8.toNat)
 
 /-- Existing Symbol input retains its interned identity, represented by its
 complete original byte name. Length and every byte are observed independently.
@@ -6545,37 +7650,36 @@ theorem emptyNamedTupleHasNoFields_proven : EmptyNamedTupleHasNoFields := by
   exact ⟨rfl, fun _ => rfl⟩
 end
 
-/-- New todo entries for reused complete methods. The Symbol entries also
-cover their installed concrete symbolN dependency without any assumed laws. -/
+/-- Registry entries for the concrete Symbol constructors and bootstrap methods. -/
 def symbolBootstrapReuseEntries : List Entry := [
   { id := "boot-symbol-string-byte-observations", juliaFile := "base/boot.jl"
     juliaFns := ["Symbol(s::String)"]
-    statement := "Every NUL-free concrete String produces an interned Symbol with the same native-sized byte count and byte at every index, including empty and invalid-UTF-8 names."
-    source := "base/boot.jl:864-868; doc/src/manual/strings.md; doc/src/manual/metaprogramming.md, Symbols"
-    status := .todo, thm := none
+    statement := "A NUL-free concrete String within MAX_SYM_LEN produces an interned Symbol with the same byte count and byte at every index, including empty and invalid-UTF-8 names."
+    source := "base/boot.jl:864-868; src/symbol.c:21,79-87,114-118; doc/src/manual/strings.md; doc/src/manual/metaprogramming.md, Symbols"
+    status := .proven, thm := some ``symbolStringByteObservations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.SymbolStringByteObservations
-    notes := "Reuses BootCov.Arrays.symbolOfString; registered dependency symbolN. Native-sized UInt8 input; no UTF-8 restriction or callback law." },
+    notes := "The companion validation property covers out-of-range lengths. All input byte sequences remain represented." },
   { id := "boot-symbol-string-nul-exactly", juliaFile := "base/boot.jl"
     juliaFns := ["Symbol(s::String)"]
-    statement := "Symbol(s::String) raises ArgumentError exactly when a byte of the String is NUL; no other exception class occurs in its concrete byte-name validation."
-    source := "base/boot.jl:864-868; installed symbolN NUL rule"
-    status := .todo, thm := none
+    statement := "Symbol(s::String) raises the NUL ArgumentError if a byte is NUL, otherwise raises the length ArgumentError exactly above MAX_SYM_LEN, and otherwise passes validation."
+    source := "base/boot.jl:864-868; src/symbol.c:21,79-87,114-118"
+    status := .proven, thm := some ``symbolStringNulExactly_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.SymbolStringNulExactly
-    notes := "Full error domain and converse; reuses existing concrete helper, no duplicated model." },
+    notes := "Checks both exact messages and NUL precedence; no other validation exception is permitted." },
   { id := "boot-symbol-array-byte-observations", juliaFile := "base/boot.jl"
     juliaFns := ["Symbol(a::Array{UInt8, 1})"]
-    statement := "Symbol of a UInt8 vector retains exactly its visible window's length and ordered bytes, excluding backing-storage prefix and suffix bytes."
-    source := "base/boot.jl:869-872; independent byte-window invariant"
-    status := .todo, thm := none
+    statement := "A NUL-free UInt8 vector window within MAX_SYM_LEN becomes a Symbol with exactly the window's length and ordered bytes, excluding backing-storage prefix and suffix bytes."
+    source := "base/boot.jl:869-872; src/symbol.c:21,79-87,114-118"
+    status := .proven, thm := some ``symbolArrayByteObservations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.SymbolArrayByteObservations
-    notes := "Reuses BootCov.Arrays.symbolOfVector and symbolN. Native-sized storage and valid offset/window are representation invariants." },
+    notes := "The limit and NUL condition refer only to the visible byte window, not its backing storage." },
   { id := "boot-symbol-array-nul-exactly", juliaFile := "base/boot.jl"
     juliaFns := ["Symbol(a::Array{UInt8, 1})"]
-    statement := "A UInt8 vector produces ArgumentError exactly when its visible window contains NUL; NUL outside that window is irrelevant and no other validation exception occurs."
-    source := "base/boot.jl:869-872; installed symbolN NUL rule"
-    status := .todo, thm := none
+    statement := "A UInt8 vector raises the NUL ArgumentError if its visible window contains NUL, otherwise raises the length ArgumentError exactly when the window exceeds MAX_SYM_LEN, and otherwise passes validation."
+    source := "base/boot.jl:869-872; src/symbol.c:21,79-87,114-118"
+    status := .proven, thm := some ``symbolArrayNulExactly_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.SymbolArrayNulExactly
-    notes := "Error iff uses indexed underlying-storage observations, not the model's drop/take expression. Mutable byte storage is read as a snapshot." },
+    notes := "Exact messages and NUL precedence use the visible count and indexed storage observations. NUL outside the window is irrelevant." },
   { id := "boot-symbol-identity-byte-observations", juliaFile := "base/boot.jl"
     juliaFns := ["Symbol(s::Symbol)"]
     statement := "Symbol(s::Symbol) retains the existing interned name's length and every original byte, preserving Symbol identity."
@@ -6640,6 +7744,15 @@ def PointerIntBitInterpretation : Prop :=
     (JuliaLean.BootCov.IntConv.intOfPtr p).val =
       if p.addr.val < (2 : Int) ^ 63 then p.addr.val else p.addr.val - (2 : Int) ^ 64
 
+theorem pointerIntBitInterpretation_proven : PointerIntBitInterpretation := by
+  intro p
+  have h := p.addr.property
+  change 0 ≤ p.addr.val ∧ p.addr.val ≤ 18446744073709551615 at h
+  change wrapInt .i64 p.addr.val =
+    (if p.addr.val < (2 : Int) ^ 63 then p.addr.val else p.addr.val - (2 : Int) ^ 64)
+  rw [JuliaLean.BootCov.IntConv.wrap_i64]
+  split <;> omega
+
 /-- UInt(pointer) preserves the exact unsigned address at every possible
 64-bit pointer bit pattern. Pointee type and pointed-to contents are not read.
 Source: `base/boot.jl:1198`; pointer address invariant. -/
@@ -6657,7 +7770,7 @@ end
 
 /-- On the source's guarded Int === Int32 platform, Int64(pointer) returns
 the nonnegative mathematical 32-bit address without error, divergence, or
-state changes. This method is not installed on the packet's 64-bit platform;
+state changes. This method is not installed on the target's 64-bit platform;
 the proposition covers precisely its conditional source declaration.
 Source: `base/boot.jl:1199-1202`, method at line 1200. -/
 def Pointer32ToInt64Exact : Prop :=
@@ -6674,6 +7787,34 @@ def Pointer32ToUInt64Exact : Prop :=
   ∀ (W L : Type) (ops : CoreOps W L) (address : JInt .u32) (world : W),
     ∃ result, JuliaLean.base.boot.UInt64_Ptr32 ops address world =
       some (.ok (result, world)) ∧ result.val = address.val
+
+private theorem pointer32ZeroExtendExact (target : IntTy) (address : JInt .u32)
+    (hw : IntTy.u32.bits < target.bits)
+    (hr : target.min ≤ address.val ∧ address.val ≤ target.max) :
+    (JuliaLean.base.int.zext_int target address hw).val = address.val := by
+  unfold JuliaLean.base.int.zext_int
+  rw [JuliaLean.Proofs.base.int.okOf_eq
+    (a := BitVec.ofInt target.bits ((JuliaLean.C.fromJInt address).toNat : Int))
+    (by simp [JuliaLean.C.jlZextInt, Nat.not_le.mpr hw, pure, Except.pure]),
+    JuliaLean.Proofs.base.int.toJInt_ofInt_val,
+    JuliaLean.Proofs.base.int.fromJInt_toNat_unsigned address rfl]
+  exact wrapInt_of_inRange target address.val hr
+
+theorem pointer32ToInt64Exact_proven : Pointer32ToInt64Exact := by
+  intro W L ops address world
+  refine ⟨_, rfl, pointer32ZeroExtendExact .i64 address (by decide) ?_⟩
+  have h := address.property
+  change 0 ≤ address.val ∧ address.val ≤ 4294967295 at h
+  change -9223372036854775808 ≤ address.val ∧ address.val ≤ 9223372036854775807
+  omega
+
+theorem pointer32ToUInt64Exact_proven : Pointer32ToUInt64Exact := by
+  intro W L ops address world
+  refine ⟨_, rfl, pointer32ZeroExtendExact .u64 address (by decide) ?_⟩
+  have h := address.property
+  change 0 ≤ address.val ∧ address.val ≤ 4294967295 at h
+  change 0 ≤ address.val ∧ address.val ≤ 18446744073709551615
+  omega
 
 /-- Integer(x::Integer) preserves the original input, including non-native
 and user-defined Integer subtypes. Input typing is established by source
@@ -6749,7 +7890,7 @@ def tailReuseEntries : List Entry := [
     statement := "Int(pointer) returns the signed two's-complement interpretation of every 64-bit address, including addresses with the top bit set."
     source := "base/boot.jl:1197; native pointer bit-pattern invariant"
     notes := "Reuses BootCov.IntConv.intOfPtr and its concrete integer bitcast; no pointer contents or pointee type are observed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``pointerIntBitInterpretation_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.PointerIntBitInterpretation },
   { id := "boot-pointer-uint-address", juliaFile := "base/boot.jl"
     juliaFns := ["UInt(x::Ptr)"]
@@ -6763,14 +7904,14 @@ def tailReuseEntries : List Entry := [
     statement := "Where Int is Int32, Int64(pointer) terminates with its nonnegative mathematical address and leaves runtime state unchanged."
     source := "base/boot.jl:1199-1202, method 1200; explicit 32-bit installation guard"
     notes := "Reuses boot.Int64_Ptr32. All UInt32 address values and all CoreOps/worlds; the selected widening branch has no callbacks or throwing conversion."
-    status := .todo, thm := none
+    status := .proven, thm := some ``pointer32ToInt64Exact_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.Pointer32ToInt64Exact },
   { id := "boot-pointer32-uint64-exact", juliaFile := "base/boot.jl"
     juliaFns := ["UInt64(x::Ptr)"]
     statement := "Where Int is Int32, UInt64(pointer) terminates with its exact unsigned address and leaves runtime state unchanged."
     source := "base/boot.jl:1199-1202, method 1201; explicit 32-bit installation guard"
-    notes := "Reuses boot.UInt64_Ptr32 over every UInt32 pointer address; this guarded method is not installed on the packet's 64-bit platform."
-    status := .todo, thm := none
+    notes := "Reuses boot.UInt64_Ptr32 over every UInt32 pointer address; this guarded method is not installed on the target's 64-bit platform."
+    status := .proven, thm := some ``pointer32ToUInt64Exact_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.Pointer32ToUInt64Exact },
   { id := "boot-integer-constructor-identity", juliaFile := "base/boot.jl"
     juliaFns := ["Integer(x::Integer)"]
@@ -6953,11 +8094,50 @@ def DocumentationBasicObservations : Prop :=
       | .error (error, after) =>
         after = world ∧ DocumentationMissingHead world value ∧ error = documentationUndefError
 
+theorem documentationBasicObservations_proven : DocumentationBasicObservations := by
+  intro W L world value
+  cases value with
+  | exprRef ref =>
+    have read : documentationHead ref world =
+        match documentationObservedHead world ref with
+        | none => some (.error (documentationUndefError, world))
+        | some head => some (.ok (head, world)) := by
+      unfold documentationHead documentationObservedHead readExpr
+      cases (world.heap.expressions[ref]?).bind ExprCell.head <;> rfl
+    cases head : documentationObservedHead world ref with
+    | none =>
+      refine ⟨.error (documentationUndefError, world), ?_, rfl, ⟨ref, rfl, head⟩, rfl⟩
+      simp [documentationIsBasic, Bind.bind, Option.bind, Pure.pure, read, head]
+    | some name =>
+      refine ⟨.ok (.bool (name == symbolName "."), world), ?_, rfl, ?_, _, rfl, ?_⟩
+      · simp [documentationIsBasic, Bind.bind, Option.bind, Pure.pure, read, head]
+      · simp [DocumentationMissingHead, head]
+      · simp [DocumentationBasicForm, head]
+  | other atom =>
+    cases atom <;> refine ⟨_, rfl, ?_⟩ <;>
+      simp [DocumentationMissingHead, DocumentationBasicForm]
+  | symbol name =>
+    refine ⟨_, rfl, ?_⟩
+    simp [DocumentationMissingHead, DocumentationBasicForm]
+  | coreModule =>
+    refine ⟨_, rfl, ?_⟩
+    simp [DocumentationMissingHead, DocumentationBasicForm]
+  | bool b =>
+    refine ⟨_, rfl, ?_⟩
+    simp [DocumentationMissingHead, DocumentationBasicForm]
+  | argsRef ref =>
+    refine ⟨_, rfl, ?_⟩
+    simp [DocumentationMissingHead, DocumentationBasicForm]
+
 /-- The selected Any fallback body returns false on its entire domain,
 including Expr input supplied through invoke. Source: `base/boot.jl:953`. -/
 def DocumentationFallbackAllValues : Prop :=
   ∀ (L : Type) (value : DocumentationValue L),
     documentationIsCallFallback value = .bool false
+
+theorem documentationFallbackAllValues_proven : DocumentationFallbackAllValues := by
+  intro L value
+  rfl
 
 inductive DocumentationCall (L : Type) where
   | basic (value : DocumentationValue L)
@@ -7284,6 +8464,118 @@ def DocumentationMarkerObservations : Prop :=
       DocumentationMarkerTrace dispatch world x
         (.error (error, documentationUnrecord after)) after.external.2
 
+private theorem documentationFixed_observed {W L : Type} (world : DocumentationWorld W L)
+    (head : SymbolName) (arguments : List (DocumentationValue L))
+    (arity : arguments.length + 1 ≤ (2^32 - 1 : Nat)) :
+    ∃ value after, documentationFixedExpression head arguments arity world = some (.ok (value, after)) ∧
+      DocumentationFreshExpression world after value head arguments := by
+  let bound : arguments.length ≤ IntTy.i64.max.toNat :=
+    Nat.le_trans (Nat.le_of_succ_le arity) (by decide)
+  let cell : ExprCell := ⟨some head, some world.heap.argsVectors.length⟩
+  let vector : VectorAny (DocumentationAtom L) := ⟨arguments.map some, by simpa only [List.length_map] using bound⟩
+  refine ⟨.exprRef world.heap.expressions.length,
+    ⟨⟨world.heap.expressions ++ [cell], world.heap.argsVectors ++ [vector]⟩, world.external⟩,
+    rfl, rfl, by simp, by simp, ?_, ?_, ?_⟩
+  · intro i hi
+    exact List.getElem?_append_left hi
+  · intro i hi
+    exact List.getElem?_append_left hi
+  · refine ⟨world.heap.expressions.length, world.heap.argsVectors.length, cell, vector,
+      rfl, Nat.le_refl _, Nat.le_refl _, by simp, rfl, rfl, by simp [vector], by simp [vector], ?_⟩
+    intro i _
+    exact List.getElem?_map
+
+private theorem documentationUnrecord_record {W L : Type} (world : DocumentationWorld W L)
+    (events : List (DocumentationEvent W L)) :
+    documentationUnrecord (documentationRecordWorld world events) = world := by
+  cases world
+  rfl
+
+private theorem documentationFixed_record {W L : Type} (world : DocumentationWorld W L)
+    (head : SymbolName) (args : List (DocumentationValue L)) (arity : args.length + 1 ≤ (2^32 - 1 : Nat))
+    (value : DocumentationValue L) (after : DocumentationWorld W L)
+    (run : documentationFixedExpression head args arity world = some (.ok (value, after)))
+    (events : List (DocumentationEvent W L)) :
+    documentationFixedExpression head args arity (documentationRecordWorld world events) =
+      some (.ok (value, documentationRecordWorld after events)) := by
+  simp only [documentationFixedExpression, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at run
+  obtain ⟨rfl, rfl⟩ := run
+  rfl
+
+private theorem documentationExpression_observed {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (head : SymbolName) (args : List (DocumentationValue L))
+    (arity : args.length + 1 ≤ (2^32 - 1 : Nat)) (events : List (DocumentationEvent W L)) :
+    let run := documentationExpressionDispatch (documentationObserveDispatch dispatch) head args arity
+      (documentationRecordWorld before events)
+    (dispatch.customExprSelected before (.symbol head :: args) = true ∧
+      dispatch.customExpr (.symbol head :: args) before = none ∧ run = none) ∨
+    (∃ error after emitted,
+      DocumentationExpressionRaised dispatch head args before error after emitted ∧
+      run = some (.error (error, documentationRecordWorld after (events ++ emitted)))) ∨
+    (∃ value after emitted,
+      DocumentationExpressionReturn dispatch head args before value after emitted ∧
+      DocumentationExpressionActualReturn dispatch head args before value after ∧
+      run = some (.ok (value, documentationRecordWorld after (events ++ emitted)))) := by
+  cases sel : dispatch.customExprSelected before (.symbol head :: args) with
+  | false =>
+    obtain ⟨value, after, run, fresh⟩ := documentationFixed_observed before head args arity
+    refine Or.inr (Or.inr ⟨value, after, [], Or.inl ⟨sel, rfl, fresh⟩, Or.inl ⟨sel, fresh⟩, ?_⟩)
+    simpa only [documentationExpressionDispatch, documentationObserveDispatch, documentationUnrecord_record,
+      sel, Bool.false_eq_true, ite_false, List.append_nil] using
+      documentationFixed_record before head args arity value after run events
+  | true =>
+    cases run : dispatch.customExpr (.symbol head :: args) before with
+    | none =>
+      refine Or.inl ⟨rfl, rfl, ?_⟩
+      simp only [documentationExpressionDispatch, documentationObserveDispatch, documentationObserveCall,
+        documentationUnrecord_record, sel, run, ite_true]
+    | some out =>
+      rcases out with ⟨error, after⟩ | ⟨value, after⟩
+      · refine Or.inr (Or.inl ⟨error, after, _, ⟨sel, rfl⟩, ?_⟩)
+        simp only [documentationExpressionDispatch, documentationObserveDispatch, documentationObserveCall,
+          documentationUnrecord_record, sel, run, ite_true]
+        rfl
+      · refine Or.inr (Or.inr ⟨value, after, _, Or.inr ⟨sel, rfl⟩, Or.inr ⟨sel, run⟩, ?_⟩)
+        simp only [documentationExpressionDispatch, documentationObserveDispatch, documentationObserveCall,
+          documentationUnrecord_record, sel, run, ite_true]
+        rfl
+
+theorem documentationMarkerObservations_proven : DocumentationMarkerObservations := by
+  intro W L dispatch world x
+  obtain ⟨metadata, middle, metaRun, fresh⟩ := documentationFixed_observed world
+    (symbolName "meta") [.symbol (symbolName "doc")] (by simp only [List.length_cons, List.length_nil]; decide)
+  have metaRecorded := documentationFixed_record world (symbolName "meta") [.symbol (symbolName "doc")]
+    (by simp only [List.length_cons, List.length_nil]; decide) metadata middle metaRun []
+  simp only [documentationMarkerMacro, Bind.bind, Option.bind, metaRecorded]
+  rcases documentationExpression_observed dispatch middle (symbolName "block") [metadata, x]
+    (by simp only [List.length_cons, List.length_nil]; decide) [] with
+    ⟨sel, div, run⟩ | ⟨error, after, events, raised, run⟩ |
+      ⟨block, blockWorld, blockEvents, returned, actual, run⟩
+  · rw [run]
+    exact ⟨metadata, middle, fresh, Or.inl ⟨sel, div⟩⟩
+  · rw [run]
+    simp only [documentationUnrecord_record, documentationRecordWorld, List.nil_append]
+    exact ⟨metadata, middle, fresh, Or.inl raised⟩
+  · rw [run]
+    change (match documentationExpressionDispatch (documentationObserveDispatch dispatch)
+        (symbolName "escape") [block] (by simp only [List.length_cons, List.length_nil]; decide)
+        (documentationRecordWorld blockWorld blockEvents) with
+      | none => DocumentationMarkerDivergence dispatch world x
+      | some (.ok (value, after)) =>
+        DocumentationMarkerTrace dispatch world x (.ok (value, documentationUnrecord after)) after.external.2
+      | some (.error (error, after)) =>
+        DocumentationMarkerTrace dispatch world x (.error (error, documentationUnrecord after)) after.external.2)
+    rcases documentationExpression_observed dispatch blockWorld (symbolName "escape") [block]
+      (by simp only [List.length_cons, List.length_nil]; decide)
+      blockEvents with ⟨sel, div, run⟩ | ⟨error, after, emitted, raised, run⟩ |
+        ⟨value, after, emitted, escaped, _, run⟩
+    · rw [run]
+      exact ⟨metadata, middle, fresh, Or.inr ⟨block, blockWorld, actual, sel, div⟩⟩
+    · rw [run]
+      exact ⟨metadata, middle, fresh, Or.inr ⟨block, blockWorld, blockEvents, emitted, returned, raised, rfl⟩⟩
+    · rw [run]
+      exact ⟨metadata, middle, fresh, block, blockWorld, blockEvents, emitted, returned, escaped, rfl⟩
+
 /-- All finite ignoredoc outcomes. True predicates allocate the fixed
 nothing escape. Two false predicates reach the actual generic Expr call on
 the original input; its default shape or unrestricted custom outcome is
@@ -7368,40 +8660,692 @@ def DocumentationIgnoreObservations : Prop :=
       DocumentationIgnoreTrace dispatch world expr
         (.error (error, documentationUnrecord after)) after.external.2
 
+private theorem docs_record_unrecord {W L : Type}
+    (world : DocumentationWorld (W × List (DocumentationEvent W L)) L) :
+    documentationRecordWorld (documentationUnrecord world) world.external.2 = world := by
+  cases world with
+  | mk heap external => cases external; rfl
+
+private theorem docs_record_events {W L : Type}
+    (world : DocumentationWorld W L) (events : List (DocumentationEvent W L)) :
+    (documentationRecordWorld world events).external.2 = events := rfl
+
+private theorem docs_apply_prefix {L : Type} (values : List (DocumentationValue L)) :
+    documentationApplyArguments values = values.take (values.length % (2^32 : Nat)) := by
+  unfold documentationApplyArguments
+  apply congrArg (fun n => values.take n)
+  change ((((((values.length : Int) % 18446744073709551616 + 1) %
+    18446744073709551616) % 4294967296 - 1) % 4294967296).toNat) =
+    values.length % 4294967296
+  omega
+
+private theorem docs_read_arguments {W L : Type}
+    (world : DocumentationWorld W L) (ref : Nat) (values : List (DocumentationValue L))
+    (stored : documentationObservedSlots world ref = some (values.map some)) :
+    DocumentationReadArguments world ref (documentationApplyArguments values) := by
+  refine ⟨values, stored, ?_, ?_⟩
+  · rw [docs_apply_prefix, List.length_take]
+    exact Nat.min_eq_left (Nat.mod_le _ _)
+  · intro i hi
+    rw [docs_apply_prefix] at hi ⊢
+    exact List.getElem?_take_of_lt (Nat.lt_of_lt_of_le hi (List.length_take_le _ _))
+
+private theorem docs_head_run {W L : Type}
+    (world : DocumentationWorld W L) (ref : Nat) :
+    documentationHead ref world =
+      match documentationObservedHead world ref with
+      | none => some (.error (documentationUndefError, world))
+      | some head => some (.ok (head, world)) := by
+  unfold documentationHead documentationObservedHead readExpr
+  cases (world.heap.expressions[ref]?).bind ExprCell.head <;> rfl
+
+private theorem docs_slots_read {W L : Type} (world : DocumentationWorld W L) (ref : Nat) :
+    documentationObservedSlots world ref =
+      ((((readExpr world.heap ref).bind ExprCell.args).bind (readArgs world.heap)).map
+        VectorAny.data) := by
+  cases hcell : world.heap.expressions[ref]? with
+  | none => simp [documentationObservedSlots, readExpr, readArgs, hcell]
+  | some cell =>
+    cases args : cell.args with
+    | none => simp [documentationObservedSlots, readExpr, readArgs, hcell, args]
+    | some pointer =>
+      cases hv : world.heap.argsVectors[pointer]? <;>
+        simp [documentationObservedSlots, readExpr, readArgs, hcell, args, hv]
+
+private theorem docs_splat_cases {W L : Type} (slots : List (Option (DocumentationValue L)))
+    (world : DocumentationWorld W L) :
+    (∃ values, slots = values.map some ∧
+      documentationSplat slots world = some (.ok (values, world))) ∨
+    (none ∈ slots ∧ documentationSplat slots world =
+      some (.error (documentationUndefError, world))) := by
+  induction slots with
+  | nil => exact Or.inl ⟨[], rfl, rfl⟩
+  | cons slot rest ih =>
+    cases slot with
+    | none => exact Or.inr ⟨by simp, rfl⟩
+    | some value =>
+      rcases ih with ⟨values, stored, run⟩ | ⟨missing, run⟩
+      · refine Or.inl ⟨value :: values, by simp [stored], ?_⟩
+        simp [documentationSplat, Bind.bind, Option.bind, Pure.pure, run]
+      · refine Or.inr ⟨by simp [missing], ?_⟩
+        simp [documentationSplat, Bind.bind, Option.bind, Pure.pure, run]
+
+private def docs_record_outcome {W L : Type} (events : List (DocumentationEvent W L)) :
+    DocumentationOutcome W L → DocumentationOutcome (W × List (DocumentationEvent W L)) L
+  | .ok (value, after) => .ok (value, documentationRecordWorld after events)
+  | .error (error, after) => .error (error, documentationRecordWorld after events)
+
+private def docs_actual_outcome {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L) :
+    DocumentationOutcome W L → Prop
+  | .ok (value, after) => DocumentationCallActualReturn dispatch before input value after
+  | .error _ => True
+
+private def docs_finite {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L))
+    (out : DocumentationOutcome (W × List (DocumentationEvent W L)) L) : Prop :=
+  ∃ outcome events, out = docs_record_outcome (eventsBefore ++ events) outcome ∧
+    DocumentationCallTrace dispatch before input outcome events ∧
+    docs_actual_outcome dispatch before input outcome
+
+private def docs_callback_diverges {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L) : Prop :=
+  (∃ ref args, input = .exprRef ref ∧
+    documentationObservedHead before ref = some (symbolName "where") ∧
+    DocumentationReadArguments before ref args ∧ dispatch.firstArgument args before = none) ∨
+  (DocumentationNonExpr input ∧ dispatch.customCallSelected before input = true ∧
+    dispatch.customCall input before = none)
+
+private def docs_continue {W L : Type} (dispatch : DocumentationDispatch W L)
+    (recur : Nat → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L)) :
+    DocumentationValue L → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L)
+  | .exprRef ref => recur ref
+  | value => documentationCallNonExpr (documentationObserveDispatch dispatch) value
+
+private def docs_step {W L : Type} (dispatch : DocumentationDispatch W L)
+    (recur : Nat → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L))
+    (ref : Nat) : DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L) := do
+  let head ← documentationHead ref
+  if head == symbolName "where" then
+    let vector ← documentationArguments ref
+    let allArguments ← documentationSplat vector.data
+    let arguments := documentationApplyArguments allArguments
+    let first ← (documentationObserveDispatch dispatch).firstArgument arguments
+    docs_continue dispatch recur first
+  else
+    let head ← documentationHead ref
+    pure (.bool (head == symbolName "call"))
+
+private theorem docs_reach_prepend {W L : Type} (dispatch : DocumentationDispatch W L)
+    {before middle after : DocumentationWorld W L} {input next result : DocumentationValue L}
+    (edge : DocumentationWhereStep dispatch before input middle next)
+    {n : Nat} (rest : DocumentationReach dispatch n middle next after result) :
+    DocumentationReach dispatch (n + 1) before input after result := by
+  induction rest with
+  | zero => exact DocumentationReach.step (DocumentationReach.zero _ _) edge
+  | step history tail ih =>
+    exact DocumentationReach.step (ih edge) tail
+
+private theorem docs_actual_prepend {W L : Type} (dispatch : DocumentationDispatch W L)
+    {before middle after : DocumentationWorld W L} {input next result : DocumentationValue L}
+    (edge : DocumentationWhereStep dispatch before input middle next)
+    (rest : DocumentationCallActualReturn dispatch middle next result after) :
+    DocumentationCallActualReturn dispatch before input result after := by
+  obtain ⟨n, terminalWorld, terminal, reach, done⟩ := rest
+  exact ⟨n + 1, terminalWorld, terminal, docs_reach_prepend dispatch edge reach, done⟩
+
+private theorem docs_nonexpr_cases {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L)) (nonExpr : DocumentationNonExpr input) :
+    (∃ out, documentationCallNonExpr (documentationObserveDispatch dispatch) input
+      (documentationRecordWorld before eventsBefore) = some out ∧
+      docs_finite dispatch before input eventsBefore out) ∨
+    (docs_callback_diverges dispatch before input ∧
+      documentationCallNonExpr (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) = none) := by
+  cases selected : dispatch.customCallSelected before input with
+  | false =>
+    refine Or.inl ⟨.ok (.bool false, documentationRecordWorld before eventsBefore), ?_,
+      .ok (.bool false, before), [], ?_, DocumentationCallTrace.fallback nonExpr selected, ?_⟩
+    · simp [documentationCallNonExpr, documentationObserveDispatch,
+        documentationUnrecord_record, selected, documentationIsCallFallback]
+    · simp [docs_record_outcome]
+    · exact ⟨0, before, input, DocumentationReach.zero _ _,
+        Or.inr ⟨nonExpr, Or.inl ⟨selected, rfl, rfl⟩⟩⟩
+  | true =>
+    cases run : dispatch.customCall input before with
+    | none =>
+      refine Or.inr ⟨Or.inr ⟨nonExpr, selected, run⟩, ?_⟩
+      simp [documentationCallNonExpr, documentationObserveDispatch, documentationObserveCall,
+        documentationUnrecord_record, selected, run]
+    | some out =>
+      rcases out with ⟨error, after⟩ | ⟨value, after⟩
+      · refine Or.inl ⟨.error (error, documentationRecordWorld after
+            (eventsBefore ++ [.raised (.call input) error before after])), ?_,
+          .error (error, after), [.raised (.call input) error before after], rfl,
+          DocumentationCallTrace.customRaised nonExpr selected, trivial⟩
+        simp [documentationCallNonExpr, documentationObserveDispatch, documentationObserveCall,
+          documentationUnrecord_record, docs_record_events, selected, run]
+      · refine Or.inl ⟨.ok (value, documentationRecordWorld after
+            (eventsBefore ++ [.returned (.call input) value before after])), ?_,
+          .ok (value, after), [.returned (.call input) value before after], rfl,
+          DocumentationCallTrace.customReturned nonExpr selected, ?_⟩
+        · simp [documentationCallNonExpr, documentationObserveDispatch, documentationObserveCall,
+            documentationUnrecord_record, docs_record_events, selected, run]
+        · exact ⟨0, before, input, DocumentationReach.zero _ _,
+            Or.inr ⟨nonExpr, Or.inr ⟨selected, run⟩⟩⟩
+
+private theorem docs_step_cases {W L : Type} (dispatch : DocumentationDispatch W L)
+    (recur : Nat → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L))
+    (before : DocumentationWorld W L) (ref : Nat) (eventsBefore : List (DocumentationEvent W L)) :
+    (∃ out, docs_step dispatch recur ref (documentationRecordWorld before eventsBefore) = some out ∧
+      docs_finite dispatch before (.exprRef ref) eventsBefore out) ∨
+    (docs_callback_diverges dispatch before (.exprRef ref) ∧
+      docs_step dispatch recur ref (documentationRecordWorld before eventsBefore) = none) ∨
+    (∃ args first after,
+      documentationObservedHead before ref = some (symbolName "where") ∧
+      DocumentationReadArguments before ref args ∧
+      DocumentationFirstActualReturn dispatch before args first after ∧
+      docs_step dispatch recur ref (documentationRecordWorld before eventsBefore) =
+        docs_continue dispatch recur first
+          (documentationRecordWorld after
+            (eventsBefore ++ [.returned (.first args) first before after]))) := by
+  have headRun : documentationHead ref (documentationRecordWorld before eventsBefore) =
+      match documentationObservedHead before ref with
+      | none => some (.error (documentationUndefError, documentationRecordWorld before eventsBefore))
+      | some head => some (.ok (head, documentationRecordWorld before eventsBefore)) :=
+    docs_head_run _ _
+  cases head : documentationObservedHead before ref with
+  | none =>
+    refine Or.inl ⟨.error (documentationUndefError, documentationRecordWorld before eventsBefore), ?_,
+      .error (documentationUndefError, before), [], ?_,
+      DocumentationCallTrace.missingHead head, trivial⟩
+    · simp [docs_step, Bind.bind, Option.bind, headRun, head]
+    · simp [docs_record_outcome]
+  | some name =>
+    by_cases isWhere : name = symbolName "where"
+    · subst name
+      cases vectorRun : ((readExpr before.heap ref).bind ExprCell.args).bind (readArgs before.heap) with
+      | none =>
+        have missing : documentationObservedSlots before ref = none := by
+          rw [docs_slots_read, vectorRun]; rfl
+        have argsRun : documentationArguments ref (documentationRecordWorld before eventsBefore) =
+            some (.error (documentationUndefError, documentationRecordWorld before eventsBefore)) := by
+          simp [documentationArguments, documentationRecordWorld, vectorRun, documentationThrow,
+            documentationUndefError, throw, throwThe, MonadExceptOf.throw]
+        refine Or.inl ⟨.error (documentationUndefError, documentationRecordWorld before eventsBefore), ?_,
+          .error (documentationUndefError, before), [], ?_,
+          DocumentationCallTrace.missingArguments head missing, trivial⟩
+        · simp [docs_step, Bind.bind, Option.bind, headRun, head, argsRun]
+        · simp [docs_record_outcome]
+      | some vector =>
+        have stored : documentationObservedSlots before ref = some vector.data := by
+          rw [docs_slots_read, vectorRun]; rfl
+        have argsRun : documentationArguments ref (documentationRecordWorld before eventsBefore) =
+            some (.ok (vector, documentationRecordWorld before eventsBefore)) := by
+          simp [documentationArguments, documentationRecordWorld, vectorRun]
+        rcases docs_splat_cases vector.data (documentationRecordWorld before eventsBefore) with
+          ⟨values, initialized, splatRun⟩ | ⟨undefined, splatRun⟩
+        · let args := documentationApplyArguments values
+          have read : DocumentationReadArguments before ref args :=
+            docs_read_arguments before ref values (by simpa only [initialized] using stored)
+          cases firstRun : dispatch.firstArgument args before with
+          | none =>
+            refine Or.inr (Or.inl ⟨Or.inl ⟨ref, args, rfl, head, read, firstRun⟩, ?_⟩)
+            simp [docs_step, Bind.bind, Option.bind, headRun, head, argsRun, splatRun,
+              documentationObserveDispatch, documentationObserveCall,
+              documentationUnrecord_record, firstRun, args, docs_record_events]
+          | some out =>
+            rcases out with ⟨error, after⟩ | ⟨first, after⟩
+            · refine Or.inl ⟨.error (error, documentationRecordWorld after
+                  (eventsBefore ++ [.raised (.first args) error before after])), ?_,
+                .error (error, after), [.raised (.first args) error before after], rfl,
+                DocumentationCallTrace.firstRaised head read, trivial⟩
+              simp [docs_step, Bind.bind, Option.bind, headRun, head, argsRun, splatRun,
+                documentationObserveDispatch, documentationObserveCall,
+                documentationUnrecord_record, docs_record_events, firstRun, args]
+            · refine Or.inr (Or.inr ⟨args, first, after, rfl, read, firstRun, ?_⟩)
+              simp [docs_step, Bind.bind, Option.bind, headRun, head, argsRun, splatRun,
+                documentationObserveDispatch, documentationObserveCall,
+                documentationUnrecord_record, docs_record_events, firstRun, args]
+        · refine Or.inl ⟨.error (documentationUndefError, documentationRecordWorld before eventsBefore), ?_,
+            .error (documentationUndefError, before), [], ?_,
+            DocumentationCallTrace.undefinedSlot head stored undefined, trivial⟩
+          · simp [docs_step, Bind.bind, Option.bind, headRun, head, argsRun, splatRun]
+          · simp [docs_record_outcome]
+    · refine Or.inl ⟨.ok (.bool (name == symbolName "call"), documentationRecordWorld before eventsBefore), ?_,
+        .ok (.bool (name == symbolName "call"), before), [], ?_,
+        DocumentationCallTrace.terminal head isWhere, ?_⟩
+      · simp [docs_step, Bind.bind, Option.bind, Pure.pure, headRun, head, isWhere]
+      · simp [docs_record_outcome]
+      · exact ⟨0, before, .exprRef ref, DocumentationReach.zero _ _,
+          Or.inl ⟨ref, name, rfl, head, isWhere, rfl, rfl⟩⟩
+
+private theorem docs_continue_nonexpr {W L : Type} (dispatch : DocumentationDispatch W L)
+    (recur : Nat → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L))
+    (input : DocumentationValue L) (nonExpr : DocumentationNonExpr input) :
+    docs_continue dispatch recur input =
+      documentationCallNonExpr (documentationObserveDispatch dispatch) input := by
+  cases input <;> try rfl
+  exact False.elim (nonExpr _ rfl)
+
+private theorem docs_continue_finite {W L : Type} (dispatch : DocumentationDispatch W L)
+    (recur : Nat → DocumentationM (W × List (DocumentationEvent W L)) L (DocumentationValue L))
+    (ih : ∀ ref world out, recur ref world = some out →
+      docs_finite dispatch (documentationUnrecord world) (.exprRef ref) world.external.2 out)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L)) (out : DocumentationOutcome (W × List (DocumentationEvent W L)) L)
+    (run : docs_continue dispatch recur input (documentationRecordWorld before eventsBefore) = some out) :
+    docs_finite dispatch before input eventsBefore out := by
+  classical
+  by_cases expr : ∃ ref, input = .exprRef ref
+  · obtain ⟨ref, rfl⟩ := expr
+    simpa only [documentationUnrecord_record, docs_record_events] using ih ref _ out run
+  · have nonExpr : DocumentationNonExpr input := by
+      intro ref h
+      exact expr ⟨ref, h⟩
+    rw [docs_continue_nonexpr dispatch recur input nonExpr] at run
+    rcases docs_nonexpr_cases dispatch before input eventsBefore nonExpr with
+      ⟨actual, equation, finite⟩ | ⟨_, equation⟩
+    · have eq : actual = out := Option.some.inj (equation.symm.trans run)
+      simpa only [eq] using finite
+    · rw [equation] at run
+      cases run
+
+private theorem docs_finite_prepend {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before after : DocumentationWorld W L) (ref : Nat)
+    (args : List (DocumentationValue L)) (first : DocumentationValue L)
+    (head : documentationObservedHead before ref = some (symbolName "where"))
+    (read : DocumentationReadArguments before ref args)
+    (actual : DocumentationFirstActualReturn dispatch before args first after)
+    (eventsBefore : List (DocumentationEvent W L))
+    (out : DocumentationOutcome (W × List (DocumentationEvent W L)) L)
+    (rest : docs_finite dispatch after first
+      (eventsBefore ++ [.returned (.first args) first before after]) out) :
+    docs_finite dispatch before (.exprRef ref) eventsBefore out := by
+  obtain ⟨outcome, events, equation, trace, returned⟩ := rest
+  refine ⟨outcome, [.returned (.first args) first before after] ++ events, ?_,
+    DocumentationCallTrace.whereEdge head read (by rfl : DocumentationFirstReturn before args first after [_]) trace, ?_⟩
+  · simpa only [List.append_assoc] using equation
+  · cases outcome with
+    | error error => trivial
+    | ok value =>
+      rcases value with ⟨value, finalWorld⟩
+      exact docs_actual_prepend dispatch ⟨ref, args, rfl, head, read, actual⟩ returned
+
+private theorem docs_call_finite {W L : Type} (dispatch : DocumentationDispatch W L)
+    (ref : Nat) (world : DocumentationWorld (W × List (DocumentationEvent W L)) L)
+    (out : DocumentationOutcome (W × List (DocumentationEvent W L)) L)
+    (run : documentationIsCallExpr (documentationObserveDispatch dispatch) ref world = some out) :
+    docs_finite dispatch (documentationUnrecord world) (.exprRef ref) world.external.2 out := by
+  apply documentationIsCallExpr.partial_correctness (documentationObserveDispatch dispatch)
+    (motive := fun ref world out =>
+      docs_finite dispatch (documentationUnrecord world) (.exprRef ref) world.external.2 out)
+    ?_ ref world out run
+  intro recur ih ref world out run
+  change docs_step dispatch recur ref world = some out at run
+  have canonical := docs_record_unrecord world
+  rcases docs_step_cases dispatch recur (documentationUnrecord world) ref world.external.2 with
+    ⟨actual, equation, finite⟩ | ⟨_, equation⟩ |
+      ⟨args, first, after, head, read, returned, equation⟩
+  · rw [canonical, run] at equation
+    cases Option.some.inj equation
+    exact finite
+  · rw [canonical, run] at equation
+    cases equation
+  · rw [canonical, run] at equation
+    exact docs_finite_prepend dispatch _ after ref args first head read returned _ out
+      (docs_continue_finite dispatch recur ih after first _ out equation.symm)
+
+private theorem docs_model_step {W L : Type} (dispatch : DocumentationDispatch W L) (ref : Nat) :
+    documentationIsCallExpr (documentationObserveDispatch dispatch) ref =
+      docs_step dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch)) ref := by
+  rw [documentationIsCallExpr.eq_def]
+  rfl
+
+private theorem docs_none_step {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L))
+    (run : docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+      input (documentationRecordWorld before eventsBefore) = none) :
+    docs_callback_diverges dispatch before input ∨
+    ∃ after next events,
+      DocumentationWhereStep dispatch before input after next ∧
+      docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+        next (documentationRecordWorld after events) = none := by
+  classical
+  by_cases expr : ∃ ref, input = .exprRef ref
+  · obtain ⟨ref, rfl⟩ := expr
+    change documentationIsCallExpr (documentationObserveDispatch dispatch) ref
+      (documentationRecordWorld before eventsBefore) = none at run
+    rw [docs_model_step] at run
+    rcases docs_step_cases dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+      before ref eventsBefore with ⟨_, equation, _⟩ | ⟨divergence, _⟩ |
+        ⟨args, first, after, head, read, actual, equation⟩
+    · rw [run] at equation
+      cases equation
+    · exact Or.inl divergence
+    · exact Or.inr ⟨after, first, _, ⟨ref, args, rfl, head, read, actual⟩,
+        equation.symm.trans run⟩
+  · have nonExpr : DocumentationNonExpr input := by
+      intro ref h
+      exact expr ⟨ref, h⟩
+    rw [docs_continue_nonexpr dispatch _ input nonExpr] at run
+    rcases docs_nonexpr_cases dispatch before input eventsBefore nonExpr with
+      ⟨_, equation, _⟩ | ⟨divergence, _⟩
+    · rw [run] at equation
+      cases equation
+    · exact Or.inl divergence
+
+private theorem docs_call_diverges {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L))
+    (run : docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+      input (documentationRecordWorld before eventsBefore) = none) :
+    DocumentationCallDivergence dispatch before input := by
+  classical
+  by_cases reached : ∃ n world value,
+      DocumentationReach dispatch n before input world value ∧
+      docs_callback_diverges dispatch world value
+  · exact Or.inl reached
+  · apply Or.inr
+    have prefixes : ∀ n, ∃ world value events,
+        DocumentationReach dispatch n before input world value ∧
+        docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+          value (documentationRecordWorld world events) = none := by
+      intro n
+      induction n with
+      | zero => exact ⟨before, input, eventsBefore, DocumentationReach.zero _ _, run⟩
+      | succ n ih =>
+        obtain ⟨world, value, events, history, current⟩ := ih
+        rcases docs_none_step dispatch world value events current with
+          divergence | ⟨after, next, nextEvents, edge, nextRun⟩
+        · exact False.elim (reached ⟨n, world, value, history, divergence⟩)
+        · exact ⟨after, next, nextEvents, DocumentationReach.step history edge, nextRun⟩
+    intro n
+    obtain ⟨world, value, _, reach, _⟩ := prefixes n
+    exact ⟨world, value, reach⟩
+
+private theorem docs_call_observed {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L)) :
+    (DocumentationCallDivergence dispatch before input ∧
+      documentationCallDispatch (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) = none) ∨
+    (∃ outcome events,
+      DocumentationCallTrace dispatch before input outcome events ∧
+      docs_actual_outcome dispatch before input outcome ∧
+      documentationCallDispatch (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) =
+          some (docs_record_outcome (eventsBefore ++ events) outcome)) := by
+  have dispatchRun : documentationCallDispatch (documentationObserveDispatch dispatch) input =
+      docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch)) input := by
+    cases input <;> rfl
+  cases run : docs_continue dispatch (documentationIsCallExpr (documentationObserveDispatch dispatch))
+      input (documentationRecordWorld before eventsBefore) with
+  | none => exact Or.inl ⟨docs_call_diverges dispatch before input eventsBefore run, by rw [dispatchRun, run]⟩
+  | some out =>
+    have finite := docs_continue_finite dispatch
+      (documentationIsCallExpr (documentationObserveDispatch dispatch))
+      (docs_call_finite dispatch) before input eventsBefore out run
+    obtain ⟨outcome, events, equation, trace, actual⟩ := finite
+    exact Or.inr ⟨outcome, events, trace, actual, by rw [dispatchRun, run, equation]⟩
+
+private theorem docs_call_observations_core : DocumentationCallObservations := by
+  intro W L dispatch world ref
+  rcases docs_call_observed dispatch world (.exprRef ref) [] with
+    ⟨divergence, run⟩ | ⟨outcome, events, trace, _, run⟩
+  · change documentationIsCallExpr (documentationObserveDispatch dispatch) ref
+      (documentationRecordWorld world []) = none at run
+    rw [run]
+    exact divergence
+  · change documentationIsCallExpr (documentationObserveDispatch dispatch) ref
+      (documentationRecordWorld world []) = some (docs_record_outcome ([] ++ events) outcome) at run
+    rw [run]
+    cases outcome with
+    | error error =>
+      cases error
+      simpa only [docs_record_outcome, List.nil_append, documentationUnrecord_record,
+        documentationRecordWorld, documentationUnrecord] using trace
+    | ok value =>
+      cases value
+      simpa only [docs_record_outcome, List.nil_append, documentationUnrecord_record,
+        documentationRecordWorld, documentationUnrecord] using trace
+
+private theorem docs_basic_record {W L : Type} (before : DocumentationWorld W L)
+    (input : DocumentationValue L) (eventsBefore : List (DocumentationEvent W L)) :
+    documentationIsBasic input (documentationRecordWorld before eventsBefore) =
+      (documentationIsBasic input before).map (docs_record_outcome eventsBefore) := by
+  cases input with
+  | exprRef ref =>
+    have observed : documentationObservedHead (documentationRecordWorld before eventsBefore) ref =
+        documentationObservedHead before ref := rfl
+    simp only [documentationIsBasic, Bind.bind, Option.bind, docs_head_run, observed]
+    cases head : documentationObservedHead before ref <;> rfl
+  | other atom => cases atom <;> rfl
+  | symbol _ => rfl
+  | coreModule => rfl
+  | bool _ => rfl
+  | argsRef _ => rfl
+
+private theorem docs_basic_observed {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (input : DocumentationValue L)
+    (eventsBefore : List (DocumentationEvent W L)) :
+    (dispatch.customBasicSelected before input = true ∧
+      dispatch.customBasic input before = none ∧
+      documentationBasicDispatch (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) = none) ∨
+    (∃ error after events,
+      DocumentationBasicRaised dispatch before input error after events ∧
+      documentationBasicDispatch (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) =
+          some (.error (error, documentationRecordWorld after (eventsBefore ++ events)))) ∨
+    (∃ value after events,
+      DocumentationBasicReturn dispatch before input value after events ∧
+      DocumentationBasicActualReturn dispatch before input value after ∧
+      documentationBasicDispatch (documentationObserveDispatch dispatch) input
+        (documentationRecordWorld before eventsBefore) =
+          some (.ok (value, documentationRecordWorld after (eventsBefore ++ events)))) := by
+  cases selected : dispatch.customBasicSelected before input with
+  | false =>
+    obtain ⟨outcome, run, facts⟩ := documentationBasicObservations_proven W L before input
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+    · obtain ⟨rfl, missing, rfl⟩ := facts
+      refine Or.inr (Or.inl ⟨documentationUndefError, after, [],
+        Or.inl ⟨selected, missing, rfl, rfl, rfl⟩, ?_⟩)
+      simp [documentationBasicDispatch, documentationObserveDispatch, documentationUnrecord_record,
+        selected, docs_basic_record, run, docs_record_outcome]
+    · obtain ⟨rfl, present, classification⟩ := facts
+      refine Or.inr (Or.inr ⟨value, after, [],
+        Or.inl ⟨selected, rfl, rfl, present, classification⟩,
+        Or.inl ⟨selected, rfl, present, classification⟩, ?_⟩)
+      simp [documentationBasicDispatch, documentationObserveDispatch, documentationUnrecord_record,
+        selected, docs_basic_record, run, docs_record_outcome]
+  | true =>
+    cases run : dispatch.customBasic input before with
+    | none =>
+      refine Or.inl ⟨rfl, rfl, ?_⟩
+      simp [documentationBasicDispatch, documentationObserveDispatch, documentationObserveCall,
+        documentationUnrecord_record, selected, run]
+    | some out =>
+      rcases out with ⟨error, after⟩ | ⟨value, after⟩
+      · refine Or.inr (Or.inl ⟨error, after, [.raised (.basic input) error before after],
+          Or.inr ⟨selected, rfl⟩, ?_⟩)
+        simp [documentationBasicDispatch, documentationObserveDispatch, documentationObserveCall,
+          documentationUnrecord_record, docs_record_events, selected, run]
+      · refine Or.inr (Or.inr ⟨value, after, [.returned (.basic input) value before after],
+          Or.inr ⟨selected, rfl⟩, Or.inr ⟨selected, run⟩, ?_⟩)
+        simp [documentationBasicDispatch, documentationObserveDispatch, documentationObserveCall,
+          documentationUnrecord_record, docs_record_events, selected, run]
+
+private theorem docs_condition_bad {W L : Type} (world : DocumentationWorld W L)
+    (input : DocumentationValue L) (notBool : DocumentationNotBool input) :
+    documentationCondition input world = some (.error (documentationBoolError input, world)) := by
+  cases input <;> try rfl
+  exact False.elim (notBool _ rfl)
+
+private theorem docs_escape_observed {W L : Type} (before : DocumentationWorld W L)
+    (input : DocumentationValue L) (eventsBefore : List (DocumentationEvent W L)) :
+    ∃ value after, DocumentationFreshEscape before after value input ∧
+      documentationEscape input (documentationRecordWorld before eventsBefore) =
+        some (.ok (value, documentationRecordWorld after eventsBefore)) := by
+  obtain ⟨value, after, run, fresh⟩ := documentationFixed_observed before
+    (symbolName "escape") [input] (by simp only [List.length_cons, List.length_nil]; decide)
+  exact ⟨value, after, fresh,
+    documentationFixed_record before (symbolName "escape") [input]
+      (by simp only [List.length_cons, List.length_nil]; decide) value after run eventsBefore⟩
+
+private theorem docs_ignore_observed {W L : Type} (dispatch : DocumentationDispatch W L)
+    (before : DocumentationWorld W L) (source mod str input : DocumentationValue L) :
+    (DocumentationIgnoreDivergence dispatch before input ∧
+      documentationIgnore (documentationObserveDispatch dispatch) source mod str input
+        (documentationRecordWorld before []) = none) ∨
+    (∃ outcome events,
+      DocumentationIgnoreTrace dispatch before input outcome events ∧
+      documentationIgnore (documentationObserveDispatch dispatch) source mod str input
+        (documentationRecordWorld before []) = some (docs_record_outcome events outcome)) := by
+  classical
+  rcases docs_basic_observed dispatch before input [] with
+    ⟨selected, divergence, basicRun⟩ |
+      ⟨error, after, events, raised, basicRun⟩ |
+      ⟨basic, basicWorld, basicEvents, basicReturned, basicActual, basicRun⟩
+  · exact Or.inl ⟨Or.inl ⟨selected, divergence⟩,
+      by simp [documentationIgnore, Bind.bind, Option.bind, basicRun]⟩
+  · refine Or.inr ⟨.error (error, after), events, Or.inl raised, ?_⟩
+    simp [documentationIgnore, Bind.bind, Option.bind, basicRun, docs_record_outcome]
+  · simp only [List.nil_append] at basicRun
+    by_cases isBool : ∃ b, basic = .bool b
+    · obtain ⟨b, rfl⟩ := isBool
+      cases b with
+      | true =>
+        obtain ⟨value, after, fresh, escapeRun⟩ :=
+          docs_escape_observed basicWorld (.other .nothing) basicEvents
+        refine Or.inr ⟨.ok (value, after), basicEvents,
+          Or.inl ⟨basicWorld, basicReturned, fresh⟩, ?_⟩
+        simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+          documentationCondition, escapeRun, docs_record_outcome]
+      | false =>
+        rcases docs_call_observed dispatch basicWorld input basicEvents with
+          ⟨divergence, callRun⟩ | ⟨outcome, callEvents, callTrace, callActual, callRun⟩
+        · refine Or.inl ⟨Or.inr (Or.inl ⟨basicWorld, basicActual, divergence⟩), ?_⟩
+          simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+            documentationCondition, callRun]
+        · rcases outcome with ⟨error, after⟩ | ⟨call, callWorld⟩
+          · refine Or.inr ⟨.error (error, after), basicEvents ++ callEvents,
+              Or.inr (Or.inr (Or.inl ⟨basicWorld, basicEvents, callEvents,
+                basicReturned, callTrace, rfl⟩)), ?_⟩
+            simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+              documentationCondition, callRun, docs_record_outcome]
+          · by_cases callIsBool : ∃ b, call = .bool b
+            · obtain ⟨b, rfl⟩ := callIsBool
+              cases b with
+              | true =>
+                obtain ⟨value, after, fresh, escapeRun⟩ :=
+                  docs_escape_observed callWorld (.other .nothing) (basicEvents ++ callEvents)
+                refine Or.inr ⟨.ok (value, after), basicEvents ++ callEvents,
+                  Or.inr (Or.inl ⟨basicWorld, callWorld, basicEvents, callEvents,
+                    basicReturned, callTrace, rfl, fresh⟩), ?_⟩
+                simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+                  documentationCondition, callRun, docs_record_outcome, escapeRun]
+              | false =>
+                rcases documentationExpression_observed dispatch callWorld (symbolName "escape") [input]
+                  (by simp only [List.length_cons, List.length_nil]; decide)
+                  (basicEvents ++ callEvents) with
+                  ⟨selected, divergence, exprRun⟩ |
+                    ⟨error, after, exprEvents, raised, exprRun⟩ |
+                    ⟨value, after, exprEvents, returned, _, exprRun⟩
+                · refine Or.inl ⟨Or.inr (Or.inr ⟨basicWorld, callWorld,
+                    basicActual, callActual, selected, divergence⟩), ?_⟩
+                  simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+                    documentationCondition, callRun, docs_record_outcome, exprRun]
+                · refine Or.inr ⟨.error (error, after), basicEvents ++ callEvents ++ exprEvents,
+                    Or.inr (Or.inr (Or.inr (Or.inr ⟨basicWorld, callWorld, basicEvents,
+                      callEvents, exprEvents, basicReturned, callTrace, raised, rfl⟩))), ?_⟩
+                  simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+                    documentationCondition, callRun, docs_record_outcome, exprRun]
+                · refine Or.inr ⟨.ok (value, after), basicEvents ++ callEvents ++ exprEvents,
+                    Or.inr (Or.inr ⟨basicWorld, callWorld, basicEvents, callEvents,
+                      exprEvents, basicReturned, callTrace, returned, rfl⟩), ?_⟩
+                  simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+                    documentationCondition, callRun, docs_record_outcome, exprRun]
+            · have notBool : DocumentationNotBool call := by
+                intro b h
+                exact callIsBool ⟨b, h⟩
+              refine Or.inr ⟨.error (documentationBoolError call, callWorld),
+                basicEvents ++ callEvents,
+                Or.inr (Or.inr (Or.inr (Or.inl ⟨basicWorld, basicEvents, callEvents, call,
+                  basicReturned, callTrace, notBool, rfl, rfl⟩))), ?_⟩
+              simp [documentationIgnore, Bind.bind, Option.bind, Pure.pure, basicRun,
+                callRun, docs_record_outcome, docs_condition_bad (documentationRecordWorld callWorld (basicEvents ++ callEvents)) call notBool,
+                show documentationCondition (.bool false)
+                  (documentationRecordWorld basicWorld basicEvents) =
+                  some (.ok (false, documentationRecordWorld basicWorld basicEvents)) from rfl]
+    · have notBool : DocumentationNotBool basic := by
+        intro b h
+        exact isBool ⟨b, h⟩
+      refine Or.inr ⟨.error (documentationBoolError basic, basicWorld), basicEvents,
+        Or.inr (Or.inl ⟨basic, basicReturned, notBool, rfl⟩), ?_⟩
+      simp [documentationIgnore, Bind.bind, Option.bind, basicRun,
+        docs_condition_bad (documentationRecordWorld basicWorld basicEvents) basic notBool, docs_record_outcome]
+
+private theorem docs_ignore_observations_core : DocumentationIgnoreObservations := by
+  intro W L dispatch world source mod str input
+  rcases docs_ignore_observed dispatch world source mod str input with
+    ⟨divergence, run⟩ | ⟨outcome, events, trace, run⟩
+  · rw [run]
+    exact divergence
+  · rw [run]
+    cases outcome with
+    | error error =>
+      cases error
+      simpa only [docs_record_outcome, documentationUnrecord_record,
+        documentationRecordWorld, documentationUnrecord] using trace
+    | ok value =>
+      cases value
+      simpa only [docs_record_outcome, documentationUnrecord_record,
+        documentationRecordWorld, documentationUnrecord] using trace
+
+theorem boot_documentation_call_observations_proven : DocumentationCallObservations :=
+  docs_call_observations_core
+
+theorem boot_documentation_ignore_observations_proven : DocumentationIgnoreObservations :=
+  docs_ignore_observations_core
+
 def documentationEntries : List Entry := [
   { id := "boot-documentation-marker-dispatch", juliaFile := "base/boot.jl"
     juliaFns := ["__doc__(x)"]
     statement := "The documentation marker first allocates fixed meta/doc metadata, then calls Expr for block and escape in order, preserving original arguments, all custom results/errors/effects/divergence, or the exact fresh source object at each default call."
     source := "base/boot.jl:946-948; independent allocation, argument/event and effect invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``documentationMarkerObservations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.DocumentationMarkerObservations
     notes := "Generic Expr construction is open on x and the returned block value. Default calls use the completed Symbol-headed Expr allocator. Custom constructors may return non-Expr values or mutate subsequent dispatch; no callback laws. Covers documentationFixedExpression and documentationExpressionDispatch." },
   { id := "boot-documentation-basic-observations", juliaFile := "base/boot.jl"
     juliaFns := ["isbasicdoc(@nospecialize x)"]
     statement := "isbasicdoc recognizes exactly Symbols, QuoteNodes and dot-headed Exprs, preserving state; an undefined Expr head raises UndefRefError."
     source := "base/boot.jl:950; independent type/head/error invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``documentationBasicObservations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.DocumentationBasicObservations
     notes := "Full heap/value domain, including undefined fields and cyclic/shared graphs. Registers documentationHead and concrete type-test dependencies." },
   { id := "boot-documentation-call-observations", juliaFile := "base/boot.jl"
     juliaFns := ["iscallexpr(ex::Expr)"]
     statement := "iscallexpr follows actual where links, reads all splatted slots before firstarg dispatch, preserves the UInt32 native-arity prefix and every generic lookup/method outcome and effect, and justifies termination, source errors, or divergence by an observed path."
     source := "base/boot.jl:951-953; doc/src/manual/functions.md, splatting; independent path/effect invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``boot_documentation_call_observations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.DocumentationCallObservations
     notes := "All callbacks quantified without laws; firstarg generic lookup failures, zero-arity methods and arbitrary return values included. Concrete Expr recursion uses partial_fixpoint; cycles never use a finite-fuel default. Covers head/args/splat/native-arity/source-fallback/dispatch helpers; firstarg is an actual open generic call, not a source-entry approximation. All array slots are read before the call arity wraps; the Array domain is not narrowed to UInt32." },
   { id := "boot-documentation-fallback-all-values", juliaFile := "base/boot.jl"
     juliaFns := ["iscallexpr(ex)"]
     statement := "The selected Any fallback body returns false for every value, including Expr arguments passed using invoke."
     source := "base/boot.jl:953; selected-method return invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``documentationFallbackAllValues_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.DocumentationFallbackAllValues
     notes := "This is the actual fallback body, distinct from generic dispatch and concrete Expr recursion." },
   { id := "boot-documentation-ignore-observations", juliaFile := "base/boot.jl"
     juliaFns := ["ignoredoc(source, mod, str, expr)"]
     statement := "ignoredoc preserves predicate short circuit and Bool checks; true predicates allocate a fixed nothing escape, while two false predicates call Expr on the original argument with exact default freshness or unrestricted selected custom results/errors/effects/divergence."
     source := "base/boot.jl:954-957; doc/src/manual/control-flow.md, Short-Circuit Evaluation; independent trace and allocation invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``boot_documentation_ignore_observations_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.DocumentationIgnoreObservations
     notes := "Covers concrete allocExpr via fixed/default Expr calls, condition/error helpers and explicit predicate/constructor dispatch. Source freshness and old-cell preservation are relative to the final preceding custom world. Arbitrary custom Expr outcomes remain unrestricted; no callback laws or proofs supplied." }
 ]
@@ -7648,13 +9592,20 @@ def HasFreeWitness {V : Type} (types : JuliaLean.base.boot.Models2Group1.Reflect
 field/tag observations for every represented value, preserving actual object
 names rather than names of Julia types.
 Sources: src/builtins.c:612-616; src/julia.h:197-207,1109-1121,1175-1193,1907-1917;
-src/subtype.c:4253-4314,780-783,3210-3219,3796-3805, at the packet pin.
+src/subtype.c:4253-4314,780-783,3210-3219,3796-3805, at the pinned commit.
 -/
 def RuntimeMetadataInvariant : Prop :=
   ∀ (V : Type) (types : JuliaLean.base.boot.Models2Group1.Reflection.RuntimeTypes) (value : JuliaLean.base.boot.Models2Group1.Reflection.Value V),
     HeaderIs types value (JuliaLean.base.boot.Models2Group1.Reflection.runtimeType types value) ∧
     (JuliaLean.base.boot.Models2Group1.Reflection.isType value = true ↔ TypeObject value) ∧
     JuliaLean.base.boot.Models2Group1.Reflection.objectIdentity types value = ObjectName types value
+
+theorem runtimeMetadataInvariant_proven : RuntimeMetadataInvariant := by
+  intro V types value
+  cases value <;> simp [HeaderIs, TypeObject, ObjectName,
+    JuliaLean.base.boot.Models2Group1.Reflection.runtimeType,
+    JuliaLean.base.boot.Models2Group1.Reflection.isType,
+    JuliaLean.base.boot.Models2Group1.Reflection.objectIdentity]
 
 /-- Free-variable testing is exactly reachability of a free terminal through
 scope-correct metadata edges. Quantification includes every binder environment,
@@ -7694,6 +9645,26 @@ def WrapperSubobjectInvariant : Prop :=
     match JuliaLean.base.boot.Models2Group1.Reflection.extractWrapper value with
     | none => WrapperCandidates value = []
     | some wrapper => ∃ remaining, WrapperCandidates value = wrapper :: remaining
+
+private theorem extractWrapper_head {V : Type}
+    (value : JuliaLean.base.boot.Models2Group1.Reflection.Value V) :
+    JuliaLean.base.boot.Models2Group1.Reflection.extractWrapper value =
+      (WrapperCandidates value).head? := by
+  match value with
+  | .dataType _ _ _ wrapper _ => cases wrapper <;> rfl
+  | .unionAll _ _ _ _ body _ => exact extractWrapper_head body
+  | .typeVar _ _ upper _ => exact extractWrapper_head upper
+  | .unionType _ left right =>
+    rw [JuliaLean.base.boot.Models2Group1.Reflection.extractWrapper, WrapperCandidates,
+      List.head?_append, ← extractWrapper_head left, ← extractWrapper_head right]
+    cases JuliaLean.base.boot.Models2Group1.Reflection.extractWrapper left <;> rfl
+  | .bottom | .typeEq .. | .typeEgal .. | .typeApp .. | .intersect .. | .vararg .. | .other .. => rfl
+termination_by structural value
+
+theorem wrapperSubobjectInvariant_proven : WrapperSubobjectInvariant := by
+  intro V value
+  rw [extractWrapper_head]
+  cases WrapperCandidates value <;> simp
 
 /-- Observable classification and retained parameter of a Typeof result.
 Existing handles must be actual runtime types (or the TypeofBottom singleton);
@@ -7809,6 +9780,279 @@ def KeywordFunctionTypeInvariant : Prop :=
   ∀ (V A : Type) (kwcall : JuliaLean.base.boot.Models2Group1.Reflection.KeywordGlobal V) (input : A) (candidate : Nat),
     JuliaLean.base.boot.Models2Group1.Reflection.keywordFunctionType kwcall input = candidate ↔ candidate = kwcall.header.runtimeType
 
+theorem keywordFunctionTypeInvariant_proven : KeywordFunctionTypeInvariant := by
+  intro V A kwcall input candidate
+  exact eq_comm
+
+open JuliaLean.base.boot.Models2Group1.Reflection
+
+private theorem scopeWitnessStep {V : Type} {types : RuntimeTypes}
+    {bound nextBound : List Nat} {value next : Value V}
+    (edge : ScopeEdge types bound value nextBound next)
+    (witness : HasFreeWitness types nextBound next) :
+    HasFreeWitness types bound value := by
+  rcases witness with ⟨finalBound, terminal, path, free⟩
+  exact ⟨finalBound, terminal, ScopePath.step edge path, free⟩
+
+mutual
+private theorem freeTraversalWitness {V : Type} (types : RuntimeTypes)
+    (value : Value V) (bound : List Nat)
+    (free : hasFree types value bound = true) : HasFreeWitness types bound value := by
+  match value with
+  | .dataType identity cached parameters wrapper rest =>
+    cases bound with
+    | nil =>
+      have cache : cached = true := by simpa [hasFree] using free
+      exact ⟨[], .dataType identity cached parameters wrapper rest,
+        ScopePath.refl, ⟨rfl, cache⟩⟩
+    | cons b bs =>
+      cases cached with
+      | false => simp [hasFree] at free
+      | true =>
+        have scanned : hasFreeParameters types parameters (b :: bs) = true := by
+          simpa [hasFree] using free
+        obtain ⟨parameter, member, witness⟩ :=
+          freeParameterWitness types parameters (b :: bs) scanned
+        exact scopeWitnessStep (ScopeEdge.parameter (by simp) member) witness
+  | .typeVar identity lower upper rest =>
+    have absent : identity ∉ bound := by simpa [hasFree] using free
+    exact ⟨bound, .typeVar identity lower upper rest, ScopePath.refl, absent⟩
+  | .typeApp identity rest =>
+    exact ⟨bound, .typeApp identity rest, ScopePath.refl, trivial⟩
+  | .unionAll identity binder lower upper body rest =>
+    cases lowerTest : (objectIdentity types lower != types.bottomValue &&
+        hasFree types lower bound) with
+    | true =>
+      obtain ⟨different, lowerFree⟩ := Bool.and_eq_true_iff.mp lowerTest
+      have different' : ObjectName types lower ≠ types.bottomValue := by
+        simpa only [(runtimeMetadataInvariant_proven V types lower).2.2, bne_iff_ne] using different
+      exact scopeWitnessStep (ScopeEdge.lower different')
+        (freeTraversalWitness types lower bound lowerFree)
+    | false =>
+      cases upperTest : (objectIdentity types upper != types.anyValue &&
+          hasFree types upper bound) with
+      | true =>
+        obtain ⟨different, upperFree⟩ := Bool.and_eq_true_iff.mp upperTest
+        have different' : ObjectName types upper ≠ types.anyValue := by
+          simpa only [(runtimeMetadataInvariant_proven V types upper).2.2, bne_iff_ne] using different
+        exact scopeWitnessStep (ScopeEdge.upper different')
+          (freeTraversalWitness types upper bound upperFree)
+      | false =>
+        have bodyFree : hasFree types body (binder :: bound) = true := by
+          simpa [hasFree, lowerTest, upperTest] using free
+        exact scopeWitnessStep ScopeEdge.body
+          (freeTraversalWitness types body (binder :: bound) bodyFree)
+  | .unionType identity left right =>
+    change (hasFree types left bound || hasFree types right bound) = true at free
+    rcases Bool.or_eq_true_iff.mp free with leftFree | rightFree
+    · exact scopeWitnessStep ScopeEdge.unionLeft
+        (freeTraversalWitness types left bound leftFree)
+    · exact scopeWitnessStep ScopeEdge.unionRight
+        (freeTraversalWitness types right bound rightFree)
+  | .intersect identity left right =>
+    change (hasFree types left bound || hasFree types right bound) = true at free
+    rcases Bool.or_eq_true_iff.mp free with leftFree | rightFree
+    · exact scopeWitnessStep ScopeEdge.intersectLeft
+        (freeTraversalWitness types left bound leftFree)
+    · exact scopeWitnessStep ScopeEdge.intersectRight
+        (freeTraversalWitness types right bound rightFree)
+  | .typeEq identity parameter =>
+    exact scopeWitnessStep ScopeEdge.equalityParameter
+      (freeTraversalWitness types parameter bound free)
+  | .typeEgal identity parameter =>
+    exact scopeWitnessStep ScopeEdge.egalityParameter
+      (freeTraversalWitness types parameter bound free)
+  | .vararg identity none count rest => simp [hasFree] at free
+  | .vararg identity (some element) none rest =>
+    have elementFree : hasFree types element bound = true := by
+      simpa [hasFree] using free
+    exact scopeWitnessStep ScopeEdge.varargElement
+      (freeTraversalWitness types element bound elementFree)
+  | .vararg identity (some element) (some count) rest =>
+    change (hasFree types count bound || hasFree types element bound) = true at free
+    rcases Bool.or_eq_true_iff.mp free with countFree | elementFree
+    · exact scopeWitnessStep ScopeEdge.varargCount
+        (freeTraversalWitness types count bound countFree)
+    · exact scopeWitnessStep ScopeEdge.varargElement
+        (freeTraversalWitness types element bound elementFree)
+  | .bottom => simp [hasFree] at free
+  | .other header payload => simp [hasFree] at free
+
+private theorem freeParameterWitness {V : Type} (types : RuntimeTypes)
+    (parameters : List (Value V)) (bound : List Nat)
+    (free : hasFreeParameters types parameters bound = true) :
+    ∃ parameter ∈ parameters, HasFreeWitness types bound parameter := by
+  match parameters with
+  | [] => simp [hasFreeParameters] at free
+  | parameter :: rest =>
+    change (hasFree types parameter bound || hasFreeParameters types rest bound) = true at free
+    rcases Bool.or_eq_true_iff.mp free with firstFree | restFree
+    · exact ⟨parameter, by simp, freeTraversalWitness types parameter bound firstFree⟩
+    · obtain ⟨found, member, witness⟩ := freeParameterWitness types rest bound restFree
+      exact ⟨found, by simp [member], witness⟩
+end
+
+private theorem freeParametersOfMember {V : Type} (types : RuntimeTypes)
+    {parameters : List (Value V)} {bound : List Nat} {parameter : Value V}
+    (member : parameter ∈ parameters) (free : hasFree types parameter bound = true) :
+    hasFreeParameters types parameters bound = true := by
+  induction parameters with
+  | nil => simp at member
+  | cons first rest ih =>
+    rcases List.mem_cons.mp member with same | later
+    · subst first
+      simp [hasFreeParameters, free]
+    · have restFree := ih later
+      simp [hasFreeParameters, restFree]
+
+private theorem scopeEdgePreservesFree {V : Type} {types : RuntimeTypes}
+    {bound nextBound : List Nat} {value next : Value V}
+    (edge : ScopeEdge types bound value nextBound next)
+    (free : hasFree types next nextBound = true) :
+    hasFree types value bound = true := by
+  cases edge with
+  | parameter nonempty member =>
+    have scanned := freeParametersOfMember types member free
+    cases bound with
+    | nil => exact False.elim (nonempty rfl)
+    | cons b bs => simpa [hasFree] using scanned
+  | lower different =>
+    have different' : objectIdentity types _ ≠ types.bottomValue := different
+    simp [hasFree, different', free]
+  | upper different =>
+    have different' : objectIdentity types _ ≠ types.anyValue := different
+    simp [hasFree, different', free]
+  | body => simp [hasFree, free]
+  | unionLeft => simp [hasFree, free]
+  | unionRight => simp [hasFree, free]
+  | intersectLeft => simp [hasFree, free]
+  | intersectRight => simp [hasFree, free]
+  | equalityParameter => exact free
+  | egalityParameter => exact free
+  | @varargElement identity element count rest => cases count <;> simp [hasFree, free]
+  | varargCount => simp [hasFree, free]
+
+private theorem freeTerminalTraversal {V : Type} (types : RuntimeTypes)
+    (bound : List Nat) (value : Value V) (terminal : FreeTerminal bound value) :
+    hasFree types value bound = true := by
+  cases value with
+  | dataType identity cached parameters wrapper rest =>
+    rcases terminal with ⟨rfl, cache⟩
+    simpa [hasFree] using cache
+  | typeVar identity lower upper rest => simpa [hasFree, FreeTerminal] using terminal
+  | typeApp identity rest => rfl
+  | unionAll identity binder lower upper body rest => cases terminal
+  | unionType identity left right => cases terminal
+  | typeEq identity parameter => cases terminal
+  | typeEgal identity parameter => cases terminal
+  | bottom => cases terminal
+  | intersect identity left right => cases terminal
+  | vararg identity element count rest => cases terminal
+  | other header payload => cases terminal
+
+private theorem scopePathPreservesFree {V : Type} {types : RuntimeTypes}
+    {bound finalBound : List Nat} {value terminal : Value V}
+    (path : ScopePath types bound value finalBound terminal) :
+    hasFree types terminal finalBound = true → hasFree types value bound = true := by
+  induction path with
+  | refl => exact id
+  | step edge rest ih =>
+    intro free
+    exact scopeEdgePreservesFree edge (ih free)
+
+private theorem freeWitnessTraversal {V : Type} (types : RuntimeTypes)
+    (bound : List Nat) (value : Value V) (witness : HasFreeWitness types bound value) :
+    hasFree types value bound = true := by
+  rcases witness with ⟨finalBound, terminal, path, free⟩
+  exact scopePathPreservesFree path (freeTerminalTraversal types finalBound terminal free)
+
+private theorem freeTraversalIff {V : Type} (types : RuntimeTypes)
+    (bound : List Nat) (value : Value V) :
+    hasFree types value bound = true ↔ HasFreeWitness types bound value :=
+  ⟨freeTraversalWitness types value bound, freeWitnessTraversal types bound value⟩
+
+private theorem freeTypeObservation {V : Type} (types : RuntimeTypes)
+    (value : JuliaValue V) : TypeofObservation types value.object (typeOf types value) := by
+  rcases value with ⟨value, graph⟩
+  have classified := runtimeMetadataInvariant_proven V types value
+  unfold typeOf
+  dsimp only
+  split
+  next kind =>
+    have isObject : TypeObject value := classified.2.1.mp kind
+    split
+    next free =>
+      have witness := (freeTraversalIff types [] value).mp free
+      simp [wrapFreeType, free, TypeofObservation, isObject, witness]
+    next free =>
+      have closed : ¬ HasFreeWitness types [] value := by
+        intro witness
+        have yes := (freeTraversalIff types [] value).mpr witness
+        simp [free] at yes
+      cases value <;> simp [wrapClosedType, TypeofObservation, TypeObject] at isObject ⊢ <;>
+        simp_all
+  next notKind =>
+    have notObject : ¬ TypeObject value := by
+      intro object
+      exact notKind (classified.2.1.mpr object)
+    exact Or.inl ⟨notObject, classified.1⟩
+
+private theorem capturedForwardingObservation {W L : Type}
+    (dispatch : JuliaLean.base.expr.Value L → List (JuliaLean.base.expr.Value L) →
+      JuliaLean.base.boot.CoreM W L (JuliaLean.base.expr.Value L))
+    (fn : JuliaLean.base.expr.Value L) (args : List (JuliaLean.base.expr.Value L))
+    (world : W) (trace : List (CapturedEvent L)) :
+    CapturedForwarding trace (fn, args) (dispatch fn args world)
+      (observeCapturedCall dispatch fn args (world, trace)) := by
+  cases result : dispatch fn args world with
+  | none => simp [observeCapturedCall, result, CapturedForwarding]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+      simp [observeCapturedCall, result, CapturedForwarding]
+
+private theorem capturedDirectGuard {V : Type} (types : RuntimeTypes) (value : Value V) :
+    (isType value && hasFree types value []) = true ↔ CapturedDirect types value := by
+  rw [Bool.and_eq_true]
+  exact and_congr (runtimeMetadataInvariant_proven V types value).2.1
+    (freeTraversalIff types [] value)
+
+theorem boot_free_variable_scope_proven : FreeVariableScopeInvariant := by
+  constructor
+  · intro V types value bound
+    exact freeTraversalIff types bound value
+  · intro V types parameters bound
+    constructor
+    · exact freeParameterWitness types parameters bound
+    · rintro ⟨parameter, member, witness⟩
+      exact freeParametersOfMember types member (freeWitnessTraversal types bound parameter witness)
+
+theorem boot_typeof_classification_proven : TypeofExactClassification := by
+  intro V types value
+  exact freeTypeObservation types value
+
+theorem boot_captured_variable_type_proven : CapturedVariableClassification := by
+  intro W V L ops dispatch selected representation types value world trace
+  dsimp only
+  constructor
+  · intro direct
+    have guard := (capturedDirectGuard types value.object).mpr direct
+    refine ⟨runtimeType types value.object,
+      (runtimeMetadataInvariant_proven V types value.object).1, ?_⟩
+    simp [capturedVariableType, guard, Pure.pure]
+  · intro notDirect
+    have guard : (isType value.object && hasFree types value.object []) = false := by
+      cases h : (isType value.object && hasFree types value.object []) with
+      | false => rfl
+      | true => exact False.elim (notDirect ((capturedDirectGuard types value.object).mp h))
+    constructor
+    · intro custom
+      simpa [capturedVariableType, guard, custom, JuliaLean.base.boot.coreV]
+        using capturedForwardingObservation dispatch (JuliaLean.base.boot.coreV ops "Typeof")
+          [representation.input value] world trace
+    · intro source
+      refine ⟨typeOf types value, freeTypeObservation types value, ?_⟩
+      simp [capturedVariableType, guard, source]
+
 /-- Entries to append to the parent group's single registry list. -/
 def entriesReflection : List Entry := [
   { id := "boot-runtime-type-metadata"
@@ -7816,54 +10060,54 @@ def entriesReflection : List Entry := [
     juliaFns := ["typeof", "isa(_,Type)", "Typeof", "_typeof_captured_variable", "kwftype"]
     statement := "Runtime typeof and type-kind classification read the exact stored DataType handle and compact kind-tag interval, preserving object identity."
     source := "src/builtins.c:612-616; src/julia.h:197-207,1109-1121,1175-1193,1907-1917; src/subtype.c:4253-4314,780-783,3210-3219,3796-3805; base/boot.jl:300-307,387,393"
-    status := .todo
+    status := .proven
     prop := ``RuntimeMetadataInvariant
-    thm := none
+    thm := some ``runtimeMetadataInvariant_proven
     notes := "New concrete metadata closure. Stored headers and global compact-tag table are data, not operation callbacks." },
   { id := "boot-free-variable-scope"
     juliaFile := "base/boot.jl"
     juliaFns := ["has_free_typevars", "Typeof", "_typeof_captured_variable"]
     statement := "The concrete free-variable traversal is true exactly when a scoped metadata path reaches an unbound variable, TypeApp, or an applicable set DataType cache; parameter scanning is existential over all entries."
     source := "src/jltypes.c:126-191; base/boot.jl:303,387; binder and DataType metadata invariants"
-    status := .todo
+    status := .proven
     prop := ``FreeVariableScopeInvariant
-    thm := none
+    thm := some ``boot_free_variable_scope_proven
     notes := "Independent inductive graph reachability specification; no assumption that a runtime callback computes free variables. Includes UnionAll bounds, identity scope, both cache states, Intersect, TypeEq/TypeEgal and optional Vararg fields." },
   { id := "boot-type-wrapper-subobject"
     juliaFile := "base/boot.jl"
     juliaFns := ["extract_wrapper", "Typeof"]
     statement := "Wrapper extraction selects the first original stored wrapper among the permitted left-to-right metadata paths, or NULL precisely when no candidate exists."
     source := "src/jltypes.c:2192-2205,3268-3292; base/boot.jl:303"
-    status := .todo
+    status := .proven
     prop := ``WrapperSubobjectInvariant
-    thm := none
+    thm := some ``wrapperSubobjectInvariant_proven
     notes := "Independent complete candidate-sequence observation, preserving stored identity and branch priority. Covers the concrete helper reached before the free-Type canonicalization guard short-circuits." },
   { id := "boot-typeof-classification"
     juliaFile := "base/boot.jl"
     juliaFns := ["(f::typeof(Typeof))(x)"]
     statement := "Typeof returns actual runtime headers for non-types, equality wrappers with the exact original free type, egality wrappers with the exact closed type, and the existing TypeofBottom object for bottom."
     source := "base/boot.jl:297-307; src/jltypes.c:126-191,2192-2205,3268-3311; doc/src/devdocs/types.md"
-    status := .todo
+    status := .proven
     prop := ``TypeofExactClassification
-    thm := none
+    thm := some ``boot_typeof_classification_proven
     notes := "Complete source method and reachable concrete dependencies. Native SimpleVector bounds are representation evidence. General TypeEqOf is excluded: closed Type parameters can need jl_types_equal canonicalization." },
   { id := "boot-captured-variable-type"
     juliaFile := "base/boot.jl"
     juliaFns := ["_typeof_captured_variable(@nospecialize t)"]
     statement := "Captured-variable typing returns an original runtime header for free type values without dispatch; otherwise it executes the complete source Typeof method or exactly one selected custom call, preserving arbitrary results, exceptions, effects and divergence."
     source := "base/boot.jl:387; complete Typeof/free-variable runtime closure"
-    status := .todo
+    status := .proven
     prop := ``CapturedVariableClassification
-    thm := none
+    thm := some ``boot_captured_variable_type_proven
     notes := "Full actual-value domain with stored tag data and real scoped free-variable traversal. The generic Typeof call selects its concrete source body or unrestricted CoreOps.call; pure encodings preserve values. Custom results need not be type objects. No callee-correctness law is imposed." },
   { id := "boot-keyword-function-type"
     juliaFile := "base/boot.jl"
     juliaFns := ["kwftype(@nospecialize(t))"]
     statement := "The kwftype range is the singleton containing the exact runtime DataType handle of the existing Core.kwcall global object, for every input."
     source := "base/boot.jl:393; src/builtins.c:612-616; actual object-header invariant"
-    status := .todo
+    status := .proven
     prop := ``KeywordFunctionTypeInvariant
-    thm := none
+    thm := some ``keywordFunctionTypeInvariant_proven
     notes := "The existing function object's stored header is represented explicitly; typeof has no arbitrary callback." }
 ]
 
@@ -7978,6 +10222,58 @@ def ContainsTypeAppObservations : Prop :=
         ContainsTrace selected encode (coreV ops "_contains_typeapp") (boolV ops true) (boolV ops false) world input.object
           (.error (error, after)) events
 
+private theorem containsTypeAppPath {W V L T : Type} (ops : CoreOps (W × T) L)
+    (selected : W → MetaValue V → Bool) (encode : MetaValue V → RuntimeValue L)
+    (world : W) (trace : T) (value : MetaValue V) :
+    let run := JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp
+      ops (fun state => selected state.1) encode value (world, trace)
+    (∃ terminal result, DefaultBodyPath selected world value terminal ∧
+      ContainsTerminal (boolV ops true) (boolV ops false) terminal result ∧
+      run = some (.ok (result, (world, trace)))) ∨
+    (∃ body, CustomBodyReached selected world value body ∧
+      run = ops.call (coreV ops "_contains_typeapp") [encode body] (world, trace)) := by
+  match value with
+  | .unionAll id binder lower upper body rest =>
+    cases choice : selected world body with
+    | true =>
+      exact Or.inr ⟨body, ⟨_, .refl, rfl, choice⟩, by
+        simp [JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp, choice]⟩
+    | false =>
+      rcases containsTypeAppPath ops selected encode world trace body with
+        ⟨terminal, result, path, ends, run⟩ | ⟨target, ⟨parent, path, edge, custom⟩, run⟩
+      · exact Or.inl ⟨terminal, result, .step rfl choice path, ends, by
+          simpa [JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp, choice] using run⟩
+      · exact Or.inr ⟨target, ⟨parent, .step rfl choice path, edge, custom⟩, by
+          simpa [JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp, choice] using run⟩
+  | .dataType .. | .bottom | .unionType .. | .typeEq .. | .typeEgal .. | .typeVar .. |
+      .typeApp .. | .intersect .. | .vararg .. | .other .. =>
+    exact Or.inl ⟨_, _, .refl, rfl, rfl⟩
+termination_by structural value
+
+theorem containsTypeAppObservations_proven : ContainsTypeAppObservations := by
+  intro W V L ops dispatch selected encode input world
+  let instrumented := {ops with call := observeCall dispatch}
+  rcases containsTypeAppPath instrumented selected encode world [] input.object with
+    ⟨terminal, result, path, ends, run⟩ | ⟨target, path, run⟩
+  · simp only [instrumented] at run
+    simp only [run, ContainsTrace]
+    exact Or.inl ⟨trivial, trivial, terminal, path, ends⟩
+  · have eq :
+        JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp
+          {ops with call := observeCall dispatch} (fun state => selected state.1)
+          encode input.object (world, []) =
+        observeCall dispatch (coreV ops "_contains_typeapp") [encode target] (world, []) := run
+    simp only [eq]
+    cases called : dispatch (coreV ops "_contains_typeapp") [encode target] world with
+    | none =>
+      simp [observeCall, called]
+      exact ⟨target, path, called⟩
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨result, after⟩ <;>
+        simp [observeCall, called, ContainsTrace]
+      · exact ⟨target, path, rfl⟩
+      · first | exact ⟨target, path, rfl⟩ | exact Or.inr ⟨target, path, rfl⟩
+
 /-- The two-call contract is expressed by the actual event sequence, without
 executing another TypeError implementation. A Symbol exception permits only
 one event; success reaches TypeError with its exact result, empty String and
@@ -8031,6 +10327,35 @@ def TypeErrorFromWhereObservations : Prop :=
         TypeErrorTrace (coreV ops "Symbol") (coreV ops "TypeError") (strV ops "")
           where_ expected got world (.error (error, after)) events
 
+theorem typeErrorFromWhereObservations_proven : TypeErrorFromWhereObservations := by
+  intro W L ops dispatch where_ expected got world
+  let body : CoreM (W × List (CallEvent W L)) L (RuntimeValue L) := do
+    let fn ← observeCall dispatch (coreV ops "Symbol") [where_]
+    observeCall dispatch (coreV ops "TypeError") [fn, strV ops "", expected, got]
+  have run :
+      JuliaLean.base.boot.Models2Group1.AliasDispatch.typeErrorFromWhere
+        {ops with call := observeCall dispatch} where_ expected got (world, []) =
+      body (world, []) := rfl
+  simp only [run]
+  cases first : dispatch (coreV ops "Symbol") [where_] world with
+  | none =>
+    simp [body, observeCall, Bind.bind, Option.bind, first, TypeErrorDivergence]
+  | some result =>
+    cases result with
+    | error error =>
+      rcases error with ⟨error, after⟩
+      simp [body, observeCall, Bind.bind, Option.bind, first, TypeErrorTrace]
+    | ok result =>
+      rcases result with ⟨fn, middle⟩
+      cases last : dispatch (coreV ops "TypeError") [fn, strV ops "", expected, got] middle with
+      | none =>
+        simp [body, observeCall, Bind.bind, Option.bind, first, last, TypeErrorDivergence] <;>
+          exact ⟨fn, middle, ⟨rfl, rfl⟩, last⟩
+      | some result =>
+        rcases result with ⟨error, after⟩ | ⟨result, after⟩ <;>
+          simp [body, observeCall, Bind.bind, Option.bind, first, last, TypeErrorTrace] <;>
+          first | exact ⟨fn, middle, rfl⟩ | exact Or.inr ⟨fn, middle, rfl⟩
+
 /-- Immutable EnterNode fields observed independently of the constructors.
 None is undefined scope, not a default or a distinguished payload value. -/
 def EnterFields {L : Type} : RuntimeValue L → Option (I64 × Option (RuntimeValue L))
@@ -8083,6 +10408,32 @@ def EnterNodeRetargetObservations : Prop :=
         EnterTrace selected (coreV ops "EnterNode") (intV ops newDestination)
           world scope newDestination (.error (error, after)) events
 
+theorem enterNodeRetargetObservations_proven : EnterNodeRetargetObservations := by
+  intro W L ops dispatch selected oldDestination newDestination scope world
+  cases scope with
+  | none => exact ⟨rfl, rfl, rfl⟩
+  | some value =>
+    cases method : selected world newDestination value with
+    | false =>
+      simp [JuliaLean.base.boot.Models2Group1.AliasDispatch.enterNodeRetarget, method,
+        EnterTrace, EnterFields, JuliaLean.base.boot.EnterNode2]
+    | true =>
+      have run :
+          JuliaLean.base.boot.Models2Group1.AliasDispatch.enterNodeRetarget
+            {ops with call := observeCall dispatch}
+            (fun state destination scope => selected state.1 destination scope)
+            oldDestination (some value) newDestination (world, []) =
+          observeCall dispatch (coreV ops "EnterNode") [intV ops newDestination, value] (world, []) := by
+        simp only [JuliaLean.base.boot.Models2Group1.AliasDispatch.enterNodeRetarget, method, ite_true]
+        rfl
+      simp only [run]
+      cases called : dispatch (coreV ops "EnterNode") [intV ops newDestination, value] world with
+      | none => simp [observeCall, called, method]
+      | some result =>
+        cases result with
+        | ok payload => cases payload; simp [observeCall, called, method, EnterTrace]
+        | error payload => cases payload; simp [observeCall, called, method, EnterTrace]
+
 /-- Group registry entries for the three repaired full-domain source bodies. -/
 def entriesAliasDispatch : List Entry := [
   { id := "boot-contains-typeapp-dispatch"
@@ -8090,27 +10441,27 @@ def entriesAliasDispatch : List Entry := [
     juliaFns := ["_contains_typeapp(@nospecialize(x))"]
     statement := "The source _contains_typeapp method follows actual UnionAll body fields through concrete default recursion, returns the correct terminal Bool, or forwards one reached custom call's arbitrary value, error, effects or divergence."
     source := "base/boot.jl:426-434; src/jltypes.c:3728-3741; immutable body-path and actual-call invariant"
-    status := .todo
+    status := .proven
     prop := ``ContainsTypeAppObservations
-    thm := none
+    thm := some ``containsTypeAppObservations_proven
     notes := "Reuses actual Reflection type metadata; default recursion is explicit. Generic recursive call selection may return any value, without a Bool assertion or a callback-correctness law." },
   { id := "boot-typeerror-where-dispatch"
     juliaFile := "base/boot.jl"
     juliaFns := ["TypeError(where, @nospecialize(expected::Type), @nospecialize(got))"]
     statement := "The three-argument TypeError body calls Symbol first, then generic four-argument TypeError with the exact result, empty context and original expected/got, preserving every arbitrary result, error, effect and divergence."
     source := "base/boot.jl:537-538; independent two-call protocol and retained-argument invariant"
-    status := .todo
+    status := .proven
     prop := ``TypeErrorFromWhereObservations
-    thm := none
+    thm := some ``typeErrorFromWhereObservations_proven
     notes := "Both selected callees dispatch on unfixed arguments through existing CoreOps.call. Constructor results are unrestricted Julia values; the four-argument source constructor remains separately modeled." },
   { id := "boot-enternode-retarget-dispatch"
     juliaFile := "base/boot.jl"
     juliaFns := ["EnterNode(old::EnterNode, new_dest::Int)"]
     statement := "EnterNode retargeting uses the concrete no-scope constructor or the selected source/custom two-argument constructor, preserving exact scope and destination on source paths and every custom outcome/effect otherwise."
     source := "base/boot.jl:1292-1293,708-709; independent field-definedness and actual-call invariant"
-    status := .todo
+    status := .proven
     prop := ``EnterNodeRetargetObservations
-    thm := none
+    thm := some ``enterNodeRetargetObservations_proven
     notes := "Reuses installed boot.EnterNode1 and EnterNode2. Generic dispatch on the unfixed defined scope admits arbitrary constructor results, errors, mutation and divergence, without a callee law." }
 ]
 
@@ -8243,6 +10594,206 @@ def MemoryConstructorAllocation : Prop :=
     (before : MemoryNativeWorld W),
     MemoryAllocationObservation type n.val before (memoryUndefCtor type n before)
 
+private theorem memoryKind_valid {L : Type} (kind : MemoryKindParameter L) :
+    memoryKindValid kind = true ↔ MemoryKindAccepted kind := by
+  cases kind <;> simp [memoryKindValid, MemoryKindAccepted, symbolName]
+
+private theorem memoryAddress_valid {L : Type} (address : MemoryAddressParameter L) :
+    memoryAddressIsCPU address = true ↔ MemoryCPUAddress address := by
+  cases address with
+  | other _ => simp [memoryAddressIsCPU, MemoryCPUAddress]
+  | address actual =>
+    rcases actual with ⟨backend, tag⟩
+    cases backend <;> simp [memoryAddressIsCPU, MemoryCPUAddress]
+
+private theorem memoryByteCount_spec (nel elsz : JInt .u64) (union : Bool) :
+    let mul := memoryNativeMul nel elsz
+    let bytes := if union then
+        ((memoryNativeAdd nel mul.1).1, mul.2 || (memoryNativeAdd nel mul.1).2)
+      else mul
+    let exact := nel.val * elsz.val + (if union then nel.val else 0)
+    (bytes.2 = false ↔ exact ≤ IntTy.u64.max) ∧
+      (bytes.2 = false → bytes.1.val = exact) := by
+  have nel0 : 0 ≤ nel.val := nel.property.1
+  have elsz0 : 0 ≤ elsz.val := elsz.property.1
+  let product := nel.val * elsz.val
+  have product0 : 0 ≤ product := Int.mul_nonneg nel0 elsz0
+  have mulFlag : (memoryNativeMul nel elsz).2 = false ↔ product ≤ IntTy.u64.max := by
+    simp [memoryNativeMul, product, Int.not_lt]
+  have mulExact (fits : product ≤ IntTy.u64.max) : (memoryNativeMul nel elsz).1.val = product :=
+    wrapInt_of_inRange .u64 _ ⟨product0, fits⟩
+  cases union
+  · simp only [Bool.false_eq_true, ite_false, Int.add_zero]
+    exact ⟨mulFlag, fun h => mulExact (mulFlag.mp h)⟩
+  · simp only [ite_true, Bool.or_eq_false_iff]
+    have sum0 : 0 ≤ nel.val + product := Int.add_nonneg nel0 product0
+    constructor
+    · constructor
+      · rintro ⟨hm, ha⟩
+        have exactMul := mulExact (mulFlag.mp hm)
+        simp [memoryNativeAdd, exactMul, Int.not_lt] at ha
+        omega
+      · intro fits
+        have mulFits : product ≤ IntTy.u64.max := by omega
+        exact ⟨mulFlag.mpr mulFits, by
+          simp [memoryNativeAdd, mulExact mulFits, Int.not_lt, Int.add_comm nel.val]
+          exact fits⟩
+    · rintro ⟨hm, ha⟩
+      have exactMul := mulExact (mulFlag.mp hm)
+      have sumFits : nel.val + product ≤ IntTy.u64.max := by
+        simpa [memoryNativeAdd, exactMul, Int.not_lt] using ha
+      change wrapInt .u64 (nel.val + (memoryNativeMul nel elsz).1.val) = _
+      rw [exactMul, wrapInt_of_inRange .u64 _ ⟨sum0, sumFits⟩, Int.add_comm]
+
+private theorem memoryNew_observed {W L : Type} (type : MemoryNativeType L)
+    (layout : MemoryNativeLayout) (layoutEq : type.layout = some layout)
+    (empty : Nat) (cacheEq : type.cachedInstance = some empty)
+    (ready : type.cachedInstance.isSome = true)
+    (usable : MemoryUsableType type) (n : JInt .i64) (before : MemoryNativeWorld W) :
+    MemoryAllocationObservation type n.val before
+      (memoryNativeNew type layout layoutEq ready empty (JInt.wrap .u64 n.val)
+        (if layout.boxed then JInt.wrap .u64 8 else JInt.wrap .u64 layout.size.val) before) := by
+  let nel := JInt.wrap .u64 n.val
+  let elsz := if layout.boxed then JInt.wrap .u64 8 else JInt.wrap .u64 layout.size.val
+  let mul := memoryNativeMul nel elsz
+  let bytes := if layout.union then
+      ((memoryNativeAdd nel mul.1).1, mul.2 || (memoryNativeAdd nel mul.1).2)
+    else mul
+  let total := nel.val * elsz.val + (if layout.union then nel.val else 0)
+  have byteSpec : (bytes.2 = false ↔ total ≤ IntTy.u64.max) ∧
+      (bytes.2 = false → bytes.1.val = total) := memoryByteCount_spec nel elsz layout.union
+  have limit : memoryNativeLimit.val = (2 : Int) ^ 63 - 2 := rfl
+  have size : elsz.val = (if layout.boxed then 8 else layout.size.val) := by
+    cases isBoxed : layout.boxed with
+    | true => simp only [elsz, isBoxed, ite_true]; rfl
+    | false =>
+      simp only [elsz, isBoxed, Bool.false_eq_true, ite_false]
+      exact wrapInt_of_inRange .u64 _
+        ⟨layout.size.property.1, Int.le_trans layout.size.property.2 (by decide)⟩
+  have bounds := JuliaLean.BootCov.Arrays.i64_bounds n
+  have original : nel.val = if 0 ≤ n.val then n.val else n.val + (2 : Int)^64 := by
+    by_cases positive : 0 ≤ n.val
+    · rw [if_pos positive]
+      exact JuliaLean.BootCov.Arrays.wrapU64_nonneg _ positive (by omega)
+    · rw [if_neg positive]
+      exact JuliaLean.BootCov.Arrays.wrapU64_neg _ (by omega) (by omega)
+  let invalid := (decide (nel.val ≥ memoryNativeLimit.val) ||
+    decide (bytes.1.val ≥ memoryNativeLimit.val) || bytes.2)
+  have mathTotal (nonneg : 0 ≤ n.val) : total = MemoryRequestedBytes layout n.val := by
+    simp only [total, MemoryRequestedBytes, size, original, if_pos nonneg]
+  have fitsIff : invalid = false ↔ MemoryCountFits layout n.val := by
+    simp only [invalid, Bool.or_eq_false_iff, decide_eq_false_iff_not, Int.not_le, limit]
+    constructor
+    · rintro ⟨⟨countFits, byteFits⟩, noOverflow⟩
+      have nonneg : 0 ≤ n.val := by
+        by_cases nonneg : 0 ≤ n.val
+        · exact nonneg
+        · rw [original, if_neg nonneg] at countFits
+          omega
+      have e := (byteSpec.2 noOverflow).trans (mathTotal nonneg)
+      rw [original, if_pos nonneg] at countFits
+      rw [e] at byteFits
+      exact ⟨nonneg, countFits, e ▸ bytes.1.property.1, byteFits⟩
+    · rintro ⟨nonneg, countFits, _, byteFits⟩
+      have noOverflow := byteSpec.1.mpr (show total ≤ IntTy.u64.max by
+        rw [mathTotal nonneg]
+        exact Int.le_trans (Int.le_of_lt byteFits) (by decide))
+      have e := (byteSpec.2 noOverflow).trans (mathTotal nonneg)
+      exact ⟨⟨by simpa only [original, if_pos nonneg] using countFits, e.symm ▸ byteFits⟩, noOverflow⟩
+  have zeroIff : nel.val = 0 ↔ n.val = 0 := by
+    rw [original]
+    split <;> omega
+  have reduce : memoryNativeNew type layout layoutEq ready empty nel elsz before =
+      if nel.val = 0 then some (.ok (⟨empty, type, layout, layoutEq, ready⟩, before))
+      else if invalid then
+        some (.error (.leaf (.runtime { exception := .argument memoryNativeSizeMessage }), before))
+      else memoryNativeAllocate type layout layoutEq ready nel bytes.1 before := by
+    unfold memoryNativeNew
+    by_cases zero : nel.val = 0
+    · simp [zero, Pure.pure]
+    · cases isUnion : layout.union <;>
+        simp [zero, isUnion, invalid, bytes, mul, memoryNativeThrow, throw, throwThe, MonadExceptOf.throw] <;>
+        split <;> rfl
+  change MemoryAllocationObservation type n.val before (memoryNativeNew type layout layoutEq ready empty nel elsz before)
+  rw [reduce]
+  by_cases zero : nel.val = 0
+  · have zeroN := zeroIff.mp zero
+    simp only [zero, ite_true, MemoryAllocationObservation, MemoryAllocationSuccess]
+    refine ⟨usable, layout, layoutEq, ?_, trivial, rfl, ?_⟩
+    · simp [MemoryCountFits, MemoryRequestedBytes, zeroN]
+    · simp [zeroN, cacheEq]
+  · have nonzero := mt zeroIff.mpr zero
+    cases bad : invalid with
+    | true =>
+      simp only [zero, ite_false, bad, ite_true, MemoryAllocationObservation]
+      exact ⟨trivial, Or.inr (Or.inr (Or.inr ⟨usable, layout, layoutEq, fun h => by
+        have eq := fitsIff.mpr h
+        simp [bad] at eq, rfl, rfl, rfl, rfl, rfl, rfl⟩))⟩
+    | false =>
+      have fit := fitsIff.mp bad
+      have nelExact : nel.val = n.val := by rw [original, if_pos fit.1]
+      have noOverflow : bytes.2 = false := (Bool.or_eq_false_iff.mp bad).2
+      have bytesExact := (byteSpec.2 noOverflow).trans (mathTotal fit.1)
+      simp only [zero, ite_false, bad, Bool.false_eq_true, MemoryAllocationObservation,
+        memoryNativeAllocate, MemoryAllocationSuccess]
+      refine ⟨usable, layout, layoutEq, fit, trivial, rfl, ?_⟩
+      simp [nonzero, nelExact, bytesExact]
+      exact fun _ different same => (different same).elim
+
+theorem memoryConstructorAllocation_proven : MemoryConstructorAllocation := by
+  intro W L type n before
+  rcases type with ⟨identity, kindParam, element, addr, hasSubtype, layoutOpt, zeroInit, cached, invariant⟩
+  cases cached with
+  | none =>
+    cases kind : memoryKindValid kindParam with
+    | false =>
+      simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, kind,
+        Bool.false_eq_true, dite_false]
+      exact ⟨rfl, Or.inl ⟨fun h => by
+        have eq := (memoryKind_valid _).mpr h
+        simp [kind] at eq, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+    | true =>
+      have goodKind := (memoryKind_valid _).mp kind
+      cases address : memoryAddressIsCPU addr with
+      | false =>
+        simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, kind, address,
+          Bool.false_eq_true, dite_false, dite_true]
+        exact ⟨rfl, Or.inr (Or.inl ⟨goodKind, fun h => by
+          have eq := (memoryAddress_valid _).mpr h
+          simp [address] at eq, rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩
+      | true =>
+        have goodAddress := (memoryAddress_valid _).mp address
+        cases hasSubtype with
+        | false =>
+          simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, kind, address,
+            Bool.false_eq_true, dite_false, dite_true]
+          exact ⟨rfl, Or.inr (Or.inr (Or.inl ⟨goodKind, goodAddress, Or.inl rfl,
+            rfl, rfl, rfl, rfl, rfl, rfl⟩))⟩
+        | true =>
+          cases layoutOpt with
+          | none =>
+            simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, kind, address, dite_true]
+            exact ⟨rfl, Or.inr (Or.inr (Or.inl ⟨goodKind, goodAddress, Or.inr rfl,
+              rfl, rfl, rfl, rfl, rfl, rfl⟩))⟩
+          | some layout =>
+            have impossible := invariant.mpr ⟨kind, address, rfl, rfl⟩
+            contradiction
+  | some empty =>
+    obtain ⟨kind, address, concrete, laidOut⟩ := invariant.mp rfl
+    cases layoutOpt with
+    | none => contradiction
+    | some layout =>
+      let type : MemoryNativeType L :=
+        ⟨identity, kindParam, element, addr, hasSubtype, some layout, zeroInit, some empty, invariant⟩
+      have usable : MemoryUsableType type :=
+        ⟨(memoryKind_valid _).mp kind, (memoryAddress_valid _).mp address, concrete, layout, rfl⟩
+      have observed := memoryNew_observed type layout rfl empty rfl rfl usable n before
+      by_cases h : (JInt.wrap .u64 n.val).val = 0
+      · simpa only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, h, ite_true,
+          memoryNativeNew, Pure.pure, type] using observed
+      · simpa only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, h, ite_false,
+          type] using observed
+
 /-- First references retain exactly their original memory and use its first
 pointer-or-offset position, even when length is zero. They never allocate or
 mutate a memory object, throw, or diverge. Source: `base/boot.jl:768,771`;
@@ -8251,6 +10802,14 @@ def MemoryFirstReferenceFields : Prop :=
   ∀ (W L : Type) (memory : MemoryNativeObject L) (world : MemoryNativeWorld W),
     ∃ result, memoryRef memory world = some (.ok (result, world)) ∧
       result.memory = memory ∧ result.data.val = 0
+
+theorem memoryFirstReferenceFields_proven : MemoryFirstReferenceFields := by
+  intro W L memory world
+  have run : memoryRef memory world =
+      some (.ok (⟨memory, JInt.wrap .u64 0⟩, world)) := by
+    unfold memoryRef memoryNativeFirst
+    split <;> rfl
+  exact ⟨_, run, rfl, rfl⟩
 
 /-- The memory object named by a bounds-check argument. Specification observer.
 Source: `src/builtins.c:2262-2297`. -/
@@ -8379,6 +10938,141 @@ def MemoryShiftedWrapperBehavior : Prop :=
     MemoryIndexedCallContract dispatch (.reference reference) index before
       (memoryRefShift dispatch reference index boundscheck before)
 
+
+private theorem memoryOffsetVal (index : JInt .i64) :
+    (JInt.wrap .u64 index.val - JInt.wrap .u64 1).val = (index.val - 1) % (2 : Int)^64 := by
+  change ((index.val % (2 : Int)^64) - 1) % (2 : Int)^64 = _
+  have h := Int.sub_emod index.val 1 ((2 : Int)^64)
+  change (index.val - 1) % (2 : Int)^64 = (index.val % (2 : Int)^64 - 1) % (2 : Int)^64 at h
+  exact h.symm
+
+private theorem memoryOffsetMulVal (index : JInt .i64) (size : Int) :
+    (JInt.wrap .u64 size * (JInt.wrap .u64 index.val - JInt.wrap .u64 1)).val =
+      (size * (index.val - 1)) % (2 : Int)^64 := by
+  change ((size % (2 : Int)^64) * (JInt.wrap .u64 index.val - JInt.wrap .u64 1).val) %
+    (2 : Int)^64 = _
+  rw [memoryOffsetVal, ← Int.mul_emod]
+
+private theorem memoryScaledOffsetVal (index : JInt .i64) (bits : JInt .u64) (size : Int) :
+    (bits + JInt.wrap .u64 size * (JInt.wrap .u64 index.val - JInt.wrap .u64 1)).val =
+      (bits.val + size * (index.val - 1)) % (2 : Int)^64 := by
+  change (bits.val + (JInt.wrap .u64 size * (JInt.wrap .u64 index.val - JInt.wrap .u64 1)).val) %
+    (2 : Int)^64 = _
+  rw [memoryOffsetMulVal]
+  omega
+
+private theorem memoryIndexMemory_observed {W L : Type} (memory : MemoryNativeObject L)
+    (index : JInt .i64) (boundscheck : Bool) (before : MemoryNativeWorld W) :
+    MemoryIndexObservation (.memory memory) index before
+      (memoryNativeIndexMemory memory index boundscheck before) := by
+  unfold MemoryIndexObservation memoryNativeIndexMemory
+  simp only [MemorySourcePosition, MemoryBoundsReferent, MemorySourceBits, Int.zero_add, memoryOffsetVal]
+  by_cases outside : (before.heap.contents memory.identity).length.val ≤ (index.val - 1) % (2 : Int)^64
+  · rw [if_pos outside]
+    exact ⟨rfl, outside, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · rw [if_neg outside]
+    refine ⟨rfl, by omega, rfl, ?_⟩
+    unfold MemorySourceStride
+    by_cases offset : (memory.layout.union || decide (memory.layout.size.val = 0)) = true
+    · simpa only [offset, ite_true, Int.one_mul] using memoryOffsetVal index
+    · by_cases boxed : memory.layout.boxed = true
+      · simpa only [offset, boxed, Bool.false_eq_true, ite_true, ite_false] using memoryOffsetMulVal index 8
+      · simpa only [offset, boxed, Bool.false_eq_true, ite_false] using memoryOffsetMulVal index memory.layout.size.val
+
+private theorem memoryIndexCall_observed {W L : Type} (dispatch : MemoryNativeDispatch W L)
+    (source : MemoryBoundsValue L) (input : JuliaLean.base.expr.Value L)
+    (before : MemoryNativeWorld W)
+    (native : JInt .i64 → MemoryNativeM W L (MemoryNativeRef L))
+    (observe : ∀ index after, MemoryIndexObservation source index after (native index after)) :
+    MemoryIndexedCallContract dispatch source input before
+      ((do let converted ← dispatch.toInt input
+           let index ← memoryNativeAssertIndex converted
+           native index) before) := by
+  cases converted : dispatch.toInt input before with
+  | none => simp [MemoryIndexedCallContract, Bind.bind, Option.bind, converted]
+  | some outcome =>
+    rcases outcome with error | ⟨value, after⟩
+    · simp [MemoryIndexedCallContract, Bind.bind, Option.bind, converted]
+    · cases value with
+      | native index =>
+        simpa [MemoryIndexedCallContract, Bind.bind, Option.bind, Pure.pure, memoryNativeAssertIndex,
+          converted] using observe index after
+      | other got =>
+        simp only [MemoryIndexedCallContract, Bind.bind, Option.bind, converted, memoryNativeAssertIndex]
+        exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem memoryIndexedWrapperBehavior_proven : MemoryIndexedWrapperBehavior := by
+  intro W L dispatch memory input boundscheck before
+  exact memoryIndexCall_observed dispatch (.memory memory) input before
+    (fun index => memoryNativeIndexMemory memory index boundscheck)
+    (fun index => memoryIndexMemory_observed memory index boundscheck)
+
+private theorem memoryDisplacedPosition (index : JInt .i64) (position : Int) :
+    (JInt.wrap .u64 position + (JInt.wrap .u64 index.val - JInt.wrap .u64 1)).val =
+      (position + index.val - 1) % (2 : Int)^64 := by
+  change (position % (2 : Int)^64 +
+      (JInt.wrap .u64 index.val - JInt.wrap .u64 1).val) % (2 : Int)^64 = _
+  rw [memoryOffsetVal, ← Int.add_emod]
+  congr 1
+  omega
+
+private theorem memorySignedDifferenceVal (data : JInt .u64) :
+    wrapInt .i64 data.val = MemorySignedDifference data.val := by
+  have h := data.property
+  change 0 ≤ data.val ∧ data.val ≤ (2 : Int)^64 - 1 at h
+  unfold MemorySignedDifference wrapInt IntTy.signed IntTy.bits
+  simp only [Nat.reduceSub, Int.reducePow, ite_true]
+  split <;> omega
+
+private theorem memoryIndexReference_observed {W L : Type} (reference : MemoryNativeRef L)
+    (index : JInt .i64) (boundscheck : Bool) (before : MemoryNativeWorld W) :
+    MemoryIndexObservation (.reference reference) index before
+      (memoryNativeIndexReference reference index boundscheck before) := by
+  have dataWrap : JInt.wrap .u64 reference.data.val = reference.data :=
+    Subtype.ext (wrapInt_of_inRange .u64 _ reference.data.property)
+  unfold MemoryIndexObservation memoryNativeIndexReference
+  simp only [MemorySourcePosition, MemorySourceStride, MemorySourceBits, MemoryBoundsReferent]
+  by_cases boxed : reference.memory.layout.boxed = true
+  · simp only [boxed, ite_true, memoryNativeUnsignedQuotient, memoryDisplacedPosition]
+    by_cases outside : (before.heap.contents reference.memory.identity).length.val ≤
+        (reference.data.val / 8 + index.val - 1) % (2 : Int)^64
+    · rw [if_pos outside]
+      exact ⟨rfl, outside, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · rw [if_neg outside]
+      exact ⟨rfl, by omega, rfl, memoryScaledOffsetVal index reference.data 8⟩
+  · simp only [boxed, Bool.false_eq_true, ite_false]
+    by_cases offset : (reference.memory.layout.union || decide (reference.memory.layout.size.val = 0)) = true
+    · simp only [offset, ite_true]
+      have pos := memoryDisplacedPosition index reference.data.val
+      rw [dataWrap] at pos
+      rw [pos]
+      by_cases outside : (before.heap.contents reference.memory.identity).length.val ≤
+          (reference.data.val + index.val - 1) % (2 : Int)^64
+      · rw [if_pos outside]
+        exact ⟨rfl, outside, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [if_neg outside]
+        refine ⟨rfl, by omega, rfl, ?_⟩
+        change (reference.data + (JInt.wrap .u64 index.val - JInt.wrap .u64 1)).val = _
+        rw [pos, Int.one_mul]
+        congr 1
+        omega
+    · simp only [offset, Bool.false_eq_true, ite_false, memoryNativeSignedQuotient,
+        show (JInt.wrap .i64 reference.data.val).val = _ from memorySignedDifferenceVal reference.data,
+        memoryDisplacedPosition]
+      by_cases outside : (before.heap.contents reference.memory.identity).length.val ≤
+          ((MemorySignedDifference reference.data.val).tdiv reference.memory.layout.size.val +
+            index.val - 1) % (2 : Int)^64
+      · rw [if_pos outside]
+        exact ⟨rfl, outside, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · rw [if_neg outside]
+        exact ⟨rfl, by omega, rfl, memoryScaledOffsetVal index reference.data reference.memory.layout.size.val⟩
+
+theorem memoryShiftedWrapperBehavior_proven : MemoryShiftedWrapperBehavior := by
+  intro W L dispatch reference input boundscheck before
+  exact memoryIndexCall_observed dispatch (.reference reference) input before
+    (fun index => memoryNativeIndexReference reference index boundscheck)
+    (fun index => memoryIndexReference_observed reference index boundscheck)
+
 /-- Observable open-call requests for the alias properties. The trace lives
 outside the arbitrary supplied world and cannot be erased by a callback. -/
 inductive MemoryAliasEvent (L : Type) where
@@ -8499,6 +11193,87 @@ def MemoryAliasDispatchBehavior : Prop :=
       (genericMemoryRefShiftCtor (memoryAliasTracedDispatch dispatch) reference index boundscheck
         (memoryAliasStart before))
 
+private theorem memoryAliasIndexed_observed {W L : Type} (dispatch : MemoryNativeAliasDispatch W L)
+    (source : MemoryBoundsValue L) (index : JuliaLean.base.expr.Value L)
+    (before : MemoryNativeWorld W)
+    (native : JInt .i64 → MemoryNativeM (MemoryAliasTrace W L) L (MemoryNativeRef L))
+    (observe : ∀ i after, MemoryIndexObservation source i after (native i after)) :
+    MemoryAliasObservation dispatch source index before
+      ((fun world =>
+        if (memoryAliasTracedDispatch dispatch).customSelected world source index then
+          (memoryAliasTracedDispatch dispatch).custom source index world
+        else (do
+          let result ← (do
+            let converted ← (memoryAliasTracedDispatch dispatch).native.toInt index
+            let i ← memoryNativeAssertIndex converted
+            native i)
+          pure (MemoryAliasResult.reference result)) world) (memoryAliasStart before)) := by
+  have raw (world : MemoryNativeWorld W) (events : List (MemoryAliasEvent L)) :
+      memoryAliasRawWorld ⟨world.heap, ⟨world.external, events⟩⟩ = world := by
+    cases world
+    rfl
+  cases sel : dispatch.customSelected before source index with
+  | true =>
+    cases run : dispatch.custom source index before with
+    | none =>
+      simp [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+        raw, sel, run, MemoryAliasRequests, memoryAliasActualOutcome]
+    | some result =>
+      rcases result with ⟨error, final⟩ | ⟨value, final⟩ <;>
+        simp [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+          raw, sel, run, MemoryAliasRequests, memoryAliasActualOutcome]
+  | false =>
+    cases run : dispatch.native.toInt index before with
+    | none =>
+      simp [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+        raw, sel, run, MemoryAliasRequests, memoryAliasActualOutcome, MemoryAliasDefaultObservation,
+        MemoryIndexedCallContract, Bind.bind, Option.bind]
+    | some result =>
+      rcases result with ⟨error, after⟩ | ⟨converted, after⟩
+      · simp [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+          raw, sel, run, MemoryAliasRequests, memoryAliasActualOutcome, MemoryAliasDefaultObservation,
+          MemoryIndexedCallContract, Bind.bind, Option.bind]
+      · cases converted with
+        | other got =>
+          simp only [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+            raw, sel, run, Bool.false_eq_true, ite_false, List.nil_append, Bind.bind, Option.bind,
+            memoryNativeAssertIndex]
+          refine ⟨rfl, ?_⟩
+          simp only [MemoryAliasDefaultObservation, MemoryIndexedCallContract, run, raw]
+          exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        | native i =>
+          let traced : MemoryNativeWorld (MemoryAliasTrace W L) :=
+            ⟨after.heap, ⟨after.external, [.conversion index]⟩⟩
+          have obs := observe i traced
+          simp only [MemoryAliasObservation, memoryAliasTracedDispatch, memoryAliasStart, memoryAliasRecord,
+            raw, sel, run, Bool.false_eq_true, ite_false, List.nil_append, Bind.bind, Option.bind,
+            memoryNativeAssertIndex, Pure.pure]
+          change MemoryAliasRequests [.conversion index] ((do
+              let result ← native i
+              pure (MemoryAliasResult.reference result)) traced) ∧
+            MemoryAliasDefaultObservation dispatch.native source index before
+              (memoryAliasActualOutcome ((do
+                let result ← native i
+                pure (MemoryAliasResult.reference result)) traced))
+          cases h : native i traced with
+          | none => simp [h, MemoryIndexObservation] at obs
+          | some result =>
+            rcases result with ⟨error, final⟩ | ⟨value, final⟩ <;>
+              simp only [MemoryIndexObservation, h] at obs <;>
+              rcases obs with ⟨rfl, obs⟩ <;>
+              simpa only [Bind.bind, Option.bind, Pure.pure, h, MemoryAliasRequests,
+                MemoryAliasDefaultObservation, memoryAliasActualOutcome, MemoryIndexedCallContract,
+                run, MemoryIndexObservation, traced, raw, true_and] using obs
+
+theorem memoryAliasDispatchBehavior_proven : MemoryAliasDispatchBehavior := by
+  intro W L dispatch memory reference index boundscheck before
+  exact ⟨memoryAliasIndexed_observed dispatch (.memory memory) index before
+      (fun i => memoryNativeIndexMemory memory i boundscheck)
+      (fun i => memoryIndexMemory_observed memory i boundscheck),
+    memoryAliasIndexed_observed dispatch (.reference reference) index before
+      (fun i => memoryNativeIndexReference reference i boundscheck)
+      (fun i => memoryIndexReference_observed reference i boundscheck)⟩
+
 /-- A reference-returning allocation is observed through its actual stored
 memory and first-position data. This projects the output, rather than calling
 the allocation or reference models as the expected result. -/
@@ -8616,6 +11391,97 @@ def MemoryConstructorAliasBehavior : Prop :=
     MemoryConstructorAliasObservation dispatch type (JInt.wrap .i64 0) before
       (memoryEmptyCtor (memoryCreationTracedDispatch dispatch) type (memoryCreationStart before))
 
+private theorem memoryUndef_trace {W L : Type} (type : MemoryNativeType L) (n : JInt .i64)
+    (before : MemoryNativeWorld W) (events : List (MemoryCreationEvent L)) :
+    memoryUndefCtor type n (⟨before.heap, ⟨before.external, events⟩⟩ :
+      MemoryNativeWorld (MemoryCreationTrace W L)) =
+    match memoryUndefCtor type n before with
+    | none => none
+    | some (.error (error, after)) => some (.error (error, ⟨after.heap, ⟨after.external, events⟩⟩))
+    | some (.ok (value, after)) => some (.ok (value, ⟨after.heap, ⟨after.external, events⟩⟩)) := by
+  rcases type with ⟨identity, kind, element, address, concrete, layout, zeroInit, cache, invariant⟩
+  cases cache with
+  | none =>
+    by_cases hk : memoryKindValid kind = true
+    · by_cases ha : memoryAddressIsCPU address = true
+      · cases concrete with
+        | false =>
+          simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha,
+            dite_true, Bool.false_eq_true, dite_false]
+          rfl
+        | true =>
+          cases layout with
+          | none =>
+            simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha, dite_true]
+            rfl
+          | some _ =>
+            have bad := invariant.mpr ⟨hk, ha, rfl, rfl⟩
+            contradiction
+      · simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha, dite_true, dite_false]
+        rfl
+    · simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, dite_false]
+      rfl
+  | some empty =>
+    cases layout with
+    | none =>
+      obtain ⟨_, _, _, bad⟩ := invariant.mp rfl
+      contradiction
+    | some layout =>
+      simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, memoryNativeNew]
+      by_cases zero : (JInt.wrap .u64 n.val).val = 0
+      · simp only [zero, ite_true]; rfl
+      · simp only [zero, ite_false]
+        let nel := JInt.wrap .u64 n.val
+        let elsz := if layout.boxed then JInt.wrap .u64 8 else JInt.wrap .u64 layout.size.val
+        let mul := memoryNativeMul nel elsz
+        let bytes := if layout.union then
+            ((memoryNativeAdd nel mul.1).1, mul.2 || (memoryNativeAdd nel mul.1).2)
+          else mul
+        by_cases invalid : (decide (nel.val ≥ memoryNativeLimit.val) ||
+            decide (bytes.1.val ≥ memoryNativeLimit.val) || bytes.2) = true
+        · have h := invalid
+          simp only [nel, elsz, mul, bytes] at h
+          by_cases union : layout.union = true <;> simp only [union, ite_true, ite_false] at h ⊢ <;>
+            rw [if_pos h, if_pos h] <;> rfl
+        · have h := invalid
+          simp only [nel, elsz, mul, bytes] at h
+          by_cases union : layout.union = true <;> simp only [union, ite_true, ite_false] at h ⊢ <;>
+            rw [if_neg h, if_neg h] <;> rfl
+
+private theorem memoryConstruct_alias {W L : Type} (dispatch : MemoryCreationDispatch W L)
+    (type : MemoryNativeType L) (n : JInt .i64) (before : MemoryNativeWorld W) :
+    MemoryConstructorAliasObservation dispatch type n before
+      (memoryNativeConstruct (memoryCreationTracedDispatch dispatch) type n (memoryCreationStart before)) := by
+  have raw : memoryCreationRawWorld (memoryCreationStart (L := L) before) = before := by
+    cases before
+    rfl
+  cases selected : dispatch.constructorSelected before type n with
+  | false =>
+    have observed := memoryConstructorAllocation_proven W L type n before
+    have lifted := memoryUndef_trace type n before []
+    cases out : memoryUndefCtor type n before with
+    | none => simp [out, MemoryAllocationObservation] at observed
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨memory, after⟩ <;>
+        simpa [MemoryConstructorAliasObservation, memoryNativeConstruct, memoryCreationTracedDispatch,
+          raw, selected, lifted, out, Bind.bind, Option.bind, Pure.pure, MemoryCreationEvents,
+          memoryCreationProject, MemoryDefaultConstructorObservation, memoryCreationStart,
+          memoryCreationRawWorld] using observed
+  | true =>
+    cases out : dispatch.constructor type n before with
+    | none =>
+      simp [MemoryConstructorAliasObservation, memoryNativeConstruct, memoryCreationTracedDispatch,
+        memoryCreationRecord, raw, selected, out, Bind.bind, Option.bind, MemoryCreationEvents]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+        simp [MemoryConstructorAliasObservation, memoryNativeConstruct, memoryCreationTracedDispatch,
+          memoryCreationRecord, memoryCreationStart, memoryCreationRawWorld, selected, out,
+          Bind.bind, Option.bind, Pure.pure, MemoryCreationEvents, memoryCreationProject]
+
+theorem memoryConstructorAliasBehavior_proven : MemoryConstructorAliasBehavior := by
+  intro W L dispatch type n before
+  exact ⟨memoryConstruct_alias dispatch type n before, memoryConstruct_alias dispatch type _ before⟩
+
 /-- Independent first-reference outcome: default stores the original memory
 and zero pointer difference without mutation; selected custom calls forward
 all outcomes and record exactly the original memory. -/
@@ -8640,6 +11506,32 @@ def MemorySingleAliasBehavior : Prop :=
     (before : MemoryNativeWorld W),
     MemorySingleAliasObservation dispatch memory before
       (genericMemoryRefCtor (memoryCreationTracedDispatch dispatch) memory (memoryCreationStart before))
+
+theorem memorySingleAliasBehavior_proven : MemorySingleAliasBehavior := by
+  intro W L dispatch memory before
+  have raw : memoryCreationRawWorld (memoryCreationStart (L := L) before) = before := by
+    cases before
+    rfl
+  cases selected : dispatch.firstSelected before memory with
+  | false =>
+    obtain ⟨reference, run, stores, zero⟩ :=
+      memoryFirstReferenceFields_proven (MemoryCreationTrace W L) L memory
+        (memoryCreationStart before)
+    simp only [genericMemoryRefCtor, memoryNativeSelectFirst, memoryCreationTracedDispatch,
+      raw, selected, Bool.false_eq_true, ite_false, Bind.bind, run, Option.bind, Pure.pure,
+      MemorySingleAliasObservation, MemoryCreationEvents, memoryCreationProject]
+    exact ⟨rfl, reference, rfl, stores, zero⟩
+  | true =>
+    cases result : dispatch.first memory before with
+    | none =>
+      simp [MemorySingleAliasObservation, genericMemoryRefCtor, memoryNativeSelectFirst,
+        memoryCreationTracedDispatch, memoryCreationRecord, raw, selected, result,
+        MemoryCreationEvents, memoryCreationProject]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+        simp [MemorySingleAliasObservation, genericMemoryRefCtor, memoryNativeSelectFirst,
+          memoryCreationTracedDispatch, memoryCreationRecord, memoryCreationStart,
+          memoryCreationRawWorld, selected, result, MemoryCreationEvents, memoryCreationProject]
 
 /-- Source sequencing after selected custom construction: the second call sees
 exactly the first call's result and post-call state, and cannot run after an
@@ -8688,6 +11580,60 @@ def NewAsMemoryReferenceBehavior : Prop :=
     NewAsMemoryReferenceObservation dispatch type n before
       (newAsMemoryRefCtor (memoryCreationTracedDispatch dispatch) type n (memoryCreationStart before))
 
+theorem newAsMemoryReferenceBehavior_proven : NewAsMemoryReferenceBehavior := by
+  intro W L dispatch type n before
+  have raw : memoryCreationRawWorld (memoryCreationStart (L := L) before) = before := by
+    cases before
+    rfl
+  cases selected : dispatch.constructorSelected before type.memoryType n with
+  | false =>
+    simp only [NewAsMemoryReferenceObservation, selected, Bool.false_eq_true, ite_false]
+    have observed := memoryConstructorAllocation_proven W L type.memoryType n before
+    have lifted := memoryUndef_trace type.memoryType n before []
+    cases out : memoryUndefCtor type.memoryType n before with
+    | none => simp [out, MemoryAllocationObservation] at observed
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨memory, after⟩
+      · left
+        refine ⟨error, after, ?_, ?_, ?_⟩
+        · simpa only [out] using observed
+        · simp [NewAsMemoryReferenceObservation, newAsMemoryRefCtor, memoryNativeConstruct,
+            memoryCreationTracedDispatch, raw, selected, lifted, out, Bind.bind,
+            Option.bind, memoryCreationProject, memoryCreationStart, memoryCreationRawWorld]
+        · simp [newAsMemoryRefCtor, memoryNativeConstruct, memoryCreationTracedDispatch,
+            raw, selected, lifted, out, Bind.bind, Option.bind, MemoryCreationEvents,
+            memoryCreationStart, memoryCreationRawWorld]
+      · right
+        refine ⟨memory, after, ?_, ?_⟩
+        · simpa only [out] using observed
+        · simpa [newAsMemoryRefCtor, memoryNativeConstruct, memoryCreationTracedDispatch,
+            raw, selected, lifted, out, Bind.bind, Option.bind, Pure.pure,
+            memoryCreationStart, memoryCreationRawWorld, genericMemoryRefCtor]
+            using memorySingleAliasBehavior_proven W L dispatch memory after
+  | true =>
+    simp only [NewAsMemoryReferenceObservation, selected, ite_true]
+    cases out : dispatch.constructor type.memoryType n before with
+    | none =>
+      simp [MemoryCustomConstructionThenReference, newAsMemoryRefCtor, memoryNativeConstruct,
+        memoryCreationTracedDispatch, raw, selected, memoryCreationRecord, out, Bind.bind, Option.bind]
+    | some result =>
+      rcases result with ⟨error, after⟩ | ⟨value, after⟩
+      · simp [MemoryCustomConstructionThenReference, newAsMemoryRefCtor, memoryNativeConstruct,
+          memoryCreationTracedDispatch, raw, selected, memoryCreationRecord, out, Bind.bind, Option.bind,
+          memoryCreationStart, memoryCreationProject, memoryCreationRawWorld, MemoryCreationEvents]
+      · cases next : dispatch.afterCustomConstructor value after with
+        | none =>
+          simp [MemoryCustomConstructionThenReference, newAsMemoryRefCtor, memoryNativeConstruct,
+            memoryCreationTracedDispatch, raw, selected, memoryCreationRecord, out, Bind.bind,
+            Option.bind, Pure.pure, memoryCreationStart, memoryCreationProject, memoryCreationRawWorld,
+            MemoryCreationEvents, next]
+        | some result =>
+          rcases result with ⟨error, final⟩ | ⟨value', final⟩ <;>
+            simp [MemoryCustomConstructionThenReference, newAsMemoryRefCtor, memoryNativeConstruct,
+              memoryCreationTracedDispatch, raw, selected, memoryCreationRecord, out, Bind.bind,
+              Option.bind, Pure.pure, memoryCreationStart, memoryCreationProject, memoryCreationRawWorld,
+              MemoryCreationEvents, next]
+
 /-- Independent todo entries for ten completed GenericMemory source methods
 and their concrete allocation, pointer/index, validation and throwing helpers. -/
 def memoryNativeEntries : List Entry := [
@@ -8696,7 +11642,7 @@ def memoryNativeEntries : List Entry := [
     statement := "The direct GenericMemory constructor validates kind, CPU address space, element/layout and native count/byte size in source order, retaining exact failures and unchanged state; successful nonempty allocation is fresh and preserves type/length/initialization, while zero returns the existing cached singleton."
     source := "base/boot.jl:762; src/genericmemory.c:55-102; src/builtins.c:2233-2241"
     notes := "Full descriptor and Int domains. Native size_t checks and exact MAXINTVAL-1 limits. Physical allocation/exhaustion abstracted without a budget/callback. Covers memoryNativeAlloc/New/Allocate and metadata/width helpers."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryConstructorAllocation_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryConstructorAllocation },
   { id := "boot-memory-constructor-alias", juliaFile := "base/boot.jl"
     juliaFns := ["(self::Type{GenericMemory{kind,T,addrspace}})(::UndefInitializer, d::NTuple{1,Int}) where {T,kind,addrspace}",
@@ -8704,49 +11650,49 @@ def memoryNativeEntries : List Entry := [
     statement := "Tuple/empty aliases forward the original type and projected dimension or native zero to the actual selected constructor, preserving arbitrary custom values/effects/errors/divergence; the installed branch retains independent allocation validation, identity and initialization invariants."
     source := "base/boot.jl:763,765; exact independent dispatch trace and allocation observations"
     notes := "Custom specialization on unspecified type parameters is explicit. No custom result type is assumed. Covers memoryNativeConstruct."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryConstructorAliasBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryConstructorAliasBehavior },
   { id := "boot-memory-first-reference", juliaFile := "base/boot.jl"
     juliaFns := ["memoryref(mem::GenericMemory)"]
     statement := "The direct first-reference wrapper retains the exact original memory identity/type, uses its first pointer-or-offset position, accepts empty memories, and leaves all heap and external state unchanged."
     source := "base/boot.jl:768; src/builtins.c:2243-2255; src/genericmemory.c:299-308"
     notes := "Concrete type-parameter preservation and pointer-or-offset representation; covers memoryNativeFirst."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryFirstReferenceFields_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryFirstReferenceFields },
   { id := "boot-memory-single-alias", juliaFile := "base/boot.jl"
     juliaFns := ["GenericMemoryRef(mem::GenericMemory)"]
     statement := "The one-argument constructor preserves the actual current-world memoryref choice: custom calls receive the exact original memory and retain every outcome, while the installed branch preserves first-position reference fields and unchanged state."
     source := "base/boot.jl:771; independent actual-call trace and reference-field observation"
     notes := "All selected methods without correctness, termination or reference-return laws. Covers memoryNativeSelectFirst."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memorySingleAliasBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemorySingleAliasBehavior },
   { id := "boot-memory-indexed-wrapper", juliaFile := "base/boot.jl"
     juliaFns := ["memoryref(mem::GenericMemory, i::Integer)"]
     statement := "The indexed memory wrappers call Int on the original Integer, retain every conversion effect/error/divergence, reject wrong returned types, and otherwise preserve memory identity with exact native displacement or the exact BoundsError according to the current post-call length. Both Bool values are covered."
     source := "base/boot.jl:769; src/builtins.c:2257-2274; src/rtutils.c:190-194"
     notes := "All custom Integer dispatches without correctness laws. Concrete native Int assertion precedes current-length bounds; the C builtin checks bounds even when its Boolean is false. Covers memoryNativeAssertIndex/IndexMemory and throwing helper."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryIndexedWrapperBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryIndexedWrapperBehavior },
   { id := "boot-memory-shifted-wrapper", juliaFile := "base/boot.jl"
     juliaFns := ["memoryref(ref::GenericMemoryRef, i::Integer)"]
     statement := "Reference-relative wrappers retain arbitrary conversion outcomes, then check the native displaced position against the current length and preserve exact pointer-or-offset bits, source reference in BoundsError, and post-conversion state. Negative/zero relative moves and UInt64 wrapping remain represented."
     source := "base/boot.jl:770; src/builtins.c:2275-2297; src/rtutils.c:190-194"
     notes := "Concrete boxed, union/zero-size, and inline layout branches, including C integer promotion in pointer-difference division. Quantifies every open dispatch without termination or success assumptions; covers the native quotient/index helpers."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryShiftedWrapperBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryShiftedWrapperBehavior },
   { id := "boot-memory-alias-dispatch", juliaFile := "base/boot.jl"
     juliaFns := ["GenericMemoryRef(mem::GenericMemory, i::Integer)", "GenericMemoryRef(mem::GenericMemoryRef, i::Integer)"]
     statement := "Indexed GenericMemoryRef constructors preserve actual default/custom memoryref dispatch, forwarding the original object and Integer exactly once; custom methods may return any value or change state, throw or diverge, while default methods retain the complete native assertion/bounds/aliasing behavior."
     source := "base/boot.jl:772-773; independent request trace and full outcome/identity invariant"
     notes := "The unspecified Integer type permits more-specific memoryref methods. Instrumentation records exact operands and distinguishes a custom memoryref request from the default Int conversion; no callback-correctness, termination or native-reference return law is assumed."
-    status := .todo, thm := none
+    status := .proven, thm := some ``memoryAliasDispatchBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.MemoryAliasDispatchBehavior },
   { id := "boot-new-as-memory-reference", juliaFile := "base/boot.jl"
     juliaFns := ["new_as_memoryref(self::Type{GenericMemoryRef{kind,T,addrspace}}, m::Int) where {T,kind,addrspace}"]
     statement := "new_as_memoryref projects its actual mem type, preserves selected constructor dispatch and arbitrary return values, and only on success calls memoryref on that exact result in the resulting world. Installed allocation retains all size/type checks, while default memoryref retains identity/first-position fields and custom calls retain every outcome."
     source := "base/boot.jl:779; src/genericmemory.c:55-102; exact independent call sequence and heap observations"
     notes := "No fieldtype/type-application callback. Custom constructor results have unfixed type, making subsequent memoryref dispatch genuinely open. Default/custom known-memory selection is explicit, with no correctness or termination assumption."
-    status := .todo, thm := none
+    status := .proven, thm := some ``newAsMemoryReferenceBehavior_proven
     prop := ``JuliaLean.Proofs.base.boot.Models2Group1.NewAsMemoryReferenceBehavior }
 ]
 
@@ -8890,36 +11836,77 @@ def TypeNameFallbackForwarding : Prop :=
       (JuliaLean.base.boot.Models2Group1.GenericForwarding.typeNameFallback (A := A)
         instrumented input (world, trace))
 
-/-- Four complete source methods, all with unproved independent protocol
-properties. The existing models, proof entries and native conversions remain
-unchanged; integration replaces only earlier incomplete additive aliases. -/
+private theorem observeCall_forward {W L : Type}
+    (dispatch : RuntimeValue L → List (RuntimeValue L) → CoreM W L (RuntimeValue L))
+    (target : RuntimeValue L) (args : List (RuntimeValue L)) (world : W)
+    (trace : List (CallEvent W L)) :
+    ForwardObservation trace target args world (dispatch target args world)
+      (observeCall dispatch target args (world, trace)) := by
+  unfold observeCall
+  cases h : dispatch target args world with
+  | none => simp [h, ForwardObservation]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;> simp [h, ForwardObservation]
+
+private theorem observeCall_throw {W L A : Type}
+    (dispatch : RuntimeValue L → List (RuntimeValue L) → CoreM W L (RuntimeValue L))
+    (target : RuntimeValue L) (args : List (RuntimeValue L)) (world : W)
+    (trace : List (CallEvent W L)) :
+    ThrowAfterCallObservation (A := A) trace target args world (dispatch target args world)
+      ((observeCall dispatch target args >>= fun value => throw value) (world, trace)) := by
+  unfold observeCall
+  cases h : dispatch target args world with
+  | none => simp [h, ThrowAfterCallObservation, Bind.bind]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+      simp [h, ThrowAfterCallObservation, Bind.bind, throw, throwThe, MonadExceptOf.throw]
+
+theorem keywordBottomForwarding_proven : KeywordBottomForwarding := by
+  intro W L ops dispatch kwargs args world trace
+  exact observeCall_forward dispatch (coreV ops "Union{}") args.values world trace
+
+theorem methodErrorDefaultForwarding_proven : MethodErrorDefaultForwarding := by
+  intro W L ops dispatch f args world trace
+  refine ⟨typemax_UInt, by decide, ?_⟩
+  exact observeCall_forward dispatch (coreV ops "MethodError")
+    [f, args, intV ops typemax_UInt] world trace
+
+theorem throwInexactForwarding_proven : ThrowInexactForwarding := by
+  intro W L A ops dispatch func target input world trace
+  exact observeCall_throw dispatch (coreV ops "InexactError") [func, target, input] world trace
+
+theorem typeNameFallbackForwarding_proven : TypeNameFallbackForwarding := by
+  intro W L A ops dispatch input world trace
+  exact observeCall_throw dispatch (coreV ops "TypeNameError") [input] world trace
+
+/-- Independent protocol observations for the four forwarding methods. -/
 def entriesGenericForwarding : List Entry := [
   { id := "boot-keyword-bottom-forwarding", juliaFile := "base/boot.jl"
     juliaFns := ["kwcall(kwargs, ::Type{Union{}}, a...)"]
     statement := "The keyword Union{} wrapper forwards exactly the original positional values once and preserves every selected constructor result, error, effect and divergence, without imposing the fallback's exception behavior."
     source := "base/boot.jl:399; src/julia.h:2591,2596-2599; independent actual-call invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``keywordBottomForwarding_proven
     prop := ``KeywordBottomForwarding
     notes := "Incoming argument tuple is UInt32-bounded including kwargs and type marker; outgoing arguments fit unchanged. Generic constructor dispatch on unfixed argument types uses existing CoreOps.call, with no laws." },
   { id := "boot-methoderror-default-forwarding", juliaFile := "base/boot.jl"
     juliaFns := ["MethodError(@nospecialize(f), @nospecialize(args))"]
     statement := "The MethodError alias forwards the original f/args and native UInt maximum to one generic constructor and preserves all arbitrary outcomes and effects without a result-type check."
     source := "base/boot.jl:558,567; independent native-value and call/outcome invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``methodErrorDefaultForwarding_proven
     prop := ``MethodErrorDefaultForwarding
     notes := "The direct three-argument inner constructor remains separately complete. This source alias does not force that default method on custom argument types." },
   { id := "boot-throw-inexact-forwarding", juliaFile := "base/boot.jl"
     juliaFns := ["throw_inexacterror(func::Symbol, to, val)"]
     statement := "throw_inexacterror invokes InexactError with the original Symbol/target/value, propagates constructor errors/effects/divergence, and throws exactly any successfully returned Julia value."
     source := "base/boot.jl:1045; independent actual-call and outer-throw invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``throwInexactForwarding_proven
     prop := ``ThrowInexactForwarding
     notes := "Full generic helper; source-typed Symbol and arbitrary Any target/value. Fixed native conversion branches remain separately modeled with their closed native exception behavior." },
   { id := "boot-typename-fallback-forwarding", juliaFile := "base/boot.jl"
     juliaFns := ["typename(a)"]
     statement := "The selected typename fallback invokes TypeNameError once on the original value and throws its exact arbitrary return, preserving constructor errors, effects and divergence."
     source := "base/boot.jl:1310; independent actual-call and thrown-value invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``typeNameFallbackForwarding_proven
     prop := ``TypeNameFallbackForwarding
     notes := "The generic exception constructor may be specialized on user argument types. The selected DataType typename method is separately a concrete field read; composite typename recursion is outside this entry." }
 ]
@@ -8982,6 +11969,50 @@ def TypeNameUnionAllForwarding : Prop :=
         ∃ target, UnionAllTypeNameTarget selected world value.body.object target ∧
           events = [.raised (coreV ops "typename") [encode target] error world after]
 
+private theorem unionAllTypeNamePath_run {W V L T : Type} (ops : CoreOps (W × T) L)
+    (selected : W → JuliaLean.base.boot.Models2Group1.Reflection.Value V → Bool)
+    (encode : JuliaLean.base.boot.Models2Group1.Reflection.Value V → JuliaLean.base.expr.Value L)
+    (value : JuliaLean.base.boot.Models2Group1.Reflection.Value V) (world : W) (trace : T) :
+    ∃ target, UnionAllTypeNameTarget selected world value target ∧
+      JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatchBody ops
+        (fun state => selected state.1) encode value (world, trace) =
+        ops.call (coreV ops "typename") [encode target] (world, trace) := by
+  match value with
+  | .unionAll id binder lower upper body rest =>
+    cases choice : selected world (.unionAll id binder lower upper body rest) with
+    | false =>
+      exact ⟨_, ⟨.refl, Or.inr choice⟩, by
+        simp [JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatchBody, choice]⟩
+    | true =>
+      obtain ⟨target, ⟨path, terminal⟩, run⟩ :=
+        unionAllTypeNamePath_run ops selected encode body world trace
+      exact ⟨target, ⟨.step rfl choice path, terminal⟩, by
+        simpa [JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatchBody, choice] using run⟩
+  | .dataType .. | .bottom | .unionType .. | .typeEq .. | .typeEgal .. | .typeVar .. |
+      .typeApp .. | .intersect .. | .vararg .. | .other .. =>
+    exact ⟨_, ⟨.refl, Or.inl (fun _ h => h)⟩, by
+      simp [JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatchBody]⟩
+termination_by structural value
+
+theorem typeNameUnionAllForwarding_proven : TypeNameUnionAllForwarding := by
+  intro W V L ops dispatch selected encode value world
+  obtain ⟨target, path, run⟩ :=
+    unionAllTypeNamePath_run {ops with call := AliasDispatch.observeCall dispatch}
+      selected encode value.body.object world []
+  have eq :
+      JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatch
+        {ops with call := AliasDispatch.observeCall dispatch}
+        (fun state input => selected state.1 input) encode value (world, []) =
+      AliasDispatch.observeCall dispatch (coreV ops "typename") [encode target] (world, []) := run
+  simp only [eq]
+  cases called : dispatch (coreV ops "typename") [encode target] world with
+  | none =>
+    simp [AliasDispatch.observeCall, called]
+    exact ⟨target, path, called⟩
+  | some result =>
+    rcases result with ⟨error, after⟩ | ⟨result, after⟩ <;>
+      simp [AliasDispatch.observeCall, called] <;> exact ⟨target, path, rfl⟩
+
 /-- Entry for the complete selected UnionAll method and its own recursion. -/
 def entriesTypeNameUnionAll : List Entry := [
   { id := "boot-typename-unionall-dispatch"
@@ -8989,9 +12020,9 @@ def entriesTypeNameUnionAll : List Entry := [
     juliaFns := ["typename(union::UnionAll)"]
     statement := "The selected UnionAll typename method follows actual body fields through explicit own-source recursion, then preserves exactly one reached other generic method's arbitrary result, exception, effects or divergence."
     source := "base/boot.jl:1318; src/jltypes.c:3728-3735; independent actual-body path and call invariant"
-    status := .todo
+    status := .proven
     prop := ``TypeNameUnionAllForwarding
-    thm := none
+    thm := some ``typeNameUnionAllForwarding_proven
     notes := "Own UnionAll method selection executes structural recursion; only other selected targets on the Any-typed body use existing CoreOps.call. No callee law or TypeName-only return restriction. Does not claim completion of the separate Union method's arbitrary-value === algorithm. Reuses AliasDispatch's call and body-field observers." }
 ]
 
@@ -9195,13 +12226,94 @@ def PrintManyObservations : Prop :=
         FiniteObservation selected (coreV ops "print") io world
           (arguments.first :: arguments.tail) (.error (error, after)) events
 
+private theorem sourceBody_observed {W L : Type} (ops : CoreOps (W × List (Event W L)) L)
+    (dispatch : RuntimeValue L → List (RuntimeValue L) → CoreM W L (RuntimeValue L))
+    (selected : Selection W L) (io : RuntimeValue L) (start : W) (initial : List (RuntimeValue L)) :
+    ∀ (tail : List (RuntimeValue L)) (first : RuntimeValue L) (before : W) (events : List (Event W L)),
+    SourcePrefix selected (coreV ops "print") io start initial before (first :: tail) events →
+    ActualPrefix dispatch selected (coreV ops "print") io start initial before (first :: tail) →
+    let instrumented := { ops with call := observeCall dispatch }
+    match JuliaLean.base.boot.Models2Group1.PrintMany.sourceBody instrumented
+      (fun state output remaining => selected state.1 output remaining) io first tail (before, events) with
+    | none => DivergenceObservation dispatch selected (coreV ops "print") io start initial
+    | some (.ok (value, (after, final))) =>
+        FiniteObservation selected (coreV ops "print") io start initial (.ok (value, after)) final
+    | some (.error (error, (after, final))) =>
+        FiniteObservation selected (coreV ops "print") io start initial (.error (error, after)) final := by
+  intro tail
+  induction tail
+  case' cons next rest ih => skip
+  all_goals
+    intro first before events pathBefore actual
+    dsimp only
+    rw [JuliaLean.base.boot.Models2Group1.PrintMany.sourceBody.eq_def]
+    simp only [Bind.bind, Option.bind]
+    have target : coreV { ops with call := observeCall dispatch } "print" = coreV ops "print" := rfl
+    simp only [target]
+    cases run : dispatch (coreV ops "print") [io, first] before with
+    | none =>
+      simp only [observeCall, run]
+      exact ⟨before, first, _, actual, Or.inl run⟩
+    | some value =>
+      rcases value with ⟨error, after⟩ | ⟨ignored, middle⟩
+      · simp only [observeCall, run, Pure.pure]
+        exact ⟨before, first, _, events, _, pathBefore, .firstRaised error after, rfl⟩
+      · simp only [observeCall, run]
+        have terminal (remaining : List (RuntimeValue L))
+            (path : SourcePrefix selected (coreV ops "print") io start initial before (first :: remaining) events)
+            (reach : ActualPrefix dispatch selected (coreV ops "print") io start initial before (first :: remaining))
+            (other : OtherTail selected middle io remaining) :
+            (match observeCall dispatch (coreV ops "print") (io :: remaining)
+                (middle, events ++ [.returned (coreV ops "print") [io, first] before ignored middle]) with
+            | none => DivergenceObservation dispatch selected (coreV ops "print") io start initial
+            | some (.ok (value, (after, final))) =>
+              FiniteObservation selected (coreV ops "print") io start initial (.ok (value, after)) final
+            | some (.error (error, (after, final))) =>
+              FiniteObservation selected (coreV ops "print") io start initial (.error (error, after)) final) := by
+          cases out : dispatch (coreV ops "print") (io :: remaining) middle with
+          | none =>
+            simp only [observeCall, out]
+            exact ⟨before, first, _, reach, Or.inr ⟨ignored, middle, run, other, out⟩⟩
+          | some value =>
+            rcases value with ⟨error, after⟩ | ⟨value, after⟩
+            · simp only [observeCall, out]
+              exact ⟨before, first, _, events, _, path, .tailRaised ignored middle other error after,
+                List.append_assoc _ _ _⟩
+            · simp only [observeCall, out]
+              exact ⟨before, first, _, events, _, path, .returned ignored middle other value after,
+                List.append_assoc _ _ _⟩
+        first
+        | exact terminal [] pathBefore actual (Or.inl (by simp))
+        | cases rest with
+          | nil => exact terminal [next] pathBefore actual (Or.inl (by simp))
+          | cons second remaining =>
+            cases chosen : selected middle io (next :: second :: remaining) with
+            | false =>
+              have term := terminal (next :: second :: remaining) pathBefore actual (Or.inr chosen)
+              cases out : dispatch (coreV ops "print") (io :: next :: second :: remaining) middle with
+              | none =>
+                simpa only [chosen, Bool.false_eq_true, ite_false, observeCall, out] using term
+              | some result =>
+                rcases result with ⟨error, after⟩ | ⟨value, after⟩ <;>
+                  simpa only [chosen, Bool.false_eq_true, ite_false, observeCall, out] using term
+            | true =>
+              have len : 2 ≤ (next :: second :: remaining).length := by simp
+              simpa only [chosen, ite_true] using ih next middle
+                (events ++ [.returned (coreV ops "print") [io, first] before ignored middle])
+                (.advance pathBefore len chosen) (.advance actual run len chosen)
+
+theorem printManyObservations_proven : PrintManyObservations := by
+  intro W L ops dispatch selected io args world
+  exact sourceBody_observed ops dispatch selected io world (args.first :: args.tail)
+    args.tail args.first world [] (.start _ _) (.start _ _)
+
 /-- One unproved entry covers the full variadic method and its source recursion. -/
 def entriesPrintMany : List Entry := [
   { id := "boot-print-many-dispatch", juliaFile := "base/boot.jl"
     juliaFns := ["print(io::IO, @nospecialize(x), @nospecialize a...)"]
     statement := "Variadic print preserves the original io and payload order, discards only successful intermediate results, concretely recurses for selected source methods, and forwards final generic results/errors/effects or actual reachable divergence."
     source := "base/boot.jl:998-1000; doc/src/manual/functions.md, varargs/splatting; methods.md, method specificity; independent observed suffix-path invariant"
-    status := .todo, thm := none
+    status := .proven, thm := some ``printManyObservations_proven
     prop := ``PrintManyObservations
     notes := "All callbacks and states quantified without laws. Installed fixed-arity999 dominates1000 for one payload; zero payloads cannot select1000. Source selection for ≥2 remaining payloads is evaluated after prior effects; own recursion is structural, not a callback or fuel cutoff. Empty-tail print(io) remains an actual generic call. Incoming UInt32 arity includes io and x." }
 ]
@@ -9696,6 +12808,1079 @@ def ArrayNativeAliasesBehavior : Prop :=
       (arrayNativeEmptyVectorCtor traced element start)
       (arrayNativeEmptyVectorCtor installed element world)
 
+private theorem arrayRankExact (dims : ArrayNativeDimensions) :
+    (JInt.wrap .i64 (dims.values.length : Int)).val = (dims.values.length : Int) := by
+  have bound := dims.fieldSizeBound
+  change dims.values.length * 8 ≤ 4294967295 at bound
+  exact wrapInt_of_inRange .i64 _ (by
+    change -9223372036854775808 ≤ (dims.values.length : Int) ∧
+      (dims.values.length : Int) ≤ 9223372036854775807
+    omega)
+
+private theorem arrayReferenceMatchesIff {L : Type} (element : ArrayNativeElement L)
+    (reference : MemoryAliasResult (ArrayNativeLeaf L)) :
+    arrayNativeReferenceType reference = some element.memoryType.identity ↔
+      ArrayReferenceMatches element reference := by
+  cases reference with
+  | reference value => simp [arrayNativeReferenceType, ArrayReferenceMatches]
+  | other value =>
+    cases value <;> simp [arrayNativeReferenceType, ArrayReferenceMatches]
+    all_goals
+      rename_i atom
+      cases atom <;> simp [arrayNativeReferenceType, ArrayReferenceMatches]
+
+private theorem arrayNewObserved {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions) (reference : MemoryAliasResult (ArrayNativeLeaf L))
+    (before : ArrayNativeWorld W L) :
+    ArrayNewObservation element dims reference before
+      (arrayNativeNew element dims reference before) := by
+  have rank := arrayRankExact dims
+  cases concrete : element.concrete with
+  | false =>
+    simp only [arrayNativeNew, concrete, Bool.not_false, Bool.true_or, ite_true]
+    exact Or.inl ⟨rfl, Or.inl concrete, _, rfl, rfl, rank⟩
+  | true =>
+    cases layout : element.hasLayout with
+    | false =>
+      simp only [arrayNativeNew, concrete, layout, Bool.not_true, Bool.not_false,
+        Bool.false_or, ite_true]
+      exact Or.inl ⟨rfl, Or.inr layout, _, rfl, rfl, rank⟩
+    | true =>
+      by_cases matchingRef : arrayNativeReferenceType reference = some element.memoryType.identity
+      · simp only [arrayNativeNew, concrete, layout, Bool.not_true, Bool.false_or,
+          Bool.false_eq_true, ite_false, matchingRef, ne_self_iff_false]
+        exact ⟨concrete, layout, (arrayReferenceMatchesIff element reference).mp matchingRef,
+          rfl, rfl, rank, rfl, rfl, _, rfl, rfl, rfl, rfl⟩
+
+      · simp only [arrayNativeNew, concrete, layout, Bool.not_true, Bool.false_or,
+          Bool.false_eq_true, ite_false]
+        rw [if_pos matchingRef]
+        exact Or.inr ⟨rfl, concrete, layout,
+          fun good => matchingRef ((arrayReferenceMatchesIff element reference).mpr good), rfl⟩
+
+private theorem arrayNewOwnEffects {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions) (reference : MemoryAliasResult (ArrayNativeLeaf L))
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L)
+    (cells : before.external.1.cells = before.external.2.lastCells)
+    (requests : ArrayRequestsMatch element dims.values before.external.2.events)
+    (retained : ∀ returned, before.external.2.lastReference = some returned → reference = returned) :
+    ArrayOwnEffects element dims (arrayNativeNew element dims reference before) := by
+  have observed := arrayNewObserved element dims reference before
+  cases result : arrayNativeNew element dims reference before with
+  | none => simp [ArrayOwnEffects]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+    · simp only [result, ArrayNewObservation] at observed
+      have same : after = before := by
+        rcases observed with first | second
+        · exact first.1
+        · exact second.1
+      subst after
+      exact ⟨cells, requests⟩
+    · simp only [result, ArrayNewObservation] at observed
+      rcases observed with ⟨concrete, layout, matchingRef, identity, elementEq, rank,
+        heap, external, cell, appended, cellType, cellRef, cellDims⟩
+      change ArrayOwnEffects element dims (some (.ok (value, after)))
+      refine ⟨concrete, layout, ?_, elementEq, rank, ?_, reference, cell,
+        matchingRef, ?_, ?_, cellType, cellRef, cellDims⟩
+      · simpa [external, cells] using identity
+      · simpa [external] using requests
+      · simpa [external] using retained
+      · simpa [external, cells] using appended
+
+private theorem arrayFinishMemoryObserved {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions)
+    (action : MemoryNativeM (ArrayNativeHeap L × W) (ArrayNativeLeaf L)
+      (MemoryAliasResult (ArrayNativeLeaf L)))
+    (before : ArrayNativeWorld W L) :
+    ArrayFinishMemoryCall element dims (action before)
+      ((do let reference ← arrayNativeLiftMemory action
+           arrayNativeNew element dims reference) before) := by
+  cases called : action before with
+  | none => simp [ArrayFinishMemoryCall, arrayNativeLiftMemory, Bind.bind, Option.bind, called]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨reference, after⟩
+    · simp [ArrayFinishMemoryCall, arrayNativeLiftMemory, Bind.bind, Option.bind, called]
+    · simpa [ArrayFinishMemoryCall, arrayNativeLiftMemory, Bind.bind, Option.bind, called]
+        using arrayNewObserved element dims reference after
+
+private theorem arrayRankOneComposition {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (m : JInt .i64) (before : ArrayNativeWorld W L) :
+    arrayNative1Ctor dispatch element m before =
+      ((do let reference ← arrayNativeLiftMemory
+             (newAsMemoryRefCtor dispatch.memory ⟨element.memoryType⟩ m)
+           arrayNativeNew element ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩
+             reference) before) := by
+  cases first : memoryNativeConstruct dispatch.memory element.memoryType m before with
+  | none => simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+      Bind.bind, Option.bind, first]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+    · simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+        Bind.bind, Option.bind, first]
+    · cases value with
+      | memory memory =>
+        cases second : memoryNativeSelectFirst dispatch.memory memory after with
+        | none => simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+            Bind.bind, Option.bind, first, second]
+        | some result =>
+          rcases result with ⟨error, final⟩ | ⟨reference, final⟩ <;>
+            simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+              Bind.bind, Option.bind, first, second]
+      | customResult value =>
+        cases second : dispatch.memory.afterCustomConstructor value after with
+        | none => simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+            Bind.bind, Option.bind, first, second]
+        | some result =>
+          rcases result with ⟨error, final⟩ | ⟨reference, final⟩ <;>
+            simp [arrayNative1Ctor, newAsMemoryRefCtor, arrayNativeLiftMemory,
+              Bind.bind, Option.bind, first, second]
+
+private theorem allocationKeepsExternal {W L : Type} (type : MemoryNativeType L)
+    (n : Int) (before after : MemoryNativeWorld W) (memory : MemoryNativeObject L)
+    (observed : MemoryAllocationObservation type n before (some (.ok (memory, after)))) :
+    memory.type = type ∧ after.external = before.external := by
+  rcases observed with ⟨usable, layout, layoutEq, fits, success⟩
+  rcases success with ⟨typeEq, layoutEq', effects⟩
+  refine ⟨typeEq, ?_⟩
+  by_cases zero : n = 0
+  · simp only [zero, ite_true] at effects
+    rw [effects.2]
+  · simp only [zero, ite_false] at effects
+    exact effects.2.2.1
+
+private theorem arrayInstalledComposite {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (n : JInt .i64)
+    (exactCount : n.val = ArrayDimensionProduct dims.values)
+    (accepted : ArrayDimensionsAccepted dims.values) (before : ArrayNativeWorld W L) :
+    ArrayInstalledObservation element dims before
+      ((do let reference ← arrayNativeLiftMemory
+             (newAsMemoryRefCtor (arrayInstalledDispatch dispatch).memory ⟨element.memoryType⟩ n)
+           arrayNativeNew element dims reference) before) := by
+  constructor
+  · intro _
+    have observed := memoryConstructorAllocation_proven (ArrayNativeHeap L × W)
+      (ArrayNativeLeaf L) element.memoryType n before
+    cases allocation : memoryUndefCtor element.memoryType n before with
+    | none => simp [MemoryAllocationObservation, allocation] at observed
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨memory, after⟩
+      · left
+        refine ⟨error, after, ?_, ?_⟩
+        · simpa [allocation, exactCount] using observed
+        · simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayInstalledDispatch,
+            arrayNativeLiftMemory, Bind.bind, Option.bind, allocation]
+      · right
+        obtain ⟨reference, run, stores, zero⟩ :=
+          memoryFirstReferenceFields_proven (ArrayNativeHeap L × W)
+            (ArrayNativeLeaf L) memory after
+        refine ⟨memory, after, ?_, reference, stores, zero, ?_⟩
+        · simpa [allocation, exactCount] using observed
+        · simpa [newAsMemoryRefCtor, memoryNativeConstruct, memoryNativeSelectFirst,
+            arrayInstalledDispatch, arrayNativeLiftMemory, Bind.bind, Option.bind, Pure.pure,
+            allocation, run] using arrayNewObserved element dims (.reference reference) after
+  · intro rejected
+    exact False.elim (rejected accepted)
+
+private theorem arrayMemoryCompositeEffects {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (n : JInt .i64)
+    (exactCount : n.val = ArrayDimensionProduct dims.values) (before : ArrayNativeWorld W L) :
+    ArrayOwnEffects element dims
+      ((do let reference ← arrayNativeLiftMemory
+             (newAsMemoryRefCtor (arrayTracedDispatch dispatch).memory ⟨element.memoryType⟩ n)
+           arrayNativeNew element dims reference) (arrayCallStart before)) := by
+  have raw : arrayCallRawWorld (arrayCallStart (L := L) before) = before := by
+    cases before
+    rfl
+  cases selected : dispatch.memory.constructorSelected before element.memoryType n with
+  | true =>
+    cases first : dispatch.memory.constructor element.memoryType n before with
+    | none =>
+      simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch, raw, selected,
+        arrayRecordMemory, arrayNativeLiftMemory, Bind.bind, Option.bind, first, ArrayOwnEffects]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+      · simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch, raw, selected,
+          arrayRecordMemory, arrayNativeLiftMemory, Bind.bind, Option.bind, first,
+          ArrayOwnEffects, ArrayRequestsMatch, exactCount]
+        <;> simp [arrayCallStart, ArrayRequestsMatch, exactCount]
+      · cases second : dispatch.memory.afterCustomConstructor value after with
+        | none =>
+          simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch, raw, selected,
+            arrayRecordMemory, arrayNativeLiftMemory, Bind.bind, Option.bind, Pure.pure,
+            first, second, ArrayOwnEffects, arrayCallStart, arrayCallRawWorld]
+        | some result =>
+          rcases result with ⟨error, final⟩ | ⟨reference, final⟩
+          · simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch, raw, selected,
+              arrayRecordMemory, arrayNativeLiftMemory, Bind.bind, Option.bind, Pure.pure,
+              first, second, ArrayOwnEffects, arrayCallStart, arrayCallRawWorld,
+              ArrayRequestsMatch, exactCount]
+          · simp only [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch,
+              raw, selected, ite_true, arrayRecordMemory, first, second, arrayNativeLiftMemory,
+              Bind.bind, Option.bind, Pure.pure, arrayCallStart, arrayCallRawWorld]
+            apply arrayNewOwnEffects
+            · rfl
+            · simp [ArrayRequestsMatch, exactCount]
+            · intro returned equal
+              simpa using equal
+  | false =>
+    have observed := memoryConstructorAllocation_proven
+      (ArrayNativeHeap L × ArrayCallTrace W L) (ArrayNativeLeaf L)
+      element.memoryType n (arrayCallStart before)
+    cases allocation : memoryUndefCtor element.memoryType n (arrayCallStart before) with
+    | none => simp [MemoryAllocationObservation, allocation] at observed
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨memory, after⟩
+      · simp only [allocation, MemoryAllocationObservation] at observed
+        have same := observed.1
+        subst after
+        simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch, raw, selected,
+          arrayNativeLiftMemory, Bind.bind, Option.bind, allocation,
+          ArrayOwnEffects, ArrayRequestsMatch]
+        <;> simp [arrayCallStart, ArrayRequestsMatch, exactCount]
+      · have memoryObserved : MemoryAllocationObservation element.memoryType n.val
+            (arrayCallStart before) (some (.ok (memory, after))) := by
+          simpa only [allocation] using observed
+        obtain ⟨memoryType, external⟩ :=
+          allocationKeepsExternal element.memoryType n.val (arrayCallStart before)
+            after memory memoryObserved
+        cases firstSelected : dispatch.memory.firstSelected (arrayCallRawWorld after) memory with
+        | false =>
+          obtain ⟨reference, run, stores, zero⟩ :=
+            memoryFirstReferenceFields_proven (ArrayNativeHeap L × ArrayCallTrace W L)
+              (ArrayNativeLeaf L) memory after
+          simp only [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch,
+            raw, selected, Bool.false_eq_true, ite_false, arrayNativeLiftMemory,
+            Bind.bind, Option.bind, Pure.pure, allocation, memoryNativeSelectFirst,
+            firstSelected, run]
+          apply arrayNewOwnEffects
+          · simp [external, arrayCallStart]
+          · simp [external, arrayCallStart, ArrayRequestsMatch]
+          · simp [external, arrayCallStart]
+        | true =>
+          cases second : dispatch.memory.first memory (arrayCallRawWorld after) with
+          | none =>
+            simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch,
+              raw, selected, arrayNativeLiftMemory, Bind.bind, Option.bind, Pure.pure,
+              allocation, memoryNativeSelectFirst, firstSelected, arrayRecordMemory,
+              second, ArrayOwnEffects]
+          | some result =>
+            rcases result with ⟨error, final⟩ | ⟨reference, final⟩
+            · simp [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch,
+                raw, selected, arrayNativeLiftMemory, Bind.bind, Option.bind, Pure.pure,
+                allocation, memoryNativeSelectFirst, firstSelected, arrayRecordMemory,
+                second, ArrayOwnEffects, external, ArrayRequestsMatch]
+              simpa [arrayCallStart] using memoryType
+            · simp only [newAsMemoryRefCtor, memoryNativeConstruct, arrayTracedDispatch,
+                raw, selected, Bool.false_eq_true, ite_false, arrayNativeLiftMemory,
+                Bind.bind, Option.bind, Pure.pure, allocation, memoryNativeSelectFirst,
+                firstSelected, ite_true, arrayRecordMemory, second]
+              apply arrayNewOwnEffects
+              · rfl
+              · simp [external, arrayCallStart, ArrayRequestsMatch, memoryType]
+              · intro returned equal
+                simpa using equal
+
+private theorem arrayOneAccepted (m : JInt .i64) : ArrayDimensionsAccepted [m] :=
+  Or.inl (by simp)
+
+private theorem arrayOneProduct (m : JInt .i64) : ArrayDimensionProduct [m] = m.val := by
+  simp [ArrayDimensionProduct]
+
+private theorem arrayFoldProduct (values : List Int) (initial : Int) :
+    values.foldl (· * ·) initial = initial * values.foldr (· * ·) 1 := by
+  induction values generalizing initial with
+  | nil => simp
+  | cons value rest ih => simp only [List.foldl_cons, List.foldr_cons, ih, Int.mul_assoc]
+
+private theorem arrayProductEquals (values : List (JInt .i64)) :
+    ArrayDimensionProduct values = DimensionProduct values := by
+  unfold ArrayDimensionProduct DimensionProduct
+  rw [arrayFoldProduct, Int.one_mul]
+
+private theorem arrayCheckedDimensions {W L : Type} (dims : List (JInt .i64))
+    (world : ArrayNativeWorld W L) :
+    (ArrayDimensionsAccepted dims → ∃ count,
+      count.val = ArrayDimensionProduct dims ∧
+      arrayNativeCheckedDims dims world = some (.ok (count, world))) ∧
+    (¬ArrayDimensionsAccepted dims →
+      arrayNativeCheckedDims dims world =
+        some (.error (.leaf (.dimensions (.argumentError "invalid Array dimensions")), world))) := by
+  match dims with
+  | [] =>
+    constructor
+    · intro _
+      exact ⟨JInt.lit .i64 1, rfl, rfl⟩
+    · intro rejected
+      exact False.elim (rejected (Or.inl (by simp)))
+  | [dimension] =>
+    constructor
+    · intro _
+      exact ⟨dimension, (arrayOneProduct dimension).symm, rfl⟩
+    · intro rejected
+      exact False.elim (rejected (arrayOneAccepted dimension))
+  | first :: second :: rest =>
+    have short : ¬ (first :: second :: rest).length ≤ 1 := by
+      simp only [List.length_cons]
+      omega
+    have accepted : ArrayDimensionsAccepted (first :: second :: rest) ↔
+        AdmissibleDimensions (first :: second :: rest) := by
+      simp [ArrayDimensionsAccepted, short, AdmissibleDimensions, arrayProductEquals]
+    have observed := checkedMulDims_observation (first :: second :: rest)
+    cases flag : (checkedMulDims (first :: second :: rest)).2 with
+    | false =>
+      have good := observed.2.mp flag
+      have fits : IntTy.i64.min ≤ DimensionProduct (first :: second :: rest) ∧
+          DimensionProduct (first :: second :: rest) ≤ IntTy.i64.max :=
+        ⟨Int.le_trans (by decide) good.2.1, good.2.2⟩
+      have product := observed.1.trans (wrapInt_of_inRange .i64 _ fits)
+      constructor
+      · intro _
+        refine ⟨(checkedMulDims (first :: second :: rest)).1, ?_, ?_⟩
+        · simpa only [arrayProductEquals] using product
+        · simp [arrayNativeCheckedDims, checkedDims, checked_dimsN, flag, Pure.pure]
+      · intro rejected
+        exact False.elim (rejected (accepted.mpr good))
+    | true =>
+      have rejected : ¬ArrayDimensionsAccepted (first :: second :: rest) := by
+        intro good
+        have noFlag := observed.2.mpr (accepted.mp good)
+        simp [flag] at noFlag
+      constructor
+      · intro good
+        exact False.elim (rejected good)
+      · intro _
+        simp [arrayNativeCheckedDims, checkedDims, checked_dimsN, flag,
+          throwThe, MonadExceptOf.throw]
+
+private theorem arrayFinishReferenceObserved {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions)
+    (action : ArrayNativeM W L (MemoryAliasResult (ArrayNativeLeaf L)))
+    (before : ArrayNativeWorld W L) :
+    ArrayFinishReferenceCall element dims (action before)
+      ((do let reference ← action
+           arrayNativeNew element dims reference) before) := by
+  cases called : action before with
+  | none => simp [ArrayFinishReferenceCall, Bind.bind, Option.bind, called]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨reference, after⟩
+    · simp [ArrayFinishReferenceCall, Bind.bind, Option.bind, called]
+    · simpa [ArrayFinishReferenceCall, Bind.bind, Option.bind, called]
+        using arrayNewObserved element dims reference after
+
+private theorem arrayNewAsCompositeEffects {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (n : JInt .i64)
+    (exactCount : n.val = ArrayDimensionProduct dims.values) (before : ArrayNativeWorld W L) :
+    ArrayOwnEffects element dims
+      ((do let reference ← arrayNativeNewAs (arrayTracedDispatch dispatch) ⟨element.memoryType⟩ n
+           arrayNativeNew element dims reference) (arrayCallStart before)) := by
+  have raw : arrayCallRawWorld (arrayCallStart (L := L) before) = before := by
+    cases before
+    rfl
+  cases selected : dispatch.newAsSelected before ⟨element.memoryType⟩ n with
+  | false =>
+    have run : arrayNativeNewAs (arrayTracedDispatch dispatch) ⟨element.memoryType⟩ n
+        (arrayCallStart before) =
+      arrayNativeLiftMemory (newAsMemoryRefCtor (arrayTracedDispatch dispatch).memory
+        ⟨element.memoryType⟩ n) (arrayCallStart before) := by
+      simp only [arrayNativeNewAs, arrayTracedDispatch, raw, selected, Bool.false_eq_true, ite_false]
+    simpa only [Bind.bind, Option.bind, run] using
+      arrayMemoryCompositeEffects dispatch element dims n exactCount before
+  | true =>
+    cases called : dispatch.newAs ⟨element.memoryType⟩ n before with
+    | none =>
+      simp [arrayNativeNewAs, arrayTracedDispatch, raw, selected,
+        arrayRecordNewAs, called, Bind.bind, Option.bind, ArrayOwnEffects]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨reference, after⟩
+      · simp [arrayNativeNewAs, arrayTracedDispatch, raw, selected, arrayRecordNewAs,
+          called, Bind.bind, Option.bind, ArrayOwnEffects, ArrayRequestsMatch, exactCount]
+        <;> simp [arrayCallStart, ArrayRequestsMatch, exactCount]
+      · simp only [arrayNativeNewAs, arrayTracedDispatch, raw, selected, ite_true,
+          arrayRecordNewAs, called, Bind.bind, Option.bind]
+        apply arrayNewOwnEffects
+        · rfl
+        · simp [arrayCallStart, ArrayRequestsMatch, exactCount]
+        · intro returned equal
+          simpa using equal
+
+private theorem arrayViaCountBehavior {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L) :
+    ArraySourceObservation dispatch false element dims before
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs dispatch ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) before) ∧
+    ArrayOwnEffects element dims
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs (arrayTracedDispatch dispatch) ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) (arrayCallStart before)) ∧
+    ArrayDimensionErrorFirst dims.values before
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs dispatch ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) before) ∧
+    ArrayInstalledObservation element dims before
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs (arrayInstalledDispatch dispatch) ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) before) := by
+  have checked := arrayCheckedDimensions dims.values before
+  have early (rejected : ¬ArrayDimensionsAccepted dims.values) :
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs dispatch ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) before) =
+        some (.error (.leaf (.dimensions (.argumentError "invalid Array dimensions")), before)) := by
+    simp [Bind.bind, Option.bind, checked.2 rejected]
+  refine ⟨?_, ?_, early, ?_⟩
+  · constructor
+    · exact early
+    · intro accepted
+      obtain ⟨count, exactCount, run⟩ := checked.1 accepted
+      refine ⟨count, exactCount, ?_⟩
+      change
+        (dispatch.newAsSelected before ⟨element.memoryType⟩ count = true → _) ∧
+        (dispatch.newAsSelected before ⟨element.memoryType⟩ count = false → _)
+      constructor
+      · intro selected
+        simpa [Bind.bind, Option.bind, run, arrayNativeNewAs, selected] using
+          arrayFinishReferenceObserved element dims (dispatch.newAs ⟨element.memoryType⟩ count) before
+      · intro selected
+        simpa [Bind.bind, Option.bind, run, arrayNativeNewAs, selected] using
+          arrayFinishMemoryObserved element dims
+            (newAsMemoryRefCtor dispatch.memory ⟨element.memoryType⟩ count) before
+  · by_cases accepted : ArrayDimensionsAccepted dims.values
+    · obtain ⟨count, exactCount, run⟩ :=
+        (arrayCheckedDimensions dims.values (arrayCallStart (L := L) before)).1 accepted
+      simpa [Bind.bind, Option.bind, run] using
+        arrayNewAsCompositeEffects dispatch element dims count exactCount before
+    · have run := (arrayCheckedDimensions dims.values (arrayCallStart (L := L) before)).2 accepted
+      simp only [Bind.bind, Option.bind, run, ArrayOwnEffects]
+      simp [arrayCallStart, ArrayRequestsMatch]
+  · by_cases accepted : ArrayDimensionsAccepted dims.values
+    · obtain ⟨count, exactCount, run⟩ := checked.1 accepted
+      simpa [Bind.bind, Option.bind, run, arrayNativeNewAs, arrayInstalledDispatch] using
+        arrayInstalledComposite dispatch element dims count exactCount accepted before
+    · constructor
+      · intro good
+        exact False.elim (accepted good)
+      · intro _
+        simp [Bind.bind, Option.bind, checked.2 accepted]
+
+private theorem arrayNativeSplatExact (dims : ArrayNativeDimensions) :
+    arrayNativeSplatDimensions dims = dims.values := by
+  have bound := dims.fieldSizeBound
+  change dims.values.length * 8 ≤ 4294967295 at bound
+  have lower : (0 : Int) ≤ dims.values.length := Int.natCast_nonneg _
+  have upper : (dims.values.length : Int) ≤ 536870911 := by omega
+  have w64 : wrapInt .u64 (dims.values.length : Int) = dims.values.length :=
+    wrapInt_of_inRange .u64 _ (by change 0 ≤ _ ∧ _ ≤ 18446744073709551615; omega)
+  have w64plus : wrapInt .u64 ((dims.values.length : Int) + 1) =
+      (dims.values.length : Int) + 1 :=
+    wrapInt_of_inRange .u64 _ (by change 0 ≤ _ ∧ _ ≤ 18446744073709551615; omega)
+  have w32plus : wrapInt .u32 ((dims.values.length : Int) + 1) =
+      (dims.values.length : Int) + 1 :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ _ ∧ _ ≤ 4294967295; omega)
+  have w32 : wrapInt .u32 (dims.values.length : Int) = dims.values.length :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ _ ∧ _ ≤ 4294967295; omega)
+  unfold arrayNativeSplatDimensions
+  dsimp only
+  have count :
+      (JInt.wrap .u32 ((JInt.wrap .u64 (dims.values.length : Int) + JInt.wrap .u64 1).val) -
+        JInt.wrap .u32 1).val = (dims.values.length : Int) := by
+    change wrapInt .u32 (wrapInt .u32 (wrapInt .u64
+      (wrapInt .u64 (dims.values.length : Int) + 1)) - 1) = _
+    rw [w64, w64plus, w32plus]
+    simpa using w32
+  rw [count]
+  simp
+
+private theorem arrayOneBehavior : ArrayNative1Behavior := by
+  intro W L dispatch element m world
+  let dims : ArrayNativeDimensions := ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩
+  have count : m.val = ArrayDimensionProduct dims.values := (arrayOneProduct m).symm
+  have accepted : ArrayDimensionsAccepted dims.values := arrayOneAccepted m
+  refine ⟨?_, ?_, ?_⟩
+  · constructor
+    · intro rejected
+      exact False.elim (rejected accepted)
+    · intro _
+      refine ⟨m, count, ?_⟩
+      rw [arrayRankOneComposition]
+      exact arrayFinishMemoryObserved element dims
+        (newAsMemoryRefCtor dispatch.memory ⟨element.memoryType⟩ m) world
+  · rw [arrayRankOneComposition]
+    exact arrayMemoryCompositeEffects dispatch element dims m count world
+  · rw [arrayRankOneComposition]
+    exact arrayInstalledComposite dispatch element dims m count accepted world
+
+private def eraseOutcome {S T E A : Type} (project : S → T) :
+    Option (Except (E × S) (A × S)) → Option (Except (E × T) (A × T))
+  | none => none
+  | some (.error (error, after)) => some (.error (error, project after))
+  | some (.ok (value, after)) => some (.ok (value, project after))
+
+private theorem eraseBind {S T L A B : Type} (project : S → T)
+    (action : CoreM S L A) (plain : CoreM T L A)
+    (next : A → CoreM S L B) (plainNext : A → CoreM T L B) (before : S)
+    (first : eraseOutcome project (action before) = plain (project before))
+    (rest : ∀ value after, eraseOutcome project (next value after) = plainNext value (project after)) :
+    eraseOutcome project ((do let value ← action; next value) before) =
+      ((do let value ← plain; plainNext value) (project before)) := by
+  cases out : action before with
+  | none =>
+    simp only [out, eraseOutcome] at first
+    simp [Bind.bind, Option.bind, out, ← first, eraseOutcome]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+    · simp only [out, eraseOutcome] at first
+      simp [Bind.bind, Option.bind, out, ← first, eraseOutcome]
+    · simp only [out, eraseOutcome] at first
+      simpa [Bind.bind, Option.bind, out, ← first, eraseOutcome] using rest value after
+
+private theorem arrayMemoryRecordErase {W L A : Type} (event : ArrayCallEvent L)
+    (observe : A → Option (MemoryAliasResult (ArrayNativeLeaf L)))
+    (action : MemoryNativeM (ArrayNativeHeap L × W) (ArrayNativeLeaf L) A)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (arrayRecordMemory event observe action before) =
+      action (arrayCallRawWorld before) := by
+  cases out : action (arrayCallRawWorld before) with
+  | none => simp [arrayRecordMemory, out, eraseOutcome]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+      simp [arrayRecordMemory, out, eraseOutcome ] <;> rfl
+
+private theorem arrayMemoryAllocationErase {W L : Type} (type : MemoryNativeType (ArrayNativeLeaf L))
+    (n : JInt .i64) (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (memoryUndefCtor type n before) =
+      memoryUndefCtor type n (arrayCallRawWorld before) := by
+  rcases type with ⟨identity, kind, element, address, concrete, layout, zeroInit, cache, invariant⟩
+  cases cache with
+  | none =>
+    by_cases hk : memoryKindValid kind = true
+    · by_cases ha : memoryAddressIsCPU address = true
+      · cases concrete with
+        | false =>
+          simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha,
+            dite_true, Bool.false_eq_true, dite_false]
+          rfl
+        | true =>
+          cases layout with
+          | none =>
+            simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha, dite_true]
+            rfl
+          | some _ =>
+            have bad := invariant.mpr ⟨hk, ha, rfl, rfl⟩
+            contradiction
+      · simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, ha, dite_true, dite_false]
+        rfl
+    · simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, hk, dite_false]
+      rfl
+  | some empty =>
+    cases layout with
+    | none =>
+      obtain ⟨_, _, _, bad⟩ := invariant.mp rfl
+      contradiction
+    | some layout =>
+      simp only [memoryUndefCtor, memoryNativeBuiltinNew, memoryNativeAlloc, memoryNativeNew]
+      by_cases zero : (JInt.wrap .u64 n.val).val = 0
+      · simp only [zero, ite_true]
+        rfl
+      · simp only [zero, ite_false]
+        let nel := JInt.wrap .u64 n.val
+        let elsz := if layout.boxed then JInt.wrap .u64 8 else JInt.wrap .u64 layout.size.val
+        let mul := memoryNativeMul nel elsz
+        let bytes := if layout.union then
+            ((memoryNativeAdd nel mul.1).1, mul.2 || (memoryNativeAdd nel mul.1).2)
+          else mul
+        by_cases invalid : (decide (nel.val ≥ memoryNativeLimit.val) ||
+            decide (bytes.1.val ≥ memoryNativeLimit.val) || bytes.2) = true
+        · have h := invalid
+          simp only [nel, elsz, mul, bytes] at h
+          by_cases union : layout.union = true <;>
+            simp only [union, ite_true, ite_false] at h ⊢ <;>
+            rw [if_pos h, if_pos h] <;> rfl
+        · have h := invalid
+          simp only [nel, elsz, mul, bytes] at h
+          by_cases union : layout.union = true <;>
+            simp only [union, ite_true, ite_false] at h ⊢ <;>
+            rw [if_neg h, if_neg h] <;> rfl
+
+private theorem arrayMemoryConstructErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (type : MemoryNativeType (ArrayNativeLeaf L)) (n : JInt .i64)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld
+      (memoryNativeConstruct (arrayTracedDispatch dispatch).memory type n before) =
+      memoryNativeConstruct dispatch.memory type n (arrayCallRawWorld before) := by
+  cases selected : dispatch.memory.constructorSelected (arrayCallRawWorld before) type n with
+  | false =>
+    simp only [memoryNativeConstruct, arrayTracedDispatch, selected, Bool.false_eq_true, ite_false]
+    apply eraseBind
+    · exact arrayMemoryAllocationErase type n before
+    · intro value after
+      rfl
+  | true =>
+    simp only [memoryNativeConstruct, arrayTracedDispatch, selected, ite_true]
+    apply eraseBind
+    · exact arrayMemoryRecordErase (.constructor type n) (fun _ => none)
+        (dispatch.memory.constructor type n) before
+    · intro value after
+      rfl
+
+private theorem arrayMemoryFirstErase {W L : Type} (memory : MemoryNativeObject (ArrayNativeLeaf L))
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (memoryRef memory before) =
+      memoryRef memory (arrayCallRawWorld before) := by
+  unfold memoryRef memoryNativeFirst
+  split <;> rfl
+
+private theorem arrayMemorySelectFirstErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (memory : MemoryNativeObject (ArrayNativeLeaf L))
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld
+      (memoryNativeSelectFirst (arrayTracedDispatch dispatch).memory memory before) =
+      memoryNativeSelectFirst dispatch.memory memory (arrayCallRawWorld before) := by
+  cases selected : dispatch.memory.firstSelected (arrayCallRawWorld before) memory with
+  | false =>
+    simp only [memoryNativeSelectFirst, arrayTracedDispatch, selected, Bool.false_eq_true, ite_false]
+    apply eraseBind
+    · exact arrayMemoryFirstErase memory before
+    · intro value after
+      rfl
+  | true =>
+    simpa only [memoryNativeSelectFirst, arrayTracedDispatch, selected, ite_true] using
+      arrayMemoryRecordErase (.first memory) some (dispatch.memory.first memory) before
+
+private theorem arrayNewAsMemoryErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (type : MemoryNativeRefType (ArrayNativeLeaf L)) (n : JInt .i64)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld
+      (newAsMemoryRefCtor (arrayTracedDispatch dispatch).memory type n before) =
+      newAsMemoryRefCtor dispatch.memory type n (arrayCallRawWorld before) := by
+  unfold newAsMemoryRefCtor
+  apply eraseBind
+  · exact arrayMemoryConstructErase dispatch type.memoryType n before
+  · intro value after
+    cases value with
+    | memory memory => exact arrayMemorySelectFirstErase dispatch memory after
+    | customResult value =>
+      exact arrayMemoryRecordErase (.afterConstructor value) some
+        (dispatch.memory.afterCustomConstructor value) after
+
+private theorem arrayLiftMemoryErase {W L A : Type}
+    (action : MemoryNativeM (ArrayNativeHeap L × ArrayCallTrace W L) (ArrayNativeLeaf L) A)
+    (plain : MemoryNativeM (ArrayNativeHeap L × W) (ArrayNativeLeaf L) A)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L)
+    (erase : eraseOutcome arrayCallRawWorld (action before) = plain (arrayCallRawWorld before)) :
+    eraseOutcome arrayCallRawWorld (arrayNativeLiftMemory action before) =
+      arrayNativeLiftMemory plain (arrayCallRawWorld before) := by
+  cases out : action before with
+  | none =>
+    simp only [out, eraseOutcome] at erase
+    simp [arrayNativeLiftMemory, out, ← erase, eraseOutcome]
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+      simp only [out, eraseOutcome] at erase <;>
+      simp [arrayNativeLiftMemory, out, ← erase, eraseOutcome]
+
+private theorem arrayNewAsErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (type : MemoryNativeRefType (ArrayNativeLeaf L)) (n : JInt .i64)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (arrayNativeNewAs (arrayTracedDispatch dispatch) type n before) =
+      arrayNativeNewAs dispatch type n (arrayCallRawWorld before) := by
+  cases selected : dispatch.newAsSelected (arrayCallRawWorld before) type n with
+  | false =>
+    simp only [arrayNativeNewAs, arrayTracedDispatch, selected, Bool.false_eq_true, ite_false]
+    exact arrayLiftMemoryErase _ _ before (arrayNewAsMemoryErase dispatch type n before)
+  | true =>
+    cases out : dispatch.newAs type n (arrayCallRawWorld before) with
+    | none => simp [arrayNativeNewAs, arrayTracedDispatch, selected, arrayRecordNewAs, out, eraseOutcome]
+    | some outcome =>
+      rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+        simp [arrayNativeNewAs, arrayTracedDispatch, selected, arrayRecordNewAs, out,
+          eraseOutcome ] <;> rfl
+
+private theorem arrayNewErase {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions) (reference : MemoryAliasResult (ArrayNativeLeaf L))
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (arrayNativeNew element dims reference before) =
+      arrayNativeNew element dims reference (arrayCallRawWorld before) := by
+  unfold arrayNativeNew
+  split
+  · rfl
+  · split <;> rfl
+
+private theorem arrayCheckedDimsErase {W L : Type} (dims : List (JInt .i64))
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (arrayNativeCheckedDims dims before) =
+      arrayNativeCheckedDims dims (arrayCallRawWorld before) := by
+  match dims with
+  | [] => rfl
+  | [_] => rfl
+  | first :: second :: tail =>
+    cases h : (checkedMulDims (first :: second :: tail)).2 <;>
+      simp [arrayNativeCheckedDims, checkedDims, checked_dimsN, h, eraseOutcome,
+        throwThe, MonadExceptOf.throw, Pure.pure]
+
+private theorem arrayCountCompositeErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs (arrayTracedDispatch dispatch) ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) before) =
+      ((do let count ← arrayNativeCheckedDims dims.values
+           let reference ← arrayNativeNewAs dispatch ⟨element.memoryType⟩ count
+           arrayNativeNew element dims reference) (arrayCallRawWorld before)) := by
+  apply eraseBind
+  · exact arrayCheckedDimsErase dims.values before
+  · intro count middle
+    apply eraseBind
+    · exact arrayNewAsErase dispatch ⟨element.memoryType⟩ count middle
+    · intro reference after
+      exact arrayNewErase element dims reference after
+
+private theorem arrayOneErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (m : JInt .i64)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld (arrayNative1Ctor (arrayTracedDispatch dispatch) element m before) =
+      arrayNative1Ctor dispatch element m (arrayCallRawWorld before) := by
+  rw [arrayRankOneComposition, arrayRankOneComposition]
+  apply eraseBind
+  · exact arrayLiftMemoryErase _ _ before
+      (arrayNewAsMemoryErase dispatch ⟨element.memoryType⟩ m before)
+  · intro reference after
+    exact arrayNewErase element _ reference after
+
+private theorem arrayDefaultErase {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions)
+    (before : ArrayNativeWorld (ArrayCallTrace W L) L) :
+    eraseOutcome arrayCallRawWorld
+      (arrayNativeDefaultConstructor (arrayTracedDispatch dispatch) element dims before) =
+      arrayNativeDefaultConstructor dispatch element dims (arrayCallRawWorld before) := by
+  rcases dims with ⟨values, bound⟩
+  match values with
+  | [] =>
+    simpa only [arrayNativeDefaultConstructor, arrayNativeVarargCtor, arrayNativeSplatExact] using
+      arrayCountCompositeErase dispatch element ⟨[], bound⟩ before
+  | [m] => exact arrayOneErase dispatch element m before
+  | [m,n] =>
+    exact arrayCountCompositeErase dispatch element ⟨[m,n], bound⟩ before
+  | [m,n,o] =>
+    exact arrayCountCompositeErase dispatch element ⟨[m,n,o], bound⟩ before
+  | a :: b :: c :: d :: rest =>
+    simpa only [arrayNativeDefaultConstructor, arrayNativeVarargCtor, arrayNativeSplatExact] using
+      arrayCountCompositeErase dispatch element ⟨a :: b :: c :: d :: rest, bound⟩ before
+
+private theorem arrayDefaultBehavior {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L) :
+    ArraySourceObservation dispatch (decide (dims.values.length = 1)) element dims before
+      (arrayNativeDefaultConstructor dispatch element dims before) ∧
+    ArrayOwnEffects element dims
+      (arrayNativeDefaultConstructor (arrayTracedDispatch dispatch) element dims (arrayCallStart before)) ∧
+    ArrayInstalledObservation element dims before
+      (arrayNativeDefaultConstructor (arrayInstalledDispatch dispatch) element dims before) := by
+  rcases dims with ⟨values, bound⟩
+  match values with
+  | [] =>
+    have all := arrayViaCountBehavior dispatch element ⟨[], bound⟩ before
+    simpa [arrayNativeDefaultConstructor, arrayNativeVarargCtor, arrayNativeSplatExact] using
+      And.intro all.1 (And.intro all.2.1 all.2.2.2)
+  | [m] => exact arrayOneBehavior W L dispatch element m before
+  | [m,n] =>
+    have all := arrayViaCountBehavior dispatch element ⟨[m,n], bound⟩ before
+    exact ⟨all.1, all.2.1, all.2.2.2⟩
+  | [m,n,o] =>
+    have all := arrayViaCountBehavior dispatch element ⟨[m,n,o], bound⟩ before
+    exact ⟨all.1, all.2.1, all.2.2.2⟩
+  | a :: b :: c :: d :: rest =>
+    have all := arrayViaCountBehavior dispatch element ⟨a :: b :: c :: d :: rest, bound⟩ before
+    simpa [arrayNativeDefaultConstructor, arrayNativeVarargCtor, arrayNativeSplatExact] using
+      And.intro all.1 (And.intro all.2.1 all.2.2.2)
+
+private theorem arrayDefaultAliasObserved {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L) :
+    ArrayAliasDefaultObservation dispatch element dims before
+      ((do let value ← arrayNativeDefaultConstructor (arrayTracedDispatch dispatch) element dims
+           pure (ArrayNativeAliasResult.array value)) (arrayCallStart before)) := by
+  have all := arrayDefaultBehavior dispatch element dims before
+  have raw : arrayCallRawWorld (arrayCallStart (L := L) before) = before := by
+    cases before
+    rfl
+  have erased := arrayDefaultErase dispatch element dims (arrayCallStart before)
+  rw [raw] at erased
+  cases run : arrayNativeDefaultConstructor (arrayTracedDispatch dispatch) element dims (arrayCallStart before) with
+  | none =>
+    simp only [run, eraseOutcome] at erased
+    simpa [Bind.bind, Option.bind, run, ArrayAliasDefaultObservation, ← erased] using all.1
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩
+    · simp only [run, eraseOutcome] at erased
+      have own := all.2.1
+      rw [run] at own
+      have source := all.1
+      rw [← erased] at source
+      simpa [Bind.bind, Option.bind, run, ArrayAliasDefaultObservation] using And.intro own source
+    · simp only [run, eraseOutcome] at erased
+      have own := all.2.1
+      rw [run] at own
+      have source := all.1
+      rw [← erased] at source
+      simpa [Bind.bind, Option.bind, Pure.pure, run, ArrayAliasDefaultObservation] using
+        And.intro own source
+
+private theorem arrayInstalledHasOutcome {W L : Type} (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L)
+    (observed : ArrayInstalledObservation element dims before none) : False := by
+  by_cases accepted : ArrayDimensionsAccepted dims.values
+  · rcases observed.1 accepted with ⟨error, after, fault, impossible⟩ |
+      ⟨memory, middle, allocated, reference, stores, zero, impossible⟩
+    · cases impossible
+    · exact impossible
+  · have impossible := observed.2 accepted
+    cases impossible
+
+private theorem arrayInstalledAliasObserved {W L : Type} (dispatch : ArrayNativeDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L) :
+    ArrayAliasInstalledObservation element dims before
+      ((do let value ← arrayNativeDefaultConstructor (arrayInstalledDispatch dispatch) element dims
+           pure (ArrayNativeAliasResult.array value)) before) := by
+  have installed := (arrayDefaultBehavior dispatch element dims before).2.2
+  cases run : arrayNativeDefaultConstructor (arrayInstalledDispatch dispatch) element dims before with
+  | none =>
+    rw [run] at installed
+    exact False.elim (arrayInstalledHasOutcome element dims before installed)
+  | some outcome =>
+    rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+      simpa [Bind.bind, Option.bind, Pure.pure, run, ArrayAliasInstalledObservation] using installed
+
+private theorem arrayAliasTwoObserved {W L : Type} (dispatch : ArrayWrapperDispatch W L)
+    (element : ArrayNativeElement L) (dims : ArrayNativeDimensions) (before : ArrayNativeWorld W L) :
+    ArrayAliasTwoObservations dispatch element dims before
+      (arrayNativeInvoke (arrayTracedWrapperDispatch dispatch) element dims (arrayCallStart before))
+      (arrayNativeInvoke (arrayInstalledWrapperDispatch dispatch) element dims before) := by
+  have raw : arrayCallRawWorld (arrayCallStart (L := L) before) = before := by
+    cases before
+    rfl
+  constructor
+  · let target : ArrayNativeType L := ⟨element, JInt.wrap .i64 (dims.values.length : Int)⟩
+    cases selected : dispatch.selected before target dims with
+    | false =>
+      simpa [ArrayAliasObservation, arrayNativeInvoke, arrayTracedWrapperDispatch,
+        raw, target, selected] using arrayDefaultAliasObserved dispatch.kernel element dims before
+    | true =>
+      cases out : dispatch.custom target dims before with
+      | none =>
+        simp [ArrayAliasObservation, arrayNativeInvoke, arrayTracedWrapperDispatch, raw,
+          selected, target, arrayRecordConstructor, out, ArrayAliasEvents, Bind.bind, Option.bind]
+      | some outcome =>
+        rcases outcome with ⟨error, after⟩ | ⟨value, after⟩ <;>
+          simp [ArrayAliasObservation, arrayNativeInvoke, arrayTracedWrapperDispatch, raw,
+            selected, target, arrayRecordConstructor, out, ArrayAliasEvents, Bind.bind, Option.bind,
+            Pure.pure, arrayAliasProject, arrayCallStart, arrayCallRawWorld]
+  · simpa [arrayNativeInvoke, arrayInstalledWrapperDispatch] using
+      arrayInstalledAliasObserved dispatch.kernel element dims before
+
+private theorem arrayDimensionsExt (left right : ArrayNativeDimensions)
+    (values : left.values = right.values) : left = right := by
+  cases left
+  cases right
+  cases values
+  rfl
+
+private theorem arraySelfSplatExact (dims : ArrayNativeDimensions) :
+    arrayNativeSelfSplatDimensions dims = dims := by
+  have bound := dims.fieldSizeBound
+  change dims.values.length * 8 ≤ 4294967295 at bound
+  have lower : (0 : Int) ≤ dims.values.length := Int.natCast_nonneg _
+  have upper : (dims.values.length : Int) ≤ 536870911 := by omega
+  have w64 : wrapInt .u64 (dims.values.length : Int) = dims.values.length :=
+    wrapInt_of_inRange .u64 _ (by change 0 ≤ _ ∧ _ ≤ 18446744073709551615; omega)
+  have w64plus : wrapInt .u64 ((dims.values.length : Int) + 2) =
+      (dims.values.length : Int) + 2 :=
+    wrapInt_of_inRange .u64 _ (by change 0 ≤ _ ∧ _ ≤ 18446744073709551615; omega)
+  have w32plus : wrapInt .u32 ((dims.values.length : Int) + 2) =
+      (dims.values.length : Int) + 2 :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ _ ∧ _ ≤ 4294967295; omega)
+  have w32next : wrapInt .u32 ((dims.values.length : Int) + 1) =
+      (dims.values.length : Int) + 1 :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ _ ∧ _ ≤ 4294967295; omega)
+  have w32 : wrapInt .u32 (dims.values.length : Int) = dims.values.length :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ _ ∧ _ ≤ 4294967295; omega)
+  have count :
+      ((JInt.wrap .u32 ((JInt.wrap .u64 (dims.values.length : Int) + JInt.wrap .u64 2).val) -
+        JInt.wrap .u32 1) - JInt.wrap .u32 1).val = (dims.values.length : Int) := by
+    change wrapInt .u32 (wrapInt .u32 (wrapInt .u32 (wrapInt .u64
+      (wrapInt .u64 (dims.values.length : Int) + 2)) - 1) - 1) = _
+    rw [w64, w64plus, w32plus]
+    have next : (dims.values.length : Int) + 2 - 1 = (dims.values.length : Int) + 1 := by omega
+    rw [next, w32next]
+    simpa using w32
+  apply arrayDimensionsExt
+  unfold arrayNativeSelfSplatDimensions
+  simp only
+  rw [count]
+  simp
+
+theorem boot_array_native_1_proven : ArrayNative1Behavior := arrayOneBehavior
+
+theorem boot_array_native_2_proven : ArrayNative2Behavior := by
+  intro W L dispatch element m n world
+  let dims : ArrayNativeDimensions := ⟨[m, n], by simp only [List.length_cons, List.length_nil]; decide⟩
+  simpa only [arrayNative2Ctor] using arrayViaCountBehavior dispatch element dims world
+
+theorem boot_array_native_3_proven : ArrayNative3Behavior := by
+  intro W L dispatch element m n o world
+  let dims : ArrayNativeDimensions := ⟨[m, n, o], by simp only [List.length_cons, List.length_nil]; decide⟩
+  simpa only [arrayNative3Ctor] using arrayViaCountBehavior dispatch element dims world
+
+theorem boot_array_native_vararg_proven : ArrayNativeVarargBehavior := by
+  intro W L dispatch element dims world
+  refine ⟨arrayNativeSplatExact dims, ?_⟩
+  simpa only [arrayNativeVarargCtor, arrayNativeSplatExact] using
+    arrayViaCountBehavior dispatch element dims world
+
+theorem boot_array_native_aliases_proven : ArrayNativeAliasesBehavior := by
+  intro W L dispatch element m n o dims world
+  dsimp only
+  refine ⟨congrArg ArrayNativeDimensions.values (arraySelfSplatExact dims),
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m,n], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m,n,o], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · simpa only [arrayNativeTupleCtor, arraySelfSplatExact] using
+      arrayAliasTwoObserved dispatch element dims world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m,n], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[m,n,o], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element ⟨[], by simp only [List.length_nil]; decide⟩ world
+  · exact arrayAliasTwoObserved dispatch element
+      ⟨[JInt.wrap .i64 0], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+
+open JuliaLean.Reasonable
+
+def ArrayNative1BehaviorReasonable : Prop :=
+  ∀ (W L : Type) (dispatch : ArrayNativeDispatch W L) (element : ArrayNativeElement L)
+    (m : JInt .i64) (world : ArrayNativeWorld W L),
+    ReasonableJInt m →
+    ArraySourceObservation dispatch true element ⟨[m], by simp only [List.length_cons,List.length_nil]; decide⟩ world
+      (arrayNative1Ctor dispatch element m world) ∧
+    ArrayOwnEffects element ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩
+      (arrayNative1Ctor (arrayTracedDispatch dispatch) element m (arrayCallStart world)) ∧
+    ArrayInstalledObservation element ⟨[m], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+      (arrayNative1Ctor (arrayInstalledDispatch dispatch) element m world)
+
+theorem ArrayNative1BehaviorReasonable_weaken : ArrayNative1Behavior → ArrayNative1BehaviorReasonable :=
+  fun h W L dispatch element m world _ => h W L dispatch element m world
+
+theorem ArrayNative1BehaviorReasonable_proven : ArrayNative1BehaviorReasonable :=
+  ArrayNative1BehaviorReasonable_weaken boot_array_native_1_proven
+
+def ArrayNative2BehaviorReasonable : Prop :=
+  ∀ (W L : Type) (dispatch : ArrayNativeDispatch W L) (element : ArrayNativeElement L)
+    (m n : JInt .i64) (world : ArrayNativeWorld W L),
+    ReasonableJInt m → ReasonableJInt n →
+    ArraySourceObservation dispatch false element ⟨[m,n], by simp only [List.length_cons,List.length_nil]; decide⟩ world
+      (arrayNative2Ctor dispatch element m n world) ∧
+    ArrayOwnEffects element ⟨[m,n], by simp only [List.length_cons, List.length_nil]; decide⟩
+      (arrayNative2Ctor (arrayTracedDispatch dispatch) element m n (arrayCallStart world)) ∧
+    ArrayDimensionErrorFirst [m,n] world (arrayNative2Ctor dispatch element m n world) ∧
+    ArrayInstalledObservation element ⟨[m,n], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+      (arrayNative2Ctor (arrayInstalledDispatch dispatch) element m n world)
+
+theorem ArrayNative2BehaviorReasonable_weaken : ArrayNative2Behavior → ArrayNative2BehaviorReasonable :=
+  fun h W L dispatch element m n world _ _ => h W L dispatch element m n world
+
+theorem ArrayNative2BehaviorReasonable_proven : ArrayNative2BehaviorReasonable :=
+  ArrayNative2BehaviorReasonable_weaken boot_array_native_2_proven
+
+def ArrayNative3BehaviorReasonable : Prop :=
+  ∀ (W L : Type) (dispatch : ArrayNativeDispatch W L) (element : ArrayNativeElement L)
+    (m n o : JInt .i64) (world : ArrayNativeWorld W L),
+    ReasonableJInt m → ReasonableJInt n → ReasonableJInt o →
+    ArraySourceObservation dispatch false element ⟨[m,n,o], by simp only [List.length_cons,List.length_nil]; decide⟩ world
+      (arrayNative3Ctor dispatch element m n o world) ∧
+    ArrayOwnEffects element ⟨[m,n,o], by simp only [List.length_cons, List.length_nil]; decide⟩
+      (arrayNative3Ctor (arrayTracedDispatch dispatch) element m n o (arrayCallStart world)) ∧
+    ArrayDimensionErrorFirst [m,n,o] world (arrayNative3Ctor dispatch element m n o world) ∧
+    ArrayInstalledObservation element ⟨[m,n,o], by simp only [List.length_cons, List.length_nil]; decide⟩ world
+      (arrayNative3Ctor (arrayInstalledDispatch dispatch) element m n o world)
+
+theorem ArrayNative3BehaviorReasonable_weaken : ArrayNative3Behavior → ArrayNative3BehaviorReasonable :=
+  fun h W L dispatch element m n o world _ _ _ => h W L dispatch element m n o world
+
+theorem ArrayNative3BehaviorReasonable_proven : ArrayNative3BehaviorReasonable :=
+  ArrayNative3BehaviorReasonable_weaken boot_array_native_3_proven
+
+def ArrayNativeVarargBehaviorReasonable : Prop :=
+  ∀ (W L : Type) (dispatch : ArrayNativeDispatch W L) (element : ArrayNativeElement L)
+    (dims : ArrayNativeDimensions) (world : ArrayNativeWorld W L),
+    ReasonableInt (dims.values.length : Int) → (∀ d, d ∈ dims.values → ReasonableJInt d) →
+    arrayNativeSplatDimensions dims = dims.values ∧
+    ArraySourceObservation dispatch false element dims world
+      (arrayNativeVarargCtor dispatch element dims world) ∧
+    ArrayOwnEffects element dims
+      (arrayNativeVarargCtor (arrayTracedDispatch dispatch) element dims (arrayCallStart world)) ∧
+    ArrayDimensionErrorFirst dims.values world (arrayNativeVarargCtor dispatch element dims world) ∧
+    ArrayInstalledObservation element dims world
+      (arrayNativeVarargCtor (arrayInstalledDispatch dispatch) element dims world)
+
+theorem ArrayNativeVarargBehaviorReasonable_weaken : ArrayNativeVarargBehavior → ArrayNativeVarargBehaviorReasonable :=
+  fun h W L dispatch element dims world _ _ => h W L dispatch element dims world
+
+theorem ArrayNativeVarargBehaviorReasonable_proven : ArrayNativeVarargBehaviorReasonable :=
+  ArrayNativeVarargBehaviorReasonable_weaken boot_array_native_vararg_proven
+
+def ArrayNativeAliasesBehaviorReasonable : Prop :=
+  ∀ (W L : Type) (dispatch : ArrayWrapperDispatch W L) (element : ArrayNativeElement L)
+    (m n o : JInt .i64) (dims : ArrayNativeDimensions) (world : ArrayNativeWorld W L),
+    ReasonableJInt m → ReasonableJInt n → ReasonableJInt o → ReasonableInt (dims.values.length : Int) → (∀ d, d ∈ dims.values → ReasonableJInt d) →
+    let traced := arrayTracedWrapperDispatch dispatch
+    let installed := arrayInstalledWrapperDispatch dispatch
+    let start := arrayCallStart world
+    let d1 : ArrayNativeDimensions := ⟨[m], by simp only [List.length_cons,List.length_nil]; decide⟩
+    let d2 : ArrayNativeDimensions := ⟨[m,n], by simp only [List.length_cons,List.length_nil]; decide⟩
+    let d3 : ArrayNativeDimensions := ⟨[m,n,o], by simp only [List.length_cons,List.length_nil]; decide⟩
+    let dz : ArrayNativeDimensions := ⟨[], by simp only [List.length_nil]; decide⟩
+    let de : ArrayNativeDimensions := ⟨[JInt.wrap .i64 0], by simp only [List.length_cons,List.length_nil]; decide⟩
+    (arrayNativeSelfSplatDimensions dims).values = dims.values ∧
+    ArrayAliasTwoObservations dispatch element d1 world
+      (arrayNativeTuple1Ctor traced element m start)
+      (arrayNativeTuple1Ctor installed element m world) ∧
+    ArrayAliasTwoObservations dispatch element d2 world
+      (arrayNativeTuple2Ctor traced element (m,n) start)
+      (arrayNativeTuple2Ctor installed element (m,n) world) ∧
+    ArrayAliasTwoObservations dispatch element d3 world
+      (arrayNativeTuple3Ctor traced element (m,n,o) start)
+      (arrayNativeTuple3Ctor installed element (m,n,o) world) ∧
+    ArrayAliasTwoObservations dispatch element dims world
+      (arrayNativeTupleCtor traced element dims start)
+      (arrayNativeTupleCtor installed element dims world) ∧
+    ArrayAliasTwoObservations dispatch element d1 world
+      (arrayNativeInferred1Ctor traced element m start)
+      (arrayNativeInferred1Ctor installed element m world) ∧
+    ArrayAliasTwoObservations dispatch element d2 world
+      (arrayNativeInferred2Ctor traced element m n start)
+      (arrayNativeInferred2Ctor installed element m n world) ∧
+    ArrayAliasTwoObservations dispatch element d3 world
+      (arrayNativeInferred3Ctor traced element m n o start)
+      (arrayNativeInferred3Ctor installed element m n o world) ∧
+    ArrayAliasTwoObservations dispatch element dz world
+      (arrayNativeInferred0Ctor traced element start)
+      (arrayNativeInferred0Ctor installed element world) ∧
+    ArrayAliasTwoObservations dispatch element de world
+      (arrayNativeEmptyVectorCtor traced element start)
+      (arrayNativeEmptyVectorCtor installed element world)
+
+theorem ArrayNativeAliasesBehaviorReasonable_weaken : ArrayNativeAliasesBehavior → ArrayNativeAliasesBehaviorReasonable :=
+  fun h W L dispatch element m n o dims world _ _ _ _ _ => h W L dispatch element m n o dims world
+
+theorem ArrayNativeAliasesBehaviorReasonable_proven : ArrayNativeAliasesBehaviorReasonable :=
+  ArrayNativeAliasesBehaviorReasonable_weaken boot_array_native_aliases_proven
+
 /-- Independent todo entries for thirteen complete Array source bodies and
 their concrete native/heap/raw-new and generic forwarding closure. -/
 def arrayNativeEntries : List Entry := [
@@ -9704,25 +13889,33 @@ def arrayNativeEntries : List Entry := [
     statement := "Rank-one undef construction preserves actual constructor/memoryref dispatch and arbitrary effects, then checks raw-new types and creates one fresh Array with the original size and actual reference. The installed Base branch has exact native allocation errors, initialization and cached-zero sharing."
     source := "base/boot.jl:821-824; src/genericmemory.c:55-102; src/datatype.c:1707-1742"
     notes := "Full count/type/world/custom domain, including wrong custom results, throws and divergence; separate concrete Base instantiation. Covers arrayNativeLiftMemory/New/reference classification and the completed memory helpers."
-    status := .todo, thm := none, prop := ``ArrayNative1Behavior },
+    status := .proven, thm := some ``boot_array_native_1_proven, prop := ``ArrayNative1Behavior,
+    rprop := some ``ArrayNative1BehaviorReasonable, rweaken := some ``ArrayNative1BehaviorReasonable_weaken,
+    rstatus := .proven, rthm := some ``ArrayNative1BehaviorReasonable_proven },
   { id := "boot-array-native-2", juliaFile := "base/boot.jl"
     juliaFns := ["(self::Type{Array{T,2}})(::UndefInitializer, m::Int, n::Int) where {T}"]
     statement := "Rank-two construction rejects invalid native dimensions before any selected operation, preserves actual new_as_memoryref/custom effects, and stores the ordered dimensions and exact returned reference in one fresh Array; installed allocation and raw-new errors obey independent mathematical/state observations."
     source := "base/boot.jl:825-827; boot.jl:782-818; src/datatype.c:1707-1742"
     notes := "All native dimensions and arbitrary dispatch outcomes; covers concrete checked_dims lifting and installed/default new_as_memoryref composition."
-    status := .todo, thm := none, prop := ``ArrayNative2Behavior },
+    status := .proven, thm := some ``boot_array_native_2_proven, prop := ``ArrayNative2Behavior,
+    rprop := some ``ArrayNative2BehaviorReasonable, rweaken := some ``ArrayNative2BehaviorReasonable_weaken,
+    rstatus := .proven, rthm := some ``ArrayNative2BehaviorReasonable_proven },
   { id := "boot-array-native-3", juliaFile := "base/boot.jl"
     juliaFns := ["(self::Type{Array{T,3}})(::UndefInitializer, m::Int, n::Int, o::Int) where {T}"]
     statement := "Rank-three construction retains dimension order, early native dimension errors, arbitrary selected helper outcomes, raw-new checks and fresh Array/reference identity, with exact installed mathematical allocation behavior."
     source := "base/boot.jl:828-830; boot.jl:782-818; src/datatype.c:1707-1742"
     notes := "Full actual type, dimension, heap and custom dispatch domain; no callback correctness or return-type law."
-    status := .todo, thm := none, prop := ``ArrayNative3Behavior },
+    status := .proven, thm := some ``boot_array_native_3_proven, prop := ``ArrayNative3Behavior,
+    rprop := some ``ArrayNative3BehaviorReasonable, rweaken := some ``ArrayNative3BehaviorReasonable_weaken,
+    rstatus := .proven, rthm := some ``ArrayNative3BehaviorReasonable_proven },
   { id := "boot-array-native-vararg", juliaFile := "base/boot.jl"
     juliaFns := ["(self::Type{Array{T, N}})(::UndefInitializer, d::Vararg{Int, N}) where {T, N}"]
     statement := "The selected vararg body retains every original native dimension across the actual UInt32 apply boundary, handles zero/scalar checked_dims dispatch, preserves arbitrary selected helper effects, and creates a fresh correctly typed Array or exact installed dimension/memory/new error."
     source := "base/boot.jl:831-833; src/datatype.c:645-648,825-830; src/julia.h:2596-2599"
     notes := "Actual Int64 tuple layout gives8*N<=2^32-1, so native apply count does not truncate actual inputs; this is a runtime representation invariant, not a resource budget. Covers arrayNativeSplatDimensions."
-    status := .todo, thm := none, prop := ``ArrayNativeVarargBehavior },
+    status := .proven, thm := some ``boot_array_native_vararg_proven, prop := ``ArrayNativeVarargBehavior,
+    rprop := some ``ArrayNativeVarargBehaviorReasonable, rweaken := some ``ArrayNativeVarargBehaviorReasonable_weaken,
+    rstatus := .proven, rthm := some ``ArrayNativeVarargBehaviorReasonable_proven },
   { id := "boot-array-native-aliases", juliaFile := "base/boot.jl"
     juliaFns := [
       "(self::Type{Array{T,1}})(::UndefInitializer, d::NTuple{1, Int}) where {T}",
@@ -9737,7 +13930,9 @@ def arrayNativeEntries : List Entry := [
     statement := "Tuple/fixed-rank/empty aliases preserve the original target and exact ordered dimensions across native apply arity, forward every selected custom constructor outcome unchanged, and otherwise retain complete installed dimension/allocation/raw-new checks, fresh Array identity and shared reference values. Zero-rank allocation uses one element; empty vectors use a cached empty memory but a fresh Array."
     source := "base/boot.jl:835-844,847; exact call trace, complete arbitrary-callee outcome protocol and independent allocation/heap mathematics"
     notes := "Nine complete aliases. Actual Int64 tuple field-offset bound protects native arity. Generic inferred-rank845 remains blocked by additional type-formation layout errors; no partial845 implementation is present. Covers arrayNativeDefaultConstructor/Invoke/SelfSplatDimensions."
-    status := .todo, thm := none, prop := ``ArrayNativeAliasesBehavior }
+    status := .proven, thm := some ``boot_array_native_aliases_proven, prop := ``ArrayNativeAliasesBehavior,
+    rprop := some ``ArrayNativeAliasesBehaviorReasonable, rweaken := some ``ArrayNativeAliasesBehaviorReasonable_weaken,
+    rstatus := .proven, rthm := some ``ArrayNativeAliasesBehaviorReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.boot.Models2Group1
@@ -9745,7 +13940,6 @@ end JuliaLean.Proofs.base.boot.Models2Group1
 
 namespace JuliaLean.Proofs.base.boot
 
-/-- Additive batch-2 group-1 property registry. -/
 def entriesModels2Group1 : List JuliaLean.Registry.Entry :=
   Models2Group1.entriesHeapMacros ++
   Models2Group1.entriesEarlyConversions ++

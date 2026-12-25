@@ -1,0 +1,77 @@
+id: strings-search-mixed-encoding-stop-index
+title: "findnext uses the needle's code-unit width for mixed-encoding strings"
+priority: P2
+kind: wrong-result
+area: Strings
+files: [base/strings/search.jl]
+functions: ["findnext(::AbstractString, ::AbstractString, ::Integer)"]
+summary: |
+  With a one-based UTF-32 AbstractString, findnext("éx", UTF32("éxz"), 1)
+  returns 1:3 and includes the following 'z', although the match ends at index 2.
+  In the reverse encoding direction, findnext(UTF32("éx"), "éxz", 1) returns
+  1:2, which is not a valid UTF-8 boundary and makes slicing the matched range
+  throw StringIndexError.
+likelihood: |
+  Mixed-encoding AbstractString implementations are uncommon, but AbstractString
+  supports code units wider than UTF-8 and search returns an invalid range or
+  includes characters beyond the match when encodings differ.
+maybe_intended: |
+  The public AbstractString search methods return ranges that should select the
+  matching string. Both returned ranges violate that behavior for these inputs.
+reproducer: |
+  Run repro/strings-search-mixed-encoding-stop-index.jl. UTF32String is a
+  one-based UTF-32 AbstractString implementation. Search "éx" in both encoding
+  directions, then slice the UTF-8 match.
+output:
+  release: |
+    UTF-8 needle in UTF-32 haystack => 1:3
+    UTF-32 needle in UTF-8 haystack => 1:2
+    slice error => StringIndexError
+    REPRODUCED strings-search-mixed-encoding-stop-index
+  nightly: |
+    UTF-8 needle in UTF-32 haystack => 1:3
+    UTF-32 needle in UTF-8 haystack => 1:2
+    slice error => StringIndexError
+    REPRODUCED strings-search-mixed-encoding-stop-index
+reproduced: {release: true, nightly: true}
+expected: |
+  The UTF-32 haystack search returns 1:2, ending on the matched 'x'. The UTF-8
+  haystack search returns the valid byte range 1:3 for "éx", and slicing that
+  range succeeds.
+promised_by: |
+  The findnext(::AbstractString, ::AbstractString, ::Integer) docstring in
+  base/strings/search.jl:489-492 promises a range of indices where the matching
+  sequence is found.
+cause: |
+  base/strings/search.jl:468-479 computes the match stop from
+  lastindex(needle) - 1. That value is measured in the needle's code units, but
+  the stop index belongs to the haystack and must use its code-unit widths.
+possible_fix: |
+  Compute the final index from the matched characters using the haystack's
+  indexing rules.
+duplicates:
+  issues: []
+  queries:
+    - "issues: mixed encoding findnext"
+    - "issues: AbstractString UTF-32 findnext range"
+    - "prs: mixed encoding findnext"
+  search_notes: |
+    Focused JuliaLang/julia issue searches for mixed-encoding findnext returned
+    no matching issues.
+lean:
+  property: JuliaLean.Strings.SearchExtendedContracts.MixedEncoding
+  theorem: JuliaLean.Strings.SearchExtendedContracts.mixedEncoding_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Strings.SearchExtendedContracts.mixedEncoding_refuted (`JuliaLean/Proofs/base/strings/search/ExtendedContracts.lean`)
+    - JuliaLean.Strings.SearchExtendedContracts.mixedEncoding_reasonable_refuted (`JuliaLean/Proofs/base/strings/search/ExtendedContracts.lean`)
+    The compiled continuation witness is
+    JuliaLean.Strings.SearchExtendedContracts.mixedEncoding_continuation_stop.
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  output: |
+    UTF-8 needle in UTF-32 haystack => 1:3
+    UTF-32 needle in UTF-8 haystack => 1:2
+    slice error => StringIndexError
+    REPRODUCED strings-search-mixed-encoding-stop-index

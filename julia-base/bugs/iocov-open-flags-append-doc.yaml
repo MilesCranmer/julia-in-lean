@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.IOCov.Io.OpenFlagsDoc
   theorem: JuliaLean.IOCov.Io.openFlagsDoc_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.IOCov.Io.OpenFlagsDocReasonable_refuted (`JuliaLean/Proofs/base/io/IOCov.lean`)

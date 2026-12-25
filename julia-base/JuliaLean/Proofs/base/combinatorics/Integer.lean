@@ -2,6 +2,7 @@ import JuliaLean.Core
 import JuliaLean.base.combinatorics
 import JuliaLean.base.intfuncs
 import JuliaLean.base.gmp
+import JuliaLean.Reasonable
 
 set_option maxRecDepth 100000
 
@@ -51,6 +52,29 @@ theorem factorialContract_refuted : ¬ FactorialContract := by
   have bad := h.2 (cULongMax + 1)
   revert bad
   decide
+
+open JuliaLean.Reasonable in
+def FactorialContractReasonable : Prop :=
+  (∀ (t : IntTy) (n : JInt t), ReasonableJInt n → factorialFixed t n = factorialSpec t n) ∧
+  ∀ n : Int, ReasonableInt n → factorialBig n = factorialBigSpec n
+
+theorem FactorialContractReasonable_weaken : FactorialContract → FactorialContractReasonable :=
+  fun h => ⟨fun t n _ => h.1 t n, fun n _ => h.2 n⟩
+
+theorem FactorialContractReasonable_proven : FactorialContractReasonable := by
+  constructor
+  · intro t n hn
+    change n.val.natAbs ≤ 2147483648 at hn
+    have hfit : IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max := by
+      change -9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807
+      omega
+    simp [factorialFixed, factorialSpec, JInt.convert, hfit, bind, Except.bind]
+  · intro n hn
+    change n.natAbs ≤ 2147483648 at hn
+    have hfit : ¬ cULongMax < n := by
+      change ¬ (18446744073709551615 : Int) < n
+      omega
+    simp [factorialBig, factorialBigSpec, hfit]
 
 def FactorialBigWithinCulong : Prop :=
   (∀ n : Int, 0 ≤ n → n ≤ cULongMax → factorialBig n = .ok (factorialNat n.toNat)) ∧

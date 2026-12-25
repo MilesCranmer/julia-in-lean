@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.DottedUnaryReparses
   theorem: JuliaLean.Show.dottedUnaryReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.DottedUnaryReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

@@ -63,5 +63,5 @@ duplicates:
     - {number: 63121, state: open, relation: related}
   queries: ["rationalize", "Rational InexactError", "rationalize typemin", "typemin Rational conversion", "Rational float conversion inexact"]
 lean:
-  property: JuliaLean.Proofs.base.rational.Round4.from_float_representable
-  theorem: JuliaLean.Proofs.base.rational.Round4.from_float_representable_refuted
+  property: JuliaLean.Proofs.base.rational.Layer4.from_float_representable
+  theorem: JuliaLean.Proofs.base.rational.Layer4.from_float_representable_refuted

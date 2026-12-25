@@ -1,0 +1,113 @@
+id: array-intersect-signed-unsigned-inexact
+title: "intersect throws InexactError on signed and unsigned vectors when the first contains negative elements outside the intersection"
+priority: P1
+kind: wrong-exception
+area: ArrayOps
+files: [base/array.jl]
+functions: ["intersect(itr, itrs...)"]
+summary: |
+  Calling intersect([-5, 0, 1], UInt[0, 1, 2]) or even disjoint
+  intersect([-5, -4], UInt[0, 1]) throws InexactError: convert(UInt64, -5),
+  even though negative elements cannot belong to the intersection and the
+  result is well-defined as UInt64[0, 1] or UInt64[]. Swapping the arguments
+  (intersect(UInt[0, 1, 2], [-5, 0, 1])), converting to Sets
+  (intersect(Set([-5, 0, 1]), Set(UInt[0, 1, 2]))), or intersecting with an
+  unsigned range (intersect([-5, 0, 1], UInt(0):UInt(2))) all succeed without
+  error. The cause is that base/array.jl:3198-3202 computes
+  T = promote_eltype(itr, itrs...) (UInt64) and eagerly builds Set{T}(itr)
+  before filtering against itrs..., forcing conversion of every element of itr
+  (including elements that are immediately discarded) to T.
+likelihood: |
+  Common when intersecting signed integer indices, IDs, offsets, or sentinel
+  values (e.g., -1) with unsigned collections (UInt, UInt32, UInt8, etc.).
+  Fails asymmetrically depending on argument order and crashes even when the
+  two collections are disjoint.
+maybe_intended: ""
+reproducer: |
+  a = [-5, 0, 1]
+  b = UInt[0, 1, 2]
+  intersect(a, b)               # InexactError: convert(UInt64, -5)
+  intersect(b, a)               # UInt64[0x0000000000000000, 0x0000000000000001]
+  intersect(Set(a), Set(b))     # Set(UInt64[0x0000000000000001, 0x0000000000000000])
+  intersect(a, UInt(0):UInt(2)) # UInt64[0x0000000000000000, 0x0000000000000001]
+  intersect([-5, -4], UInt[0, 1]) # InexactError: convert(UInt64, -5)
+  intersect(UInt[0, 1], [-5, -4]) # UInt64[]
+output:
+  release: |
+    intersect([-5, 0, 1], UInt[0, 1, 2])         = InexactError: InexactError: convert(UInt64, -5)
+    intersect(UInt[0, 1, 2], [-5, 0, 1])         = UInt64[0x0000000000000000, 0x0000000000000001]
+    intersect(Set([-5, 0, 1]), Set(UInt[0,1,2])) = Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect([-5, 0, 1], UInt(0):UInt(2))       = UInt64[0x0000000000000000, 0x0000000000000001]
+    intersect([-5, -4], UInt[0, 1])              = InexactError: InexactError: convert(UInt64, -5)
+    intersect(UInt[0, 1], [-5, -4])              = UInt64[]
+    REPRODUCED array-intersect-signed-unsigned-inexact
+  nightly: |
+    intersect([-5, 0, 1], UInt[0, 1, 2])         = InexactError: InexactError: convert(UInt64, -5)
+    intersect(UInt[0, 1, 2], [-5, 0, 1])         = UInt64[0x0000000000000000, 0x0000000000000001]
+    intersect(Set([-5, 0, 1]), Set(UInt[0,1,2])) = Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect([-5, 0, 1], UInt(0):UInt(2))       = UInt64[0x0000000000000000, 0x0000000000000001]
+    intersect([-5, -4], UInt[0, 1])              = InexactError: InexactError: convert(UInt64, -5)
+    intersect(UInt[0, 1], [-5, -4])              = UInt64[]
+    REPRODUCED array-intersect-signed-unsigned-inexact
+reproduced: {release: true, nightly: true}
+expected: |
+  intersect([-5, 0, 1], UInt[0, 1, 2]) should return UInt64[0, 1] and
+  intersect([-5, -4], UInt[0, 1]) should return UInt64[], matching
+  intersect(UInt[0, 1, 2], [-5, 0, 1]), intersect(Set(a), Set(b)), and
+  intersect([-5, 0, 1], UInt(0):UInt(2)).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  The docstring of intersect(s, itrs...) (base/abstractset.jl) specifies that
+  intersect constructs the set of elements present in all passed collections,
+  preserving the order of the first collection. Both intersect(Set(a), Set(b))
+  and the specialized intersect(v::AbstractVector, r::AbstractRange)
+  (base/array.jl:3210-3215) filter before converting to promote_eltype and
+  succeed on the same inputs.
+cause: |
+  base/array.jl:3198-3202 defines:
+      function intersect(itr, itrs...)
+          T = promote_eltype(itr, itrs...)
+          keep = intersect!(Set{T}(itr), itrs...)
+          vectorfilter(T, _shrink_filter!(keep), itr)
+      end
+  For itr::Vector{Int} and itrs=(Vector{UInt},), T is UInt64. Constructing
+  Set{T}(itr) eagerly converts every element of itr to UInt64 before
+  intersecting with itrs..., throwing InexactError on any negative value in
+  itr even though negative values cannot match any element of Vector{UInt}.
+  By contrast, intersect(v::AbstractVector, r::AbstractRange) immediately
+  below at base/array.jl:3210-3215 filters first via
+  common = Iterators.filter(in(r), v) before constructing Set{T}(common).
+possible_fix: |
+  Build `keep` using `itr`'s own element type before promoting the surviving
+  elements in `vectorfilter`:
+      function intersect(itr, itrs...)
+          T = promote_eltype(itr, itrs...)
+          keep = intersect!(Set(itr), itrs...)
+          vectorfilter(T, _shrink_filter!(keep), itr)
+      end
+  Because `vectorfilter(T, ...)` converts only elements that survived
+  `intersect!`, elements excluded from the intersection are never converted
+  to `T`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect InexactError"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect promote_eltype"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "intersect InexactError OR intersect promote_eltype"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect UInt"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "Set{T} InexactError OR intersect negative"'
+  notes: |
+    No matching upstream issue or PR found. #64131 is a distinct 1.14 range
+    intersection wrap-around bug on UnitRange{UInt8} and StepRange{Int8};
+    #23499 was about generator eltype preservation; #42396 was about 3-arg
+    BitSet container type preservation.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.ArrayIntersectSignedUnsigned.IntersectSignedUnsignedMatchesSpec
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.ArrayIntersectSignedUnsigned.intersectSignedUnsignedMatchesSpec_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.ArrayIntersectSignedUnsigned.intersectSignedUnsignedMatchesSpec_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.ArrayIntersectSignedUnsigned.intersectSignedUnsignedMatchesSpec_reasonable_refuted
+    Witness theorems: intersect_signed_unsigned_inexact,
+    intersect_disjoint_signed_unsigned_inexact in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

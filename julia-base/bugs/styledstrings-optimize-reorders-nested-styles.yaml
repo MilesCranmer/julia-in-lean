@@ -1,0 +1,86 @@
+id: styledstrings-optimize-reorders-nested-styles
+title: "StyledStrings annotatedstring_optimize! merges adjacent identical styles across intervening annotations, inverting nested style precedence"
+priority: P1
+kind: wrong-result
+area: StyledStrings
+files: [stdlib/StyledStrings/src/styledmarkup.jl]
+functions:
+  - "StyledStrings.StyledMarkup.annotatedstring_optimize!(::Base.AnnotatedString)"
+  - "StyledStrings.@styled_str"
+  - "StyledStrings.styled(::AbstractString)"
+summary: |
+  `StyledStrings.StyledMarkup.annotatedstring_optimize!` scans `s.annotations` and merges any
+  later annotation `(region = r2, label, value)` into an earlier annotation `(region = r1, label, value)`
+  whenever `last(r1) + 1 == first(r2)` without checking whether any intervening annotation overlaps
+  `r2`. Merging hoists the later annotation ahead of those intervening annotations, reversing the
+  application order on every character in `r2`.
+
+  As a result, `styled"{red:a}{blue:{red:b}}"` (and `StyledStrings.styled("{red:a}{blue:{red:b}}")`)
+  produces `[(1:2, :face, :red), (2:2, :face, :blue)]` instead of `[(1:1, :face, :red), (2:2, :face, :blue), (2:2, :face, :red)]`.
+  Because later annotations override earlier ones, `'b'` has face `:blue` (`\e[34m`) instead of `:red`
+  (`\e[31m`), even though `{red:b}` is nested inside `{blue:...}` and `styled"{blue:{red:b}}"` renders
+  `'b'` in `:red`. The same inversion affects arbitrary custom key-value annotations such as
+  `styled"{k=1:a}{k=2:{k=1:b}}"`.
+likelihood: |
+  High for any styled string combining adjacent styled runs with nested overrides (e.g. a theme or
+  syntax highlighter emitting `{base:x}{wrapper:{base:y}}` or `{red:a}{blue:{red:b}}`): the inner
+  style is silently overridden by its enclosing outer style.
+maybe_intended: ""
+reproducer: |
+  using StyledStrings
+  s1 = styled"{blue:{red:b}}"
+  s2 = styled"{red:a}{blue:{red:b}}"
+  Base.annotations(s1, 1)              # [(1:1, :face, :blue), (1:1, :face, :red)] -> 'b' is red
+  Base.annotations(s2, 2)              # [(2:2, :face, :red), (2:2, :face, :blue)] -> 'b' is wrongly blue!
+  StyledStrings.getface(s1[1]).foreground  # SimpleColor(:red)
+  StyledStrings.getface(s2[2]).foreground  # SimpleColor(:blue)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    styled"{blue:{red:b}}" annotations on 'b': [(:face, :blue), (:face, :red)] fg=StyledStrings.SimpleColor(:red) ansi="\e[31mb\e[39m"
+    styled"{red:a}{blue:{red:b}}" annotations on 'b': [(:face, :red), (:face, :blue)] fg=StyledStrings.SimpleColor(:blue) ansi="\e[31ma\e[34mb\e[39m"
+    styled"{k=1:a}{k=2:{k=1:b}}" annotations on 'b': [(:k, "1"), (:k, "2")]
+    REPRODUCED styledstrings-optimize-reorders-nested-styles
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    styled"{blue:{red:b}}" annotations on 'b': [(:face, :blue), (:face, :red)] fg=StyledStrings.SimpleColor(:red) ansi="\e[31mb\e[39m"
+    styled"{red:a}{blue:{red:b}}" annotations on 'b': [(:face, :red), (:face, :blue)] fg=StyledStrings.SimpleColor(:blue) ansi="\e[31ma\e[34mb\e[39m"
+    styled"{k=1:a}{k=2:{k=1:b}}" annotations on 'b': [(:k, "1"), (:k, "2")]
+    REPRODUCED styledstrings-optimize-reorders-nested-styles
+reproduced: {release: true, nightly: true}
+expected: |
+  `styled"{red:a}{blue:{red:b}}"` preserves the nested annotation order on `'b'` (`[(:face, :blue), (:face, :red)]`),
+  giving `'b'` foreground `SimpleColor(:red)` (`\e[31m`), matching `styled"{blue:{red:b}}"`.
+promised_by: |
+  `Base.AnnotatedString` docstring (`base/strings/annotated.jl:32-41`):
+  "Code written for `AnnotatedString`s in general should conserve the following properties:
+  - Which characters an annotation is applied to
+  - The order in which annotations are applied to each character
+  A corollary of these rules is that adjacent, consecutively placed, annotations with identical
+  labels and values are equivalent to a single annotation spanning the combined range."
+cause: |
+  `annotatedstring_optimize!` (`stdlib/StyledStrings/src/styledmarkup.jl:874-896`) tracks only
+  `last_seen[(ann.label, ann.value)] = prev` and merges `s.annotations[i]` into `s.annotations[prev]`
+  whenever `last(lregion) + 1 == first(ann.region)`. It never checks whether any entry `j` with
+  `prev < j < i` overlaps `ann.region`; moving `ann` to position `prev` places it before every such
+  intervening annotation on characters in `ann.region`.
+possible_fix: |
+  Only merge `s.annotations[i]` into `s.annotations[prev]` when no intervening annotation `s.annotations[j]`
+  (`prev < j < i`) has a region overlapping `ann.region` (or, for the same label when only same-label
+  order matters, no overlapping intervening annotation; conservatively, no overlapping `j` in `prev+1:i-1`
+  at all preserves full `AnnotatedString` ordering semantics).
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia annotatedstring_optimize OR styledmarkup"
+    - "JuliaLang/StyledStrings.jl annotatedstring_optimize OR order OR merge OR inherit"
+  notes: |
+    No duplicate found in JuliaLang/julia or JuliaLang/StyledStrings.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.StyledStringsOptimizeReorders.OptimizePreservesPerCharOrder
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.StyledStringsOptimizeReorders.OptimizePreservesPerCharOrder_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.StyledStringsOptimizeReorders.OptimizePreservesPerCharOrder_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.StyledStringsOptimizeReorders.OptimizePreservesPerCharOrderReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

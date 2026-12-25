@@ -5,6 +5,7 @@ import JuliaLean.base.rational
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.char.encoding
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.strings.unicode
 
@@ -77,6 +78,17 @@ def IsvalidIntegerBoolTotal : Prop :=
   ∀ {C I : Type} (charOps : AbstractCharOps C) (ops : IntegerValidityOps I),
       IntegerValidityLaws ops → ∀ x : I, ∃ b,
         isvalidInteger charOps ops x = .ok b
+
+def IsvalidIntegerBoolTotalReasonable : Prop :=
+  ∀ {C I : Type} (charOps : AbstractCharOps C) (ops : IntegerValidityOps I),
+    IntegerValidityLaws ops → ∀ x : I,
+    JuliaLean.Reasonable.ReasonableInt (ops.integer.toInt x) →
+      ∃ b, isvalidInteger charOps ops x = .ok b
+
+theorem isvalidIntegerBoolTotalReasonable_weaken :
+    IsvalidIntegerBoolTotal → IsvalidIntegerBoolTotalReasonable := by
+  intro h C I charOps ops hl x _
+  apply h charOps ops hl x
 
 def IsvalidIntegerNegativeError : Prop :=
   ∀ {C I : Type} (charOps : AbstractCharOps C) (ops : IntegerValidityOps I),
@@ -517,6 +529,31 @@ def TitlecaseStringContract : Prop :=
       (error : UnicodeError) (buffer : B),
       ops.newBuffer () = .ok buffer → ops.iterate s = .fail error →
       titlecaseAbstractString ops charOps P wordsep strict s = .error error)
+
+def TitlecaseStringContractReasonable : Prop :=
+  (∀ {S C B : Type} (ops : TitlecaseOps S C B) (charOps : AbstractCharOps C)
+      (P : Utf8proc) (wordsep : C → Bool) (strict : Bool) (s : S) (chars : List C),
+      JuliaLean.Reasonable.ReasonableInt (chars.length : Int) →
+      collectIterSteps (ops.iterate s) = .ok chars →
+      titlecaseAbstractString ops charOps P wordsep strict s = do
+        let expected ← titlecaseSpecLoop charOps P wordsep strict chars true 0 (ops.zeroChar s)
+        let buffer ← ops.newBuffer ()
+        let buffer ← writeCharList ops.printChar buffer expected
+        ops.takeString buffer) ∧
+  (∀ {S C B : Type} (ops : TitlecaseOps S C B) (charOps : AbstractCharOps C)
+      (P : Utf8proc) (wordsep : C → Bool) (strict : Bool) (s : S)
+      (error : UnicodeError) (buffer : B),
+      ops.newBuffer () = .ok buffer → ops.iterate s = .fail error →
+      titlecaseAbstractString ops charOps P wordsep strict s = .error error)
+
+theorem TitlecaseStringContractReasonable_weaken :
+    TitlecaseStringContract → TitlecaseStringContractReasonable := by
+  intro h
+  constructor
+  · intro S C B ops charOps P wordsep strict s chars _ hcollect
+    apply h.1 ops charOps P wordsep strict s chars hcollect
+  · intro S C B ops charOps P wordsep strict s error buffer hbuffer hiterate
+    apply h.2 ops charOps P wordsep strict s error buffer hbuffer hiterate
 
 /-- The typed callee's law: it visits characters in order and carries every annotation unchanged. -/
 def mapAnnotatedChars {C Ann State : Type}
@@ -1251,6 +1288,13 @@ theorem isvalidIntegerBoolTotal_refuted : ¬ IsvalidIntegerBoolTotal := by
   simp [JuliaLean.base.strings.unicode.isvalidInteger, alwaysNegativeIntegerOps,
     Functor.map, Except.map] at hb
 
+theorem isvalidIntegerBoolTotalReasonable_refuted : ¬ IsvalidIntegerBoolTotalReasonable := by
+  intro h
+  obtain ⟨b, hb⟩ := h charOps alwaysNegativeIntegerOps
+    alwaysNegativeIntegerOps_laws (0 : Int) (by decide)
+  simp [JuliaLean.base.strings.unicode.isvalidInteger, alwaysNegativeIntegerOps,
+    Functor.map, Except.map] at hb
+
 def changingDecomposeOps : Utf8procMapOps JString Bool where
   sizeof _ := 0
   decompose _ _ buffer _ _ := if buffer then 1 else 0
@@ -1291,6 +1335,117 @@ theorem isvalidScalarChar_refuted : ¬ IsvalidScalarChar := by
 theorem unicodeValidityContract_refuted : ¬ UnicodeValidityContract := by
   intro h
   exact isvalidScalarChar_refuted h.2.2.1
+
+section ReasonableTier
+open JuliaLean.Reasonable
+
+def CaseStringNoThrowReasonable : Prop :=
+  ∀ {R CU CT : Type} (ops : StringOps JString R JChar CU CT UnicodeError)
+    (iterate : JString → IterSteps JChar JuliaLean.base.strings.basic.Index UnicodeError)
+    (P : Utf8proc) (s : JString),
+    ReasonableInt (s.bytes.length : Int) →
+    (∃ out, uppercaseAbstractString ops iterate
+      (charListBuilder (E := UnicodeError)) charOps P s = .ok out) ∧
+    (∃ out, lowercaseAbstractString ops iterate
+      (charListBuilder (E := UnicodeError)) charOps P s = .ok out)
+
+def CaseMappingContractReasonable : Prop :=
+  CaseCharacterTableSpec ∧ CaseStringMappingSpec ∧ CaseStringNoThrowReasonable
+
+theorem caseMappingContractReasonable_weaken :
+    CaseMappingContract → CaseMappingContractReasonable := by
+  intro h
+  refine ⟨h.1, h.2.1, ?_⟩
+  intro R CU CT ops iterate P s _
+  exact h.2.2 ops iterate P s
+
+theorem caseMappingContractReasonable_refuted : ¬ CaseMappingContractReasonable := by
+  intro h
+  obtain ⟨_, ⟨out, hlower⟩⟩ :=
+    h.2.2 caseCounterexampleStringOps caseCounterexampleIter caseCounterexampleUtf8proc
+      JuliaLean.Strings.JStr.empty (by decide)
+  simp [caseMappingError] at hlower
+
+def IscntrlImpliesValidReasonable : Prop := IscntrlImpliesValid
+
+theorem iscntrlImpliesValidReasonable_weaken :
+    IscntrlImpliesValid → IscntrlImpliesValidReasonable := id
+
+theorem iscntrlImpliesValidReasonable_refuted : ¬ IscntrlImpliesValidReasonable :=
+  iscntrlImpliesValid_refuted
+
+def IsvalidScalarCharReasonable : Prop :=
+  (∀ c : JChar,
+    isvalidAbstractChar charOps c = true ↔
+      ismalformed_Char charBitOps c = false ∧ isoverlong_Char c = false ∧
+        ∃ u, codepoint_Char charBitOps c = .ok u ∧ unicodeScalar u = true ∧ char_UInt32 u = .ok c) ∧
+  (∀ u : UInt32, ReasonableInt (u.toNat : Int) → isvalidUnsigned UInt32.toNat u = unicodeScalar u)
+
+theorem isvalidScalarCharReasonable_weaken :
+    IsvalidScalarChar → IsvalidScalarCharReasonable := by
+  intro h
+  exact ⟨h.1, fun u _ => h.2 u⟩
+
+theorem isvalidScalarCharReasonable_refuted : ¬ IsvalidScalarCharReasonable := by
+  intro h
+  have hvalid : isvalidAbstractChar charOps overlengthChar = true := by decide
+  have hproperty := (h.1 overlengthChar).mp hvalid
+  rcases hproperty with ⟨_, _, u, hcode, hscalar, _⟩
+  have hdecoded : codepoint_Char charBitOps overlengthChar = .ok 0x26997f := by rfl
+  rw [hdecoded] at hcode
+  have hu : u = (0x26997f : UInt32) := by cases hcode; rfl
+  have hnotScalar : unicodeScalar (0x26997f : UInt32) = false := by decide
+  rw [hu, hnotScalar] at hscalar
+  cases hscalar
+
+def UnicodeValidityContractReasonable : Prop :=
+  CharConstructorIdentity ∧ AbstractCharValiditySpec ∧ IsvalidScalarCharReasonable ∧
+    IsvalidUnsignedContract ∧ IsvalidConstructedAgreement ∧
+    IntegerValidityInstancesContract ∧ IsvalidIntegerScalarContract ∧ IsvalidBottomContract
+
+theorem unicodeValidityContractReasonable_weaken :
+    UnicodeValidityContract → UnicodeValidityContractReasonable := by
+  intro h
+  exact ⟨h.1, h.2.1, isvalidScalarCharReasonable_weaken h.2.2.1, h.2.2.2⟩
+
+theorem unicodeValidityContractReasonable_refuted : ¬ UnicodeValidityContractReasonable := by
+  intro h
+  exact isvalidScalarCharReasonable_refuted h.2.2.1
+
+def Utf8procMapBufferFitsReasonable : Prop :=
+  ∀ {S B : Type} (ops : Utf8procMapOps S B) (s : S) (options : Int)
+    (transform : CharTransform) (firstCount : Int) (firstState : transform.state)
+    (secondCount : Int) (secondState : transform.state),
+    ReasonableInt options → ReasonableInt firstCount → ReasonableInt secondCount →
+    utf8procDecompose ops s options ops.null 0 transform = .ok (firstCount, firstState) →
+    utf8procDecompose ops s options (ops.allocate (firstCount * 4)) firstCount
+      ({ transform with initial := firstState }) = .ok (secondCount, secondState) →
+    secondCount ≤ firstCount
+
+def Utf8procMapContractReasonable : Prop :=
+  Utf8procMapBufferFitsReasonable ∧ Utf8procMapAbstractContract
+
+theorem utf8procMapContractReasonable_weaken :
+    Utf8procMapContract → Utf8procMapContractReasonable := by
+  intro h
+  refine ⟨?_, h.2⟩
+  intro S B ops s options transform firstCount firstState secondCount secondState _ _ _
+  exact h.1 ops s options transform firstCount firstState secondCount secondState
+
+theorem utf8procMapContractReasonable_refuted : ¬ Utf8procMapContractReasonable := by
+  intro h
+  have hfirst : utf8procDecompose changingDecomposeOps JuliaLean.Strings.JStr.empty 0 false 0
+      identityTransform = .ok (0, ()) := by
+    rfl
+  have hsecond : utf8procDecompose changingDecomposeOps JuliaLean.Strings.JStr.empty 0
+      (changingDecomposeOps.allocate (0 * 4)) 0
+      ({ identityTransform with initial := () }) = .ok (1, ()) := by
+    rfl
+  have hfits := h.1 changingDecomposeOps JuliaLean.Strings.JStr.empty 0 identityTransform 0 () 1 ()
+    (by decide) (by decide) (by decide) hfirst hsecond
+  omega
+
+end ReasonableTier
 
 namespace UnicodeNormalizeProofs
 def normalizeWithFlags {A : Type} (kw : NormKw) (finish : Nat -> UResult A) : UResult A := do
@@ -1887,8 +2042,11 @@ end UnicodeCategoryProofs
 def provenEntry (value : Entry) (thmName : Lean.Name) : Entry :=
   { value with status := .proven, thm := some thmName }
 
-def refutedEntry (value : Entry) (thmName : Lean.Name) (issue : String) : Entry :=
-  { value with status := .refuted, thm := some thmName, issue := issue }
+def refutedEntry (value : Entry) (thmName : Lean.Name) (issue : String)
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
+  { value with
+    status := .refuted, thm := some thmName, issue := issue,
+    rprop := rprop, rweaken := rweaken, rstatus := rstatus, rthm := rthm }
 
 /-- Pending statements for the source-mirrored Unicode methods. -/
 def entry (id : String) (juliaFns : List String) (statement source : String)
@@ -1899,9 +2057,9 @@ def entry (id : String) (juliaFns : List String) (statement source : String)
 
 end JuliaLean.Proofs.base.strings.unicode
 
-/-! Partial results for the frozen titlecase contract. -/
+/-! Partial results for the titlecase contract. -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean
 open JuliaLean.base.strings.basic
 open JuliaLean.base.strings.unicode
@@ -1927,7 +2085,30 @@ theorem titlecaseString_bufferError
     titlecaseAbstractString ops charOps P wordsep strict s = .error error := by
   simp only [titlecaseAbstractString, hbuffer, Functor.map, Except.map, Bind.bind, Except.bind]
 
-end JuliaLean.ChatGPT.Batch4.Group20
+private def titlecasePriorityOps : TitlecaseOps Unit UInt32 Unit where
+  iterate := fun _ => iterStepsOfList 0 [0x61000000]
+  newBuffer := fun _ => .error .boundsError
+  printChar := fun _ _ => .ok ()
+  takeString := fun _ => .ok JuliaLean.Strings.JStr.empty
+  zeroChar := fun _ => 0
+
+private def titlecasePriorityCharOps : AbstractCharOps UInt32 :=
+  { JuliaLean.base.strings.unicode.charOps with
+    malformed := fun _ => false
+    toUInt32 := fun _ => .error (.invalidChar ()) }
+
+/-- The contract reverses the order of buffer construction and character conversion. -/
+theorem titlecaseStringContractReasonable_refuted : ¬ TitlecaseStringContractReasonable := by
+  intro h
+  have hbad := h.1 titlecasePriorityOps titlecasePriorityCharOps caseCounterexampleUtf8proc
+    (fun _ => false) false () [0x61000000] (by decide) (by rfl)
+  change (Except.error .boundsError : UResult JString) = .error .invalidChar at hbad
+  cases hbad
+
+theorem titlecaseStringContract_refuted : ¬ TitlecaseStringContract :=
+  fun h => titlecaseStringContractReasonable_refuted (TitlecaseStringContractReasonable_weaken h)
+
+end JuliaLean.Derived.Topic4.Group20
 
 namespace JuliaLean.Proofs.base.strings.unicode
 open JuliaLean.Registry
@@ -1937,7 +2118,10 @@ def entries : List Entry := [
     ["titlecase(::AbstractString)", "titlecase(::AbstractChar)",
       "isgraphemebreak!(::Ref{Int32}, ::AbstractChar, ::AbstractChar)"]
     "With strict=false, titlecase replaces exactly the word-initial nonseparators with titlecase(c), where a separator begins a new grapheme."
-    "base/strings/unicode.jl:723-742 (titlecase docstring and loop)" ``TitlecaseStringContract) with notes := "Prop compares different fallible-callback evaluation orders without the laws needed to preserve error priority." },
+    "base/strings/unicode.jl:723-742 (titlecase docstring and loop)" ``TitlecaseStringContract) with
+    notes := "The model contract reverses error priority for independently fallible buffer construction and character conversion."
+    rprop := some ``TitlecaseStringContractReasonable
+    rweaken := some ``TitlecaseStringContractReasonable_weaken },
   provenEntry (entry "regexunicode-normalize-options" ["normalize(::AbstractString; kwargs...)"]
     "normalize rejects incompatible keywords before utf8proc and otherwise passes the documented flag bits."
     "base/strings/unicode.jl:202-241 (keyword validation and utf8proc flags)" ``NormalizeOptionsContract)
@@ -1948,17 +2132,25 @@ def entries : List Entry := [
     "uppercase and lowercase return for every String."
     "base/strings/unicode.jl:318-340,676-694 (case mapping methods and docstrings)" ``CaseMappingContract
     "The retained counterexample is repro/regexunicode-uppercase-malformed.jl.") ``caseMappingContract_refuted
-    "related #54343 (closed); none found (queries: issues: uppercase invalid UTF-8; issues: uppercase invalid string; issues: uppercase malformed; issues: lowercase InvalidCharError; issues: lowercase invalid UTF-8)",
+    "related #54343 (closed); none found (queries: issues: uppercase invalid UTF-8; issues: uppercase invalid string; issues: uppercase malformed; issues: lowercase InvalidCharError; issues: lowercase invalid UTF-8)"
+    (some ``CaseMappingContractReasonable) (some ``caseMappingContractReasonable_weaken)
+    (some ``caseMappingContractReasonable_refuted) .refuted,
   refutedEntry (entry "regexunicode-iscntrl-malformed" ["iscntrl(::AbstractChar)"]
     "iscntrl(c) implies a valid character for every AbstractChar."
     "base/strings/unicode.jl:568 (iscntrl definition)"
     ``IscntrlImpliesValid "The retained counterexample is repro/regexunicode-iscntrl-malformed.jl.") ``iscntrlImpliesValid_refuted
-    "none found (queries: issues: iscntrl; issues: iscntrl malformed)",
-  refutedEntry (entry "regexunicode-isvalid-char-negative" ["isvalid(::Type{<:AbstractChar}, ::Integer)"]
+    "none found (queries: issues: iscntrl; issues: iscntrl malformed)"
+    (some ``IscntrlImpliesValidReasonable) (some ``iscntrlImpliesValidReasonable_weaken)
+    (some ``iscntrlImpliesValidReasonable_refuted) .refuted,
+  { refutedEntry (entry "regexunicode-isvalid-char-negative" ["isvalid(::Type{<:AbstractChar}, ::Integer)"]
     "isvalid(T, x) returns a Bool for every Integer x."
     "base/strings/unicode.jl:60 (integer conversion to Unsigned)"
     ``IsvalidIntegerBoolTotal "The negative conversion counterexample is retained in repro/missingchar-isvalid-char-negative.jl.") ``isvalidIntegerBoolTotal_refuted
-    "duplicate PR #64323 (merged); queries: issues: isvalid Char InexactError; issues: isvalid Char negative",
+    "duplicate PR #64323 (merged); queries: issues: isvalid Char InexactError; issues: isvalid Char negative" with
+    rprop := some ``IsvalidIntegerBoolTotalReasonable
+    rweaken := some ``isvalidIntegerBoolTotalReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``isvalidIntegerBoolTotalReasonable_refuted },
   provenEntry (entry "missingchar-isvalid-char-negative" ["isvalid(::Type{<:AbstractChar}, ::Integer)"]
     "For any AbstractChar type and Integer representation, nonnegative values within the Unicode range are valid exactly for scalar code points; negative unsigned conversions throw InexactError."
     "base/strings/unicode.jl:59-60 (unsigned validity and integer conversion)" ``IsvalidIntegerScalarContract)
@@ -1976,14 +2168,18 @@ def entries : List Entry := [
     "Character validity accepts exactly canonical UTF-8 encodings of Unicode scalar values and rejects malformed or overlong storage."
     "base/strings/unicode.jl:58-63 (validity methods)"
     ``UnicodeValidityContract "The counterexample is repro/stringscovb-unicode-isvalid.jl.") ``unicodeValidityContract_refuted
-    "none found (queries: issues: ismalformed; issues: isvalid Char reinterpret; issues: isvalid char codepoint 0x10ffff; issues: ismalformed continuation bytes; prs: ismalformed)",
+    "none found (queries: issues: ismalformed; issues: isvalid Char reinterpret; issues: isvalid char codepoint 0x10ffff; issues: ismalformed continuation bytes; prs: ismalformed)"
+    (some ``UnicodeValidityContractReasonable) (some ``unicodeValidityContractReasonable_weaken)
+    (some ``unicodeValidityContractReasonable_refuted) .refuted,
   refutedEntry (entry "stringscovb-normalize-impure-chartransform"
     ["utf8proc_map", "utf8proc_decompose", "utf8proc_custom_func", "utf8proc_error", "normalize"]
     "The second utf8proc decomposition never exceeds the buffer sized by the first pass, and AbstractString conversion errors propagate before mapping."
     "base/strings/unicode.jl:153-241; two-pass buffer-size invariant and AbstractString wrapper"
     ``Utf8procMapContract
     "The retained stateful-callback counterexample is repro/stringscovb-normalize-impure-chartransform.jl.") ``utf8procMapContract_refuted
-    "none found (queries: issues: normalize chartransform; prs: normalize chartransform; issues: utf8proc_map; prs: utf8proc_map buffer)",
+    "none found (queries: issues: normalize chartransform; prs: normalize chartransform; issues: utf8proc_map; prs: utf8proc_map buffer)"
+    (some ``Utf8procMapContractReasonable) (some ``utf8procMapContractReasonable_weaken)
+    (some ``utf8procMapContractReasonable_refuted) .refuted,
   provenEntry (entry "stringscovb-unicode-normalize" ["normalize"]
     "The four named normalization forms select their documented flags, and an unsupported name throws ArgumentError."
     "base/strings/unicode.jl:202-251 (keyword and named forms)" ``NormalizeFormContract)
@@ -2029,7 +2225,9 @@ def entries : List Entry := [
     "isvalid(Char, c) is true exactly when c stores the canonical, well-formed UTF-8 encoding of a Unicode scalar value."
     "base/strings/unicode.jl:58-59; base/char.jl:46-50 (validity definition and Char contract)"
     ``IsvalidScalarChar "The original reproducer remains at repro/missingchar-isvalid-overlength.jl.") ``isvalidScalarChar_refuted
-    "none found (queries: issues: ismalformed; issues: isvalid Char reinterpret; issues: isvalid char codepoint 0x10ffff; issues: ismalformed continuation bytes; prs: ismalformed)",
+    "none found (queries: issues: ismalformed; issues: isvalid Char reinterpret; issues: isvalid char codepoint 0x10ffff; issues: ismalformed continuation bytes; prs: ismalformed)"
+    (some ``IsvalidScalarCharReasonable) (some ``isvalidScalarCharReasonable_weaken)
+    (some ``isvalidScalarCharReasonable_refuted) .refuted,
 ]
 
 end JuliaLean.Proofs.base.strings.unicode

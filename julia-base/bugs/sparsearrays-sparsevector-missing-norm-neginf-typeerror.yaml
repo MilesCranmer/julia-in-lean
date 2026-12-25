@@ -1,0 +1,85 @@
+id: sparsearrays-sparsevector-missing-norm-neginf-typeerror
+title: "norm(::SparseVector, p) with missing entry and p < 0 throws TypeError (regression from 1.13)"
+priority: P1
+kind: wrong-exception
+area: SparseArrays
+files: [stdlib/SparseArrays/src/sparsevector.jl]
+functions: ["norm(x::SparseVectorOrView, p::Real=2)"]
+summary: |
+  In `stdlib/SparseArrays/src/sparsevector.jl:1598-1602`, `norm(x::SparseVectorOrView, p::Real=2)`
+  evaluates `p < 0 && length(x) > nnz(x) && !isnan(r) ? zero(r) : r`, where
+  `r = norm(nonzeros(x), p)`. When `x` contains a `missing` entry and at least one implicit
+  zero (e.g. `x = sparsevec([1], Union{Float64, Missing}[missing], 3)`) and `p < 0` (`p = -Inf`,
+  `-2`, `-1`), `r` is `missing`, so `!isnan(r)` evaluates to `missing`, crashing the ternary
+  condition with `TypeError: non-boolean (Missing) used in boolean context`. This is a
+  regression from Julia 1.13.2 (which returns `missing`), and disagrees with both dense
+  `norm(Vector(x), -Inf) === missing` and `SparseMatrixCSC` `norm(sparse(...), -Inf) === missing`
+  (`stdlib/SparseArrays/src/linalg.jl:866`, which safely uses `min(r, zero(r))`).
+likelihood: |
+  Any statistical or data-processing code storing `Union{Float64, Missing}` values in a
+  `SparseVector` and computing negative-order norms (`norm(x, -Inf)`, `norm(x, -1)`) hits a
+  `TypeError` instead of propagating `missing`.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra, SparseArrays
+  x = sparsevec([1], Union{Float64, Missing}[missing], 3)
+  norm(Vector(x), -Inf)  # missing
+  norm(x, -Inf)          # TypeError: non-boolean (Missing) used in boolean context (on nightly)
+  norm(x, -1)            # TypeError: non-boolean (Missing) used in boolean context (on nightly)
+output:
+  release: |
+    norm(Vector(x), -Inf) = missing
+    norm(SparseMatrixCSC, -Inf) = missing
+    norm(x, -Inf) = missing
+    norm(x, -2) = missing
+    norm(x, -1) = missing
+    NOT_REPRODUCED sparsearrays-sparsevector-missing-norm-neginf-typeerror
+  nightly: |
+    norm(Vector(x), -Inf) = missing
+    norm(SparseMatrixCSC, -Inf) = missing
+    norm(x, -Inf) = TypeError: TypeError: non-boolean (Missing) used in boolean context
+    norm(x, -2) = TypeError: TypeError: non-boolean (Missing) used in boolean context
+    norm(x, -1) = TypeError: TypeError: non-boolean (Missing) used in boolean context
+    REPRODUCED sparsearrays-sparsevector-missing-norm-neginf-typeerror
+reproduced: {release: false, nightly: true}
+expected: |
+  `norm(x, p)` for `x = sparsevec([1], Union{Float64, Missing}[missing], 3)` and `p < 0`
+  should return `missing`, matching `norm(Vector(x), p)`, `norm(SparseMatrixCSC(...), p)`,
+  and Julia 1.13.2.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `SparseArrays` operations are expected to agree with dense `Vector` and `SparseMatrixCSC`
+  semantics. Both `norm(Vector(x), -Inf)` and `SparseMatrixCSC`'s `norm` at
+  `stdlib/SparseArrays/src/linalg.jl:862-867` propagate `missing` cleanly without throwing.
+cause: |
+  `stdlib/SparseArrays/src/sparsevector.jl:1598-1602`:
+      function norm(x::SparseVectorOrView, p::Real=2)
+          r = norm(nonzeros(x), p)
+          # a negative `p` makes an entry that is not stored decide the norm
+          return p < 0 && length(x) > nnz(x) && !isnan(r) ? zero(r) : r
+      end
+  Using `!isnan(r)` in boolean position assumes `isnan(r)::Bool`, which fails when `r === missing`
+  because `isnan(missing) === missing` and `!missing === missing`.
+possible_fix: |
+  Match `SparseMatrixCSC`'s `norm` at `stdlib/SparseArrays/src/linalg.jl:866`:
+      return p < 0 && length(x) > nnz(x) ? min(r, zero(r)) : r
+  (`min(r, zero(r))` returns `zero(r)` for finite nonnegative `r`, preserves `NaN`, and
+  propagates `missing` cleanly).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaSparse/SparseArrays.jl --state all --search "norm missing OR norm -Inf" --limit 10'
+    - 'gh pr list -R JuliaSparse/SparseArrays.jl --state all --search "norm missing OR norm -Inf" --limit 10'
+    - 'gh pr list -R JuliaSparse/SparseArrays.jl --state all --limit 30'
+  notes: |
+    No matching upstream issue or PR found in JuliaSparse/SparseArrays.jl or JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SparseArraysSparseVectorMissingNormNegInfTypeError.SparseVectorNormMatchesDense
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SparseArraysSparseVectorMissingNormNegInfTypeError.sparseVectorNormMatchesDense_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SparseArraysSparseVectorMissingNormNegInfTypeError.sparseVectorNormMatchesDense_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SparseArraysSparseVectorMissingNormNegInfTypeError.sparseVectorNormMatchesDense_reasonable_refuted
+    Sanity & witness theorems: sparseVecNorm_finite_nan_ok,
+    sparseVecNorm_missing_neginf_typeerror in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

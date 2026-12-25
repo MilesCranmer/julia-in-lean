@@ -1,4 +1,5 @@
 id: dates-range-last-iteration
+covers: [dates-ranges-membership-iteration, dates-ranges-last-iteration]
 title: "Month range last(r) differs from r[end] and is not in its own range"
 priority: P2
 kind: wrong-result
@@ -6,21 +7,56 @@ area: Dates
 files: [stdlib/Dates/src/accessors.jl, stdlib/Dates/src/ranges.jl]
 functions: ["yearmonthday", "len", "Base.steprange_last", "length", "iterate", "in"]
 summary: |
-  A Month-stepped range spanning one day can report 124448796357 elements.
-  Its stored last date differs from r[end], and last(r) is not a member of r.
-  The start is a publicly constructible Date with an extreme day count.
+  One extreme Month-stepped range reports a stored last date that differs from
+  its final indexed element. A second descending range has length one and
+  iterates its start, yet both `start in r` and `first(r) in r` are false and
+  its stored last differs from that sole iterated element.
 likelihood: |
-  This requires a date beyond the advertised typemin(Date), reached here
-  through public Date-plus-Day arithmetic. Ordinary civil dates are unaffected
-  by this accessor-overflow example.
+  Both witnesses require dates beyond the advertised Date interval, reached
+  through public Date-plus-Day arithmetic. Ordinary civil dates are unaffected,
+  but the resulting ranges silently violate core range invariants.
 maybe_intended: |
   The old typemin and typemax avoid accessor overflow, but Date arithmetic
   does not enforce those calendar bounds. No error marks the invalid range.
 reproducer: |
   using Dates
+
   a = Date(0) + Day(Int64(-92233720368548195))
-  r = a:Month(1):(a + Day(1))
-  last(r) == r[end]
+  b = a + Day(1)
+  r = a:Month(1):b
+  println("start day value = ", Dates.value(a))
+  println("requested stop day value = ", Dates.value(b))
+  println("length = ", length(r))
+  println("stored last day value = ", Dates.value(last(r)))
+  println("last indexed day value = ", Dates.value(r[end]))
+  println("last(r) == r[end] = ", last(r) == r[end])
+  println("last(r) in r = ", last(r) in r)
+  first_bug = last(r) != r[end]
+
+  huge_start = Date(1, 1, 1) + Day(92233720368547392)
+  huge_range = huge_start:Month(-1000000000000000):(huge_start - Day(1))
+  huge_values = map(Dates.value, collect(huge_range))
+  control = Date(2000, 1, 1):Month(-1):Date(1999, 11, 15)
+
+  println("huge start day value = ", Dates.value(huge_start))
+  println("huge range type = ", typeof(huge_range))
+  println("huge range length = ", length(huge_range))
+  println("huge stored last day value = ", Dates.value(last(huge_range)))
+  println("huge collected day values = ", huge_values)
+  println("huge start in range = ", huge_start in huge_range)
+  println("huge first in range = ", first(huge_range) in huge_range)
+  println("control elements = ", collect(control))
+  println("control first in range = ", first(control) in control)
+
+  second_bug =
+      length(huge_range) == 1 &&
+      Dates.value(last(huge_range)) == 91254133976488456 &&
+      huge_values == [Dates.value(huge_start)] &&
+      !(huge_start in huge_range) &&
+      !(first(huge_range) in huge_range) &&
+      collect(control) == [Date(2000, 1, 1), Date(1999, 12, 1)] &&
+      first(control) in control
+  first_bug && second_bug && println("REPRODUCED dates-range-last-iteration")
 output:
   release: |
     start day value = -92233720368548560
@@ -30,6 +66,15 @@ output:
     last indexed day value = -92226144703631306
     last(r) == r[end] = false
     last(r) in r = false
+    huge start day value = 92233720368547393
+    huge range type = StepRange{Date, Month}
+    huge range length = 1
+    huge stored last day value = 91254133976488456
+    huge collected day values = [92233720368547393]
+    huge start in range = false
+    huge first in range = false
+    control elements = [Date("2000-01-01"), Date("1999-12-01")]
+    control first in range = true
     REPRODUCED dates-range-last-iteration
   nightly: |
     start day value = -92233720368548560
@@ -39,12 +84,21 @@ output:
     last indexed day value = -92226144703631306
     last(r) == r[end] = false
     last(r) in r = false
+    huge start day value = 92233720368547393
+    huge range type = StepRange{Date, Month}
+    huge range length = 1
+    huge stored last day value = 91254133976488456
+    huge collected day values = [92233720368547393]
+    huge start in range = false
+    huge first in range = false
+    control elements = [Date("2000-01-01"), Date("1999-12-01")]
+    control first in range = true
     REPRODUCED dates-range-last-iteration
 reproduced: {release: true, nightly: true}
 expected: |
-  For a nonempty range, last(r) must equal r[length(r)]. The iterator at
-  its final cached index uses the same start + step * (length(r)-1)
-  calculation as r[end], so its final emitted date must also equal last(r).
+  A nonempty range's stored last equals its final indexed and iterated element.
+  Every element emitted by iteration, including the start of a one-element
+  range, is a member of that range.
 promised_by: |
   Range invariant: last(r) is the last element. stdlib/Dates/src/ranges.jl:71-72
   emits start + step * i for i from 1 through length(r)-1 after the initial
@@ -69,3 +123,7 @@ duplicates:
 lean:
   property: JuliaLean.Dates.RangeLastIteration
   theorem: JuliaLean.Dates.rangeLastIteration_refuted
+  notes: |
+    The full-statement refutations are
+    JuliaLean.Proofs.Search.dates.Ranges.membershipMatchesIteration_refuted
+    and JuliaLean.Proofs.Search.dates.Ranges.lastMatchesIteration_refuted.

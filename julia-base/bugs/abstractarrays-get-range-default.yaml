@@ -68,4 +68,8 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.abstractarray.RangeDefaultValues
   theorem: JuliaLean.Proofs.base.abstractarray.rangeDefaultValues_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.RangeDefaultValuesReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.RangeDefaultOrdinaryValuesReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
 covers: [abstractarrays-get-range-default-ordinary]

@@ -87,4 +87,7 @@ duplicates:
     it does not fix the Set-based tuple witness. No fixing PR was identified.
 lean:
   property: JuliaLean.Proofs.base.array.TupleMembershipAgreement
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.TuplesFindallInIsequal_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.TuplesFindallInIsequal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.TupleMembershipAgreementReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

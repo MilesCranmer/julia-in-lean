@@ -1,0 +1,110 @@
+id: linearalgebra-bidiagonal-rdiv-empty-oob
+title: "rdiv!(A, B) and A / B on a 0x0 Bidiagonal perform @inbounds out-of-bounds reads/writes, corrupting adjacent memory and segfaulting"
+priority: P0
+kind: crash
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/bidiag.jl]
+functions: ["LinearAlgebra._rdiv!(C::AbstractMatrix, A::AbstractMatrix, B::Bidiagonal)", "rdiv!(A::AbstractMatrix, B::Bidiagonal)", "/(A::AbstractMatrix, B::Bidiagonal)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/bidiag.jl:1359-1397`, `LinearAlgebra._rdiv!(C, A, B)`
+  validates the conforming shapes `size(A) == size(C) == (m, n)` and `size(B, 1) == n`
+  and checks `findfirst(iszero, B.dv)`, then proceeds directly into `@inbounds` indexing
+  without guarding `n == 0`. For a `0×0` `Bidiagonal` (`B = Bidiagonal(Float64[], Float64[], :U)`
+  or `:L`) and any conforming `m × 0` matrix `A`, `:U` reads `@inbounds B.dv[1]` out of bounds
+  and executes `m` `@inbounds` out-of-bounds reads `A[i, 1]` and heap writes `C[i, 1]` past the
+  end of `C`'s 0-byte buffer (and `:L` reads `@inbounds B.dv[0]` and writes `m` elements
+  `C[i, 0]` before `C`'s buffer). Under default bounds checking this silently corrupts live
+  memory outside a `3×0` `SubArray` view (`view(X, 1:3, 1:0)` / `view(X, 1:3, 2:1)` overwrites
+  `X[:, 1]` with `[Inf, Inf, Inf]`) and triggers `SIGSEGV` (`signal 11`) on larger `m`
+  (e.g. `zeros(100000, 0) / Bidiagonal(Float64[], Float64[], :U)` or `:L`). Under
+  `--check-bounds=yes`, `rdiv!` and `/` crash immediately with `BoundsError` on 0-element
+  `B.dv` at index `[1]` (`:U`) or `[0]` (`:L`).
+likelihood: |
+  Any generic linear algebra or block-elimination code dividing an `m × n` matrix (or view)
+  by a `Bidiagonal` matrix hits silent heap/view corruption or `SIGSEGV` on the `n == 0`
+  empty case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  X_u = [10.0 20.0; 30.0 40.0; 50.0 60.0]
+  rdiv!(view(X_u, 1:3, 1:0), Bidiagonal(Float64[], Float64[], :U))
+  X_u[:, 1]  # silently corrupted from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+
+  X_l = [10.0 20.0; 30.0 40.0; 50.0 60.0]
+  rdiv!(view(X_l, 1:3, 2:1), Bidiagonal(Float64[], Float64[], :L))
+  X_l[:, 1]  # silently corrupted from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+
+  # Under --check-bounds=yes:
+  # rdiv!(zeros(3, 0), Bidiagonal(Float64[], Float64[], :U)) -> BoundsError at index [1]
+  # zeros(3, 0) / Bidiagonal(Float64[], Float64[], :U)       -> BoundsError at index [1]
+  # Under default bounds checking with larger m:
+  # zeros(100000, 0) / Bidiagonal(Float64[], Float64[], :U)  -> signal 11 (SIGSEGV)
+output:
+  release: |
+    rdiv!(view(X, 1:3, 1:0), Bidiagonal(:U)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    rdiv!(view(X, 1:3, 2:1), Bidiagonal(:L)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    --check-bounds=yes rdiv!(:U): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    --check-bounds=yes rdiv!(:L): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes / (:U)   : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    REPRODUCED linearalgebra-bidiagonal-rdiv-empty-oob
+  nightly: |
+    rdiv!(view(X, 1:3, 1:0), Bidiagonal(:U)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    rdiv!(view(X, 1:3, 2:1), Bidiagonal(:L)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    --check-bounds=yes rdiv!(:U): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    --check-bounds=yes rdiv!(:L): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes / (:U)   : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    REPRODUCED linearalgebra-bidiagonal-rdiv-empty-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `rdiv!(A, B)` and `A / B` on a conforming `m × 0` matrix `A` and `0×0` `Bidiagonal` `B`
+  must return the empty `m × 0` result cleanly without performing any out-of-bounds memory
+  reads or writes.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Memory safety of `@inbounds` in `LinearAlgebra`: every `@inbounds` access must be valid
+  whenever the public preconditions (conforming dimensions, one-based indexing, non-singular
+  divisor) hold. `Bidiagonal(Float64[], Float64[], :U)` and `zeros(3, 0)` are valid
+  conforming matrices, and `rdiv!(zeros(3, 0), Diagonal(Float64[]))` and
+  `rdiv!(zeros(3, 0), UpperTriangular(zeros(0, 0)))` both succeed safely.
+cause: |
+  `stdlib/LinearAlgebra/src/bidiag.jl:1373-1396`:
+      if B.uplo == 'L'
+          diagB = @inbounds B.dv[n]
+          for i in axes(A,1)
+              @inbounds C[i,n] = A[i,n] / diagB
+          end
+          ...
+      else
+          diagB = @inbounds B.dv[1]
+          for i in axes(A,1)
+              @inbounds C[i,1] = A[i,1] / diagB
+          end
+          ...
+      end
+  There is no `isempty(A) && return C` (or `n == 0 && return C`) early return before the
+  `@inbounds` block. When `n == 0`, `B.dv[n]` (`B.dv[0]`) and `B.dv[1]` read out of bounds,
+  and the `for i in axes(A, 1)` loop writes `m` elements out of bounds into `C[i, 0]` or
+  `C[i, 1]`.
+possible_fix: |
+  Add `isempty(A) && return C` (or `iszero(n) && return C`) right after the dimension checks
+  in `LinearAlgebra._rdiv!(C::AbstractMatrix, A::AbstractMatrix, B::Bidiagonal)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Bidiagonal rdiv OR Bidiagonal _rdiv OR Bidiagonal lmul empty"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Bidiagonal empty OR Tridiagonal empty"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Bidiagonal empty OR _rdiv! OR Tridiagonal empty"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "Bidiagonal rdiv empty OR Bidiagonal segfault OR Tridiagonal ldiv empty"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    LinearAlgebra.jl#1908 / PR #1912 only fixed the reversed `matmul_size_check` argument
+    order in `rmul!(::AbstractMatrix, ::Bidiagonal)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalRdivEmptyOob.BidiagRdivAlwaysInbounds
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalRdivEmptyOob.bidiagRdivAlwaysInbounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalRdivEmptyOob.bidiagRdivAlwaysInbounds_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalRdivEmptyOob.bidiagRdivAlwaysInbounds_reasonable_refuted
+    Witness theorems: bidiag_rdiv_upper_3x0_oob, bidiag_rdiv_lower_3x0_oob, bidiag_rdiv_upper_0x0_oob in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

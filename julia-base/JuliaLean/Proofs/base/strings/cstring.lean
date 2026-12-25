@@ -1,8 +1,10 @@
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.strings.cstring.encoding
 import JuliaLean.base.strings.cstring
 import JuliaLean.base.char
 import JuliaLean.Proofs.base.strings.cstring.wrappers
+import JuliaLean.Proofs.base.strings.cstring.coverage
 
 namespace JuliaLean.Proofs.base.strings.cstring
 
@@ -583,6 +585,63 @@ theorem utf32ToUtf8Total_refuted : ¬ Utf32ToUtf8TotalSpec := by
   rw [hbytes] at hbad
   cases hbad
 
+def Utf32ToUtf8TotalSpecReasonable : Prop :=
+  ∀ [Char32Value UInt32] [runtime : Char32ToUtf8Runtime UInt32]
+    (units : List UInt32),
+    JuliaLean.Reasonable.ReasonableInt (units.length : Int) →
+    (∀ u ∈ units, JuliaLean.Reasonable.ReasonableInt (u.toNat : Int)) →
+    Char32ToUtf8RuntimeLaw runtime →
+    ∃ bytes : List UInt8,
+      transcode (T := UInt8) (Output := List UInt8) units = .ok bytes
+
+theorem utf32ToUtf8TotalSpecReasonable_weaken :
+    Utf32ToUtf8TotalSpec → Utf32ToUtf8TotalSpecReasonable := by
+  intro h _ runtime units _ _
+  exact @h _ runtime units
+
+theorem utf32ToUtf8TotalSpecReasonable_refuted : ¬ Utf32ToUtf8TotalSpecReasonable := by
+  intro h
+  let runtime : Char32ToUtf8Runtime UInt32 :=
+    { Buffer := Unit, initialBuffer := (), toChar := utf32CharOutput,
+      printChar := fun _ _ => (), takeBuffer := fun _ => [] }
+  letI : Char32ToUtf8Runtime UInt32 := runtime
+  have hlaw : Char32ToUtf8RuntimeLaw runtime := by
+    intro value
+    change CharResultAgrees JuliaChar.mk
+      (JuliaLean.base.char.char_UInt32 value) (utf32CharOutput value)
+    by_cases hvalid : value < 0x00200000
+    · obtain ⟨bits, hsource⟩ := charUInt32_ok value hvalid
+      simp [CharResultAgrees, utf32CharOutput, hsource]
+    · have hnot : ¬ value.toNat < 2097152 := by
+        intro hlt
+        apply hvalid
+        rw [UInt32.lt_iff_toNat_lt]
+        have hbound : (0x00200000 : UInt32).toNat = 2097152 := rfl
+        rw [hbound]
+        exact hlt
+      have hge : 2097152 ≤ value.toNat := by omega
+      have hbound : 0x00200000 ≤ value := by
+        rw [UInt32.le_iff_toNat_le]
+        have hvalue : (0x00200000 : UInt32).toNat = 2097152 := rfl
+        rw [hvalue]
+        exact hge
+      have hsource := charUInt32_error value hbound
+      simp [CharResultAgrees, CharErrorAgrees, utf32CharOutput, hsource]
+  have hcharSource : JuliaLean.base.char.char_UInt32 (0x00200000 : UInt32) =
+      .error (.codePointError (0x00200000 : UInt32)) :=
+    charUInt32_error _ (by decide)
+  have hchar : utf32CharOutput (0x00200000 : UInt32) =
+      .error (.codePointError (0x00200000 : UInt32)) := by
+    simp [utf32CharOutput, hcharSource]
+  have hbad : transcode (T := UInt8) (Output := List UInt8)
+      ([0x00200000] : List UInt32) = .error (.codePointError 0x00200000) := by
+    change transcode32To8 () utf32CharOutput (fun _ _ => ()) (fun _ => [])
+      ([0x00200000] : List UInt32) = .error (.codePointError 0x00200000)
+    simp [transcode32To8, hchar, bind, Except.bind, pure, Except.pure]
+  obtain ⟨bytes, hbytes⟩ := h (runtime := runtime) [0x00200000] (by decide) (by decide) hlaw
+  rw [hbytes] at hbad
+  cases hbad
+
 private def overlongNulString : JString :=
   ⟨[0xc0, 0x80], by decide⟩
 
@@ -594,6 +653,30 @@ private theorem overlongNulTranscode :
   rfl
 private theorem stringResultThrow {α : Type} (error : JuliaLean.Strings.SErr) :
     (throw error : StringResult α) = .error error := rfl
+
+private theorem cwstringLoopBad (zero : Cwchar_t) (eq : Cwchar_t → Cwchar_t → Bool)
+    (message : String) (xs : List Cwchar_t) :
+    (∃ x, x ∈ xs ∧ eq x zero = true) →
+    (forIn xs PUnit.unit (fun x _ =>
+      if eq x zero then
+        (Except.error (.jl (.argumentError message)) : StringResult (ForInStep PUnit))
+      else .ok (ForInStep.yield PUnit.unit)) : StringResult PUnit) =
+        .error (.jl (.argumentError message)) := by
+  induction xs with
+  | nil =>
+    intro ⟨x, hx, _⟩
+    simp at hx
+  | cons x xs ih =>
+    intro ⟨y, hy, hyzero⟩
+    rcases List.mem_cons.mp hy with hxy | hy
+    · subst y
+      simp [List.forIn_cons, hyzero, bind, Except.bind, pure, Except.pure]
+    · cases hzero : eq x zero with
+      | true =>
+        simp [List.forIn_cons, hzero, bind, Except.bind, pure, Except.pure]
+      | false =>
+        simpa [List.forIn_cons, hzero, bind, Except.bind, pure, Except.pure]
+          using ih ⟨y, hy, hyzero⟩
 
 theorem cwstringVector_proven : CwstringVectorSpec := by
   intro zero eq repr toPtr heq
@@ -615,29 +698,6 @@ theorem cwstringVector_proven : CwstringVectorSpec := by
           intro y hy
           exact h y (by simp [hy])
         simpa [List.forIn_cons, hx, bind, Except.bind, pure, Except.pure] using ih htail
-  have loopBad : ∀ (message : String) (xs : List Cwchar_t),
-      (∃ x, x ∈ xs ∧ eq x zero = true) →
-      (forIn xs PUnit.unit (fun x _ =>
-        if eq x zero then
-          (Except.error (.jl (.argumentError message)) : StringResult (ForInStep PUnit))
-        else .ok (ForInStep.yield PUnit.unit)) : StringResult PUnit) =
-          .error (.jl (.argumentError message)) := by
-    intro message xs
-    induction xs with
-    | nil =>
-        intro ⟨x, hx, _⟩
-        simp at hx
-    | cons x xs ih =>
-        intro ⟨y, hy, hyzero⟩
-        rcases List.mem_cons.mp hy with hxy | hy
-        · subst y
-          simp [List.forIn_cons, hyzero, bind, Except.bind, pure, Except.pure]
-        · cases hzero : eq x zero with
-          | true =>
-              simp [List.forIn_cons, hzero, bind, Except.bind, pure, Except.pure]
-          | false =>
-              have htail : ∃ y, y ∈ xs ∧ eq y zero = true := ⟨y, hy, hyzero⟩
-              simpa [List.forIn_cons, hzero, bind, Except.bind, pure, Except.pure] using ih htail
   constructor
   · intro prior p hprior hptr
     have hno : ∀ x ∈ prior, eq x zero = false := by
@@ -665,7 +725,7 @@ theorem cwstringVector_proven : CwstringVectorSpec := by
     let message := s!"embedded NULs are not allowed in C strings: {repr values}"
     refine ⟨message, ?_⟩
     have hzero0 : eq zero zero = true := (heq zero).2 rfl
-    have hloop := loopBad message prior ⟨x, hx, hzero⟩
+    have hloop := cwstringLoopBad zero eq message prior ⟨x, hx, hzero⟩
     simp [cconvertCwstringVector, values, message, hzero0, hloop, Functor.map,
       Except.map, stringResultThrow, pure, Except.pure, bind, Except.bind]
   constructor
@@ -688,6 +748,22 @@ theorem cwstringVector_proven : CwstringVectorSpec := by
     refine ⟨message, ?_⟩
     simp [cconvertCwstringVector, values, message, hdrop, hlast, hlastValue, hloop,
       Functor.map, Except.map, stringResultThrow, pure, Except.pure, bind, Except.bind]
+
+theorem cwstringNonemptyUnterminated
+    (zero : Cwchar_t) (eq : Cwchar_t → Cwchar_t → Bool)
+    (repr : List Cwchar_t → String) (toPtr : List Cwchar_t → StringResult (Ptr Cwchar_t))
+    (heq : ∀ value, eq value zero = true ↔ value = zero)
+    (prior : List Cwchar_t) (last : Cwchar_t) (hlast : eq last zero = false) :
+    ∃ message, cconvertCwstringVector zero eq repr toPtr (prior ++ [last]) =
+      .error (.jl (.argumentError message)) := by
+  cases hprior : prior.any (fun x => eq x zero) with
+  | false => exact (cwstringVector_proven zero eq repr toPtr heq).2.2.2 prior last hprior hlast
+  | true =>
+    let message := s!"embedded NULs are not allowed in C strings: {repr (prior ++ [last])}"
+    have hloop := cwstringLoopBad zero eq message prior (List.any_eq_true.mp hprior)
+    exact ⟨message, by
+      simp [cconvertCwstringVector, message, hloop, Functor.map, Except.map,
+        stringResultThrow, pure, Except.pure, bind, Except.bind]⟩
 
 theorem cwstringAbstract_proven : CwstringAbstractSpec := by
   intro S platform toString zero eq repr cconvertPtr s heq
@@ -789,6 +865,46 @@ theorem cwstringWindowsNul_refuted : ¬ CwstringWindowsNulSpec := by
     rfl
   have hresult := hspec toString codeunits repr overlongNulString
     overlongNulString overlongNulBytes [0] [0, 0] rfl hbytes hno
+    overlongNulTranscode hwindow
+  have hzero : ([0, 0] : List UInt16).dropLast.contains 0 = true := by decide
+  simp [hzero] at hresult
+
+def CwstringWindowsNulSpecReasonable : Prop :=
+  ∀ {S : Type}
+    (toString : S → StringResult JString)
+    (codeunits : JString → List UInt8)
+    (repr : JString → String) (s : S) (concrete : JString)
+    (bytes : List UInt8) (units result : List UInt16),
+    JuliaLean.Reasonable.ReasonableInt (concrete.bytes.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (bytes.length : Int) →
+    toString s = .ok concrete → codeunits concrete = bytes →
+    bytes.contains 0 = false → transcode (T := UInt16) bytes = .ok units →
+    cwstringWindows toString codeunits repr s = .ok result →
+    result.getLast? = some 0 ∧ result.dropLast.contains 0 = false
+
+theorem cwstringWindowsNulSpecReasonable_weaken :
+    CwstringWindowsNulSpec → CwstringWindowsNulSpecReasonable := by
+  intro h S toString codeunits repr s concrete bytes units result _ _
+  exact h toString codeunits repr s concrete bytes units result
+
+theorem cwstringWindowsNulSpecReasonable_refuted : ¬ CwstringWindowsNulSpecReasonable := by
+  intro hspec
+  let toString : JString → StringResult JString := fun value => .ok value
+  let codeunits : JString → List UInt8 := fun value => value.bytes
+  let repr : JString → String := fun _ => "overlong NUL"
+  have hbytes : codeunits overlongNulString = overlongNulBytes := rfl
+  have hno : overlongNulBytes.contains 0 = false := by decide
+  have hwindow :
+      cwstringWindows toString codeunits repr overlongNulString = .ok [0, 0] := by
+    simp only [cwstringWindows, toString, codeunits, overlongNulString,
+      bind, Except.bind, hno, if_false]
+    change (do
+      let wide ← transcode (T := UInt16) overlongNulBytes
+      pure (wide ++ [0])) = .ok ([0, 0] : List UInt16)
+    rw [overlongNulTranscode]
+    rfl
+  have hresult := hspec toString codeunits repr overlongNulString
+    overlongNulString overlongNulBytes [0] [0, 0] (by decide) (by decide) rfl hbytes hno
     overlongNulTranscode hwindow
   have hzero : ([0, 0] : List UInt16).dropLast.contains 0 = true := by decide
   simp [hzero] at hresult
@@ -1488,6 +1604,45 @@ theorem utf32StringTotal_refuted : ¬ Utf32StringTotalSpec := by
   intro h
   obtain ⟨units, hunits⟩ :=
     @h inferInstance ⟨codepointStringConversion⟩ strAFFB codepointStringConversion_law
+  have h1 : iterateCstringString strAFFB (ix 1) = some (0x61000000, ix 2) := by decide
+  have h2 : iterateCstringString strAFFB (ix 2) = some (0xff000000, ix 3) := by decide
+  have hsrc1 : JuliaLean.base.char.codepoint_Char JuliaLean.base.char.charBitOps
+      (0x61000000 : UInt32) = .ok 0x61 := rfl
+  have hsrc2 : JuliaLean.base.char.codepoint_Char JuliaLean.base.char.charBitOps
+      (0xff000000 : UInt32) = .error (.invalidChar (0xff000000 : UInt32)) := rfl
+  have herr := transcodeString32_error
+    (JuliaLean.base.char.codepoint_Char JuliaLean.base.char.charBitOps)
+    codepointStringConversion codepointStringConversion_law strAFFB [0x61000000] (ix 2)
+    0xff000000 (ix 3) (.invalidChar (0xff000000 : UInt32)) (.invalidChar 0xff000000)
+    ⟨ix 2, h1, rfl⟩
+    (fun c hc => by
+      simp only [List.mem_singleton] at hc
+      subst hc
+      exact ⟨_, hsrc1⟩)
+    h2 hsrc2 HEq.rfl
+  have key : (Except.ok units : StringResult (List UInt32)) =
+      .error (.invalidChar 0xff000000) :=
+    hunits.symm.trans (transcode_of_run _ (transcodeString32 codepointStringConversion) rfl
+      strAFFB _ herr)
+  cases key
+
+def Utf32StringTotalSpecReasonable : Prop :=
+  ∀ [Utf32CodeUnit UInt32] [conversion : Utf32CharacterConversion UInt32]
+    (s : JString),
+    JuliaLean.Reasonable.ReasonableInt (s.bytes.length : Int) →
+    Utf32CharacterConversionLaw conversion →
+    ∃ units : List UInt32,
+      transcode (T := UInt32) (Output := List UInt32) s = .ok units
+
+theorem utf32StringTotalSpecReasonable_weaken :
+    Utf32StringTotalSpec → Utf32StringTotalSpecReasonable := by
+  intro h _ conversion s _
+  exact @h _ conversion s
+
+theorem utf32StringTotalSpecReasonable_refuted : ¬ Utf32StringTotalSpecReasonable := by
+  intro h
+  obtain ⟨units, hunits⟩ :=
+    @h inferInstance ⟨codepointStringConversion⟩ strAFFB (by decide) codepointStringConversion_law
   have h1 : iterateCstringString strAFFB (ix 1) = some (0x61000000, ix 2) := by decide
   have h2 : iterateCstringString strAFFB (ix 2) = some (0xff000000, ix 3) := by decide
   have hsrc1 : JuliaLean.base.char.codepoint_Char JuliaLean.base.char.charBitOps
@@ -3232,12 +3387,15 @@ def entry (id : String) (juliaFns : List String) (statement source : String)
     prop := property, thm := none }
 def provenEntry (value : Entry) (thmName : Lean.Name) : Entry :=
   { value with status := .proven, thm := some thmName }
-def refutedEntry (value : Entry) (thmName : Lean.Name) (issue : String) : Entry :=
-  { value with status := .refuted, thm := some thmName, issue := issue }
+def refutedEntry (value : Entry) (thmName : Lean.Name) (issue : String)
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
+  { value with
+    status := .refuted, thm := some thmName, issue := issue,
+    rprop := rprop, rweaken := rweaken, rstatus := rstatus, rthm := rthm }
 
 end JuliaLean.Proofs.base.strings.cstring
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
 
@@ -3279,9 +3437,94 @@ theorem group17CwstringTerminator_iff : CwstringVectorTerminatorTotalSpec ↔
   · intro h zero
     exact False.elim (h ⟨zero⟩)
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Proofs.base.strings.cstring
+
+/-- The requested tag and the preserved address are separate observations. -/
+def CwstringPointerConversionContract : Prop :=
+  ∀ (target : JuliaLean.StringsCovA.CStrings.PtrTag)
+    (p : JuliaLean.StringsCovA.CStrings.Cwstring),
+    target = .wchar ∨ target = .void →
+    JuliaLean.StringsCovA.CStrings.ptrFromCwstring target p = ⟨target, p.address⟩ ∧
+    JuliaLean.StringsCovA.CStrings.convertPtrCwstring target p = ⟨target, p.address⟩
+
+theorem cwstringPointerConversion_refuted : ¬ CwstringPointerConversionContract := by
+  intro h
+  apply JuliaLean.StringsCovA.CStrings.cwstringPointerType_refuted
+  intro p
+  obtain ⟨hptr, hconvert⟩ := h .void p (Or.inr rfl)
+  exact ⟨congrArg JuliaLean.StringsCovA.CStrings.PtrValue.tag hptr,
+    congrArg JuliaLean.StringsCovA.CStrings.PtrValue.tag hconvert⟩
+
+theorem cwstringPointerActual (target : JuliaLean.StringsCovA.CStrings.PtrTag)
+    (p : JuliaLean.StringsCovA.CStrings.Cwstring) :
+    JuliaLean.StringsCovA.CStrings.ptrFromCwstring target p = ⟨.wchar, p.address⟩ ∧
+    JuliaLean.StringsCovA.CStrings.convertPtrCwstring target p = ⟨.wchar, p.address⟩ :=
+  ⟨rfl, rfl⟩
+
+/-- Use inhabited platform types to expose the empty-vector branch. -/
+def CwstringVectorTerminatorPlatformSpec : Prop :=
+  (∀ (v : List UInt16), v.getLast? ≠ some 0 → ∃ message,
+    JuliaLean.Transcode.cconvertCwVec v = .error (.jl (.argumentError message))) ∧
+  (∀ (v : List Int32), v.getLast? ≠ some 0 → ∃ message,
+    JuliaLean.Transcode.cconvertCwVec v = .error (.jl (.argumentError message)))
+
+theorem cwstringVectorTerminator_refuted : ¬ CwstringVectorTerminatorPlatformSpec := by
+  intro h
+  obtain ⟨message, hbad⟩ := h.2 [] (by simp)
+  have hempty : JuliaLean.Transcode.cconvertCwVec ([] : List Int32) =
+      .error JuliaLean.Strings.boundsErr := rfl
+  rw [hempty] at hbad
+  cases hbad
+
+def CwstringPointerConversionContractReasonable : Prop :=
+  ∀ (target : JuliaLean.StringsCovA.CStrings.PtrTag)
+    (p : JuliaLean.StringsCovA.CStrings.Cwstring),
+    JuliaLean.Reasonable.ReasonableInt (p.address : Int) →
+    target = .wchar ∨ target = .void →
+    JuliaLean.StringsCovA.CStrings.ptrFromCwstring target p = ⟨target, p.address⟩ ∧
+    JuliaLean.StringsCovA.CStrings.convertPtrCwstring target p = ⟨target, p.address⟩
+
+theorem cwstringPointerConversionContractReasonable_weaken :
+    CwstringPointerConversionContract → CwstringPointerConversionContractReasonable := by
+  intro h target p _
+  exact h target p
+
+theorem cwstringPointerConversionContractReasonable_refuted :
+    ¬ CwstringPointerConversionContractReasonable := by
+  intro h
+  have hp := (h .void ⟨.wchar, 0⟩ (by decide) (Or.inr rfl)).1
+  change JuliaLean.StringsCovA.CStrings.PtrValue.mk .wchar 0 =
+    JuliaLean.StringsCovA.CStrings.PtrValue.mk .void 0 at hp
+  cases hp
+
+def CwstringVectorTerminatorPlatformSpecReasonable : Prop :=
+  (∀ (v : List UInt16), JuliaLean.Reasonable.ReasonableInt (v.length : Int) →
+    v.getLast? ≠ some 0 → ∃ message,
+    JuliaLean.Transcode.cconvertCwVec v = .error (.jl (.argumentError message))) ∧
+  (∀ (v : List Int32), JuliaLean.Reasonable.ReasonableInt (v.length : Int) →
+    (∀ x ∈ v, JuliaLean.Reasonable.ReasonableInt x.toInt) →
+    v.getLast? ≠ some 0 → ∃ message,
+    JuliaLean.Transcode.cconvertCwVec v = .error (.jl (.argumentError message)))
+
+theorem cwstringVectorTerminatorPlatformSpecReasonable_weaken :
+    CwstringVectorTerminatorPlatformSpec → CwstringVectorTerminatorPlatformSpecReasonable := by
+  intro h
+  exact ⟨fun v _ => h.1 v, fun v _ _ => h.2 v⟩
+
+theorem cwstringVectorTerminatorPlatformSpecReasonable_refuted :
+    ¬ CwstringVectorTerminatorPlatformSpecReasonable := by
+  intro h
+  obtain ⟨message, hbad⟩ := h.2 [] (by decide) (by decide) (by simp)
+  have hempty : JuliaLean.Transcode.cconvertCwVec ([] : List Int32) =
+      .error JuliaLean.Strings.boundsErr := rfl
+  rw [hempty] at hbad
+  cases hbad
+
+end JuliaLean.Proofs.base.strings.cstring
+
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean
 open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
@@ -3767,9 +4010,9 @@ theorem group17StringLength_absorbed (s : JString) :
     rw [ha]
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean.Transcode
 
 set_option maxRecDepth 8192
@@ -4015,16 +4258,16 @@ theorem group17Utf16Length_from_character_transcode
   rw [group17Units16_count cs hcs, group17StringLength_valid s cs hcs hbytes, hbytes]
   all_goals omega
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean.Proofs.base.strings.cstring
 
 theorem TranscodeUtf16Length_proven : JuliaLean.Proofs.base.strings.cstring.Utf16LengthSpec :=
   group17Utf16Length_from_character_transcode transcodeUtf16String_chars
 
-end JuliaLean.ChatGPT.Batch4.Group17
-namespace JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic4.Group17
+namespace JuliaLean.Derived.Topic8.Group8
 
 /-- An abstract iteration prefix, independent of byte decoding or code-unit conversion. -/
 def g8CstringGenericPrefix {Cursor Character : Type}
@@ -4101,10 +4344,10 @@ open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
 
 
-end JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic8.Group8
 
-namespace JuliaLean.ChatGPT.Batch8.Group8
-open JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic8.Group8
+open JuliaLean.Derived.Topic4.Group17
 open JuliaLean
 open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
@@ -4169,10 +4412,10 @@ theorem g8CstringTopByte_threshold {u : UInt32} {l k : Nat}
   simp only [decide_eq_decide, hu]
   omega
 
-end JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic8.Group8
 
-namespace JuliaLean.ChatGPT.Batch8.Group8
-open JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic8.Group8
+open JuliaLean.Derived.Topic4.Group17
 open JuliaLean
 open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
@@ -4644,14 +4887,14 @@ theorem g8CstringStringLength_trace (s : JString) (chars : List UInt32) (cursor 
   rw [hstart, hremaining] at h
   omega
 
-end JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic8.Group8
 
 
-namespace JuliaLean.ChatGPT.Batch8.Group8
-open JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic8.Group8
+open JuliaLean.Derived.Topic4.Group17
 open JuliaLean.Proofs.base.strings.cstring
 open JuliaLean.base.strings.cstring
-/-- The checked abstract trace specializes to the frozen source trace definition. -/
+/-- The checked abstract trace specializes to the source trace definition. -/
 theorem g8CstringGenericPrefix_source (s : JString) (characters : List UInt32)
     (start stop : Index)
     (h : g8CstringGenericPrefix (iterateCstringString s) characters start stop) :
@@ -4715,10 +4958,10 @@ theorem g8CstringSlimUtf32Target {T : Type} [Utf32CodeUnit T]
   obtain ⟨chars, cursor, hp, hd, hl⟩ := g8CstringUtf32_length_of_trace s units htrans
   rw [g8CstringStringLength_trace s chars cursor hp hd, hl]
 
-end JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic8.Group8
 
-namespace JuliaLean.ChatGPT.Batch8.Group8
-open JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic8.Group8
+open JuliaLean.Derived.Topic4.Group17
 
 theorem TranscodeUtf32Length_proven : JuliaLean.Proofs.base.strings.cstring.Utf32StringLengthSpec := by
   constructor
@@ -4727,7 +4970,7 @@ theorem TranscodeUtf32Length_proven : JuliaLean.Proofs.base.strings.cstring.Utf3
   · intro inst conversion s units _ htrans
     exact g8CstringSlimUtf32Target s units htrans
 
-end JuliaLean.ChatGPT.Batch8.Group8
+end JuliaLean.Derived.Topic8.Group8
 
 namespace JuliaLean.Proofs.base.strings.cstring
 
@@ -4736,19 +4979,19 @@ open JuliaLean.Registry
 def entries : List Entry := [
   provenEntry (entry "transcode-utf8-utf16-total" ["transcode(::Type{UInt16}, ::AbstractVector{UInt8})", "transcode(::Type{UInt16}, ::String)"] "transcode(UInt16, src) returns for every byte vector, valid UTF-8 or not (overlong forms, surrogates, truncated sequences, stray continuation bytes, bytes F5-FF), and never reads past the end of src." "base/strings/cstring.jl:140-142: \"it always succeeds for conversions between UTF-XX encodings, even for invalid Unicode data.\"" ``Utf8ToUtf16TotalSpec) ``utf8ToUtf16Total_proven,
   provenEntry (entry "transcode-utf16-utf8-complete" ["transcode(::Type{UInt8}, ::AbstractVector{UInt16})", "transcode(::Type{String}, ::Vector{UInt16})"] "For every UTF-16 vector whose precomputed UTF-8 size fits Julia's string limit, transcoding succeeds, allocates capacity exactly equal to the byte count, and writes every allocated byte." "base/strings/cstring.jl:140-142 (always succeeds); cstring.jl:241-246 (sizes are precomputed so that dst is never grown); invariant" ``Utf16ToUtf8TotalSpec) ``utf16ToUtf8Total_proven,
-  refutedEntry (entry "transcode-utf32-invalid" ["transcode(::Type{UInt32}, ::String)"] "transcode(UInt32, s) returns for every String s, including malformed UTF-8." "base/strings/cstring.jl:140-142: \"it always succeeds for conversions between UTF-XX encodings, even for invalid Unicode data.\"" ``Utf32StringTotalSpec) ``utf32StringTotal_refuted "none found (queries: issues 'transcode', 'transcode InvalidCharError', 'transcode UInt32 invalid UTF-8', 'transcode always succeeds', 'Cwstring invalid UTF-8'; prs 'transcode UInt32'); related: #25452 (closed, UTF-8 decoding of overlong and surrogate sequences), #27810 (merged, AbstractVector support in transcode; unrelated scope)",
-  refutedEntry (entry "transcode-utf32-out-of-range" ["transcode(::Type{UInt8}, ::Vector{UInt32})"] "transcode(UInt8, v::Vector{UInt32}) returns for every vector v, including one containing 0x00200000." "base/strings/cstring.jl:140-142: \"it always succeeds for conversions between UTF-XX encodings, even for invalid Unicode data.\"" ``Utf32ToUtf8TotalSpec) ``utf32ToUtf8Total_refuted "none found",
+  refutedEntry (entry "transcode-utf32-invalid" ["transcode(::Type{UInt32}, ::String)"] "transcode(UInt32, s) returns for every String s, including malformed UTF-8." "base/strings/cstring.jl:140-142: \"it always succeeds for conversions between UTF-XX encodings, even for invalid Unicode data.\"" ``Utf32StringTotalSpec) ``utf32StringTotal_refuted "none found (queries: issues 'transcode', 'transcode InvalidCharError', 'transcode UInt32 invalid UTF-8', 'transcode always succeeds', 'Cwstring invalid UTF-8'; prs 'transcode UInt32'); related: #25452 (closed, UTF-8 decoding of overlong and surrogate sequences), #27810 (merged, AbstractVector support in transcode; unrelated scope)" (some ``Utf32StringTotalSpecReasonable) (some ``utf32StringTotalSpecReasonable_weaken) (some ``utf32StringTotalSpecReasonable_refuted) .refuted,
+  refutedEntry (entry "transcode-utf32-out-of-range" ["transcode(::Type{UInt8}, ::Vector{UInt32})"] "transcode(UInt8, v::Vector{UInt32}) returns for every vector v, including one containing 0x00200000." "base/strings/cstring.jl:140-142: \"it always succeeds for conversions between UTF-XX encodings, even for invalid Unicode data.\"" ``Utf32ToUtf8TotalSpec) ``utf32ToUtf8Total_refuted "none found" (some ``Utf32ToUtf8TotalSpecReasonable) (some ``utf32ToUtf8TotalSpecReasonable_weaken) (some ``utf32ToUtf8TotalSpecReasonable_refuted) .refuted,
   provenEntry (entry "transcode-utf16-roundtrip" ["transcode(::Type{UInt16}, ::String)", "transcode(::Type{String}, ::Vector{UInt16})"] "For valid UTF-8 strings, UTF-16 transcoding round-trips to the original String and allocates a UTF-8 byte buffer with capacity exactly ncodeunits(s)." "base/strings/cstring.jl:157-158 (doctest transcode(String, transcode(UInt16, str)) == str); invariant" ``Utf16RoundtripSpec) ``utf16Roundtrip_proven,
   provenEntry (entry "transcode-utf16-wellformed" ["transcode(::Type{UInt16}, ::String)"] "For a valid string s, transcode(UInt16, s) is well-formed UTF-16: every high surrogate is immediately followed by a low surrogate, and every low surrogate immediately follows a high surrogate." "invariant (UTF-16 output of valid input; Unicode D91)" ``Utf16WellformedSpec) ``utf16Wellformed_proven,
-  provenEntry (entry "transcode-utf16-length" ["transcode(::Type{UInt16}, ::String)", "length(::String)"] "For a valid string s, length(transcode(UInt16, s)) == length(s) + count(>=(0xf0), codeunits(s)): one code unit per character and two for characters outside the BMP." "invariant" ``Utf16LengthSpec) ``JuliaLean.ChatGPT.Batch4.Group17.TranscodeUtf16Length_proven,
-  provenEntry (entry "transcode-utf32-length" ["transcode(::Type{UInt32}, ::String)", "transcode(::Type{Int32}, ::String)", "length(::String)"] "Whenever transcode(T, s) returns for T equal to Int32 or UInt32, its length equals length(s), for any byte string s." "invariant (one UTF-32 code unit per character)" ``Utf32StringLengthSpec) ``JuliaLean.ChatGPT.Batch8.Group8.TranscodeUtf32Length_proven,
+  provenEntry (entry "transcode-utf16-length" ["transcode(::Type{UInt16}, ::String)", "length(::String)"] "For a valid string s, length(transcode(UInt16, s)) == length(s) + count(>=(0xf0), codeunits(s)): one code unit per character and two for characters outside the BMP." "invariant" ``Utf16LengthSpec) ``JuliaLean.Derived.Topic4.Group17.TranscodeUtf16Length_proven,
+  provenEntry (entry "transcode-utf32-length" ["transcode(::Type{UInt32}, ::String)", "transcode(::Type{Int32}, ::String)", "length(::String)"] "Whenever transcode(T, s) returns for T equal to Int32 or UInt32, its length equals length(s), for any byte string s." "invariant (one UTF-32 code unit per character)" ``Utf32StringLengthSpec) ``JuliaLean.Derived.Topic8.Group8.TranscodeUtf32Length_proven,
   provenEntry (entry "transcode-containsnul-agree" ["containsnul(::String)", "containsnul(::AbstractString)"] "The String and AbstractString forms agree both ways for every byte string, return false exactly when no NUL occurs, and the AbstractString form does not error." "base/strings/cstring.jl:78-81; invariant" ``ContainsnulSpec) ``containsnul_proven,
   provenEntry (entry "transcode-cstring-nul-check" ["unsafe_convert(::Type{Cstring}, ::String)", "ccall with Cstring arguments"] "unsafe_convert(Cstring, s::String) throws ArgumentError exactly when '\\0' in s; otherwise the C function receives all of s's bytes followed by one NUL terminator, with no embedded NUL." "base/strings/cstring.jl:83-88; Cstring docstring (cstring.jl:21-22): \"Cstrings are NUL-terminated\"" ``CStringNulSpec) ``cstringNul_proven,
   provenEntry (entry "transcode-cwstring-nul-terminated" ["cconvert(::Type{Cwstring}, ::AbstractString)", "cconvert(::Type{Cwstring}, ::Vector{Cwchar_t})"] "cconvert(Cwstring, s) passes NUL-terminated data without an embedded NUL to C, both on Windows (Cwchar_t = UInt16) and on Linux/macOS (Cwchar_t = Int32)." "Cwstring docstring (base/strings/cstring.jl:8-9): \"Cwstrings are NUL-terminated\"; cstring.jl:92-100" ``CwstringAbstractSpec) ``cwstringAbstract_proven,
-  refutedEntry (entry "transcode-cwstring-overlong-nul" ["Base.cwstring(::AbstractString)"] "Base.cwstring(s) returns UTF-16 data whose only NUL is the terminator." "base/strings/cstring.jl:112-113: \"Convert a string s to a NUL-terminated Vector{Cwchar_t}, suitable for passing to C functions\"; the embedded-NUL check at :121" ``CwstringWindowsNulSpec) ``cwstringWindowsNul_refuted "no exact duplicate; related issues #25452 and #56795; overlong UTF-8 C0 80 decodes to an embedded UTF-16 NUL after the byte-level check",
-  { (entry "transcode-cwstring-empty-vector" ["cconvert(::Type{Cwstring}, ::Vector{Cwchar_t})"] "cconvert(Cwstring, v::Vector{Cwchar_t}) throws ArgumentError for every v that is not NUL-terminated." "base/strings/cstring.jl:97-98: v[end] == 0 || throw(ArgumentError(\"C string data must be NUL terminated: ...\"))" ``CwstringVectorTerminatorTotalSpec) with notes := "Opaque Cwchar_t lacks the platform inhabitance binding required to relate the quantified Prop to real wide-character vectors." },
+  refutedEntry (entry "transcode-cwstring-overlong-nul" ["Base.cwstring(::AbstractString)"] "Base.cwstring(s) returns UTF-16 data whose only NUL is the terminator." "base/strings/cstring.jl:112-113: \"Convert a string s to a NUL-terminated Vector{Cwchar_t}, suitable for passing to C functions\"; the embedded-NUL check at :121" ``CwstringWindowsNulSpec) ``cwstringWindowsNul_refuted "no exact duplicate; related issues #25452 and #56795; overlong UTF-8 C0 80 decodes to an embedded UTF-16 NUL after the byte-level check" (some ``CwstringWindowsNulSpecReasonable) (some ``cwstringWindowsNulSpecReasonable_weaken) (some ``cwstringWindowsNulSpecReasonable_refuted) .refuted,
+  refutedEntry (entry "transcode-cwstring-empty-vector" ["cconvert(::Type{Cwstring}, ::Vector{Cwchar_t})"] "cconvert(Cwstring, v::Vector{Cwchar_t}) throws ArgumentError for every v that is not NUL-terminated." "base/strings/cstring.jl:9,92-100; base/c.jl:80-88" ``CwstringVectorTerminatorPlatformSpec) ``cwstringVectorTerminator_refuted "none found; see bugs/transcode-cwstring-empty-vector.yaml" (some ``CwstringVectorTerminatorPlatformSpecReasonable) (some ``cwstringVectorTerminatorPlatformSpecReasonable_weaken) (some ``cwstringVectorTerminatorPlatformSpecReasonable_refuted) .refuted,
   provenEntry (entry "transcode-unsafe-string-nul" ["unsafe_string(::Ptr{UInt16})", "unsafe_string(::Ptr{UInt16}, ::Integer)"] "unsafe_string(p::Ptr{UInt16}) reads the code units up to and including the first NUL and nothing after it, and returns transcode(String, ...) of the units before the NUL." "base/strings/cstring.jl:309-319 (unsafe_string docstring: C-style NUL-terminated data)" ``UnsafeWideSpec) ``unsafeWide_proven,
-  { (entry "stringscova-cwstring-pointer-type" ["Ptr{T}(::Cwstring)"] "Ptr{T}(Cwstring) returns a value of the requested Ptr{T} type and preserves the original pointer address." "constructor and conversion invariant; base/strings/cstring.jl:34,39" ``CwstringPointerTargetSpec) with notes := "Prop equates phantom pointer tags; prose promises requested Ptr type and address preservation." },
+  refutedEntry (entry "stringscova-cwstring-pointer-type" ["Ptr{T}(::Cwstring)", "convert(::Type{Ptr{T}}, ::Cwstring)"] "Ptr{T}(Cwstring) and convert(Ptr{T}, Cwstring) return the requested pointer type and preserve the original pointer address." "constructor and conversion invariant; base/strings/cstring.jl:30-39" ``CwstringPointerConversionContract) ``cwstringPointerConversion_refuted "#64224; see bugs/stringscova-cwstring-pointer-type.yaml" (some ``CwstringPointerConversionContractReasonable) (some ``cwstringPointerConversionContractReasonable_weaken) (some ``cwstringPointerConversionContractReasonable_refuted) .refuted,
   provenEntry (entry "stringscova-cstring-pointer-operations" ["==(::Union{Cstring,Cwstring}, ::Ptr)", "==(::Ptr, ::Union{Cstring,Cwstring})", "unsafe_string(::Cstring)"] "C-string pointer equality compares converted addresses, and unsafe_string reads bytes through the first NUL." "base/strings/cstring.jl:59-62" ``PointerOperationsSpec) ``pointerOperations_proven,
   provenEntry (entry "stringscova-cstring-conversion-wrappers" ["containsnul(::Ptr, len)", "containsnul(::String)", "containsnul(::AbstractString)"] "Pointer containsnul reports NUL exactly within the requested prefix; String and AbstractString forms agree both ways, return false exactly when no NUL occurs, and AbstractString does not error." "base/strings/cstring.jl:78-81" ``CStringConversionWrappersSpec) ``cstringConversionWrappers_proven,
   provenEntry (entry "stringscova-transcode-wrappers" ["transcode(::Type{String}, ::Vector{UInt8})"] "Vector{UInt8} to String transcode returns a String whose bytes equal the source vector's bytes." "base/strings/cstring.jl:182; String(view(src, :))" ``TranscodeVectorStringSpec) ``transcodeVectorString_proven,
@@ -4759,7 +5002,7 @@ def entries : List Entry := [
   provenEntry (entry "stringscova-cwstring-cconvert-abstract-faithful" ["cconvert(::Type{Cwstring}, ::AbstractString)"] "cconvert(Cwstring,AbstractString) first constructs a String, transcodes to the platform wide type, appends NUL, and applies the wide-vector checks in order." "base/strings/cstring.jl:69-73" ``CwstringAbstractSpec) ``cwstringAbstract_proven,
   provenEntry (entry "stringscova-containsnul-ptr-faithful" ["containsnul(::Ptr, len)"] "containsnul calls memchr for zero over exactly len bytes." "base/strings/cstring.jl:78-79" ``ContainsnulSpec) ``containsnul_proven,
   provenEntry (entry "stringscova-containsnul-string-faithful" ["containsnul(::String)"] "String NUL detection converts the storage pointer and scans exactly sizeof(s) bytes, excluding the trailing terminator." "base/strings/cstring.jl:80" ``ContainsnulSpec) ``containsnul_proven,
-  provenEntry (entry "stringscova-cstring-unsafe-string-convert-faithful" ["unsafe_convert(::Type{Cstring}, ::String)"] "String-to-Cstring conversion scans exactly the String bytes for embedded NUL, throws when one is present, and otherwise preserves the address and all bytes followed by the terminating NUL." "base/strings/cstring.jl:83-88" ``CStringNulSpec) ``JuliaLean.ChatGPT.Batch4.Group17.StringscovaCstringUnsafeStringConvertFaithful_proven,
+  provenEntry (entry "stringscova-cstring-unsafe-string-convert-faithful" ["unsafe_convert(::Type{Cstring}, ::String)"] "String-to-Cstring conversion scans exactly the String bytes for embedded NUL, throws when one is present, and otherwise preserves the address and all bytes followed by the terminating NUL." "base/strings/cstring.jl:83-88" ``CStringNulSpec) ``JuliaLean.Derived.Topic4.Group17.StringscovaCstringUnsafeStringConvertFaithful_proven,
   provenEntry (entry "stringscova-cwstring-cconvert-vector-faithful" ["cconvert(::Type{Cwstring}, ::Vector{Cwchar_t})"] "Wide-vector conversion rejects embedded NULs before the last element, requires a final NUL, and preserves every accepted vector." "base/strings/cstring.jl:92-100" ``CwstringVectorSpec) ``cwstringVector_proven,
   provenEntry (entry "stringscova-cwstring-windows-faithful" ["cwstring(::AbstractString)"] "Windows cwstring first constructs a String, rejects zero bytes, transcodes its bytes to UInt16, and appends one terminating NUL." "base/strings/cstring.jl:119-123" ``CwstringWindowsSpec) ``cwstringWindows_proven,
   provenEntry (entry "stringscova-transcode-string32-faithful" ["transcode(::Type{UInt32}, ::String)", "transcode(::Type{Int32}, ::String)"] "String-to-Int32 or UInt32 transcode returns the first character-conversion error after any successfully converted prefix." "base/strings/cstring.jl:164" ``Utf32StringErrorSpec) ``transcodeString32Error_proven,

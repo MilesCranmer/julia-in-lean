@@ -1,0 +1,69 @@
+id: complex-tanh-imaginary-double-overflow
+covers: [complex-trig-hyperbolic-identities]
+title: "Complex tanh and tan throw after doubling extreme finite components"
+priority: P3
+kind: wrong-exception
+area: Complex
+files: [base/complex.jl, base/math.jl]
+functions: ["tanh(::Complex)", "tan(::Complex)"]
+summary: |
+  tanh(complex(200.0, floatmax(Float64))) throws DomainError because its
+  large-real asymptotic branch doubles the finite imaginary component to Inf
+  and calls sin(Inf). The mathematical result is finite and BigFloat gives
+  approximately 1.0 - 3.8011471861282446e-176im. The same defect makes
+  tan(complex(floatmax(Float64), -200.0)) throw although its value is about
+  -1.0im: tan rotates its input and delegates to the same tanh branch.
+likelihood: |
+  Requires one component large enough to select tanh's asymptotic branch and
+  the phase component above floatmax(Float64)/2. Inputs remain finite, and
+  evaluating complex tanh or tan should not fail merely because phase doubling
+  overflows before range reduction.
+maybe_intended: |
+  No. The tanh docstring has no finite-input exception, and the same branch is
+  explicitly intended to avoid overflow. The exact result and every component
+  of the BigFloat reference are representable in Float64.
+reproducer: |
+  M = floatmax(Float64)
+  tanh(complex(200.0, M))       # DomainError from sin(Inf)
+  tan(complex(M, -200.0))       # same failure through tanh(i*z)
+  tanh(complex(200.0, 1.0e300)) # 1.0 + 0.0im control
+output:
+  release: |
+    tanh(complex(200.0, M)): DomainError with Inf: sin(x) is only defined for finite x.    BigFloat: 1.0 - 3.8011471861282446e-176im
+    tanh(complex(200.0, 1.0e300)): 1.0 + 0.0im
+    tan(complex(M, -200.0)): DomainError with Inf: sin(x) is only defined for finite x.
+    REPRODUCED complex-tanh-imaginary-double-overflow
+  nightly: |
+    tanh(complex(200.0, M)): DomainError with Inf: sin(x) is only defined for finite x.    BigFloat: 1.0 - 3.8011471861282446e-176im
+    tanh(complex(200.0, 1.0e300)): 1.0 + 0.0im
+    tan(complex(M, -200.0)): DomainError with Inf: sin(x) is only defined for finite x.
+    REPRODUCED complex-tanh-imaginary-double-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Finite ComplexF64 results near 1.0 and -1.0im respectively, or at minimum
+  no exception for either finite input.
+promised_by: |
+  The tanh and tan docstrings at base/math.jl:326-353 and 447-455 say they
+  compute the corresponding functions and specify no DomainError for finite
+  complex inputs. The DomainErrors originate from an infinite intermediate.
+cause: |
+  The large-real branch at base/complex.jl:1008-1010 returns a signed-zero
+  imaginary component whose sign is determined by sin(2*abs(eta)). For
+  eta = floatmax(Float64), 2*abs(eta) overflows to Inf before sin performs
+  argument reduction, and real sin rejects Inf with DomainError. tan at
+  base/complex.jl:943-947 rotates complex(M, -200.0) to complex(200.0, M)
+  and delegates to this same tanh path.
+possible_fix: |
+  Determine the sign without doubling first, for example from sin(eta)*cos(eta),
+  or reduce the finite phase before multiplying it by two.
+duplicates:
+  issues: []
+  prs: []
+  queries: ["tanh Complex DomainError Inf", "tanh complex floatmax", "tanh sin only defined finite", "complex tanh overflow imaginary", "tan Complex floatmax", "complex tan overflow"]
+  notes: |
+    No direct issue or PR was found. This is separate from
+    bugs/complex-exp-intermediate-overflow.yaml and from the inverse-function
+    report: it raises from overflow in trigonometric argument formation.
+lean:
+  property: JuliaLean.Proofs.base.complex.TrigHyperbolicIdentities
+  theorem: JuliaLean.Proofs.base.complex.trigHyperbolicIdentities_refuted

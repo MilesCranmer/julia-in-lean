@@ -1,6 +1,8 @@
 import JuliaLean.base.permuteddimsarray
 import JuliaLean.base.essentials
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
 
 namespace JuliaLean.Proofs.base.permuteddimsarray.CopyLinearLength
 
@@ -161,6 +163,57 @@ theorem copyFitsLinearLength_refuted : ¬ CopyFitsLinearLength := by
   rw [rejected] at success
   cases success
 
+def CopyFitsLinearLengthReasonable : Prop :=
+  ∀ (heap : JuliaLean.base.array.VectorHeap Int) (dest src : Header),
+    JuliaLean.Reasonable.ReasonableArray
+      (dest.axes.map fun p => ((p.1 : Int), (p.2 : Int))) dest.dimensions.prod →
+    JuliaLean.Reasonable.ReasonableArray
+      (src.axes.map fun p => ((p.1 : Int), (p.2 : Int))) src.dimensions.prod →
+    JuliaLean.Reasonable.ReasonableInt (heap.length : Int) →
+    (∀ slots ∈ heap, JuliaLean.Reasonable.ReasonableInt (slots.length : Int) ∧
+      ∀ x, some x ∈ slots → JuliaLean.Reasonable.ReasonableInt x) →
+    ValidOrdinaryMatrixHeader heap dest →
+    ValidOrdinaryMatrixHeader heap src →
+    dest.handle ≠ src.handle →
+    0 < src.dimensions.prod →
+    src.dimensions.prod ≤ dest.dimensions.prod →
+    (checkOrdinaryCopyPrecheck dest src).run = .ok (.ok ())
+
+theorem CopyFitsLinearLengthReasonable_weaken :
+    CopyFitsLinearLength → CopyFitsLinearLengthReasonable :=
+  fun h heap dest src _ _ _ _ => h heap dest src
+
+theorem CopyFitsLinearLengthReasonable_refuted : ¬ CopyFitsLinearLengthReasonable := by
+  intro promise
+  have hheap : ∀ slots ∈ witnessHeap,
+      JuliaLean.Reasonable.ReasonableInt (slots.length : Int) ∧
+      ∀ x, some x ∈ slots → JuliaLean.Reasonable.ReasonableInt x := by
+    intro slots hslots
+    simp only [witnessHeap, List.mem_cons, List.not_mem_nil, or_false] at hslots
+    rcases hslots with rfl | rfl
+    · refine ⟨by decide, fun x hx => ?_⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Option.some.injEq] at hx
+      rcases hx with rfl | rfl | rfl | rfl <;> decide
+    · refine ⟨by decide, fun x hx => ?_⟩
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Option.some.injEq] at hx
+      rcases hx with rfl | rfl | rfl | rfl <;> decide
+  have success := promise witnessHeap destination.parent source
+    (by decide) (by decide) (by decide) hheap
+    (by
+      unfold ValidOrdinaryMatrixHeader
+      refine ⟨by decide, by decide, by decide, ?_⟩
+      exact ⟨[some 0, some 0, some 0, some 0], by decide, by decide, by decide, by decide⟩)
+    (by
+      unfold ValidOrdinaryMatrixHeader
+      refine ⟨by decide, by decide, by decide, ?_⟩
+      exact ⟨[some 1, some 2, some 3, some 4], by decide, by decide, by decide, by decide⟩)
+    (by decide) (by decide) (by decide)
+  have rejected :
+      (checkOrdinaryCopyPrecheck destination.parent source).run = .ok (.error .bounds) := by
+    exact checkDestination_rejects
+  rw [rejected] at success
+  cases success
+
 def entries : List JuliaLean.Registry.Entry := [
   { id := "permuteddimsarray-copy-linear-length",
     juliaFile := "base/permuteddimsarray.jl",
@@ -170,6 +223,10 @@ def entries : List JuliaLean.Registry.Entry := [
     status := .refuted,
     prop := ``CopyFitsLinearLength,
     thm := some ``copyFitsLinearLength_refuted,
+    rprop := some ``CopyFitsLinearLengthReasonable,
+    rweaken := some ``CopyFitsLinearLengthReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``CopyFitsLinearLengthReasonable_refuted,
     issue := "bugs/permuteddimsarray-copy-linear-length.yaml",
     notes := "The closed proposition covers the necessary bounds-precheck promise. The later copy kernel and unalias operations are not bound as a closed whole-operation theorem." }
 ]

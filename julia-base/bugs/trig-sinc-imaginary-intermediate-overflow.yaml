@@ -1,0 +1,73 @@
+id: trig-sinc-imaginary-intermediate-overflow
+title: "sinc overflows its numerator for a finite imaginary argument with a finite result"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/special/trig.jl, base/special/hyperbolic.jl]
+functions: ["sinc(::ComplexF64)", "sinpi(::ComplexF64)"]
+summary: |
+  sinc(227.0im) returns Inf + NaN*im. Its mathematical value is purely real
+  and rounds to about 3.6243205085323226e306 in Float64. sinc(1.0im) agrees
+  with the same reference calculation.
+likelihood: |
+  The demonstrated case is a purely imaginary ComplexF64 input. The failure
+  occurs when sinh(pi*y) overflows but dividing by pi*y would bring the
+  result back into range.
+maybe_intended: |
+  Overflow of the standalone numerator is expected. The quotient has two
+  representable components, so neither infinity nor NaN is needed.
+reproducer: |
+  setprecision(BigFloat, 256) do
+      reference(y) = (t = BigFloat(pi) * y; Float64(sinh(t) / t))
+      got = sinc(227.0im)
+      expected = reference(227)
+      control = sinc(1.0im)
+      control_expected = reference(1)
+      println("sinc(227.0im) = ", repr(got), "; expected = ", expected)
+      println("sinc(1.0im) = ", repr(control), "; expected = ", control_expected)
+      @assert real(got) === Inf && isnan(imag(got)) && isfinite(expected) && expected > 0
+      @assert isapprox(control, control_expected; rtol=1e-12)
+      println("REPRODUCED trig-sinc-imaginary-intermediate-overflow")
+  end
+output:
+  release: |
+    sinc(227.0im) = Inf + NaN*im; expected = 3.6243205085323226e306
+    sinc(1.0im) = 3.676077910374978 - 0.0im; expected = 3.676077910374978
+    REPRODUCED trig-sinc-imaginary-intermediate-overflow
+  nightly: |
+    sinc(227.0im) = Inf + NaN*im; expected = 3.6243205085323226e306
+    sinc(1.0im) = 3.676077910374978 - 0.0im; expected = 3.676077910374978
+    REPRODUCED trig-sinc-imaginary-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  For real y != 0, sinc(im*y) = sinh(pi*y)/(pi*y). At y = 227 the real
+  component should be finite and close to the reference, with zero imaginary
+  component.
+promised_by: |
+  base/special/trig.jl:1225-1230 at f755f49a defines normalized sinc for
+  Number inputs as sin(pi*x)/(pi*x) away from zero.
+cause: |
+  base/special/trig.jl:1234 and 1239-1240 evaluate sinpi(x)/(pi*x) on
+  this ComplexF64 path. The integer-real-part branch of sinpi at 1093-1104
+  computes sinh(pi*imag(x)) as Float64. The large-argument branch of sinh
+  at base/special/hyperbolic.jl:74-76 overflows before division can reduce
+  the result.
+possible_fix: |
+  Use a scaled quotient for large purely imaginary inputs. For t = pi*abs(y),
+  evaluate (exp(t/2)/(2t))*exp(t/2) when exp(-2t) is negligible, so the
+  division shrinks the intermediate before the final multiplication.
+duplicates:
+  issues:
+    - {number: 37227, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia "sinc" "complex" "overflow"'
+  notes: |
+    No exact duplicate identified. Issue 37227 concerns real sinc near zero.
+    Issue 22095 concerns sincos with nonstandard complex types. The
+    complex-trig-hyperbolic-intermediate-overflow report concerns a similar
+    oversized intermediate in different functions.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native result.

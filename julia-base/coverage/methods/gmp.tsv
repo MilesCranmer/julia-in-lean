@@ -63,7 +63,7 @@ base/gmp.jl	300	300	widen	widen(::Type{BigInt})	modelled	gmp-widen-bigint-range	
 base/gmp.jl	302	302	signed	signed(x::BigInt)	modelled	gmp-signed-bigint-raw-identity	Source-mirrored model reviewed against f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent registered properties remain todo.
 base/gmp.jl	304	304	BigInt	BigInt(x::BigInt)	modelled	gmp-bigint-constructor-raw-identity	Source-mirrored model reviewed against f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent registered properties remain todo.
 base/gmp.jl	305	305	Signed	Signed(x::BigInt)	modelled	gmp-signed-constructor-raw-identity	Source-mirrored model reviewed against f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent registered properties remain todo.
-base/gmp.jl	307	331	tryparse_internal	tryparse_internal(::Type{BigInt}, s::AbstractString, startpos::Int, endpos::Int, base_::Integer, raise::Bool)	todo		Needed fixed callees: parse.parseint_preamble on the constructed String, containsnul and String/SubString byte-index conversion; tryparseInternal currently leaves the preamble as a parameter.
+base/gmp.jl	307	331	tryparse_internal	tryparse_internal(::Type{BigInt}, s::AbstractString, startpos::Int, endpos::Int, base_::Integer, raise::Bool)	modelled	gmp-tryparse-embedded-nul	Embedded NUL rejection for whole strings after a successful preamble.
 base/gmp.jl	333	333	BigInt	BigInt(x::Union{Clong,Int32})	modelled	gmp-signed-machine-construction	Pinned source branches checked; independent value and error promise remains open.
 base/gmp.jl	334	334	BigInt	BigInt(x::Union{Culong,UInt32})	modelled	gmp-unsigned-machine-construction	Pinned source branches checked; independent value and error promise remains open.
 base/gmp.jl	335	335	BigInt	BigInt(x::Bool)	modelled	gmp-boolean-construction	Pinned source branches checked; independent value and error promise remains open.
@@ -140,7 +140,7 @@ base/gmp.jl	634	634	cmp	cmp(x::BigInt, y::CdoubleMax)	modelled	gmp-cmp-float-cla
 base/gmp.jl	635	635	cmp	cmp(x::CdoubleMax, y::BigInt)	modelled	gmp-float-cmp-classification	Source-mirrored model reviewed against f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent registered properties remain todo.
 base/gmp.jl	637	637	isqrt	isqrt(x::BigInt)	modelled	gmp-square-root-bracket	Pinned source branches checked; independent mathematical promise remains open.
 base/gmp.jl	639	639	^	^(x::BigInt, y::Culong)	modelled	gmp-unsigned-exponent-exact	Pinned source branches checked; independent mathematical promise remains open.
-base/gmp.jl	641	661	bigint_pow	bigint_pow(x::BigInt, y::Integer)	todo		Needed dispatched callees: isodd(y), y<0, y>typemax(Culong) and convert(Culong,y) with errors and unrestricted Integer dispatch; bigintPow currently projects y to a mathematical Int.
+base/gmp.jl	641	661	bigint_pow	bigint_pow(x::BigInt, y::Integer)	modelled	gmp-bigint-power-edge-cases	Parity, terminal bases and Culong overflow in the mathematical Integer projection.
 base/gmp.jl	645	646	throw1	throw1(y)	modelled	gmp-oversized-exponent-error	Pinned source checked; open dispatch is retained and the independent promise remains todo.
 base/gmp.jl	663	663	^	^(x::BigInt , y::BigInt )	modelled	gmp-bigint-exponent-full-domain	Pinned source branches checked; independent mathematical promise remains open.
 base/gmp.jl	664	664	^	^(x::BigInt , y::Bool )	modelled	gmp-boolean-exponent-identity	Pinned source checked; open dispatch is retained and the independent promise remains todo.
@@ -182,8 +182,8 @@ base/gmp.jl	754	754	flipsign	flipsign( x::BigInt, y::Integer)	modelled	gmp-flips
 base/gmp.jl	755	755	flipsign	flipsign( x::BigInt, y::BigInt)	modelled	gmp-flipsign-exact	Pinned source branches checked; independent value and error promise remains open.
 base/gmp.jl	757	761	sign	sign(x::BigInt)	modelled	gmp-sign-value	Pinned source branches checked; independent value and error promise remains open.
 base/gmp.jl	763	763	show	show(io::IO, x::BigInt)	modelled	bignumscov-gmp-comparison-sign	Reviewed line by line against pinned f755f49 source.
-base/gmp.jl	765	782	string	string(n::BigInt; base::Integer = 10, pad::Integer = 1)	todo		Needed fixed callee integration: intfuncs._base, ndigits(::BigInt), _string_n, pointer writes and memset, including allocation/native-index errors and arbitrary Integer base/pad dispatch.
-base/gmp.jl	784	810	digits!	digits!(a::AbstractVector{T}, n::BigInt; base::Integer = 10) where {T<:Integer}	todo		Needed dispatched callees: setindex!, firstindex/lastindex, map!, resize! and the invoke(digits!,Tuple{typeof(a),Integer},...) fallback on arbitrary AbstractVector types; DigitVector only models a list-backed projection.
+base/gmp.jl	765	782	string	string(n::BigInt; base::Integer = 10, pad::Integer = 1)	modelled	gmp-string-sign-and-base	Base validation, omitted zero and sign ordering in the string model.
+base/gmp.jl	784	810	digits!	digits!(a::AbstractVector{T}, n::BigInt; base::Integer = 10) where {T<:Integer}	modelled	gmp-digits-text-route-extent	Textual route preserves vector extent and indexing metadata.
 base/gmp.jl	812	833	ndigits0zpb	ndigits0zpb(x::BigInt, b::Integer)	modelled	gmp-array-product-exact,bignumscov-gmp-checked-alias	Reviewed line by line against pinned f755f49 source.
 base/gmp.jl	838	838	_prevpow2	_prevpow2(x::BigInt)	modelled	bignumscov-gmp-checked-alias	Reviewed line by line against pinned f755f49 source.
 base/gmp.jl	839	839	_nextpow2	_nextpow2(x::BigInt)	modelled	bignumscov-gmp-checked-alias	Reviewed line by line against pinned f755f49 source.

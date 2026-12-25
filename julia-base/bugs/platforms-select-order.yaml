@@ -80,3 +80,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.SelectOrderIndependent
   theorem: JuliaLean.Platforms.selectOrderIndependent_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.SelectOrderIndependentReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

@@ -1,8 +1,92 @@
 import JuliaLean.CRuntime.WriteBarrier.Counterexamples
+import JuliaLean.Reasonable
 
 namespace JuliaLean.CRuntime.WriteBarrier
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def ReasonableWBConfig (c : Config) : Prop :=
+  ReasonableInt (c.objects : Int) ∧ ReasonableInt (c.pages : Int) ∧
+  ReasonableInt (c.arrays : Int) ∧ ReasonableInt (c.threads : Int) ∧
+  ReasonableInt (c.addresses : Int) ∧ ReasonableInt (c.slots : Int) ∧
+  ReasonableInt (c.datatypes : Int) ∧ ReasonableInt (c.genericMemories : Int)
+
+def QuickStartCoverageReasonable : Prop :=
+  ∀ (c : Config) (tid : ThreadId c) (initial after : SerialHeap c),
+    ReasonableWBConfig c →
+    InitialGenerationInvariant c (initial.toHeap tid) →
+    ScalarSourceHistory c tid initial after → QuickStartCovered c (after.toHeap tid)
+
+theorem QuickStartCoverageReasonable_weaken :
+    QuickStartCoverage → QuickStartCoverageReasonable :=
+  fun h c tid initial after _ => h c tid initial after
+
+theorem QuickStartCoverageReasonable_refuted : ¬ QuickStartCoverageReasonable := by
+  intro coverage
+  have hcfg : ReasonableWBConfig allocationConfig :=
+    ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  have covered := coverage allocationConfig 0 _ _ hcfg ?_ allocationFailure_reachable
+  · obtain ⟨header, edge, lost⟩ := allocationFailure_loses_owner
+    exact lost (covered _ _ edge (by rw [header]; rfl) rfl)
+  · intro parent child ⟨_, _, _, _, pointer⟩
+    cases pointer
+
+def HeaderAccessDataRaceFreedomReasonable : Prop :=
+  ∀ (c : Config) (initial : JuliaLean.CRuntime.Memory.Candidate (Location c) (Value c))
+      (threads : ThreadId c → Mutator c) (schedule : List (MutatorSelection c)),
+    ReasonableWBConfig c →
+    ReasonableInt (initial.events.size : Int) →
+    ReasonableInt (schedule.length : Int) →
+    (∀ event ∈ initial.events.toList, event.action.isInit = true) →
+    (∀ tid, (threads tid).pc = entryPC (threads tid).call.kind ∧ CallValid c (threads tid).call) →
+    (∀ selection ∈ schedule, ∀ call, selection.beginCall = some call → CallValid c call) →
+    let candidate := (replayMutators c schedule (initial, threads)).1
+    candidate.consistent = true → candidate.dataRaceFree = true
+
+theorem HeaderAccessDataRaceFreedomReasonable_weaken :
+    HeaderAccessDataRaceFreedom → HeaderAccessDataRaceFreedomReasonable :=
+  fun h c initial threads schedule _ _ _ => h c initial threads schedule
+
+private def wbRaceCall : Call raceConfig := { kind := .object, parent := 0 }
+private def wbRaceMutator : Mutator raceConfig := { call := wbRaceCall, pc := .objectGC }
+private def wbRaceOld : Observation raceConfig := { header := { gc := .oldMarked, tag := 20 } }
+private def wbRaceRemembered : Observation raceConfig := { header := { gc := .marked, tag := 20 } }
+
+private def wbRaceInitialCandidate :
+    JuliaLean.CRuntime.Memory.Candidate (Location raceConfig) (Value raceConfig) :=
+  ⟨#[{ thread := 0, action := .init (.header 0) (.header { gc := .oldMarked, tag := 20 }) }]⟩
+
+private def wbRaceSchedule : List (MutatorSelection raceConfig) :=
+  [ { tid := 0, observation := wbRaceOld, choice := { readFrom := some 0 } },
+    { tid := 1, observation := wbRaceOld, choice := { readFrom := some 0 } },
+    { tid := 0, observation := wbRaceOld, choice := { readFrom := some 0, mo := 1 } },
+    { tid := 1, observation := wbRaceRemembered, choice := { readFrom := some 3, mo := 2 } } ]
+
+theorem HeaderAccessDataRaceFreedomReasonable_refuted :
+    ¬ HeaderAccessDataRaceFreedomReasonable := by
+  intro all
+  have hcfg : ReasonableWBConfig raceConfig :=
+    ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+  have initOnly : ∀ event ∈ wbRaceInitialCandidate.events.toList, event.action.isInit = true := by
+    simp [wbRaceInitialCandidate, JuliaLean.CRuntime.Memory.Action.isInit]
+  have sourceValid : ∀ tid : ThreadId raceConfig,
+      wbRaceMutator.pc = entryPC wbRaceMutator.call.kind ∧ CallValid raceConfig wbRaceMutator.call := by
+    intro tid
+    exact ⟨rfl, by simp [CallValid, CallPointerActionsTyped, Call.scanSlots,
+      Call.copyPairs, wbRaceMutator, wbRaceCall]⟩
+  have validStarts : ∀ selection ∈ wbRaceSchedule, ∀ call,
+      selection.beginCall = some call → CallValid raceConfig call := by
+    simp [wbRaceSchedule, CallValid, CallPointerActionsTyped, Call.scanSlots, Call.copyPairs]
+  have hreplay :
+      (replayMutators raceConfig wbRaceSchedule
+        (wbRaceInitialCandidate, fun _ => wbRaceMutator)).1 = headerRaceCandidate := rfl
+  have bad := all raceConfig wbRaceInitialCandidate (fun _ => wbRaceMutator) wbRaceSchedule
+    hcfg (by decide) (by decide) initOnly sourceValid validStarts
+  rw [hreplay] at bad
+  have bad := bad headerRace_consistent
+  rw [headerRace_not_raceFree] at bad
+  contradiction
 
 def entries : List Entry := [
   { id := "cruntime-writebarrier-quick-start-coverage"
@@ -14,6 +98,10 @@ def entries : List Entry := [
     refutationEvidence := .modelCounterexample
     prop := ``QuickStartCoverage
     thm := some ``quickStartCoverage_refuted
+    rprop := some ``QuickStartCoverageReasonable
+    rweaken := some ``QuickStartCoverageReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``QuickStartCoverageReasonable_refuted
     issue := "none found (queries: arraylist_push malloc failure; arraylist_grow NULL; remset allocation failure GC; arraylist OOM overwrite)"
     notes := "The 29-entry inline TLS checkpoint is reached from an empty initialized array by induction over 29 complete source invocations. On call 30, malloc returns NULL, arraylist_grow leaves len/max/items unchanged, and arraylist_push overwrites entry 28. The old owner 28 retains an unmarked strong child but loses its remembered entry after OLD was cleared. Every read follows the sequential source state. This is a model-level allocator-failure counterexample; no runtime Julia crash is claimed." },
   { id := "cruntime-writebarrier-allocation-success-coverage"
@@ -79,6 +167,10 @@ def entries : List Entry := [
     refutationEvidence := .modelCounterexample
     prop := ``HeaderAccessDataRaceFreedom
     thm := some ``headerAccessDataRaceFreedom_refuted
+    rprop := some ``HeaderAccessDataRaceFreedomReasonable
+    rweaken := some ``HeaderAccessDataRaceFreedomReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``HeaderAccessDataRaceFreedomReasonable_refuted
     issue := "#64205 (open, duplicate); queries: jl_gc_queue_root data race; GC header atomic bitfield race; write barrier header atomic"
     notes := "Concrete source-schedule replay: two threads read OLD_MARKED through ordinary bitfield accesses and then issue relaxed atomic whole-header fetch-and RMWs at the same location. Read-from typing and atomic-memory consistency hold, while dataRaceFree fails under C11 5.1.2.4p25. Independently, DeclaredAccessTyped fails because the modeled GC header is declared ordinary. The history ends before the winning append; no Defined execution or native crash is inferred." }
 ]

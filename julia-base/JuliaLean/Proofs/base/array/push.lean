@@ -200,7 +200,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -217,7 +217,7 @@ def setPop (_ : Unit) (x : α) : SetM α Unit :=
 def vecPush (_ : Unit) (x : α) : SetM α Unit :=
   modify fun st => { st with vec := st.vec ++ [x] }
 end VectorSets
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -229,7 +229,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -418,7 +418,7 @@ theorem popSpec : PopSpec := by
     refine ⟨next, ?_, hcontents, hnext.valid⟩
     simp [popfirst, stateExcept_bind, stateExcept_pure, stateExcept_throw,
       hEmptyRun, hfalse, hread, hdeleteMap]
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -430,10 +430,10 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round7
+namespace layer7
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 /-- The source allocation invariant shared by ordinary and externally wrapped live memories. -/
 def LiveMemorySize (s : MutableMemory α) (a : Nat) : Prop :=
@@ -468,7 +468,7 @@ def PopatSpec : Prop :=
       ∀ fallback, ∃ after, withDefault fallback = (.ok (Sum.inl value), after) ∧
         after.validVector a ∧ after.contents a = xs.eraseIdx (i.val - 1).toNat ∧
         ∀ other, other ≠ a → after.arrays[other]? = s.arrays[other]?)
-end round7
+end layer7
 end JuliaLean.Proofs.base.array
 
 
@@ -556,13 +556,13 @@ theorem pushfirst_plan (l : DictLayout) {s : MutableMemory α} {handle mem : Nat
       exact list_set_first _ _ _ (by rw [vwWindow_length hv, hnd, vwWindow_length h]; omega) hwin
     · rw [VecAt.geometry (hv.set _ _), List.length_set, ← VecAt.geometry hv, hgeo]
 
-theorem round4_lift_eq {σ β : Type} :
-    (round4.stateExceptLift : Except Error β → ExceptT Error (StateM σ) β) = stateExceptLift := rfl
+theorem layer4_lift_eq {σ β : Type} :
+    (layer4.stateExceptLift : Except Error β → ExceptT Error (StateM σ) β) = stateExceptLift := rfl
 
-theorem dequeueSpec : round4.DequeueSpec := by
+theorem dequeueSpec : layer4.DequeueSpec := by
   intro α β l alreadyTyped asTyped convert s handle x hvalid
   dsimp only
-  simp only [round4_lift_eq]
+  simp only [layer4_lift_eq]
   refine ⟨fun e he => ⟨(push_value_error alreadyTyped asTyped convert _ s handle x e he).1,
     (push_value_error alreadyTyped asTyped convert _ s handle x e he).2⟩, fun y hy => ⟨?_, ?_⟩⟩
   · obtain ⟨mem, off, n, slots, h⟩ := validVector_vecAt hvalid
@@ -576,7 +576,7 @@ theorem dequeueSpec : round4.DequeueSpec := by
     · obtain ⟨next, _, _, _, hrun, hv, _, _, hwin, _⟩ := hok g' hg'
       have hcont : next.contents handle = s.contents handle ++ [some y] := by
         rw [hv.contents, hwin, h.contents]
-      obtain ⟨next2, hpop, hc2, hv2⟩ := (round4.popSpec α (MemoryLayoutMetadata.ofRuntime l) next handle hv.valid).2.2.1 _ y hcont
+      obtain ⟨next2, hpop, hc2, hv2⟩ := (layer4.popSpec α (MemoryLayoutMetadata.ofRuntime l) next handle hv.valid).2.2.1 _ y hcont
       exact ⟨y, next2, by simp only [stateExcept_bind, hpush, hrun]; exact hpop, rfl, hv2, hc2⟩
   · obtain ⟨mem, off, n, slots, h⟩ := validVector_vecAt hvalid
     rw [VecAt.geometry h]
@@ -590,7 +590,7 @@ theorem dequeueSpec : round4.DequeueSpec := by
       have hcont : next.contents handle = some y :: s.contents handle := by
         rw [hv.contents, hwin, h.contents]
       obtain ⟨next2, hpop, hc2, hv2⟩ :=
-        (round4.popSpec α (MemoryLayoutMetadata.ofRuntime l) next handle hv.valid).2.2.2.2 _ y hcont
+        (layer4.popSpec α (MemoryLayoutMetadata.ofRuntime l) next handle hv.valid).2.2.2.2 _ y hcont
       exact ⟨y, next2, by simp only [stateExcept_bind, hpush, hrun]; exact hpop, rfl, hv2, hc2⟩
 end
 end opusGrowth
@@ -841,7 +841,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4 JuliaLean.Proofs.base.array.round7
+open JuliaLean.Proofs.base.array.layer4 JuliaLean.Proofs.base.array.layer7
 open JuliaLean.Proofs.base.array.opusGrowth
 set_option maxHeartbeats 1000000
 
@@ -984,14 +984,14 @@ theorem exceptState_map (f : β → γ) (action : ExceptT Error (StateM σ) β) 
   cases r <;> rfl
 
 theorem integerLift_run (v : Except Error β) (s : σ) :
-    (round4.stateExceptLift v).run s = (v, s) := rfl
+    (layer4.stateExceptLift v).run s = (v, s) := rfl
 
 theorem vectorGet_bool (ops : BigIntegerOps) (s : MutableMemory α) (a : Nat) (b : Bool) :
     (vectorGetInteger ops a (.bool b)).run s =
       (.error (.argument ("invalid index: " ++ toString b ++ " of type Bool")), s) := by
   rfl
 
-theorem popatSpec : round7.PopatSpec := by
+theorem popatSpec : layer7.PopatSpec := by
   intro α β layout ops hops s a i hvalid hsize
   obtain ⟨mem, off, n, slots, h⟩ := validVector_vecAt hvalid
   have hn0 := h.2.2.2.1
@@ -1354,14 +1354,14 @@ def entriesPush1 : List JuliaLean.Registry.Entry := [
     juliaFns := ["popat!(::Vector, ::Integer)", "popat!(::Vector, ::Integer, default)"],
     statement := "popat! removes and returns the indexed item, shifts following items, and preserves other array headers. An out-of-range numeric index returns an independently typed default when supplied. An in-range Bool still raises ArgumentError; undefined slots raise UndefRefError before deletion. Existing backing Memory lengths obey their source allocation limits.",
     source := "base/array.jl:1704-1751", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round7.PopatSpec, thm := some ``JuliaLean.Proofs.base.array.solArrayGrow.popatSpec }
+    prop := ``JuliaLean.Proofs.base.array.layer7.PopatSpec, thm := some ``JuliaLean.Proofs.base.array.solArrayGrow.popatSpec }
 ]
 def entriesPush2 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-pop", juliaFile := "base/array.jl",
     juliaFns := ["pop!(::Vector)", "popfirst!(::Vector)"],
     statement := "`pop!(a::Vector)` and `popfirst!(a::Vector)` (array.jl:1695, 1831; docstrings at 1654-1694: \"Remove an item in `collection` and return it\", and 1799-1830: \"Remove the first `item` from `collection`\"), with `isempty`, `lastindex`, `a[end]`/`a[1]` and `_deleteend!`/`_deletebeg!` their models: on an empty vector `ArgumentError(\"array must be non-empty\")` with the store unchanged; an unassigned end element raises `UndefRefError` with the store unchanged; otherwise the end element is returned and removed, the others staying in order in a valid vector.",
     source := "base/array.jl:1695", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.PopSpec, thm := some ``JuliaLean.Proofs.base.array.round4.popSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.PopSpec, thm := some ``JuliaLean.Proofs.base.array.layer4.popSpec,
     notes := "" },
   { id := "array-push-append", juliaFile := "base/array.jl",
     juliaFns := ["push!(::Vector{T}, item)", "_push!(::Vector{T}, ::T)", "push!(::Vector{Any}, x)"],
@@ -1380,7 +1380,7 @@ def entriesPush3 : List JuliaLean.Registry.Entry := [
     juliaFns := ["push!(::Vector, x)", "pushfirst!(::Vector, x)", "pop!(::Vector)", "popfirst!(::Vector)"],
     statement := "The dequeue contract of array.jl's \"Dequeue functionality\" (push!, pop!, pushfirst!, popfirst!; docstrings at array.jl:1325-1350, 1654-1694, 1753-1771, 1799-1830) for an item of any type: the `Vector{T}` methods `push!(a, item)` and `pushfirst!(a, item)` (array.jl:1353, 1772) store `item` itself when it is already a `T` and otherwise `convert(T, item)` (user-extensible, a parameter with no law; \"convert first so we don't grow the array if the assignment won't work\"). When that conversion throws, both `push!` and `pushfirst!` raise its error with the store unchanged. Otherwise `push!(a, item)` followed by `pop!(a)` returns the stored value and leaves `a` with its old contents, and `pushfirst!(a, item)` followed by `popfirst!(a)` does the same at the front, in a valid vector. The precondition is that the memory can grow by one slot at either end.",
     source := "base/array.jl:1325-1350, array.jl:1353", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.DequeueSpec, thm := some ``opusGrowth.dequeueSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.DequeueSpec, thm := some ``opusGrowth.dequeueSpec,
     notes := "" }
 ]
 def entriesPush4 : List JuliaLean.Registry.Entry := [

@@ -2,6 +2,11 @@ import JuliaLean.Registry.Types
 import JuliaLean.base.special.hyperbolic
 import JuliaLean.base.special.log
 import JuliaLean.base.float
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.special.exp.gaps
+import JuliaLean.Proofs.base.complex.binary64
+import JuliaLean.Proofs.base.special.hyperbolic.Reciprocal
+import JuliaLean.Proofs.base.special.hyperbolic.Inverse
 
 /-!
 Only unproved public properties. The logarithm record contains the existing
@@ -86,7 +91,7 @@ def domainError (r : Jl JuliaLean.base.special.hyperbolic.Float32or64) : Prop :=
 
 end JuliaLean.Proofs.base.special.hyperbolic
 
-namespace JuliaLean.Proofs.base.special.hyperbolicArchive20261101
+namespace JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
 
 open JuliaLean.Proofs.base.special.hyperbolic
 open JuliaLean JuliaLean.Promotion
@@ -187,7 +192,7 @@ def ReciprocalValueClasses : Prop :=
       (x.iszero = true → JuliaLean.base.special.hyperbolic.sech16 x = Fl.ofInt 1 ∧ JuliaLean.base.special.hyperbolic.csch16 x = Fl.inf x.signbit) ∧
       (x.isinf = true → JuliaLean.base.special.hyperbolic.sech16 x = Fl.zero false ∧ JuliaLean.base.special.hyperbolic.csch16 x = Fl.zero x.signbit)))
 
-end JuliaLean.Proofs.base.special.hyperbolicArchive20261101
+end JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
 
 namespace JuliaLean.Proofs.base.special.hyperbolic
 
@@ -195,9 +200,9 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.special.hyperbolic
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.Proofs.base.special.hyperbolic
-open JuliaLean.Proofs.base.special.hyperbolicArchive20261101
+open JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
 open JuliaLean.base.special.hyperbolic
 open JuliaLean JuliaLean.Promotion
 
@@ -219,7 +224,7 @@ theorem tanhWitnessDecreases :
   decide
 
 theorem NummiscTanhFloat32NonmonotoneV2_refuted :
-    ¬ JuliaLean.Proofs.base.special.hyperbolicArchive20261101.TanhMonotone := by
+    ¬ JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotone := by
   intro h
   exact tanhWitnessDecreases (h tanhWitnessLower tanhWitnessUpper tanhWitnessOrdered)
 
@@ -264,9 +269,9 @@ theorem hyperbolicAtanhFormat (ops : HyperbolicCalls) (x y : Float32or64)
   | f32 x => exact hyperbolicWrap32Format x _ y h
   | f64 x => exact hyperbolicWrap64Format x _ y h
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 theorem forwardSignMagnitudeNat (u w : Nat) (hw : 0 < w) (hu : u < 2 * w) :
     u = (if w ≤ u then w else 0) + u % w ∧ u % w < w := by
@@ -375,9 +380,9 @@ theorem forwardQuietNaNBits64Nat (u : Nat) (hu : u < 2 ^ 64)
   rw [Nat.mod_eq_of_lt hb, hd, hf]
   exact ⟨he, by omega⟩
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 theorem recipCoreSignNeg (n : Int) (hn : n ≠ 0) :
     decide (-n < 0) = !decide (n < 0) := by
@@ -400,9 +405,9 @@ theorem recipCoreDivSignNeg (left right : Bool) :
     (left != !right) = !(left != right) := by
   cases left <;> cases right <;> rfl
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 theorem forwardNearestQuotientIntervalNat (n d lo hi : Nat) (hd : 0 < d)
     (hlo : lo * d ≤ n) (hhi : n ≤ hi * d) :
@@ -536,9 +541,9 @@ theorem forwardFloorLog2PowerNat (a j : Nat) (ha : a ≠ 0) :
       exact Nat.not_lt_of_ge hscaled
     simp only [hnot, ↓reduceIte]
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 theorem forwardLog2ScaleBracketNat (n d shift : Nat) (hn : n ≠ 0) (hd : d ≠ 0)
     (hlog : n.log2 = d.log2 + shift) :
@@ -638,9 +643,9 @@ theorem forwardFloorLog2NormalizedNat (n d : Nat) (hn : n ≠ 0) (hd : d ≠ 0) 
     · simp only [hbelow, ↓reduceIte, he]
       exact ⟨by omega, hb.2⟩
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 theorem recipCoreFiniteExponent64 (u : Nat) (hu : u < 2 ^ 64)
     (hpayload : u / 2 ^ 52 % 2048 = 2047 → u % 2 ^ 52 = 0)
@@ -678,9 +683,9 @@ theorem recipCoreDecodedNumeratorNeZero (s : Bool) (m : Nat) (p : Int) (hm : m �
   · simpa only [h, ↓reduceIte] using Int.mul_ne_zero hs hp
   · simpa only [h, ↓reduceIte] using hs
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean JuliaLean.Promotion
 
 theorem recipFmtWidth (f : Fmt) : 2 ^ f.width = 2 * 2 ^ (f.eb + f.sb) := by
@@ -1024,40 +1029,158 @@ theorem forwardRawFmaNan (x y z : JuliaLean.Float.F64)
     simp only [JuliaLean.Float.F64.fma, hx, hy, hz, Bool.false_eq_true, ↓reduceIte]
     exact forwardQuiet64Nan z hz
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
 namespace JuliaLean.Proofs.base.special.hyperbolic
 
 open JuliaLean.Registry
 
-def entries : List Entry := [
-  { id := "nummisc-tanh-float32-nonmonotone-v2", juliaFile := "base/special/hyperbolic.jl",
-    juliaFns := ["tanh"],
-    statement := "For every ordered same-format Float32 or Float64 pair, tanh is nondecreasing across the entire input domain, including negative values, branch transitions, zeros, and infinities.",
-    source := "base/special/hyperbolic.jl:161-177; base/math.jl:326-353 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchive20261101.TanhMonotone, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.NummiscTanhFloat32NonmonotoneV2_refuted,
-    issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
-  { id := "nummisc-hyperbolic-special-values-v2", juliaFile := "base/special/hyperbolic.jl",
-    juliaFns := ["asinh", "acosh", "atanh"],
-    statement := "For every Float32 or Float64 input, asinh, acosh, and atanh preserve their format and obey their real domains, finite-output requirements, signs, signed zeros, endpoint infinities, and NaN propagation.",
-    source := "base/special/hyperbolic.jl:183-286; base/math.jl:386-393,488-504 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchive20261101.HyperbolicSpecialValues, thm := none, notes := "Incomplete exact proof: inverse-function finite-output bounds remain open; acosh also needs general in-domain success and nonnegative output. Partial helpers alone do not settle HyperbolicSpecialValues." },
-  { id := "hyperbolic-forward-value-classes", juliaFile := "base/special/hyperbolic.jl",
-    juliaFns := ["sinh", "cosh", "tanh"],
-    statement := "For all Float32 and Float64 inputs, sinh, cosh, and tanh preserve format, obey their mathematical ranges, signs, signed-zero values, infinite limits, and NaN propagation, allowing finite sinh/cosh overflow. Float16 sinh preserves signs, signed zeros, infinities, and NaNs.",
-    source := "base/special/hyperbolic.jl:58-88,103-125,161-177 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchive20261101.ForwardValueClasses, thm := none },
-  { id := "hyperbolic-reciprocal-value-classes", juliaFile := "base/special/hyperbolic.jl",
-    juliaFns := ["sech", "csch"],
-    statement := "For every Float16, Float32, and Float64 input, sech is even and within [0,1] on non-NaNs, while csch is odd and preserves sign; both propagate NaN and obey their signed-zero poles and infinite limits.",
-    source := "base/special/hyperbolic.jl:127-143; base/special/trig.jl:1418-1424 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchive20261101.ReciprocalValueClasses, thm := none, notes := "Incomplete exact proof: sech range bounds, exponential-branch non-NaN output and the Float64 small sinh-kernel sign/classification remain open. Special-value and partial symmetry helpers do not settle ReciprocalValueClasses." }
-]
-
 end JuliaLean.Proofs.base.special.hyperbolic
 
-namespace JuliaLean.ChatGPT.Batch8.Group3
-open JuliaLean JuliaLean.Promotion JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
+
+open JuliaLean JuliaLean.Promotion JuliaLean.Reasonable
+open JuliaLean.Proofs.base.special.hyperbolic
+
+private def reasonableHyperbolicInput :
+    JuliaLean.base.special.hyperbolic.Float32or64 → Prop
+  | .f32 x => ReasonableFl x
+  | .f64 x => ReasonableFl x
+
+
+def TanhMonotoneReasonable : Prop :=
+  ∀ x y : JuliaLean.base.special.hyperbolic.Float32or64, reasonableHyperbolicInput x → reasonableHyperbolicInput y → leValue x y → leValue (JuliaLean.base.special.hyperbolic.tanh x) (JuliaLean.base.special.hyperbolic.tanh y)
+
+
+theorem TanhMonotoneReasonable_weaken :
+    TanhMonotone → TanhMonotoneReasonable := by
+  intro h x y _hx _hy hxy
+  apply h x y hxy
+
+
+def HyperbolicSpecialValuesReasonable : Prop :=
+  ∀ x : JuliaLean.base.special.hyperbolic.Float32or64, reasonableHyperbolicInput x →
+    (∃ y, JuliaLean.base.special.hyperbolic.asinh sourceLogCalls x = .ok y ∧ sameFormat x y ∧
+      (nanValue x = true → nanValue y = true) ∧
+      (nanValue x = false → signValue y = signValue x) ∧
+      (finiteValue x = true → finiteValue y = true) ∧
+      (zeroValue x = true → sameValue y x) ∧
+      (infValue x = true → sameValue y x)) ∧
+    (if nanValue x then
+      ∃ y, JuliaLean.base.special.hyperbolic.acosh sourceLogCalls x = .ok y ∧ sameFormat x y ∧ nanValue y = true
+    else if ltValue x (oneLike x) then
+      domainError (JuliaLean.base.special.hyperbolic.acosh sourceLogCalls x)
+    else
+      ∃ y, JuliaLean.base.special.hyperbolic.acosh sourceLogCalls x = .ok y ∧ sameFormat x y ∧
+        leValue (zeroLike x false) y ∧
+        (sameValue x (oneLike x) → sameValue y (zeroLike x false)) ∧
+        (finiteValue x = true → finiteValue y = true) ∧
+        (infValue x = true → sameValue y (infLike x false))) ∧
+    (if nanValue x then
+      ∃ y, JuliaLean.base.special.hyperbolic.atanh sourceLogCalls x = .ok y ∧ sameFormat x y ∧ nanValue y = true
+    else if ltValue (oneLike x) (absValue x) then
+      domainError (JuliaLean.base.special.hyperbolic.atanh sourceLogCalls x)
+    else
+      ∃ y, JuliaLean.base.special.hyperbolic.atanh sourceLogCalls x = .ok y ∧ sameFormat x y ∧
+        signValue y = signValue x ∧
+        (zeroValue x = true → sameValue y x) ∧
+        (sameValue (absValue x) (oneLike x) → sameValue y (infLike x (signValue x))) ∧
+        (ltValue (absValue x) (oneLike x) = true → finiteValue y = true))
+
+
+theorem HyperbolicSpecialValuesReasonable_weaken :
+    HyperbolicSpecialValues → HyperbolicSpecialValuesReasonable := by
+  intro h x _hx
+  apply h x
+
+
+def ForwardValueClassesReasonable : Prop :=
+  (∀ x : JuliaLean.base.special.hyperbolic.Float32or64, reasonableHyperbolicInput x →
+    sameFormat x (JuliaLean.base.special.hyperbolic.sinh x) ∧ sameFormat x (JuliaLean.base.special.hyperbolic.cosh x) ∧ sameFormat x (JuliaLean.base.special.hyperbolic.tanh x) ∧
+    (if nanValue x then
+      nanValue (JuliaLean.base.special.hyperbolic.sinh x) = true ∧ nanValue (JuliaLean.base.special.hyperbolic.cosh x) = true ∧ nanValue (JuliaLean.base.special.hyperbolic.tanh x) = true
+    else
+      nanValue (JuliaLean.base.special.hyperbolic.sinh x) = false ∧ signValue (JuliaLean.base.special.hyperbolic.sinh x) = signValue x ∧
+      leValue (oneLike x) (JuliaLean.base.special.hyperbolic.cosh x) ∧
+      leValue (absValue (JuliaLean.base.special.hyperbolic.tanh x)) (oneLike x) ∧ signValue (JuliaLean.base.special.hyperbolic.tanh x) = signValue x ∧
+      (zeroValue x = true → sameValue (JuliaLean.base.special.hyperbolic.sinh x) x ∧ sameValue (JuliaLean.base.special.hyperbolic.tanh x) x ∧
+        sameValue (JuliaLean.base.special.hyperbolic.cosh x) (oneLike x)) ∧
+      (infValue x = true → sameValue (JuliaLean.base.special.hyperbolic.sinh x) x ∧
+        sameValue (JuliaLean.base.special.hyperbolic.cosh x) (infLike x false) ∧
+        sameValue (JuliaLean.base.special.hyperbolic.tanh x) (if signValue x then negValue (oneLike x) else oneLike x)))) ∧
+  (∀ x : JuliaLean.base.special.hyperbolic.F16, ReasonableFl x →
+    if x.isnan then (JuliaLean.base.special.hyperbolic.sinh16 x).isnan = true
+    else (JuliaLean.base.special.hyperbolic.sinh16 x).isnan = false ∧ (JuliaLean.base.special.hyperbolic.sinh16 x).signbit = x.signbit ∧
+      (x.iszero = true → JuliaLean.base.special.hyperbolic.sinh16 x = x) ∧
+      (x.isinf = true → JuliaLean.base.special.hyperbolic.sinh16 x = x))
+
+
+theorem ForwardValueClassesReasonable_weaken :
+    ForwardValueClasses → ForwardValueClassesReasonable := by
+  intro h
+  apply And.intro
+  · intro x _hx
+    apply h.1 x
+  · intro x _hx
+    apply h.2 x
+
+
+def ReciprocalValueClassesReasonable : Prop :=
+  (∀ x : JuliaLean.base.special.hyperbolic.Float32or64, reasonableHyperbolicInput x →
+    sameFormat x (JuliaLean.base.special.hyperbolic.sech x) ∧ sameFormat x (JuliaLean.base.special.hyperbolic.csch x) ∧
+    sameValue (JuliaLean.base.special.hyperbolic.sech (negValue x)) (JuliaLean.base.special.hyperbolic.sech x) ∧
+    sameValue (JuliaLean.base.special.hyperbolic.csch (negValue x)) (negValue (JuliaLean.base.special.hyperbolic.csch x)) ∧
+    (if nanValue x then nanValue (JuliaLean.base.special.hyperbolic.sech x) = true ∧ nanValue (JuliaLean.base.special.hyperbolic.csch x) = true
+    else leValue (zeroLike x false) (JuliaLean.base.special.hyperbolic.sech x) ∧ leValue (JuliaLean.base.special.hyperbolic.sech x) (oneLike x) ∧
+      nanValue (JuliaLean.base.special.hyperbolic.csch x) = false ∧ signValue (JuliaLean.base.special.hyperbolic.csch x) = signValue x ∧
+      (zeroValue x = true → sameValue (JuliaLean.base.special.hyperbolic.sech x) (oneLike x) ∧
+        sameValue (JuliaLean.base.special.hyperbolic.csch x) (infLike x (signValue x))) ∧
+      (infValue x = true → sameValue (JuliaLean.base.special.hyperbolic.sech x) (zeroLike x false) ∧
+        sameValue (JuliaLean.base.special.hyperbolic.csch x) (zeroLike x (signValue x))))) ∧
+  (∀ x : JuliaLean.base.special.hyperbolic.F16, ReasonableFl x →
+    (JuliaLean.base.special.hyperbolic.sech16 (JuliaLean.base.float.neg_IEEEFloat (T := .f16) x) = JuliaLean.base.special.hyperbolic.sech16 x ∨
+      ((JuliaLean.base.special.hyperbolic.sech16 (JuliaLean.base.float.neg_IEEEFloat (T := .f16) x)).isnan = true ∧ (JuliaLean.base.special.hyperbolic.sech16 x).isnan = true)) ∧
+    (JuliaLean.base.special.hyperbolic.csch16 (JuliaLean.base.float.neg_IEEEFloat (T := .f16) x) = JuliaLean.base.float.neg_IEEEFloat (T := .f16) (JuliaLean.base.special.hyperbolic.csch16 x) ∨
+      ((JuliaLean.base.special.hyperbolic.csch16 (JuliaLean.base.float.neg_IEEEFloat (T := .f16) x)).isnan = true ∧ (JuliaLean.base.special.hyperbolic.csch16 x).isnan = true)) ∧
+    (if x.isnan then (JuliaLean.base.special.hyperbolic.sech16 x).isnan = true ∧ (JuliaLean.base.special.hyperbolic.csch16 x).isnan = true
+    else JuliaLean.base.float.le_IEEEFloat (T := .f16) (Fl.zero false) (JuliaLean.base.special.hyperbolic.sech16 x) = true ∧
+      JuliaLean.base.float.le_IEEEFloat (T := .f16) (JuliaLean.base.special.hyperbolic.sech16 x) (Fl.ofInt 1) = true ∧
+      (JuliaLean.base.special.hyperbolic.csch16 x).isnan = false ∧ (JuliaLean.base.special.hyperbolic.csch16 x).signbit = x.signbit ∧
+      (x.iszero = true → JuliaLean.base.special.hyperbolic.sech16 x = Fl.ofInt 1 ∧ JuliaLean.base.special.hyperbolic.csch16 x = Fl.inf x.signbit) ∧
+      (x.isinf = true → JuliaLean.base.special.hyperbolic.sech16 x = Fl.zero false ∧ JuliaLean.base.special.hyperbolic.csch16 x = Fl.zero x.signbit)))
+
+
+theorem ReciprocalValueClassesReasonable_weaken :
+    ReciprocalValueClasses → ReciprocalValueClassesReasonable := by
+  intro h
+  apply And.intro
+  · intro x _hx
+    apply h.1 x
+  · intro x _hx
+    apply h.2 x
+
+
+theorem TanhMonotoneReasonable_refuted : ¬ TanhMonotoneReasonable := by
+  intro h
+  apply JuliaLean.Derived.Topic4.Group15.tanhWitnessDecreases
+  apply h JuliaLean.Derived.Topic4.Group15.tanhWitnessLower
+    JuliaLean.Derived.Topic4.Group15.tanhWitnessUpper
+  · change ReasonableFl (Fl.ofBits 0x3dfff085 : JuliaLean.base.special.hyperbolic.F32)
+    apply Or.inr
+    apply Or.inr
+    change (10 : Nat) ≤ 127
+    decide
+  · change ReasonableFl (Fl.ofBits 0x3dfff086 : JuliaLean.base.special.hyperbolic.F32)
+    apply Or.inr
+    apply Or.inr
+    change (10 : Nat) ≤ 127
+    decide
+  · apply JuliaLean.Derived.Topic4.Group15.tanhWitnessOrdered
+
+end JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
+
+namespace JuliaLean.Derived.Topic8.Group3
+open JuliaLean JuliaLean.Promotion JuliaLean.Derived.Topic4.Group15
 
 /-- Scaling a normalized positive rational leaves its significand below the precision cap. -/
 theorem adFloat3RescaleUpper (n d precision : Nat) (e k : Int)
@@ -1270,4 +1393,887 @@ theorem adFloat3RoundRatNotNan (f : Fmt) (hemax : 0 < f.emax)
     exact (adFloat3ZeroClass f zeroSign).2
   · exact (adFloat3RoundRatNonzeroClass f hemax n d zeroSign hn hd).2
 
-end JuliaLean.ChatGPT.Batch8.Group3
+local macro "unfoldHyper " body:ident : tactic => do
+  let privateNs := Lean.Name.num `_private.JuliaLean.base.special.hyperbolic 0
+  let name := Lean.mkIdent (privateNs.append (Lean.Name.append `JuliaLean.base.special.hyperbolic body.getId))
+  `(tactic| unfold $name:ident)
+
+namespace InverseBranches
+
+open JuliaLean.Proofs.base.special.hyperbolic
+open JuliaLean.base.special.hyperbolic
+
+/-- All inverse methods return the original NaN, including its sign and payload. -/
+theorem inverseNaN (x : Float32or64) (hx : nanValue x = true) :
+    asinh sourceLogCalls x = .ok x ∧ acosh sourceLogCalls x = .ok x ∧
+      atanh sourceLogCalls x = .ok x := by
+  cases x with
+  | f32 x =>
+    change x.isnan = true at hx
+    have hf := recipNanNotFinite x hx
+    unfold asinh acosh atanh
+    unfoldHyper asinh32Body
+    unfoldHyper acosh32Body
+    unfoldHyper atanh32Body
+    simp [
+      MathCov.FP.isfinite, MathCov.FP.isnan, hf, hx, Bind.bind, Except.bind, Pure.pure,
+      Except.pure]
+  | f64 x =>
+    change x.isnan = true at hx
+    have hf := recipNanNotFinite x hx
+    unfold asinh acosh atanh
+    unfoldHyper asinh64Body
+    unfoldHyper acosh64Body
+    unfoldHyper atanh64Body
+    simp [
+      MathCov.FP.isfinite, MathCov.FP.isnan, hf, hx, Bind.bind, Except.bind, Pure.pure,
+      Except.pure]
+
+/-- Parameterized logs cannot affect the branches that reject out-of-domain input. -/
+theorem acoshDomain (ops : HyperbolicCalls) (x : Float32or64)
+    (hn : nanValue x = false) (hl : ltValue x (oneLike x) = true) :
+    domainError (acosh ops x) := by
+  refine ⟨"acosh(x) is only defined for x ≥ 1.", ?_⟩
+  cases x with
+  | f32 x =>
+    change x.isnan = false at hn
+    change MathCov.FP.lt x (MathCov.FP.ofInt .f32 1) = true at hl
+    unfold acosh
+    unfoldHyper acosh32Body
+    simp [
+      MathCov.FP.isnan, hn, hl, acoshDomainError, Bind.bind, Except.bind]
+  | f64 x =>
+    change x.isnan = false at hn
+    change MathCov.FP.lt x (MathCov.FP.ofInt .f64 1) = true at hl
+    unfold acosh
+    unfoldHyper acosh64Body
+    simp [
+      MathCov.FP.isnan, hn, hl, acoshDomainError, Bind.bind, Except.bind]
+
+/-- Parameterized logs cannot affect the out-of-domain absolute value check. -/
+theorem atanhDomain (ops : HyperbolicCalls) (x : Float32or64)
+    (hn : nanValue x = false) (hl : ltValue (oneLike x) (absValue x) = true) :
+    domainError (atanh ops x) := by
+  refine ⟨"atanh(x) is only defined for |x| ≤ 1.", ?_⟩
+  cases x with
+  | f32 x =>
+    change x.isnan = false at hn
+    change MathCov.FP.lt (MathCov.FP.ofInt .f32 1) (MathCov.FP.abs x) = true at hl
+    unfold atanh
+    unfoldHyper atanh32Body
+    simp [
+      MathCov.FP.isnan, hn, hl, atanhDomainError, Bind.bind, Except.bind]
+  | f64 x =>
+    change x.isnan = false at hn
+    change MathCov.FP.lt (MathCov.FP.ofInt .f64 1) (MathCov.FP.abs x) = true at hl
+    unfold atanh
+    unfoldHyper atanh64Body
+    simp [
+      MathCov.FP.isnan, hn, hl, atanhDomainError, Bind.bind, Except.bind]
+private theorem absUnitCases (T : FTy) (x : FV T)
+    (h : MathCov.FP.abs x = Fl.ofInt 1) :
+    x = Fl.ofInt 1 ∨ x = Fl.ofInt (-1) := by
+  have hm := congrArg Fl.magnitude h
+  change (Fl.ofBits x.magnitude : FV T).magnitude = (Fl.ofInt 1 : FV T).magnitude at hm
+  rw [(recipAbsParts x).1] at hm
+  have hb := (recipBitsSplit x).1
+  rw [hm] at hb
+  have encoded (s : Bool) : (Fl.ofInt (if s then -1 else 1) : FV T).toBits =
+      (if s then 2 ^ (T.fmt.eb + T.fmt.sb) else 0) + (Fl.ofInt 1 : FV T).magnitude := by
+    cases T <;> cases s <;> decide
+  have he : x = Fl.ofInt (if x.signbit then -1 else 1) :=
+    recipExtBits (hb.trans (encoded x.signbit).symm)
+  cases hs : x.signbit
+  · exact Or.inl (by simpa only [hs, Bool.false_eq_true, ite_false] using he)
+  · exact Or.inr (by simpa only [hs, ite_true] using he)
+
+set_option maxRecDepth 4096 in
+/-- The exact signed zeros and poles of `atanh` and the endpoint of `acosh`. -/
+theorem inverseAtEndpoints (x : Float32or64) :
+    (zeroValue x = true →
+      ∃ y, asinh sourceLogCalls x = .ok y ∧ sameValue y x ∧
+        ∃ z, atanh sourceLogCalls x = .ok z ∧ sameValue z x) ∧
+    (sameValue x (oneLike x) →
+      acosh sourceLogCalls x = .ok (zeroLike x false)) ∧
+    (sameValue (absValue x) (oneLike x) →
+      atanh sourceLogCalls x = .ok (infLike x (signValue x))) := by
+  cases x <;> rename_i x
+  all_goals
+    refine ⟨?_, ?_, ?_⟩
+    · intro hz
+      rcases forward_zero_cases x hz with rfl | rfl <;>
+        exact ⟨_, rfl, Or.inl rfl, _, rfl, Or.inl rfl⟩
+    · intro ho
+      rcases ho with h | ⟨_, h⟩
+      · subst x
+        rfl
+      · cases h
+    · intro ho
+      rcases ho with h | ⟨_, h⟩
+      · rcases absUnitCases _ x h with rfl | rfl <;> rfl
+      · cases h
+
+set_option maxRecDepth 4096 in
+/-- Infinite inputs take the exact limit or fail the domain check. -/
+theorem inverseAtInfinity (x : Float32or64) (h : infValue x = true) :
+    asinh sourceLogCalls x = .ok x ∧
+    (if signValue x then domainError (acosh sourceLogCalls x)
+      else acosh sourceLogCalls x = .ok x) ∧
+    domainError (atanh sourceLogCalls x) := by
+  cases x <;> rename_i x
+  all_goals
+    rcases forward_inf_cases x h with rfl | rfl
+    · exact ⟨rfl, rfl, ⟨_, rfl⟩⟩
+    · exact ⟨rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
+
+end InverseBranches
+
+namespace NaNBranches
+
+open JuliaLean.Proofs.base.special.hyperbolic JuliaLean.base.special.hyperbolic
+open JuliaLean.Proofs.RemainingGaps.NaNEncoding JuliaLean.Proofs.RemainingGaps.NaNArithmetic
+open JuliaLean.MathCov
+
+private theorem expAbsNan (T : FTy) (x : FV T) (h : x.isnan = true) :
+    (JuliaLean.base.special.exp.exp (FP.abs x)).isnan = true :=
+  (JuliaLean.Proofs.base.special.exp.gaps.expNaNPropagation_proven
+    T (FP.abs x) (abs_nan T x h)).2.1
+
+private theorem coshExpNan (T : FTy) (x half : FV T) (h : x.isnan = true) :
+    (FP.mul half (FP.add (JuliaLean.base.special.exp.exp (FP.abs x))
+      (FP.div (FP.ofInt T 1) (JuliaLean.base.special.exp.exp (FP.abs x))))).isnan = true :=
+  mul_right T _ _ (add_left T _ _ (expAbsNan T x h))
+
+private theorem sinhExpNan (T : FTy) (x half : FV T) (h : x.isnan = true) :
+    (FP.copysign (FP.mul half (FP.sub (JuliaLean.base.special.exp.exp (FP.abs x))
+      (FP.div (FP.ofInt T 1) (JuliaLean.base.special.exp.exp (FP.abs x))))) x).isnan = true :=
+  copysign_nan T _ _ (mul_right T _ _ (sub_left T _ _ (expAbsNan T x h)))
+
+/-- The reciprocal methods propagate even signaling NaNs in both wide formats. -/
+theorem reciprocalNaN (x : Float32or64) (h : nanValue x = true) :
+    nanValue (sech x) = true ∧ nanValue (csch x) = true := by
+  cases x with
+  | f32 x =>
+    change x.isnan = true at h
+    have ha := abs_nan .f32 x h
+    unfold sech csch
+    unfoldHyper sech32Body
+    unfoldHyper csch32Body
+    unfoldHyper cosh32Body
+    unfoldHyper sinh32Body
+    simp only [nanValue, FP.le, nan_le_false _ _ ha, le_nan_false _ _ ha,
+      Bool.false_eq_true, ite_false, Bool.not_false, ite_true, Id.run_pure]
+    exact ⟨div_right .f32 _ _ (coshExpNan .f32 x _ h),
+      div_right .f32 _ _ (sinhExpNan .f32 x _ h)⟩
+  | f64 x =>
+    change x.isnan = true at h
+    have ha := abs_nan .f64 x h
+    unfold sech csch
+    unfoldHyper cosh64Body
+    unfoldHyper sinh64Body
+    simp only [nanValue, FP.le, nan_le_false _ _ ha, le_nan_false _ _ ha,
+      Bool.false_eq_true, ite_false, Bool.not_false, ite_true, Id.run_pure]
+    exact ⟨div_right .f64 _ _ (coshExpNan .f64 x _ h),
+      div_right .f64 _ _ (sinhExpNan .f64 x _ h)⟩
+
+theorem halfReciprocalNaN (x : F16) (h : x.isnan = true) :
+    (sech16 x).isnan = true ∧ (csch16 x).isnan = true := by
+  have hw : (FP.conv x : F32).isnan = true := convert_nan .f16 .f32 x h
+  have hh := reciprocalNaN (.f32 (FP.conv x)) hw
+  exact ⟨convert_nan .f32 .f16 _ hh.1, convert_nan .f32 .f16 _ hh.2⟩
+
+private theorem tanhExpNan (T : FTy) (x : FV T) (h : x.isnan = true) :
+    let abs2x := FP.abs (FP.mul (FP.ofInt T 2) x)
+    (FP.copysign (FP.sub (FP.ofInt T 1)
+      (FP.div (FP.ofInt T 2) (FP.add (JuliaLean.base.special.exp.exp abs2x) (FP.ofInt T 1)))) x).isnan = true := by
+  have ha := abs_nan T _ (mul_right T (FP.ofInt T 2) x h)
+  have he := (JuliaLean.Proofs.base.special.exp.gaps.expNaNPropagation_proven T _ ha).2.1
+  exact copysign_nan T _ x (sub_right T _ _ (div_right T _ _ (add_left T _ _ he)))
+
+/-- Forward hyperbolic methods propagate NaN (including signaling NaNs) in both wide formats. -/
+theorem forwardNaN (x : Float32or64) (h : nanValue x = true) :
+    nanValue (sinh x) = true ∧ nanValue (cosh x) = true ∧
+      nanValue (JuliaLean.base.special.hyperbolic.tanh x) = true := by
+  cases x with
+  | f32 x =>
+    change x.isnan = true at h
+    have ha := abs_nan .f32 x h
+    have ha2 := abs_nan .f32 _ (mul_right .f32 (FP.ofInt .f32 2) x h)
+    unfold sinh cosh JuliaLean.base.special.hyperbolic.tanh
+    unfoldHyper sinh32Body
+    unfoldHyper cosh32Body
+    unfoldHyper tanh32Body
+    simp only [nanValue, FP.le, nan_le_false _ _ ha, le_nan_false _ _ ha,
+      nan_le_false _ _ ha2, le_nan_false _ _ ha2,
+      Bool.false_eq_true, ite_false, Id.run_pure]
+    exact ⟨sinhExpNan .f32 x _ h, coshExpNan .f32 x _ h, tanhExpNan .f32 x h⟩
+  | f64 x =>
+    change x.isnan = true at h
+    have ha := abs_nan .f64 x h
+    have ha2 := abs_nan .f64 _ (mul_right .f64 (FP.ofInt .f64 2) x h)
+    unfold sinh cosh JuliaLean.base.special.hyperbolic.tanh
+    unfoldHyper sinh64Body
+    unfoldHyper cosh64Body
+    unfoldHyper tanh64Body
+    simp only [nanValue, FP.le, nan_le_false _ _ ha, le_nan_false _ _ ha,
+      nan_le_false _ _ ha2, le_nan_false _ _ ha2,
+      Bool.false_eq_true, ite_false, Id.run_pure]
+    exact ⟨sinhExpNan .f64 x _ h, coshExpNan .f64 x _ h, tanhExpNan .f64 x h⟩
+
+theorem halfForwardNaN (x : F16) (h : x.isnan = true) :
+    (sinh16 x).isnan = true := by
+  have hw : (FP.conv x : F32).isnan = true := convert_nan .f16 .f32 x h
+  have ha := abs_nan .f32 _ hw
+  unfold sinh16
+  dsimp only
+  simp only [FP.le, nan_le_false _ _ ha, Bool.false_eq_true, ite_false]
+  exact convert_nan .f32 .f16 _ (sinhExpNan .f32 _ _ hw)
+
+end NaNBranches
+
+namespace EndpointBranches
+
+open JuliaLean.Proofs.base.special.hyperbolic
+open JuliaLean.base.special.hyperbolic
+
+/-- The forward functions preserve both signs of zero where the result is zero. -/
+theorem forwardAtZero (x : Float32or64) (h : zeroValue x = true) :
+    sameValue (sinh x) x ∧ sameValue (tanh x) x ∧ sameValue (cosh x) (oneLike x) := by
+  cases x <;> rename_i x
+  all_goals
+    rcases forward_zero_cases x h with rfl | rfl <;>
+      exact ⟨Or.inl (by decide +kernel), Or.inl (by decide +kernel),
+        Or.inl (by decide +kernel)⟩
+
+/-- The forward infinities agree with the signed mathematical limits. -/
+theorem forwardAtInfinity (x : Float32or64) (h : infValue x = true) :
+    sameValue (sinh x) x ∧ sameValue (cosh x) (infLike x false) ∧
+      sameValue (tanh x) (if signValue x then negValue (oneLike x) else oneLike x) := by
+  cases x <;> rename_i x
+  all_goals
+    rcases forward_inf_cases x h with rfl | rfl <;>
+      exact ⟨Or.inl (by decide +kernel), Or.inl (by decide +kernel),
+        Or.inl (by rfl)⟩
+
+/-- Both reciprocal methods have their signed-zero and infinite limits. -/
+theorem reciprocalAtEndpoints (x : Float32or64) :
+    (zeroValue x = true →
+      sameValue (sech x) (oneLike x) ∧ sameValue (csch x) (infLike x (signValue x))) ∧
+    (infValue x = true →
+      sameValue (sech x) (zeroLike x false) ∧ sameValue (csch x) (zeroLike x (signValue x))) := by
+  cases x <;> rename_i x
+  all_goals
+    constructor
+    · intro h
+      rcases forward_zero_cases x h with rfl | rfl <;>
+        exact ⟨Or.inl (by decide +kernel), Or.inl (by decide +kernel)⟩
+    · intro h
+      rcases forward_inf_cases x h with rfl | rfl <;>
+        exact ⟨Or.inl (by decide +kernel), Or.inl (by decide +kernel)⟩
+
+/-- Widening and narrowing keep the Float16 signed-zero and infinity results. -/
+theorem halfAtEndpoints (x : F16) :
+    (x.iszero = true →
+      sinh16 x = x ∧ sech16 x = Fl.ofInt 1 ∧ csch16 x = Fl.inf x.signbit) ∧
+    (x.isinf = true →
+      sinh16 x = x ∧ sech16 x = Fl.zero false ∧ csch16 x = Fl.zero x.signbit) := by
+  constructor
+  · intro h
+    rcases forward_zero_cases x h with rfl | rfl <;> decide +kernel
+  · intro h
+    rcases forward_inf_cases x h with rfl | rfl <;> decide +kernel
+
+end EndpointBranches
+
+namespace ReciprocalSymmetry
+
+open JuliaLean.Proofs.base.special.hyperbolic JuliaLean.base.special.hyperbolic
+open JuliaLean.MathCov
+
+private theorem toRaw64 (x : FV .f64) : FP.toD x = Fl.toF64 x := by
+  have h := JuliaLean.Proofs.RemainingGaps.NaNEncoding.ofBits_toBits x
+  exact congrArg Fl.toF64 h
+
+private theorem toRaw64_bits (n : Nat) :
+    Fl.toF64 (Fl.ofBits n : FV .f64) = Float.F64.ofBits n := by
+  apply BitVec.eq_of_toNat_eq
+  change n % 2 ^ 64 % 2 ^ 64 = n % 2 ^ 64
+  exact Nat.mod_mod _ _
+
+private theorem toRaw64_neg (x : FV .f64) : FP.toD x.neg = Float.F64.neg (FP.toD x) := by
+  have bits : Float.F64.toBits (Fl.toF64 x) = x.toBits :=
+    Nat.mod_eq_of_lt x.bits.isLt
+  have sign : Float.F64.signbit (Fl.toF64 x) = x.signbit :=
+    congrArg (fun b : Nat => decide (b ≥ 2 ^ 63)) bits
+  have left : Fl.toF64 x.neg =
+      if x.signbit then Float.F64.ofBits (x.toBits - 2 ^ 63)
+      else Float.F64.ofBits (x.toBits + 2 ^ 63) := by
+    unfold Fl.neg
+    split <;> exact toRaw64_bits _
+  have right : Float.F64.neg (Fl.toF64 x) =
+      if x.signbit then Float.F64.ofBits (x.toBits - 2 ^ 63)
+      else Float.F64.ofBits (x.toBits + 2 ^ 63) := by
+    unfold Float.F64.neg
+    rw [sign, bits]
+  exact (toRaw64 x.neg).trans (left.trans
+    (right.symm.trans (congrArg Float.F64.neg (toRaw64 x).symm)))
+
+private theorem square64_neg (x : F64) (hn : x.isnan = false) :
+    FP.mul x.neg x.neg = FP.mul x x := by
+  have hnRaw : Float.F64.isnan (FP.toD x) = false := by
+    rw [toRaw64, forwardTo64Nan, hn]
+  unfold FP.mul
+  simp only [toRaw64_neg, JuliaLean.Proofs.base.complex.mul_neg_neg_of_not_nan _ _ hnRaw hnRaw]
+
+local macro "hyperConst " body:ident : term => do
+  let ns := Lean.Name.num `_private.JuliaLean.base.special.hyperbolic 0
+  pure (Lean.mkIdent (ns.append (Lean.Name.append `JuliaLean.base.special.hyperbolic body.getId)))
+
+private def cosh64From (a sq : F64) : F64 :=
+  if FP.le a (coshSmallX .f64) then coshKernel64 sq
+  else if FP.le hLargeX64 a then
+    let e := base.special.exp.exp (FP.mul (hyperConst half64) a)
+    FP.mul (FP.mul (hyperConst half64) e) e
+  else
+    let e := base.special.exp.exp a
+    FP.mul (hyperConst half64) (FP.add e (FP.div (FP.ofInt .f64 1) e))
+
+private theorem cosh64Args (x : F64) :
+    (hyperConst cosh64Body) x = cosh64From (FP.abs x) (FP.mul x x) := by
+  unfoldHyper cosh64Body
+  unfold cosh64From
+  dsimp only
+  split <;> first | rfl | split <;> rfl
+
+private def sech64From (a c : F64) : Float32or64 :=
+  .f64 (if !FP.le hLargeX64 a then FP.div (FP.ofInt .f64 1) c
+    else
+      let e := base.special.exp.exp (FP.mul (FP.neg (hyperConst half64)) a)
+      FP.mul (FP.mul (FP.ofInt .f64 2) e) e)
+
+private theorem sech64Args (x : F64) :
+    sech (.f64 x) = sech64From (FP.abs x) ((hyperConst cosh64Body) x) := by
+  unfold sech
+  unfold sech64From
+  dsimp only
+  split <;> rfl
+
+private theorem sameValueOfEq {x y : Float32or64} (h : x = y) : sameValue x y := by
+  subst y
+  cases x <;> exact Or.inl rfl
+
+private theorem sameValueOfNaNs {x y : Float32or64} (ref : Float32or64)
+    (hx : sameFormat ref x) (hy : sameFormat ref y)
+    (nx : nanValue x = true) (ny : nanValue y = true) : sameValue x y := by
+  cases ref <;> cases x <;> cases y <;> first | exact Or.inr ⟨nx, ny⟩ | contradiction
+
+private theorem sech64EvenOfNotNaN (x : F64) (hn : x.isnan = false) :
+    sech (.f64 x.neg) = sech (.f64 x) :=
+  let ha : FP.abs x.neg = FP.abs x := recipAbsNeg x
+  let hc := (cosh64Args x.neg).trans
+    ((congr (congrArg cosh64From ha) (square64_neg x hn)).trans (cosh64Args x).symm)
+  (sech64Args x.neg).trans ((congr (congrArg sech64From ha) hc).trans (sech64Args x).symm)
+
+private theorem sech64EvenOfNaN (x : F64) (hn : x.isnan = true) :
+    sameValue (sech (.f64 x.neg)) (sech (.f64 x)) :=
+  sameValueOfNaNs (.f64 x) (hyperbolicReciprocalFormats (.f64 x.neg)).1
+    (hyperbolicReciprocalFormats (.f64 x)).1
+    (NaNBranches.reciprocalNaN (.f64 x.neg) ((recipNegClasses x).1.trans hn)).1
+    (NaNBranches.reciprocalNaN (.f64 x) hn).1
+
+private theorem boolCases (b : Bool) {p : Prop}
+    (onFalse : b = false → p) (onTrue : b = true → p) : p := by
+  cases b
+  · exact onFalse rfl
+  · exact onTrue rfl
+
+private theorem negWide {f : Fmt} (x : Fl f) (notHalf : (f == half) = false)
+    (notBfloat : (f == C.bfloat) = false) : C.jlNegFloat x = x.neg := by
+  simp [C.jlNegFloat, C.unaryFloat, C.finishFloat, notHalf, notBfloat]
+
+private theorem negValue64 (x : F64) : negValue (.f64 x) = .f64 x.neg :=
+  congrArg Float32or64.f64 (negWide (f := base.float.FTy.f64.fmt) x (by decide) (by decide))
+
+/-- The positive and negative arguments give the same Float64 `sech`;
+observational equality identifies NaNs regardless of payload. -/
+theorem sech64Even (x : F64) :
+    sameValue (sech (negValue (.f64 x))) (sech (.f64 x)) :=
+  let h : sameValue (sech (.f64 x.neg)) (sech (.f64 x)) :=
+    boolCases x.isnan (fun hn => sameValueOfEq (sech64EvenOfNotNaN x hn)) (sech64EvenOfNaN x)
+  (congrArg (fun y => sameValue (sech y) (sech (.f64 x))) (negValue64 x)).mpr h
+
+end ReciprocalSymmetry
+
+namespace ForwardReciprocalClosure
+
+open JuliaLean JuliaLean.Promotion JuliaLean.MathCov
+open JuliaLean.Proofs.base.special.hyperbolic
+open JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA
+open JuliaLean.base.special.hyperbolic
+open JuliaLean.Proofs.RemainingGaps
+open JuliaLean.Proofs.base.special.hyperbolic.Forward
+open JuliaLean.Proofs.base.special.hyperbolic.Reciprocal
+
+private theorem negWide {f : Fmt} (x : Fl f) (notHalf : (f == half) = false)
+    (notBfloat : (f == C.bfloat) = false) : C.jlNegFloat x = x.neg := by
+  simp [C.jlNegFloat, C.unaryFloat, C.finishFloat, notHalf, notBfloat]
+
+private theorem absWide {f : Fmt} (x : Fl f) (notHalf : (f == half) = false)
+    (notBfloat : (f == C.bfloat) = false) : C.jlAbsFloat x = Fl.ofBits x.magnitude := by
+  simp [C.jlAbsFloat, C.unaryFloat, C.finishFloat, notHalf, notBfloat]
+
+private theorem negHalfNotNan (x : F16) (hn : x.isnan = false) :
+    JuliaLean.base.float.neg_IEEEFloat (T := .f16) x = x.neg := by
+  change C.jlNegFloat x = x.neg
+  simp [C.jlNegFloat, C.unaryFloat, C.finishFloat, hn, show (FTy.f16.fmt == C.bfloat) = false by decide]
+
+private theorem negHalfNan (x : F16) (hn : x.isnan = true) :
+    (JuliaLean.base.float.neg_IEEEFloat (T := .f16) x).isnan = true := by
+  change (C.jlNegFloat x).isnan = true
+  have hq : (C.quietFloat x).isnan = true := by
+    have hor : (x.toBits ||| 2 ^ 9) < 2 ^ 16 := Nat.or_lt_two_pow x.bits.isLt (by decide)
+    have hmag_eq : (C.quietFloat x).magnitude = x.magnitude ||| 2 ^ 9 := by
+      unfold C.quietFloat Fl.magnitude
+      change ((x.toBits ||| 2 ^ 9) % 2 ^ 16) % 2 ^ 15 = x.toBits % 2 ^ 15 ||| 2 ^ 9
+      rw [Nat.mod_eq_of_lt hor, Nat.or_mod_two_pow, Nat.mod_eq_of_lt (by decide : 2 ^ 9 < 2 ^ 15)]
+    have hnan_iff : ∀ u : F16, u.isnan = true ↔ 31 * 2 ^ 10 < u.magnitude := fun u => by
+      have hm : u.magnitude = u.expField * 2 ^ 10 + u.frac := by
+        unfold Fl.expField Fl.frac Fl.magnitude
+        have h1 : (2 ^ 15 : Nat) = 2 ^ 5 * 2 ^ 10 := by decide
+        change u.toBits % 2 ^ 15 = u.toBits / 2 ^ 10 % 2 ^ 5 * 2 ^ 10 + u.toBits % 2 ^ 10
+        rw [h1, show u.toBits / 2 ^ 10 % 2 ^ 5 = u.toBits % (2 ^ 5 * 2 ^ 10) / 2 ^ 10 by
+          rw [Nat.mul_comm, Nat.mod_mul_right_div_self],
+          show u.toBits % 2 ^ 10 = u.toBits % (2 ^ 5 * 2 ^ 10) % 2 ^ 10 from (Nat.mod_mul_left_mod _ _ _).symm,
+          Nat.mul_comm (_ / 2 ^ 10)]
+        exact (Nat.div_add_mod _ _).symm
+      have hfr : u.frac < 2 ^ 10 := Nat.mod_lt _ (by decide)
+      have hexp : u.expField < 32 := Nat.mod_lt _ (by decide)
+      unfold Fl.isnan; simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne]
+      change (u.expField = 31 ∧ u.frac ≠ 0) ↔ 31 * 2 ^ 10 < u.magnitude
+      omega
+    exact (hnan_iff _).mpr (by rw [hmag_eq]; exact Nat.lt_of_lt_of_le ((hnan_iff x).mp hn) Nat.left_le_or)
+  simp only [C.jlNegFloat, C.unaryFloat, C.finishFloat,
+    show (FTy.f16.fmt == half) = true by decide, show (FTy.f16.fmt == C.bfloat) = false by decide,
+    hn, Bool.and_true, Bool.false_and, Bool.false_eq_true, ite_true, ite_false]
+  exact (recipNegClasses (C.quietFloat x)).1.trans hq
+
+private theorem zero_le_of_below (T : FTy) (y : FV T) (hy : FloatOperations.BelowOne y) :
+    Fl.le (Fl.zero false) y = true :=
+  (FloatOrdering.nonnegative_le_iff (Fl.zero false) y (by cases T <;> decide) hy.1
+    (by cases T <;> decide) hy.2.1).mpr (Nat.zero_le _)
+
+theorem ForwardValueClasses_proven : ForwardValueClasses := by
+  constructor
+  · intro x
+    refine ⟨(hyperbolicForwardFormats x).1, (hyperbolicForwardFormats x).2.1, (hyperbolicForwardFormats x).2.2, ?_⟩
+    cases hn : nanValue x
+    · simp only [Bool.false_eq_true, ite_false]
+      cases x with
+      | f32 x =>
+        change x.isnan = false at hn
+        have hs := sinh32Body_class x hn
+        have hc := cosh32Body_above x hn
+        have ht := tanh32Body_class x hn
+        have habs : absValue (JuliaLean.base.special.hyperbolic.tanh (.f32 x)) =
+            .f32 (FP.abs (match JuliaLean.base.special.hyperbolic.tanh (.f32 x) with | .f32 y => y | .f64 _ => Fl.zero false)) :=
+          congrArg Float32or64.f32 (absWide _ (by decide) (by decide))
+        refine ⟨hs.1, hs.2, hc.2.2, ?_, ht.2,
+          EndpointBranches.forwardAtZero (.f32 x), EndpointBranches.forwardAtInfinity (.f32 x)⟩
+        rw [habs]
+        exact ht.1.2.2
+      | f64 x =>
+        change x.isnan = false at hn
+        have hs := sinh64Body_class x hn
+        have hc := cosh64Body_above x hn
+        have ht := tanh64Body_class x hn
+        have habs : absValue (JuliaLean.base.special.hyperbolic.tanh (.f64 x)) =
+            .f64 (FP.abs (match JuliaLean.base.special.hyperbolic.tanh (.f64 x) with | .f64 y => y | .f32 _ => Fl.zero false)) :=
+          congrArg Float32or64.f64 (absWide _ (by decide) (by decide))
+        refine ⟨hs.1, hs.2, hc.2.2, ?_, ht.2,
+          EndpointBranches.forwardAtZero (.f64 x), EndpointBranches.forwardAtInfinity (.f64 x)⟩
+        rw [habs]
+        exact ht.1.2.2
+    · simp only [ite_true]
+      exact NaNBranches.forwardNaN x hn
+  · intro x
+    cases hn : x.isnan
+    · simp only [Bool.false_eq_true, ite_false]
+      have hs := sinh16_class x hn
+      exact ⟨hs.1, hs.2, fun hz => (EndpointBranches.halfAtEndpoints x).1 hz |>.1,
+        fun hi => (EndpointBranches.halfAtEndpoints x).2 hi |>.1⟩
+    · simp only [ite_true]
+      exact NaNBranches.halfForwardNaN x hn
+
+theorem ForwardValueClassesReasonable_proven : ForwardValueClassesReasonable :=
+  ForwardValueClassesReasonable_weaken ForwardValueClasses_proven
+
+theorem ReciprocalValueClasses_proven : ReciprocalValueClasses := by
+  constructor
+  · intro x
+    have hfmt := hyperbolicReciprocalFormats x
+    refine ⟨hfmt.1, hfmt.2, ?_, ?_, ?_⟩
+    · -- `sameValue (sech (negValue x)) (sech x)`
+      cases x with
+      | f32 x =>
+        have hneg : negValue (.f32 x) = .f32 x.neg :=
+          congrArg Float32or64.f32 (negWide x (by decide) (by decide))
+        rw [hneg]
+        cases hn : x.isnan
+        · exact Or.inl (sech32_even_not_nan x hn)
+        · exact Or.inr ⟨(NaNBranches.reciprocalNaN (.f32 x.neg) ((recipNegClasses x).1.trans hn)).1,
+            (NaNBranches.reciprocalNaN (.f32 x) hn).1⟩
+      | f64 x =>
+        exact ReciprocalSymmetry.sech64Even x
+    · -- `sameValue (csch (negValue x)) (negValue (csch x))`
+      cases x with
+      | f32 x =>
+        have hneg : negValue (.f32 x) = .f32 x.neg :=
+          congrArg Float32or64.f32 (negWide x (by decide) (by decide))
+        have hnegOut : negValue (csch (.f32 x)) =
+            .f32 (match csch (.f32 x) with | .f32 y => y.neg | .f64 _ => Fl.zero false) :=
+          congrArg Float32or64.f32
+            (negWide (match csch (.f32 x) with | .f32 y => y | .f64 _ => Fl.zero false) (by decide) (by decide))
+        rw [hneg, hnegOut]
+        cases hn : x.isnan
+        · exact Or.inl (csch32_odd_not_nan x hn)
+        · have h1 := (NaNBranches.reciprocalNaN (.f32 x.neg) ((recipNegClasses x).1.trans hn)).2
+          have h2 := (NaNBranches.reciprocalNaN (.f32 x) hn).2
+          exact Or.inr ⟨h1, (recipNegClasses _).1.trans h2⟩
+      | f64 x =>
+        have hneg : negValue (.f64 x) = .f64 x.neg :=
+          congrArg Float32or64.f64 (negWide x (by decide) (by decide))
+        have hnegOut : negValue (csch (.f64 x)) =
+            .f64 (match csch (.f64 x) with | .f64 y => y.neg | .f32 _ => Fl.zero false) :=
+          congrArg Float32or64.f64
+            (negWide (match csch (.f64 x) with | .f64 y => y | .f32 _ => Fl.zero false) (by decide) (by decide))
+        rw [hneg, hnegOut]
+        cases hn : x.isnan
+        · exact Or.inl (Float32or64.f64.inj (csch64_odd_not_nan x hn))
+        · have h1 := (NaNBranches.reciprocalNaN (.f64 x.neg) ((recipNegClasses x).1.trans hn)).2
+          have h2 := (NaNBranches.reciprocalNaN (.f64 x) hn).2
+          exact Or.inr ⟨h1, (recipNegClasses _).1.trans h2⟩
+    · -- Branch on `nanValue x`
+      cases hn : nanValue x
+      · simp only [Bool.false_eq_true, ite_false]
+        cases x with
+        | f32 x =>
+          change x.isnan = false at hn
+          have hse := sech32_below x hn
+          have hcs := csch32_class x hn
+          exact ⟨zero_le_of_below .f32 _ hse, hse.2.2, hcs.1, hcs.2,
+            (EndpointBranches.reciprocalAtEndpoints (.f32 x)).1,
+            (EndpointBranches.reciprocalAtEndpoints (.f32 x)).2⟩
+        | f64 x =>
+          change x.isnan = false at hn
+          have hse := sech64_below x hn
+          have hcs := csch64_class x hn
+          exact ⟨zero_le_of_below .f64 _ hse, hse.2.2, hcs.1, hcs.2,
+            (EndpointBranches.reciprocalAtEndpoints (.f64 x)).1,
+            (EndpointBranches.reciprocalAtEndpoints (.f64 x)).2⟩
+      · simp only [ite_true]
+        exact NaNBranches.reciprocalNaN x hn
+  · intro x
+    refine ⟨?_, ?_, ?_⟩
+    · cases hn : x.isnan
+      · rw [negHalfNotNan x hn]
+        exact Or.inl (sech16_even_not_nan x hn)
+      · exact Or.inr ⟨(NaNBranches.halfReciprocalNaN _ (negHalfNan x hn)).1,
+          (NaNBranches.halfReciprocalNaN x hn).1⟩
+    · cases hn : x.isnan
+      · rw [negHalfNotNan x hn, negHalfNotNan (csch16 x) (csch16_class x hn).1]
+        exact Or.inl (csch16_odd_not_nan x hn)
+      · exact Or.inr ⟨(NaNBranches.halfReciprocalNaN _ (negHalfNan x hn)).2,
+          (NaNBranches.halfReciprocalNaN x hn).2⟩
+    · cases hn : x.isnan
+      · simp only [Bool.false_eq_true, ite_false]
+        have hse := sech16_below x hn
+        have hcs := csch16_class x hn
+        have hend := EndpointBranches.halfAtEndpoints x
+        exact ⟨zero_le_of_below .f16 _ hse, hse.2.2, hcs.1, hcs.2,
+          fun hz => ⟨(hend.1 hz).2.1, (hend.1 hz).2.2⟩,
+          fun hi => ⟨(hend.2 hi).2.1, (hend.2 hi).2.2⟩⟩
+      · simp only [ite_true]
+        exact NaNBranches.halfReciprocalNaN x hn
+
+theorem ReciprocalValueClassesReasonable_proven : ReciprocalValueClassesReasonable :=
+  ReciprocalValueClassesReasonable_weaken ReciprocalValueClasses_proven
+
+private theorem finite_of_not_nan_not_inf_inv {T : FTy} (x : FV T)
+    (hn : x.isnan = false) (hi : x.isinf = false) : x.isfinite = true := by
+  unfold Fl.isfinite; unfold Fl.isnan at hn; unfold Fl.isinf at hi
+  cases h : (x.expField == T.fmt.emax)
+  · exact bne_iff_ne.mpr (beq_eq_false_iff_ne.mp h)
+  · rw [h] at hn hi
+    simp only [Bool.true_and, bne_eq_false_iff_eq] at hn
+    simp only [Bool.true_and] at hi
+    rw [hn] at hi
+    exact absurd hi (by decide)
+
+private theorem not_lt_one_cases {T : FTy} (x : FV T) (hn : x.isnan = false)
+    (hnl : Fl.lt x (Fl.ofInt 1) = false) :
+    x = Fl.ofInt 1 ∨ Fl.lt (Fl.ofInt 1) x = true := by
+  have h1c : (Fl.ofInt 1 : FV T).isnan = false ∧ (Fl.ofInt 1 : FV T).signbit = false ∧
+      (Fl.ofInt 1 : FV T).iszero = false := by cases T <;> decide
+  have hs : x.signbit = false := by
+    cases hxs : x.signbit
+    · rfl
+    · exfalso
+      have hlt : Fl.lt x (Fl.ofInt 1) = true := by
+        simp [Fl.lt, hn, h1c.1, hxs, h1c.2.1, h1c.2.2]
+      exact absurd (hlt.symm.trans hnl) (by decide)
+  have hge : (Fl.ofInt 1 : FV T).toBits ≤ x.toBits := by
+    refine Classical.byContradiction (fun hlt => ?_)
+    have h1 := (FloatOrdering.nonnegative_lt_iff x (Fl.ofInt 1) hn h1c.1 hs h1c.2.1).mpr (by omega)
+    exact absurd (h1.symm.trans hnl) (by decide)
+  by_cases heq : x.toBits = (Fl.ofInt 1 : FV T).toBits
+  · exact Or.inl (recipExtBits heq)
+  · exact Or.inr ((FloatOrdering.nonnegative_lt_iff (Fl.ofInt 1) x h1c.1 hn h1c.2.1 hs).mpr (by omega))
+
+private theorem not_one_lt_nonneg_cases {T : FTy} (a : FV T) (hn : a.isnan = false)
+    (hs : a.signbit = false) (hnl : Fl.lt (Fl.ofInt 1) a = false) :
+    a = Fl.ofInt 1 ∨ Fl.lt a (Fl.ofInt 1) = true := by
+  have h1c : (Fl.ofInt 1 : FV T).isnan = false ∧ (Fl.ofInt 1 : FV T).signbit = false := by
+    cases T <;> decide
+  have hle : a.toBits ≤ (Fl.ofInt 1 : FV T).toBits := by
+    refine Classical.byContradiction (fun hgt => ?_)
+    have h1 := (FloatOrdering.nonnegative_lt_iff (Fl.ofInt 1) a h1c.1 hn h1c.2 hs).mpr (by omega)
+    exact absurd (h1.symm.trans hnl) (by decide)
+  by_cases heq : a.toBits = (Fl.ofInt 1 : FV T).toBits
+  · exact Or.inl (recipExtBits heq)
+  · exact Or.inr ((FloatOrdering.nonnegative_lt_iff a (Fl.ofInt 1) hn h1c.1 hs h1c.2).mpr (by omega))
+
+private theorem nonneg_le_zero {T : FTy} (y : FV T) (hf : y.isfinite = true) (hs : y.signbit = false) :
+    Fl.le (Fl.zero false) y = true :=
+  (FloatOrdering.nonnegative_le_iff (Fl.zero false) y (by cases T <;> decide)
+    (UnitValue.finite_not_nan y hf) (by cases T <;> decide) hs).mpr (Nat.zero_le _)
+
+theorem HyperbolicSpecialValues_proven : HyperbolicSpecialValues := by
+  intro x
+  have hcalls : JuliaLean.Proofs.base.special.hyperbolic.Inverse.inverseSourceLogCalls = sourceLogCalls := rfl
+  refine ⟨?_, ?_, ?_⟩
+  · -- `asinh`
+    cases hn : nanValue x
+    · cases hi : infValue x
+      · cases x with
+        | f32 u =>
+          change u.isnan = false at hn; change u.isinf = false at hi
+          have hfin := finite_of_not_nan_not_inf_inv u hn hi
+          obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.asinh32_finite u hfin
+          rw [hcalls] at hy
+          refine ⟨.f32 y, hy, True.intro, fun h => Bool.noConfusion h,
+            fun _ => hys, fun _ => hyf, ?_, fun h => Bool.noConfusion h⟩
+          intro hz
+          obtain ⟨y', hy', hsame, _⟩ := (InverseBranches.inverseAtEndpoints (.f32 u)).1 hz
+          have heq : Float32or64.f32 y = y' := Except.ok.inj (hy.symm.trans hy')
+          rwa [heq]
+        | f64 u =>
+          change u.isnan = false at hn; change u.isinf = false at hi
+          have hfin := finite_of_not_nan_not_inf_inv u hn hi
+          obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.asinh64_finite u hfin
+          rw [hcalls] at hy
+          refine ⟨.f64 y, hy, True.intro, fun h => Bool.noConfusion h,
+            fun _ => hys, fun _ => hyf, ?_, fun h => Bool.noConfusion h⟩
+          intro hz
+          obtain ⟨y', hy', hsame, _⟩ := (InverseBranches.inverseAtEndpoints (.f64 u)).1 hz
+          have heq : Float32or64.f64 y = y' := Except.ok.inj (hy.symm.trans hy')
+          rwa [heq]
+      · have hinf := (InverseBranches.inverseAtInfinity x hi).1
+        refine ⟨x, hinf, by cases x <;> exact True.intro, fun h => Bool.noConfusion h,
+          fun _ => rfl, ?_, ?_, fun _ => by cases x <;> exact Or.inl rfl⟩
+        · intro hf; exact hf
+        · intro _; cases x <;> exact Or.inl rfl
+    · refine ⟨x, (InverseBranches.inverseNaN x hn).1, by cases x <;> exact True.intro, fun _ => hn,
+        fun h => Bool.noConfusion h, fun hf => hf,
+        fun _ => by cases x <;> exact Or.inl rfl, fun _ => by cases x <;> exact Or.inl rfl⟩
+  · -- `acosh`
+    cases hn : nanValue x
+    · simp only [Bool.false_eq_true, ite_false]
+      cases hlt : ltValue x (oneLike x)
+      · simp only [Bool.false_eq_true, ite_false]
+        cases x with
+        | f32 u =>
+          change u.isnan = false at hn
+          change Fl.lt u (Fl.ofInt 1) = false at hlt
+          rcases not_lt_one_cases u hn hlt with rfl | hgt
+          · have h1 := (InverseBranches.inverseAtEndpoints (.f32 (Fl.ofInt 1))).2.1 (Or.inl rfl)
+            exact ⟨zeroLike (.f32 (Fl.ofInt 1)) false, h1, True.intro,
+              show Fl.le (Fl.zero false : F32) (Fl.zero false) = true by decide,
+              fun _ => Or.inl rfl, fun _ => by decide, fun hi => absurd hi (by decide)⟩
+          · cases hi : u.isinf
+            · have hfin := finite_of_not_nan_not_inf_inv u hn hi
+              obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.acosh32_gt_one u hfin hgt
+              rw [hcalls] at hy
+              refine ⟨.f32 y, hy, True.intro, nonneg_le_zero y hyf hys, ?_, fun _ => hyf,
+                fun h => absurd (hi.symm.trans h) (by decide)⟩
+              intro hs
+              rcases hs with rfl | ⟨hnu, _⟩
+              · exact absurd hgt (by decide)
+              · exact absurd (hn.symm.trans hnu) (by decide)
+            · rcases forward_inf_cases u hi with rfl | rfl
+              · have hinf := (InverseBranches.inverseAtInfinity (.f32 (Fl.inf false)) hi).2.1
+                simp only [signValue, show (Fl.inf false : F32).signbit = false by decide, Bool.false_eq_true, ite_false] at hinf
+                exact ⟨.f32 (Fl.inf false), hinf, True.intro,
+                  show Fl.le (Fl.zero false : F32) (Fl.inf false) = true by decide,
+                  fun hs => by rcases hs with h | ⟨h, _⟩ <;> exact absurd h (by decide),
+                  fun hf => absurd hf (by decide), fun _ => Or.inl rfl⟩
+              · exact absurd hgt (by decide)
+        | f64 u =>
+          change u.isnan = false at hn
+          change Fl.lt u (Fl.ofInt 1) = false at hlt
+          rcases not_lt_one_cases u hn hlt with rfl | hgt
+          · have h1 := (InverseBranches.inverseAtEndpoints (.f64 (Fl.ofInt 1))).2.1 (Or.inl rfl)
+            exact ⟨zeroLike (.f64 (Fl.ofInt 1)) false, h1, True.intro,
+              show Fl.le (Fl.zero false : F64) (Fl.zero false) = true by decide,
+              fun _ => Or.inl rfl, fun _ => by decide, fun hi => absurd hi (by decide)⟩
+          · cases hi : u.isinf
+            · have hfin := finite_of_not_nan_not_inf_inv u hn hi
+              obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.acosh64_gt_one u hfin hgt
+              rw [hcalls] at hy
+              refine ⟨.f64 y, hy, True.intro, nonneg_le_zero y hyf hys, ?_, fun _ => hyf,
+                fun h => absurd (hi.symm.trans h) (by decide)⟩
+              intro hs
+              rcases hs with rfl | ⟨hnu, _⟩
+              · exact absurd hgt (by decide)
+              · exact absurd (hn.symm.trans hnu) (by decide)
+            · rcases forward_inf_cases u hi with rfl | rfl
+              · have hinf := (InverseBranches.inverseAtInfinity (.f64 (Fl.inf false)) hi).2.1
+                simp only [signValue, show (Fl.inf false : F64).signbit = false by decide, Bool.false_eq_true, ite_false] at hinf
+                exact ⟨.f64 (Fl.inf false), hinf, True.intro,
+                  show Fl.le (Fl.zero false : F64) (Fl.inf false) = true by decide,
+                  fun hs => by rcases hs with h | ⟨h, _⟩ <;> exact absurd h (by decide),
+                  fun hf => absurd hf (by decide), fun _ => Or.inl rfl⟩
+              · exact absurd hgt (by decide)
+      · simp only [ite_true]
+        exact InverseBranches.acoshDomain sourceLogCalls x hn hlt
+    · simp only [ite_true]
+      exact ⟨x, (InverseBranches.inverseNaN x hn).2.1, by cases x <;> exact True.intro, hn⟩
+  · -- `atanh`
+    cases hn : nanValue x
+    · simp only [Bool.false_eq_true, ite_false]
+      cases hlt : ltValue (oneLike x) (absValue x)
+      · simp only [Bool.false_eq_true, ite_false]
+        cases x with
+        | f32 u =>
+          change u.isnan = false at hn
+          have habs_eq : absValue (.f32 u) = .f32 (FP.abs u) :=
+            congrArg Float32or64.f32 (absWide u (by decide) (by decide))
+          rw [habs_eq] at hlt ⊢
+          change Fl.lt (Fl.ofInt 1) (FP.abs u) = false at hlt
+          have han := abs_nonneg .f32 u hn
+          have hi : u.isinf = false := by
+            cases hi' : u.isinf
+            · rfl
+            · rcases forward_inf_cases u hi' with rfl | rfl <;> exact absurd hlt (by decide)
+          have hfin := finite_of_not_nan_not_inf_inv u hn hi
+          rcases not_one_lt_nonneg_cases (FP.abs u) han.1 han.2 hlt with heq1 | hlt1
+          · have h1 := (InverseBranches.inverseAtEndpoints (.f32 u)).2.2 (by rw [habs_eq]; exact Or.inl heq1)
+            refine ⟨infLike (.f32 u) u.signbit, h1, True.intro,
+              by change (Fl.inf u.signbit : F32).signbit = u.signbit; cases u.signbit <;> decide,
+              ?_, fun _ => Or.inl rfl, ?_⟩
+            · intro hz
+              rcases forward_zero_cases u hz with rfl | rfl <;> exact absurd heq1 (by decide)
+            · intro hlt'; change Fl.lt (FP.abs u) (Fl.ofInt 1) = true at hlt'
+              rw [heq1] at hlt'; exact absurd hlt' (by decide)
+          · obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.atanh32_interior u hfin hlt1
+            rw [hcalls] at hy
+            refine ⟨.f32 y, hy, True.intro, hys, ?_, ?_, fun _ => hyf⟩
+            · intro hz
+              obtain ⟨_, _, _, z, hz', hsame⟩ := (InverseBranches.inverseAtEndpoints (.f32 u)).1 hz
+              have heq : Float32or64.f32 y = z := Except.ok.inj (hy.symm.trans hz')
+              rwa [heq]
+            · intro hs
+              rcases hs with heq1 | ⟨hna, _⟩
+              · rw [heq1] at hlt1; exact absurd hlt1 (by decide)
+              · exact absurd (han.1.symm.trans hna) (by decide)
+        | f64 u =>
+          change u.isnan = false at hn
+          have habs_eq : absValue (.f64 u) = .f64 (FP.abs u) :=
+            congrArg Float32or64.f64 (absWide u (by decide) (by decide))
+          rw [habs_eq] at hlt ⊢
+          change Fl.lt (Fl.ofInt 1) (FP.abs u) = false at hlt
+          have han := abs_nonneg .f64 u hn
+          have hi : u.isinf = false := by
+            cases hi' : u.isinf
+            · rfl
+            · rcases forward_inf_cases u hi' with rfl | rfl <;> exact absurd hlt (by decide)
+          have hfin := finite_of_not_nan_not_inf_inv u hn hi
+          rcases not_one_lt_nonneg_cases (FP.abs u) han.1 han.2 hlt with heq1 | hlt1
+          · have h1 := (InverseBranches.inverseAtEndpoints (.f64 u)).2.2 (by rw [habs_eq]; exact Or.inl heq1)
+            refine ⟨infLike (.f64 u) u.signbit, h1, True.intro,
+              by change (Fl.inf u.signbit : F64).signbit = u.signbit; cases u.signbit <;> decide,
+              ?_, fun _ => Or.inl rfl, ?_⟩
+            · intro hz
+              rcases forward_zero_cases u hz with rfl | rfl <;> exact absurd heq1 (by decide)
+            · intro hlt'; change Fl.lt (FP.abs u) (Fl.ofInt 1) = true at hlt'
+              rw [heq1] at hlt'; exact absurd hlt' (by decide)
+          · obtain ⟨y, hy, hyf, hys⟩ := JuliaLean.Proofs.base.special.hyperbolic.Inverse.atanh64_interior u hfin hlt1
+            rw [hcalls] at hy
+            refine ⟨.f64 y, hy, True.intro, hys, ?_, ?_, fun _ => hyf⟩
+            · intro hz
+              obtain ⟨_, _, _, z, hz', hsame⟩ := (InverseBranches.inverseAtEndpoints (.f64 u)).1 hz
+              have heq : Float32or64.f64 y = z := Except.ok.inj (hy.symm.trans hz')
+              rwa [heq]
+            · intro hs
+              rcases hs with heq1 | ⟨hna, _⟩
+              · rw [heq1] at hlt1; exact absurd hlt1 (by decide)
+              · exact absurd (han.1.symm.trans hna) (by decide)
+      · simp only [ite_true]
+        exact InverseBranches.atanhDomain sourceLogCalls x hn hlt
+    · simp only [ite_true]
+      exact ⟨x, (InverseBranches.inverseNaN x hn).2.2, by cases x <;> exact True.intro, hn⟩
+
+theorem HyperbolicSpecialValuesReasonable_proven : HyperbolicSpecialValuesReasonable :=
+  HyperbolicSpecialValuesReasonable_weaken HyperbolicSpecialValues_proven
+
+end ForwardReciprocalClosure
+
+end JuliaLean.Derived.Topic8.Group3
+
+namespace JuliaLean.Proofs.base.special.hyperbolic
+
+open JuliaLean.Registry
+def entries : List Entry := [
+  { id := "nummisc-tanh-float32-nonmonotone-v2", juliaFile := "base/special/hyperbolic.jl",
+    juliaFns := ["tanh"],
+    statement := "For every ordered same-format Float32 or Float64 pair, tanh is nondecreasing across the entire input domain, including negative values, branch transitions, zeros, and infinities.",
+    source := "base/special/hyperbolic.jl:161-177; base/math.jl:326-353 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .refuted,
+    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotone, thm := some ``JuliaLean.Derived.Topic4.Group15.NummiscTanhFloat32NonmonotoneV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotoneReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotoneReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotoneReasonable_refuted,
+    issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
+  { id := "nummisc-hyperbolic-special-values-v2", juliaFile := "base/special/hyperbolic.jl",
+    juliaFns := ["asinh", "acosh", "atanh"],
+    statement := "For every Float32 or Float64 input, asinh, acosh, and atanh preserve their format and obey their real domains, finite-output requirements, signs, signed zeros, endpoint infinities, and NaN propagation.",
+    source := "base/special/hyperbolic.jl:183-286; base/math.jl:386-393,488-504 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.HyperbolicSpecialValues,
+    thm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.HyperbolicSpecialValues_proven,
+    rprop := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.HyperbolicSpecialValuesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.HyperbolicSpecialValuesReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.HyperbolicSpecialValuesReasonable_proven },
+  { id := "hyperbolic-forward-value-classes", juliaFile := "base/special/hyperbolic.jl",
+    juliaFns := ["sinh", "cosh", "tanh"],
+    statement := "For all Float32 and Float64 inputs, sinh, cosh, and tanh preserve format, obey their mathematical ranges, signs, signed-zero values, infinite limits, and NaN propagation, allowing finite sinh/cosh overflow. Float16 sinh preserves signs, signed zeros, infinities, and NaNs.",
+    source := "base/special/hyperbolic.jl:58-88,103-125,161-177 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ForwardValueClasses,
+    thm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.ForwardValueClasses_proven,
+    rprop := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ForwardValueClassesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ForwardValueClassesReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.ForwardValueClassesReasonable_proven },
+  { id := "hyperbolic-reciprocal-value-classes", juliaFile := "base/special/hyperbolic.jl",
+    juliaFns := ["sech", "csch"],
+    statement := "For every Float16, Float32, and Float64 input, sech is even and within [0,1] on non-NaNs, while csch is odd and preserves sign; both propagate NaN and obey their signed-zero poles and infinite limits.",
+    source := "base/special/hyperbolic.jl:127-143; base/special/trig.jl:1418-1424 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ReciprocalValueClasses,
+    thm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.ReciprocalValueClasses_proven,
+    rprop := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ReciprocalValueClassesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.ReciprocalValueClassesReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Derived.Topic8.Group3.ForwardReciprocalClosure.ReciprocalValueClassesReasonable_proven }
+]
+
+end JuliaLean.Proofs.base.special.hyperbolic
+

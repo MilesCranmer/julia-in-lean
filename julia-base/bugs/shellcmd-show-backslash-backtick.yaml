@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.ShowLexesBackslash
   theorem: JuliaLean.ShellCmd.showLexesBackslash_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.ShowLexesBackslashReasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

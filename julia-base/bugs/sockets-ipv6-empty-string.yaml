@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.IPv6Nonempty
   theorem: JuliaLean.Sockets.ipv6Nonempty_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.IPv6NonemptyReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

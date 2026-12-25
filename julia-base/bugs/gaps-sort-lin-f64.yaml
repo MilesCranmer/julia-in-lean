@@ -1,0 +1,52 @@
+id: gaps-sort-lin-f64
+title: "searchsortedfirst skips the first duplicate in LinRange"
+priority: P1
+kind: wrong-result
+area: Base
+files: [base/sort.jl, base/range.jl]
+functions: ["searchsortedfirst(::LinRange, x)"]
+summary: |
+  A sorted LinRange can contain adjacent equal values after floating-point
+  rounding. Its specialized search returns the later duplicate instead of the
+  first insertion index for Float16, Float32, and Float64 ranges.
+likelihood: |
+  Three-element public LinRanges reproduce the defect. Adjacent duplicates are
+  common when interpolation spacing falls below one representable float step.
+maybe_intended: ""
+reproducer: |
+  a = nextfloat(1.0)
+  b = nextfloat(a)
+  r = LinRange(a, b, 3)
+  x = b
+  range_answer = searchsortedfirst(r, x)
+  vector_answer = searchsortedfirst(collect(r), x)
+  reproduced = range_answer == 3 && vector_answer == 2
+  println("values=", collect(r), ", range answer=", range_answer,
+          ", vector answer=", vector_answer)
+  println(reproduced ? "REPRODUCED gaps-sort-lin-f64" : "NOT_REPRODUCED gaps-sort-lin-f64")
+output:
+  release: |
+    Julia 1.13.2: values=[1.0000000000000002, 1.0000000000000004, 1.0000000000000004], range answer=3, vector answer=2
+    REPRODUCED gaps-sort-lin-f64
+  nightly: |
+    Julia 1.15.0-DEV.unknown: values=[1.0000000000000002, 1.0000000000000004, 1.0000000000000004], range answer=3, vector answer=2
+    REPRODUCED gaps-sort-lin-f64
+reproduced: {release: true, nightly: true}
+expected: |
+  `searchsortedfirst` returns the first index whose value is not less than the
+  query, including when multiple adjacent indexed values are equal.
+promised_by: |
+  The documented lower-bound contract in `base/sort.jl:256-267`.
+cause: |
+  The specialized LinRange search maps the query analytically to one interpolation
+  position and does not move left across duplicates introduced by rounding.
+possible_fix: |
+  After estimating a candidate, search left across equal rounded values before
+  returning the insertion point.
+duplicates:
+  issues: []
+  queries: ["searchsortedfirst StepRangeLen LinRange", "LinRange searchsortedfirst duplicate"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.SearchSortedLin.SearchCorrectF64
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.SearchSortedLin.searchCorrectF64_refuted
+covers: [gaps-sort-lin-f16, gaps-sort-lin-f32]

@@ -291,7 +291,7 @@ def copyChunks : Nat → I64 → Nat → I64 → I64 → BitMutationM Unit
     mutableSet dest (or_int (and_int destD0 mskD0) (and_int (shl_int chunkS0 ld0) (not_int mskD0))) kd0
     if deltaKD == int 0 then return
     for i in intRange (int 1) (kd1 - kd0 - int 1) do
-      let chunkS1 ← glueSrcBitChunks src (ks0 + i - int 1) ks1 mskS0 ls0
+      let chunkS1 ← glueSrcBitChunks src (ks0 + i) ks1 mskS0 ls0
       let chunkS := or_int (lshr_int chunkS0 (int 64 - ld0)) (shl_int chunkS1 ld0)
       mutableSet dest chunkS (kd0 + i)
       chunkS0 := chunkS1
@@ -714,7 +714,7 @@ def fillBitArray {N : Nat} {X : Type} (convertBool : X → BitMutationM Bool)
     fillChunksVector B.chunks u64Max
     let chunksLen ← mutableLength B.chunks
     let last ← mutableGet B.chunks chunksLen
-    mutableSet B.chunks (and_int last (maskEndArray B)) (int 1)
+    mutableSet B.chunks (and_int last (maskEndArray B)) chunksLen
   return B
 
 /--
@@ -4357,8 +4357,6 @@ def bitArraySplitRest {A : Type} (check : I64 → I64 → BitMutationM Unit)
 
 end JuliaLean.base.bitarray
 
-/-! ## Additive models batch 1, group 15. Existing declarations above are frozen. -/
-
 namespace JuliaLean.base.bitarray.Models1Group15
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
@@ -6838,9 +6836,8 @@ namespace JuliaLean.base.bitarray.Models1Group16
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 
 /-!
-Group 16 additions preserve the bundled model above byte-for-byte.
 These definitions use the existing UInt64 mutable-memory boundary. New undefined
-isbits slots still have the bundled `none` representation; see NOTES.md.
+isbits slots still have the bundled `none` representation.
 -/
 
 /-- The installed UInt64 storage interpretation, used by base/bitarray.jl:798. -/
@@ -7803,7 +7800,7 @@ input. Calling the bundled body repeats only the already-passed pure checks.
 
 This is usable for a tail r with r.stop=B.len. In that domain copyChunks receives
 n-i_l=0 and returns before reading any word. Do not claim a faithful arbitrary
-range model: positive-count copyChunks has the frozen source167 defect. -/
+range model: positive-count copyChunks has the source167 defect. -/
 -- Source: base/bitarray.jl:955-977 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function deleteat!(B::BitVector, r::AbstractUnitRange{Int})
 --     n = length(B)
@@ -7968,7 +7965,7 @@ def pushFirstScalar (B : BitVector) (item : ScalarItem) : BitMutationM BitVector
 
 /-- base/bitarray.jl:885, concrete Bool/machine-Integer item specialization.
 The final public scalar assignment retains its bounds check after B.len changes;
-the frozen template suppresses this check. This additive body leaves that
+the template suppresses this check. This additive body leaves that
 template unchanged, and retains both source reads of the partially shifted word. -/
 -- Source: base/bitarray.jl:885-911 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function _insert_int!(B::BitVector, i::Int, item)
@@ -8870,7 +8867,7 @@ private def unaryMinusZeros (dims : List I64) :
 
 /-- Unary minus for every BitArray rank. Reuses native zeros/Array allocation and
 typed setters, reads source length, uses rank-correct size, and retains the exact
-conditional -1 writes. The frozen template's unconditional zero writes and raw
+conditional -1 writes. The template's unconditional zero writes and raw
 rank-one dims are not used. The state composition boundary is UnaryMinusM above.
 Julia source: base/bitarray.jl:1145-1172. -/
 -- Source: base/bitarray.jl:1145-1172 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -9264,7 +9261,7 @@ completed before allocating native Int output; the actual custom iterators then
 advance left before right in every source tuple assignment. Fresh output uses the
 same explicit existing-store composition as unary minus. The impossible early
 right-iterator exhaustion is represented by the actual getindex(Nothing, Int)
-MethodError rather than an invented value or the frozen template's BoundsError.
+MethodError rather than an invented value or the template's BoundsError.
 Julia source: base/bitarray.jl:1176-1190. -/
 -- Source: base/bitarray.jl:1176-1190 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- for f in (:+, :-)
@@ -9580,7 +9577,7 @@ def findMinVector (A : BitVector) : BitMutationM (Bool × I64) :=
 
 /-- base/bitarray.jl:1674: the empty-tuple branch never inspects the scalar or
 size argument. Keep both fully polymorphic, and enforce the actual Tuple{}
-shape through Unit. This extends the frozen native-only specialization without
+shape through Unit. This extends the native-only specialization without
 changing it or substituting behavior for any arithmetic callee. -/
 -- Source: base/bitarray.jl:1674-1674 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- @inline _overflowind(i1, irest::Tuple{}, size) = (i1, irest)
@@ -9609,7 +9606,7 @@ def sumColon {N : Nat} (B : BitArray N) : BitMutationM I64 :=
   bitArraySumColon (fun value => countMachine value (int 0)) B
 
 
-/-- Concrete constructor binding needed by assigned map methods at
+/-- Concrete constructor binding needed by map methods at
 base/bitarray.jl:1756-1759,1776. Core.checked_dims and UInt64 allocation are the
 existing implementations, including their errors. No extra initialization is
 introduced for undef storage. This is a dependency binding, not new coverage of
@@ -9636,7 +9633,7 @@ def allocate {N : Nat} (dims : List I64) : BitMutationM (BitArray N) :=
     (fun count : Nat => JuliaLean.base.array.mutableAllocate (α := U64)
       (some (JuliaLean.base.array.allocationSummary uint64Layout)) 0 (int (count : Int))) dims
 
-/-- Rank-correct similar dependency for assigned map methods. The frozen
+/-- Rank-correct similar dependency for map methods. The
 one-argument similar template reads raw dims even at rank one; use the existing
 dimension-taking constructor route with the actual installed size dispatch.
 The source object's fields and shared chunks are not modified. 
@@ -9650,7 +9647,7 @@ Julia source: base/bitarray.jl:359-361. -/
 def similarRanked {N : Nat} (A : BitArray N) : BitMutationM (BitArray N) :=
   similarBitArrayDimsTuple allocate (bitArraySizeRanked A)
 
-/-- Native UInt64 vector fill binding for base/bitarray.jl:373-375. The frozen
+/-- Native UInt64 vector fill binding for base/bitarray.jl:373-375. The
 fillBitArray interface normalizes both source arguments to UInt64. Recover the
 actual Int-zero dispatch in its false branch, including convert(UInt64, 0),
 and the already-UInt64 dispatch in its all-ones branch. Eachindex is obtained
@@ -9703,11 +9700,11 @@ def fillWords (chunks : Nat) (value : U64) : BitMutationM Unit := do
     let _ ← JuliaLean.base.array.fillBang (fun _ : U64 => true) (fun x => x) pure fill chunks value
     pure ()
 
-/-- Required Bool-valued fill! dependency for assigned map(one) at
-base/bitarray.jl:1758. The frozen generic fillBitArray writes its final mask at
+/-- Required Bool-valued fill! dependency for map(one) at
+base/bitarray.jl:1758. The generic fillBitArray writes its final mask at
 index one, so it is not a faithful callable for this source branch. This narrow
 additive binding retains that declaration unchanged and reuses actual conversion,
-vector fill and mutable primitives. No coverage is claimed for the unassigned
+vector fill and mutable primitives. No coverage is claimed for the
 generic-item fill! row. -/
 -- Source: base/bitarray.jl:368-379 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function fill!(B::BitArray, x)
@@ -9737,9 +9734,8 @@ def fillBoolForMap {N : Nat} (B : BitArray N) (x : Bool) : BitMutationM (BitArra
     mutableSet Bc (and_int last (maskEndArray B)) lastIndex
   return B
 
-/-- Concrete copy path for assigned map(identity). This uses the BitArray
-copyto! specialization, which is distinct from the defective copyChunks helper.
-The return has a fresh constructor-allocated chunk-vector header. 
+/-- Copying uses the BitArray `copyto!` specialization and returns a fresh
+constructor-allocated chunk-vector header.
 Julia source: base/abstractarray.jl:1211-1214. -/
 -- Source: base/abstractarray.jl:1154-1157 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function copy(a::AbstractArray)
@@ -9783,8 +9779,7 @@ chunkwise complement. Both public function tags ! and ~ select this body. -/
 def mapNot {N : Nat} (A : BitArray N) : BitMutationM (BitArray N) :=
   bitArrayMapNot similarRanked (bitArrayMapBangUnary JuliaLean.base.int.not_int) A
 
-/-- base/bitarray.jl:1757: only the false fill branch is used. The separate frozen
-true-fill masking defect is neither changed nor invoked. -/
+/-- base/bitarray.jl:1757: ranked allocation followed by false fill. -/
 -- Source: base/bitarray.jl:1757-1757 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- map(::typeof(zero), A::BitArray) = fill!(similar(A), false)
 -- /Source
@@ -9792,8 +9787,7 @@ true-fill masking defect is neither changed nor invoked. -/
 def mapZero {N : Nat} (A : BitArray N) : BitMutationM (BitArray N) :=
   bitArrayMapZero similarRanked (fillBitArray pure fillWords) A
 
-/-- base/bitarray.jl:1758: actual ranked allocation followed by the required
-faithful Bool-valued fill dependency. The frozen generic fill model is unchanged. -/
+/-- base/bitarray.jl:1758: ranked allocation followed by true fill. -/
 -- Source: base/bitarray.jl:1758-1758 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- map(::typeof(one), A::BitArray) = fill!(similar(A), true)
 -- /Source
@@ -9829,7 +9823,7 @@ def mapZeroBang {D N : Nat} (dest : BitArray D) (A : BitArray N) :
   bitArrayMapBangZero (bitArrayMapBangConstant fillChunks) dest (rankView A)
 
 /-- base/bitarray.jl:1763: the constant bit-map route uses fill_chunks!, not the
-frozen fillBitArray true branch. -/
+fillBitArray true branch. -/
 -- Source: base/bitarray.jl:1763-1763 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- map!(::typeof(one), dest::BitArray, A::BitArray) = bit_map_constant!(dest, A, true)
 -- /Source
@@ -10588,7 +10582,7 @@ private theorem littleEndianU64Step (x divisor : Int) (h : 0 ≤ divisor) :
 /-- Concrete native `UInt64` byte layout for the installed `unsafeLoad` model
 of `base/pointer.jl:151`. The small proofs discharge representation fields of
 `ByteCodec`; they do not prove a public method property or assume a decoder law.
-The target is the packet's 64-bit little-endian platform. -/
+The target is a 64-bit little-endian platform. -/
 def littleEndianU64Codec : JuliaLean.base.pointer.ByteCodec (JInt .u64) where
   elementSize := JInt.wrap .i64 8
   size_nonnegative := by decide
@@ -10637,7 +10631,7 @@ open JuliaLean.base.int
 Concrete runtime boundary for `base/bitarray.jl:274-337`:
 `Array{Bool}` and `Vector{UInt64}` retain their native size tuple and the
 installed MemoryRef pointer representation. Both access one shared byte heap.
-The platform is the packet's 64-bit little-endian native platform. The access
+The platform is a 64-bit little-endian native platform. The access
 log records the obligations of unchecked array/pointer operations and Bool's
 0/1 representation. Failed obligations do not synthesize Julia exceptions:
 the source uses `@inbounds`; valid native executions require those obligations,

@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.AbstractArrays.CheckboundsAgreesGetindex
   theorem: JuliaLean.AbstractArrays.checkboundsAgreesGetindex_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.CheckboundsAgreesGetindexReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

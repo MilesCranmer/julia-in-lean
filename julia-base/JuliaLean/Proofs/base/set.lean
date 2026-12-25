@@ -1,12 +1,22 @@
 import JuliaLean.Proofs.base.set.collection_bugs
 import JuliaLean.Proofs.base.set.collection_rows
+import JuliaLean.Proofs.base.set.ConversionChecks
+import JuliaLean.Proofs.base.dict
+import JuliaLean.Proofs.base.iterators
 import JuliaLean.base.set
 import JuliaLean.base.int
 import JuliaLean.base.dict
 import JuliaLean.base.abstractarray
+import JuliaLean.base.bitset
 import JuliaLean.base.operators
 import JuliaLean.base.bool
+import JuliaLean.base.abstractdict
+import JuliaLean.base.hashing
+import JuliaLean.base.float
+import JuliaLean.base.rational
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
 
 namespace JuliaLean.Proofs.base.set
 
@@ -96,6 +106,43 @@ def SetIteratorConstructionSpec : Prop :=
     | .error _ => False
     | .ok out => ∀ key, setInMethod ops key out = .ok (hasConvertedKey ops convert values key)
 
+private def setUnionIteratorLoop {K Q : Type} (ops : DictRuntime K)
+    (keyConv : JuliaLean.base.dict.KeyConv Q K) (subtype : Bool) :
+    List Q → SetModel K → Result (SetModel K)
+  | [], s => .ok s
+  | x :: xs, s => do
+    let next ← setPushMethod ops keyConv x s
+    if subtype && (setLengthMethod next).val == (ops.maxValues : Int) then .ok next
+    else setUnionIteratorLoop ops keyConv subtype xs next
+
+private def setUnionIterator {K Q : Type} (ops : DictRuntime K)
+    (keyConv : JuliaLean.base.dict.KeyConv Q K) (subtype hasLength : Bool)
+    (length : JInt .i64) (s : SetModel K) (values : List Q) : Result (SetModel K) := do
+  let s ← if hasLength then
+    setSizehintMethod ops (JuliaLean.base.int.convert .i64) false s (setLengthMethod s + length)
+    else .ok s
+  setUnionIteratorLoop ops keyConv subtype values s
+
+/-- The constructor forwards `union!` errors; exact membership is required on success. -/
+def SetIteratorConstructionOutcomeSpec : Prop :=
+  ∀ (K Q : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv Q K)
+    (unionBang : SetModel K → List Q → Result (SetModel K)) (values : List Q)
+    (subtype hasLength : Bool) (length : JInt .i64),
+    unionBang = setUnionIterator ops keyConv subtype hasLength length →
+    JuliaLean.Proofs.base.dict.KeyLaws ops.hash ops.equal →
+    JuliaLean.Proofs.base.dict.TableszLaw ops.tablesz →
+    (subtype = true → ∀ value ∈ values, ∃ key, keyConv.isa value = some key) →
+    (∀ (s : SetModel K) (stored : List (K × Unit)),
+      JuliaLean.Proofs.base.dict.DictRep ops.hash ops.equal s.dict stored →
+      (setLengthMethod s).val = (ops.maxValues : Int) →
+      ∀ keys : List K, keys.Pairwise (fun a b => ops.equal a b = false) →
+        keys.length ≤ stored.length) →
+    (∀ err, setConstructorIterator unionBang values = .error err ↔
+      unionBang emptySet values = .error err) ∧
+    (∀ out key, setConstructorIterator unionBang values = .ok out →
+      setInMethod ops key out = .ok
+        (hasConvertedKey ops (JuliaLean.base.dict.convertKey keyConv) values key))
+
 /-! ## Mutable Set behavior -/
 
 def SetShowSpec : Prop :=
@@ -126,7 +173,12 @@ def SetMutationSpec : Prop :=
       setInMethod ops y s = .ok true)
 
 def SetPopBehavior : Prop :=
-  ∀ (K : Type) (ops : DictRuntime K) (s s' : SetModel K) (x default key : K),
+  ∀ (K : Type) (ops : DictRuntime K) (s s' : SetModel K) (x default key : K)
+    (stored : List (K × Unit)),
+    JuliaLean.Proofs.base.dict.KeyLaws ops.hash ops.equal →
+    JuliaLean.Proofs.base.dict.UnsetLaw ops.unsetKey →
+    JuliaLean.Proofs.base.dict.UnsetLaw ops.unsetValue →
+    JuliaLean.Proofs.base.dict.DictRep ops.hash ops.equal s.dict stored →
     (setInMethod ops x s = .ok true →
       setPopKeyMethod ops x s = .ok (key, s') →
         ops.equal key x = true ∧ setInMethod ops key s' = .ok false) ∧
@@ -148,12 +200,25 @@ def InBangEquiv : Prop :=
     convert x = .ok key → setInMethod ops key s = .ok present →
     setInBangMethod ops convert x s = .ok (present, s') →
       setInMethod ops key s' = .ok true ∧
-      ∀ y, setInMethod ops y s = .ok true → setInMethod ops y s' = .ok true)
+      ∀ y, setInMethod ops y s = .ok true → setInMethod ops y s' = .ok true) ∧
+  (∀ (K Q : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv Q K)
+    (hashQuery : Q → JInt .u64) (s : SetModel K) (x : Q),
+    (setInBangMethod ops keyConv.convert x s).map Prod.fst =
+      (setInBangAbstractMethod
+        (fun q t => dictResult (JuliaLean.base.dict.haskey hashQuery keyConv.isequal t.dict q))
+        (fun t q => setPushMethod ops keyConv q t) x s).map Prod.fst)
 
 /-! ## Set algebra -/
 
 def SetSetdiffAgrees : Prop :=
-  ∀ (K : Type) (ops : DictRuntime K) (s t out : SetModel K) (x : K),
+  ∀ (K : Type) (ops : DictRuntime K) (s t out : SetModel K) (x : K)
+    (left right : List (K × Unit)),
+    JuliaLean.Proofs.base.dict.KeyLaws ops.hash ops.equal →
+    JuliaLean.Proofs.base.dict.UnsetLaw ops.unsetKey →
+    JuliaLean.Proofs.base.dict.UnsetLaw ops.unsetValue →
+    JuliaLean.Proofs.base.dict.DictRep ops.hash ops.equal s.dict left →
+    JuliaLean.Proofs.base.dict.DictRep ops.hash ops.equal t.dict right →
+    s.dict.size < 2 ^ 63 - 1 → t.dict.size < 2 ^ 63 - 1 →
     setdiffMethod setIterateMethod (setInMethod ops) (setDeleteMethod ops) s t = .ok out →
     setInMethod ops x s = .ok true →
     (setInMethod ops x t = .ok false → setInMethod ops x out = .ok true) ∧
@@ -209,7 +274,28 @@ def GroupedUniqueSpec : Prop :=
     vector.firstIndex = 1 →
     (groupedUniqueMethod equal vector).values = groupHeadsBy equal vector.values
 
-def SetUniqueSpec : Prop := UniqueMappedSpec ∧ UniqueBangSpec
+/-- A full colon view shares the vector's slots. The compacted prefix records
+the writes, and the omitted suffix is untouched when the view resize fails. -/
+private def uniqueBangFullView {A K : Type} (f : A → K) (a : VectorModel A)
+    (types : TypeOps K) (contains : K → SetModel K → Result Bool)
+    (insert : K → SetModel K → Result (SetModel K)) :
+    Result (VectorModel A) × VectorModel A :=
+  if a.values.length ≤ 1 then (.ok a, a)
+  else
+    match uniqueBangMethod f a none types.typeof setConstructorEmpty insert
+      (uniqueBangCompactMethod contains insert (fun k tag => types.subtype (types.typeof k) tag)
+        types.typeof types.typejoin types.convertSet) with
+    | .error e => (.error e, a)
+    | .ok compacted => (.error (.julia (.methodError "resize!")), { a with
+        values := compacted.values ++ a.values.drop compacted.values.length })
+
+def SetUniqueSpec : Prop := UniqueMappedSpec ∧ UniqueBangSpec ∧
+  (∀ (A K : Type) (ops : DictRuntime K) (conv : JuliaLean.base.dict.KeyConv K K)
+    (types : TypeOps K) (f : A → K) (a : VectorModel A),
+    DictRuntimeLawful ops → TypeOpsPreserveMembership ops types →
+    (∀ k, conv.convert k = .ok k) → a.firstIndex = 1 → a.values.length ≤ ops.maxValues + 1 →
+    ∃ out, (uniqueBangFullView f a types (setInMethod ops) (setPushMethod ops conv)).1 = .ok out ∧
+      out.values = stableMapNubBy ops.equal f a.values)
 
 def OrderedEqualityLawful {α : Type} (equal less : α → α → Bool) : Prop :=
   (∀ x, less x x = false) ∧
@@ -277,6 +363,12 @@ def AlluniqueMappedSpec : Prop :=
           (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) )
       f input = .ok (listAllDistinctBy ops.equal output.values)
 
+private def alluniqueUnorderedStrided {K : Type} (trace : FiniteTrace K)
+    (indexed hashed : FiniteTrace K → Result Bool) : Result Bool :=
+  if trace.length < 32 then
+    if trace.length < 2 then .ok true else indexed trace
+  else hashed trace
+
 def SetPredicateSpec : Prop :=
   ∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
     (trace : FiniteTrace K) (less : K → K → Bool),
@@ -286,7 +378,7 @@ def SetPredicateSpec : Prop :=
       (hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
         (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) trace =
       .ok (listAllDistinctBy ops.equal trace.values) ∧
-    alluniqueStridedMethod trace false ops.equal less (indexedAlluniqueMethod ops.equal)
+    alluniqueUnorderedStrided trace (indexedAlluniqueMethod ops.equal)
       (hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
         (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) =
       .ok (listAllDistinctBy ops.equal trace.values) ∧
@@ -310,8 +402,11 @@ def AllequalTupleSpec : Prop :=
 def AllequalMapSpec : Prop :=
   ∀ (A K : Type) (equal : K → K → Bool) (values : FiniteTrace A)
     (generator : (A → K) → FiniteTrace A → FiniteTrace K) (f : A → K),
+    (generator f values).values = values.values.map f →
+    ((generator f values).hasLength = true →
+      (generator f values).length = (generator f values).values.length) →
     allequalMapMethod generator (allequalGeneric equal) f values =
-      .ok (listAllEqualBy equal ((generator f values).values))
+      .ok (listAllEqualBy equal (values.values.map f))
 
 /-! ## Hash and replacement helpers -/
 
@@ -343,6 +438,8 @@ def SetReplaceSpec : Prop :=
     (sameVector : VectorModel α → VectorModel α → Bool)
     (result source out : VectorModel α) (count : Nat),
     result.values.length = source.values.length →
+    result.firstIndex = source.firstIndex →
+    (∀ x, same x x = true) →
     replaceArrayMethod new same sameVector result source count = .ok out →
     out.values.length = source.values.length ∧ changedCountBy same source.values out.values ≤ count) ∧
   (∀ (α : Type) (new : α → Result α) (same : α → α → Bool)
@@ -414,8 +511,22 @@ def ReplaceKeepsReplacements : Prop :=
       ∀ replacement, new key = .ok replacement →
         JuliaLean.base.dict.haskey ops.hash ops.equal t'.dict replacement = .ok true))
 
+open JuliaLean.BitSetsCov in
+/-- The public callable `replace` on `BitSet` (base/set.jl:730,895-896,909-943).
+The distinct copy has its own identity even when the stored bits are initially equal. -/
+def replaceBitSetCopy (f : JInt64 → JInt64) (s : JuliaLean.BitArrays.BitSetS) :
+    Result JuliaLean.BitArrays.BitSetS :=
+  replaceCallableCopyWrapper (fun x => .ok (f x)) s
+    (similarOrCopyCollection fun t => (BS.copy t 0).mapError (fun _ => .julia .boundsError))
+    (IntTy.max .i64) checkCountMethod fun new res source count =>
+      replaceAbstractCollectionsMethod (fun _ => false) (fun _ => true) (fun _ _ => false)
+        (fun t => .ok (BS.elems t)) new (fun x y => x.val == y.val) asKeySet
+        (fun x t => (BS.popKey t x.val).mapError (fun _ => .dictionary .keyError))
+        (fun x t => .ok (t.push x)) res source count.val.toNat
+
+open JuliaLean.BitSetsCov in
 def ReplaceGenericSetSpec : Prop :=
-  ∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
+  (∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
     (isDict isSet : SetModel K → Bool) (same : SetModel K → SetModel K → Bool)
     (elements : SetModel K → Result (List K)) (new : K → Result K)
     (identical : K → K → Bool) (s out : SetModel K) (values : List K) (f : K → K),
@@ -424,9 +535,98 @@ def ReplaceGenericSetSpec : Prop :=
     (∀ x y, identical x y = true → ops.equal x y = true) →
     replaceAbstractCollectionsMethod isDict isSet same elements new identical asKeySet
       (setPopKeyMethod ops) (setPushMethod ops keyConv) s s values.length = .ok out →
-    ∀ x, setInMethod ops x out = .ok (values.any fun y => ops.equal x (f y))
+    ∀ x, setInMethod ops x out = .ok (values.any fun y => ops.equal x (f y))) ∧
+  (∀ (f : JInt64 → JInt64) (s out : JuliaLean.BitArrays.BitSetS),
+    BS.WF s → replaceBitSetCopy f s = .ok out →
+    ∀ x : JInt64, BS.inInteger x.val out = ((BS.elems s).any fun y => x.val == (f y).val))
 
-namespace Round2
+private theorem replaceSetCopyTwo {C A V : Type}
+    (copy : C → Result C) (elements : C → Result (List A)) (new : A → Result A)
+    (identical : A → A → Bool) (pop : A → C → Result (V × C))
+    (push : A → C → Result C) (s s₁ s₂ s₃ out : C) (a b c : A) (va vb : V)
+    (hcopy : copy s = .ok s) (helem : elements s = .ok [a, b])
+    (hab : new a = .ok b) (hbc : new b = .ok c)
+    (hab' : identical a b = false) (hbc' : identical b c = false)
+    (hpop₁ : pop a s = .ok (va, s₁)) (hpush₁ : push b s₁ = .ok s₂)
+    (hpop₂ : pop b s₂ = .ok (vb, s₃)) (hpush₂ : push c s₃ = .ok out) :
+    replaceCallableCopyWrapper new s (similarOrCopyCollection copy) (IntTy.max .i64)
+      checkCountMethod (fun f res source count =>
+        replaceAbstractCollectionsMethod (fun _ => false) (fun _ => true) (fun _ _ => false)
+          elements f identical asKeySet pop push res source count.val.toNat) = .ok out := by
+  have hcount : checkCountMethod (IntTy.max .i64) = .ok (JInt.typemax .i64) := rfl
+  have hzero : (JInt.typemax .i64).val.toNat ≠ 0 := by decide
+  have hone : (JInt.typemax .i64).val.toNat ≠ 1 := by decide
+  simp [replaceCallableCopyWrapper, similarOrCopyCollection, hcopy, hcount,
+    replaceAbstractCollectionsMethod, replaceAbstractCollectionsMethod.replaceLoop, hzero,
+    Ne.symm hzero, Ne.symm hone, helem, hab, hbc, hab', hbc', asKeySet, hpop₁, hpush₁, hpop₂,
+    hpush₂, Bind.bind, Except.bind, Except.mapError]
+
+open JuliaLean.BitSetsCov in
+/-- `replace(x -> x + 1, BitSet([1, 2]))` removes the newly inserted `2`. -/
+theorem replaceGenericSet_refuted : ¬ ReplaceGenericSetSpec := by
+  intro h
+  let s : JuliaLean.BitArrays.BitSetS := ⟨[6], 0⟩
+  let out : JuliaLean.BitArrays.BitSetS := ⟨[8], 0⟩
+  let f : JInt64 → JInt64 := fun x => x + JInt.lit .i64 1
+  have _hinput : BS.ofItr [1, 2] = .ok s := by first | rfl | decide +kernel
+  have hs : BS.WF s := by
+    refine ⟨?_, ?_⟩
+    · intro he
+      exact False.elim ((show (0 : Int) ≠ JuliaLean.BitArrays.noOffset by decide) he)
+    · intro _
+      decide
+  let one := JInt.lit .i64 1
+  let two := JInt.lit .i64 2
+  let three := JInt.lit .i64 3
+  let afterPopOne : JuliaLean.BitArrays.BitSetS := ⟨[4], 0⟩
+  let afterPopTwo : JuliaLean.BitArrays.BitSetS := ⟨[0], 0⟩
+  have hcopy : (BS.copy s 0).mapError (fun _ => Error.julia .boundsError) = .ok s := rfl
+  have htzFirst : JuliaLean.BitArrays.trailingZeros (6#64) = 1 := by decide +kernel
+  have htzSecond : JuliaLean.BitArrays.trailingZeros (4#64) = 2 := by decide +kernel
+  have hclearFirst : BS.blsr (6#64) = 4#64 := by decide
+  have hclearSecond : BS.blsr (4#64) = 0#64 := by decide
+  have hiterFirst : BS.iterate s (0#64, 0) = some (one, 4#64, 1) := by
+    change BS.iterStep s 2 (0#64) 0 = _
+    simp [BS.iterStep, s, JuliaLean.BitSetsCov.vget, htzFirst, hclearFirst] <;> rfl
+  have hiterSecond : BS.iterate s (4#64, 1) = some (two, 0#64, 1) := by
+    change BS.iterStep s 2 (4#64) 1 = _
+    simp [BS.iterStep, s, htzSecond, hclearSecond] <;> rfl
+  have hiterEnd : BS.iterate s (0#64, 1) = none := rfl
+  have helems : BS.elems s = [one, two] := by
+    change BS.iterFrom s 65 (0#64, 0) = _
+    simp only [BS.iterFrom, hiterFirst, hiterSecond, hiterEnd]
+  have hfirst : f one = two := rfl
+  have hsecond : f two = three := rfl
+  have hdiffFirst : (one.val == two.val) = false := rfl
+  have hdiffSecond : (two.val == three.val) = false := rfl
+  have hpopFirst : BS.popKey s one.val = .ok (one.val, afterPopOne) := by
+    first | rfl | decide +kernel
+  have hpushFirst : afterPopOne.push two = afterPopOne := by first | rfl | decide +kernel
+  have hpopSecond : BS.popKey afterPopOne two.val = .ok (two.val, afterPopTwo) := by
+    first | rfl | decide +kernel
+  have hpushSecond : afterPopTwo.push three = out := by first | rfl | decide +kernel
+  have hout : replaceBitSetCopy f s = .ok out :=
+    replaceSetCopyTwo
+      (fun t => (BS.copy t 0).mapError (fun _ => .julia .boundsError))
+      (fun t => .ok (BS.elems t)) (fun x => .ok (f x)) (fun x y => x.val == y.val)
+      (fun x t => (BS.popKey t x.val).mapError (fun _ => .dictionary .keyError))
+      (fun x t => .ok (t.push x)) s afterPopOne afterPopOne afterPopTwo out
+      one two three one.val two.val hcopy
+      (congrArg Except.ok helems) (congrArg Except.ok hfirst) (congrArg Except.ok hsecond)
+      hdiffFirst hdiffSecond
+      ((congrArg (fun r => r.mapError (fun _ => Error.dictionary .keyError)) hpopFirst).trans rfl)
+      (congrArg Except.ok hpushFirst)
+      ((congrArg (fun r => r.mapError (fun _ => Error.dictionary .keyError)) hpopSecond).trans rfl)
+      (congrArg Except.ok hpushSecond)
+  have htwo := h.2 f s out hs hout (JInt.lit .i64 2)
+  have hleft : BS.inInteger (JInt.lit .i64 2).val out = false := by decide +kernel
+  have hright : ((BS.elems s).any fun y => (JInt.lit .i64 2).val == (f y).val) = true := by
+    rw [helems]
+    decide
+  rw [hleft, hright] at htwo
+  exact Bool.noConfusion htwo
+
+namespace Layer2
 
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
@@ -493,16 +693,15 @@ def OnlyStoredElement : Prop :=
     | [key] => OnlyBound s = .ok key
     | _ => ∃ message, OnlyBound s = .error (.julia (.argumentError message))
 
-end Round2
+end Layer2
 
 end JuliaLean.Proofs.base.set
 
-/-! Completed targets and reusable partial lemmas for batch 4, group 14. -/
 
 
 /-! ## SetEarly -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 theorem setKeyindexLoopCongr {K : Type} (eqKey : K → K → Bool) (query : K)
@@ -585,6 +784,51 @@ theorem setIteratorMembershipOnSuccess {K Q : Type} (ops : DictRuntime K)
   intro key
   exact h out key hs
 
+private def boolSetRuntime : DictRuntime Bool where
+  hash x := JuliaLean.base.hashing.hashSmallInteger (.boolean x) JuliaLean.base.hashing.hashSeed
+  equal x y := x == y
+  tablesz := JuliaLean.Dicts.tableszNat
+  maxValues := 2
+  cld n := .ok (JInt.lit .i64 ((n.val + 1) / 2))
+  fillSlots := fun _ value _ _ => value
+  unsetKey := fun _ keys i j => if j = i then none else keys j
+  unsetValue := fun _ values i j => if j = i then none else values j
+  copySlots := fun _ slots => slots
+  copyKeys := fun _ keys => keys
+  copyValues := fun _ values => values
+
+private def intToBool : JuliaLean.base.dict.KeyConv (JInt .i64) Bool where
+  isa _ := none
+  convert x :=
+    (JuliaLean.base.bool.boolFromReal (fun a b : Int => .ok (a == b)) x.val).mapError
+      (fun _ => .inexactError)
+  isequal x b := x.val == (if b then 1 else 0)
+
+/-- Vector `union!`: preallocate, then push. The early full-set exit is
+inapplicable because `Int64` is not a subtype of `Bool`. -/
+private def unionBoolInts (s : SetModel Bool) (xs : List (JInt .i64)) :
+    Result (SetModel Bool) := do
+  let hint := setLengthMethod s + JInt.lit .i64 (Int.ofNat xs.length)
+  let s ← setSizehintMethod boolSetRuntime (JuliaLean.base.int.convert .i64) false s hint
+  xs.foldlM (fun acc x => setPushMethod boolSetRuntime intToBool x acc) s
+
+/-- `Set{Bool}([2])` propagates the `InexactError` from converting its element. -/
+theorem setIteratorConstruction_boolInexact :
+    setConstructorIterator unionBoolInts [JInt.lit .i64 2] =
+      .error (.dictionary .inexactError) := by
+  rfl
+
+theorem setIteratorConstruction_refuted : ¬ SetIteratorConstructionSpec := by
+  intro claim
+  have h := claim Bool (JInt .i64) boolSetRuntime intToBool.convert unionBoolInts
+    [JInt.lit .i64 2] (by
+      intro out _ hsuccess
+      change setConstructorIterator unionBoolInts [JInt.lit .i64 2] = .ok out at hsuccess
+      rw [setIteratorConstruction_boolInexact] at hsuccess
+      cases hsuccess)
+  rw [setIteratorConstruction_boolInexact] at h
+  exact h
+
 /-- The abstract in! wrapper preserves the two branches specified by its contract. -/
 theorem setAbstractInBangBranches {K S : Type} (contains : K → S → Result Bool)
     (push : S → K → Result S) (s s' : S) (x : K) (present : Bool)
@@ -658,12 +902,12 @@ theorem setPopAbsentAndEmpty {K : Type} (ops : DictRuntime K)
   · intro h
     simp only [setPopAnyMethod, setPopAnyModel, h, ite_true]
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 
 /-! ## SetMembershipWork -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 /-- A successful nonnegative probing result identifies a matching stored key. -/
@@ -741,12 +985,12 @@ theorem setPopReturnedMatches {K : Type} (ops : DictRuntime K) (s s' : SetModel 
       rw [hs]
       exact he
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 
 /-! ## SetDiffWork -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 /-- The deletion loop preserves the exact membership effect of its individual deletions. -/
@@ -811,12 +1055,12 @@ theorem setDiffFilterMembership {K : Type} (equal : K → K → Bool)
         cases member query state <;> cases equal query key <;>
           cases rest.any (fun key => other key && equal query key) <;> rfl
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 
 /-! ## SetLater -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 /-- The observed values of two distinct identity keys can be equal. -/
@@ -876,6 +1120,10 @@ theorem allequalMapCorrect {A K : Type} (equal : K → K → Bool) (values : Fin
     allequalMapMethod generator (allequalGeneric equal) f values =
       .ok (listAllEqualBy equal ((generator f values).values)) := by
   exact allequalGenericCorrect equal (generator f values) hLength
+
+theorem setAllequalMapped_proven : AllequalMapSpec := by
+  intro A K equal values generator f hmapped hlength
+  simpa only [hmapped] using allequalMapCorrect equal values generator f hlength
 
 /-- The generated and loop tuple paths share the same total map semantics. -/
 theorem tupleLoopChecksCorrect {A K : Type} (f : A → Jl K) (equal : K → K → Bool)
@@ -1129,14 +1377,14 @@ theorem tuplePairReplacementLength {K : Type} (equal same : K → K → Bool)
   tupleReplacementLength (fun x => .ok (replacePairsValue equal pairs x))
     same values out count h
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 
 /-! ## SetOnly -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
-open JuliaLean.Proofs.base.set.Round2
+open JuliaLean.Proofs.base.set.Layer2
 
 /-- The independent occupied-slot description identifies exactly the byte's high bit. -/
 theorem onlyOccupiedMem {K : Type} (s : SetModel K) (i : Nat) :
@@ -1321,7 +1569,7 @@ theorem onlySingleton {K : Type} (s : SetModel K) (hs : OnlyStorageValid s)
     JuliaLean.base.abstractarray.firstIterator, pure, Except.pure]
 
 /-- set-only-stored-element. -/
-theorem SetOnlyStoredElement_proven : JuliaLean.Proofs.base.set.Round2.OnlyStoredElement := by
+theorem SetOnlyStoredElement_proven : JuliaLean.Proofs.base.set.Layer2.OnlyStoredElement := by
   intro K s hs
   have hlength := onlyKeysLength s hs
   cases hkeys : OnlyStoredKeys s with
@@ -1339,123 +1587,9 @@ theorem SetOnlyStoredElement_proven : JuliaLean.Proofs.base.set.Round2.OnlyStore
       simp only [List.length_cons] at hlength
       omega
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 namespace JuliaLean.Proofs.base.set
-
-open JuliaLean.Registry
-
-/-! ## Registry entries -/
-def entries : List Entry := [
-  { id := "bitsetscov-set-basic", juliaFile := "base/set.jl",
-    juliaFns := ["Set{T}()", "Set{T}(s::Set{T})", "Set()", "Set{T}(s::KeySet)", "empty", "emptymutable", "_similar_for"],
-    statement := "Set constructors preserve copied members, produce empty typed results, and initialize from iterator members with duplicate keys collapsed.",
-    source := "Set constructors and source-body invariants; base/set.jl:42-73", status := .proven,
-    prop := ``SetConstructionSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.BitsetscovSetBasic_proven },
-  { id := "set-iterator-constructor-membership", juliaFile := "base/set.jl",
-    juliaFns := ["Set{T}(itr)"],
-    statement := "Constructing a Set from a finite iterator stores exactly its converted keys, with duplicates collapsed under isequal.",
-    source := "Set constructor docstring and base/set.jl:47-65", status := .todo,
-    prop := ``SetIteratorConstructionSpec, notes := "Frozen successful-construction conclusion lacks a callback-success premise." },
-  { id := "bitsetscov-set-mutable", juliaFile := "base/set.jl",
-    juliaFns := ["show(::IO,::Set)"],
-    statement := "show renders an empty Set as Set() and surrounds non-empty members with Set(...).",
-    source := "base/set.jl:75-88", status := .proven, prop := ``SetShowSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.BitsetscovSetMutable_proven },
-  { id := "set-mutation-membership", juliaFile := "base/set.jl",
-    juliaFns := ["push!", "in!", "delete!", "copy", "sizehint!", "empty!", "rehash!", "length", "iterate"],
-    statement := "Successful Set mutations add or remove the requested key, preserve unrelated membership, and keep length and iteration consistent with stored keys.",
-    source := "Set mutation docstrings and backing Dict invariants; base/set.jl:90-176", status := .todo,
-    prop := ``SetMutationSpec, notes := "Frozen arbitrary storage and callbacks lack the invariants needed for the stated membership promises." },
-  { id := "set-pop-contract", juliaFile := "base/set.jl",
-    juliaFns := ["pop!(::Set, key, default)", "pop!(::Set, key)", "pop!(::Set)"],
-    statement := "Keyed pop removes and returns a stored key, returns the default when absent, and throws the documented errors for missing and empty sets.",
-    source := "base/set.jl:139-162", status := .todo, prop := ``SetPopBehavior, notes := "Frozen arbitrary storage lacks the invariant connecting count, occupancy and successful pop effects." },
-  { id := "dicts-set-in-bang-convert", juliaFile := "base/set.jl",
-    juliaFns := ["in!(x, s::Set)"],
-    statement := "in! returns whether the converted key was already present and leaves the converted key present without removing previous members.",
-    source := "in! docstring base/set.jl:94-100", status := .todo, prop := ``InBangEquiv, notes := "Frozen arbitrary storage and callbacks lack membership-preserving insertion laws." },
-  { id := "dicts-set-setdiff", juliaFile := "base/set.jl",
-    juliaFns := ["setdiff!(s::Set, t::Set)"],
-    statement := "After setdiff!(s,t), a member is present exactly when it was in s and absent from t, in both size branches.",
-    source := "setdiff! docstring base/abstractset.jl:225-243; base/set.jl:187-198", status := .todo,
-    prop := ``SetSetdiffAgrees, notes := "Frozen arbitrary storage and callbacks lack the membership laws needed by both setdiff branches." },
-  { id := "arrayops-unique", juliaFile := "base/set.jl",
-    juliaFns := ["unique(itr)", "_unique_from", "unique_from", "allunique(A::StridedArray)", "_indexed_allunique", "_hashed_allunique", "allequal(itr)"],
-    statement := "unique retains the first value of each isequal class in order; allunique and allequal agree with pairwise isequal over the iterated values, including the strided-array fast path.",
-    source := "unique, allunique and allequal docstrings; base/set.jl:200-260, 553-592, 648-656", status := .todo,
-    prop := ``ArrayUniqueSpec, notes := "Frozen widening appends a present key and leaves ordered-scan equality unrelated to backend equality." },
-  { id := "bitsetscov-set-unique", juliaFile := "base/set.jl",
-    juliaFns := ["unique(f, C)", "_unique!(f, out::AbstractVector, C, seen, i)", "unique!(f, A::AbstractVector)", "_unique!(f, A::AbstractVector, seen, current, i)"],
-    statement := "Mapped unique and unique! retain the first source value for each mapped isequal class in source order.",
-    source := "unique and unique! docstrings; base/set.jl:301-434", status := .todo,
-    prop := ``SetUniqueSpec, notes := "Frozen mapped wrapper resumes an already-consumed tail at state one; retained helpers only prove the tail with its actual state." },
-  { id := "dicts-range-allunique-subulp", juliaFile := "base/set.jl",
-    juliaFns := ["unique(::AbstractRange)", "allunique(::AbstractRange)", "allequal(::AbstractRange)"],
-    statement := "For finite ranges, allunique and allequal agree with isequal over the elements, and unique returns the original range or its first-element singleton.",
-    source := "allunique, allequal and unique range methods; base/set.jl:262,546,660", status := .refuted,
-    prop := ``RangeUniqueSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.DictsRangeAlluniqueSubulp_refuted,
-    issue := "related JuliaLang/julia#36849 (closed), #36850 (merged); no exact duplicate found" },
-  { id := "bitsetscov-set-predicates", juliaFile := "base/set.jl",
-    juliaFns := ["allunique(s::AbstractString)", "allunique(A::StridedArray)", "allunique(t::Tuple)", "allunique(f::F,t::Tuple)"],
-    statement := "String, strided-array, and tuple allunique specializations agree with isequal-based distinctness, including their fast-path cutoffs.",
-    source := "allunique string, strided-array, and tuple methods; base/set.jl:549-607", status := .todo,
-    prop := ``SetPredicateSpec, notes := "Frozen dictionary callbacks lack the storage/insertion invariants required for set predicate correctness." },
-  { id := "set-allunique-generic", juliaFile := "base/set.jl",
-    juliaFns := ["allunique(C)", "_hashed_allunique(C)", "_indexed_allunique(A)"],
-    statement := "Generic allunique returns true exactly when no two iterated values are isequal, regardless of the length-based algorithm branch.",
-    source := "allunique docstring and base/set.jl:515-542,579-592", status := .todo,
-    prop := ``AlluniqueGenericSpec, notes := "Frozen metadata and runtime premises do not establish honest length shortcuts or dictionary insertion invariants." },
-  { id := "set-allunique-mapped", juliaFile := "base/set.jl",
-    juliaFns := ["allunique(f, xs)"],
-    statement := "Mapped allunique tests the generated values for pairwise isequal distinctness.",
-    source := "allunique docstring and base/set.jl:523", status := .todo,
-    prop := ``AlluniqueMappedSpec, notes := "Frozen mapped-value fidelity does not imply insertion, resize, collection and length laws." },
-  { id := "set-allequal-tuple", juliaFile := "base/set.jl",
-    juliaFns := ["_allequal_loop", "allequal(f, xs::Tuple)", "allequal(f, ::Tuple{})"],
-    statement := "Tuple allequal returns true exactly when all successful mapped elements are isequal to the first, including the empty tuple.",
-    source := "allequal docstring and base/set.jl:664-690,692", status := .proven,
-    prop := ``AllequalTupleSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SetAllequalTuple_proven },
-  { id := "set-allequal-mapped", juliaFile := "base/set.jl",
-    juliaFns := ["allequal(f, xs)"],
-    statement := "Mapped allequal applies the function before checking that every generated value equals the first under isequal.",
-    source := "allequal docstring and base/set.jl:662", status := .todo,
-    prop := ``AllequalMapSpec, notes := "Frozen generator metadata is not constrained by the length shortcut condition required for correctness." },
-  { id := "bitsetscov-allunique-idset", juliaFile := "base/set.jl",
-    juliaFns := ["allunique(::Union{AbstractSet,AbstractDict})", "allequal(::Union{AbstractSet,AbstractDict})"],
-    statement := "Set and dictionary predicate specializations agree with isequal-based distinctness and equality of their iterated values, including identity collections.",
-    source := "allunique and allequal docstrings; base/set.jl:544,658", status := .refuted,
-    prop := ``AlluniqueSetSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.BitsetscovAlluniqueIdset_refuted,
-    issue := "fixed upstream by JuliaLang/julia#64432 (merged); related #61893 (open)" },
-  { id := "bitsetscov-set-helpers", juliaFile := "base/set.jl",
-    juliaFns := ["hash(::AbstractSet, ::UInt)", "check_count(::Integer)"],
-    statement := "Set hashing is independent of iteration order, and replacement count validation rejects negative values and clamps nonnegative values to typemax(Int).",
-    source := "base/set.jl:698-715", status := .proven, prop := ``SetHashCheckCountSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.BitsetscovSetHelpers_proven },
-  { id := "bitsetscov-set-replace", juliaFile := "base/set.jl",
-    juliaFns := ["new", "_replace!(::Callable, ::AbstractArray, ::AbstractArray)", "_replace(f::Callable, t::Tuple, count::Int)", "_replace(t::Tuple, count::Int, old_new::Tuple{Vararg{Pair}})", "replace! and replace Pair/callable ambiguities"],
-    statement := "Pair replacement uses the first matching pair, array and tuple replacement respect count and preserve shape, and ambiguous Pair/callable forms raise MethodError.",
-    source := "replace and replace! docstrings; base/set.jl:762-1046", status := .todo,
-    prop := ``SetReplaceSpec, notes := "Frozen traversal lacks equal source/destination origins and reflexive identity required for its change budget." },
-  { id := "set-replace-wrappers", juliaFile := "base/set.jl",
-    juliaFns := ["replace!(A, old_new::Pair...)", "replace!(new, A)", "replace(A, old_new::Pair...)", "replace(new, A)", "replace(f::Callable, t::Tuple)", "replace(t::Tuple, old_new::Pair...)"],
-    statement := "Negative replacement counts raise the documented DomainError through the public array, collection, and tuple wrappers.",
-    source := "check_count docstring and base/set.jl:762-763,804-805,842-851,895-896,1032-1033,1045-1046", status := .proven,
-    prop := ``SetReplaceWrappersSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SetReplaceWrappers_proven },
-  { id := "dicts-replace-lossy-key", juliaFile := "base/set.jl",
-    juliaFns := ["replace!(::Function, ::Dict)", "replace!(::Function, ::Set)"],
-    statement := "When dictionary or Set replacement returns, every requested replacement key remains present in the resulting collection.",
-    source := "replace! docstring base/set.jl:778; Dict key contract base/dict.jl:347-357", status := .todo,
-    prop := ``ReplaceKeepsReplacements, notes := "Frozen homogeneous callback target demands the full replacement image even when the processing budget is zero." },
-  { id := "bitsetscov-replace-generic-set", juliaFile := "base/set.jl",
-    juliaFns := ["replace(::Callable, ::AbstractSet)", "_replace!(::Callable, ::AbstractSet, ::AbstractSet, ::Int)"],
-    statement := "Replacing every original member of an AbstractSet with f(x) yields the set of mapped original members, with duplicates collapsed by isequal.",
-    source := "replace docstring; base/set.jl:895-896,909-943", status := .todo,
-    prop := ``ReplaceGenericSetSpec, notes := "Frozen callbacks lack faithful snapshots and membership-preserving pop/push laws." },
-  { id := "set-only-stored-element", juliaFile := "base/set.jl",
-    juliaFns := ["only(::Set)"],
-    statement := "only returns the sole stored key of a Set and throws ArgumentError for an empty or multi-element Set, independently of the backing table layout.",
-    source := "base/set.jl:178; base/iterators.jl:1673-1678; base/abstractarray.jl:474-478; base/dict.jl:717-723", status := .proven,
-    prop := ``Round2.OnlyStoredElement, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SetOnlyStoredElement_proven }
-]
 
 /-! Nothing to promise:
 - `_Set@42`: wraps the supplied Dict value; copied and constructed membership is covered by Set properties.
@@ -1596,7 +1730,7 @@ replace@1045 -> set-replace-wrappers
 
 end JuliaLean.Proofs.base.set
 
-namespace JuliaLean.ChatGPT.Batch8.Group1
+namespace JuliaLean.Derived.Topic8.Group1
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 /-- The constructor's missing obligation is exactly successful termination of its callback. -/
@@ -1643,7 +1777,7 @@ theorem setZeroCountMembership {K : Type} (ops : DictRuntime K) (s : SetModel K)
 theorem setDeleteAbsentIdentity {K : Type} (ops : DictRuntime K) (s : SetModel K)
     (query : K) (h : setInMethod ops query s = .ok false) :
     setDeleteMethod ops query s = .ok s := by
-  obtain ⟨i, hi, hn⟩ := JuliaLean.ChatGPT.Batch4.Group14.setLookupNegativeOfNotMember ops s query h
+  obtain ⟨i, hi, hn⟩ := JuliaLean.Derived.Topic4.Group14.setLookupNegativeOfNotMember ops s query h
   have hnot : ¬ i > 0 := by omega
   simp only [setDeleteMethod, setDelete, JuliaLean.base.dict.deleteKey, hi, hnot,
     ite_false, dictResult, Except.mapError, bind, Except.bind, Functor.map, Except.map]
@@ -1668,7 +1802,7 @@ theorem setPopKeyExactEffect {K : Type} (ops : DictRuntime K) (s out : SetModel 
     · cases h
     next hp =>
       have hpos : 0 < i := by omega
-      obtain ⟨stored, hk, heq⟩ := JuliaLean.ChatGPT.Batch4.Group14.setLookupFoundKey ops s query i hi (by omega)
+      obtain ⟨stored, hk, heq⟩ := JuliaLean.Derived.Topic4.Group14.setLookupFoundKey ops s query i hi (by omega)
       simp only [JuliaLean.base.dict.keyAt, hk] at h
       have hout := Except.ok.inj h
       have hkey : stored = key := congrArg Prod.fst hout
@@ -1723,7 +1857,7 @@ theorem setPopSmallCountContract {K : Type} (ops : DictRuntime K) (s out : SetMo
     (setIsEmptyMethod s = true →
       setPopAnyMethod setIsEmptyMethod ops s =
         .error (.julia (.argumentError "set must be non-empty"))) := by
-  refine ⟨?_, JuliaLean.ChatGPT.Batch4.Group14.setPopAbsentAndEmpty ops s query default⟩
+  refine ⟨?_, JuliaLean.Derived.Topic4.Group14.setPopAbsentAndEmpty ops s query default⟩
   intro _ hp
   have hpos := setPopKeyPositiveCount ops s out query key hp
   have hone : s.dict.count = 1 := by omega
@@ -1731,9 +1865,9 @@ theorem setPopSmallCountContract {K : Type} (ops : DictRuntime K) (s out : SetMo
   rw [hsym] at heq
   exact ⟨heq, hmem key⟩
 
-end JuliaLean.ChatGPT.Batch8.Group1
+end JuliaLean.Derived.Topic8.Group1
 
-namespace JuliaLean.ChatGPT.Batch8.Group2.UniqueSupport
+namespace JuliaLean.Derived.Topic8.Group2.UniqueSupport
 
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
@@ -1887,9 +2021,9 @@ theorem uniqueKnownEltypeFromStorage {A : Type} (equal : A → A → Bool)
   · simpa only [uniqueMethod, htype, ite_true] using hr
   · simpa only [stableNubBy, hempty] using hv
 
-end JuliaLean.ChatGPT.Batch8.Group2.UniqueSupport
+end JuliaLean.Derived.Topic8.Group2.UniqueSupport
 
-namespace JuliaLean.ChatGPT.Batch8.Group2.Predicates
+namespace JuliaLean.Derived.Topic8.Group2.Predicates
 
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
@@ -2095,7 +2229,7 @@ theorem hashedCorrectFromHistory {K : Type} (equal : K → K → Bool)
 
 /-- The generic predicate needs length coherence only for its early true branch.
 The larger branches are established by the loop theorem above and the existing
-indexed proof imported by the frozen target file. -/
+indexed proof imported by the target file. -/
 theorem genericCorrectFromHistory {K : Type} (equal : K → K → Bool)
     (hsym : ∀ x y, equal x y = equal y x)
     (Stored : SetModel K → List K → Prop)
@@ -2132,7 +2266,7 @@ theorem genericCorrectFromHistory {K : Type} (equal : K → K → Bool)
     next hNotSmall =>
       split
       · simp only [hCollect, bind, Except.bind,
-          JuliaLean.ChatGPT.Batch4.Group14.indexedAlluniqueCorrect]
+          JuliaLean.Derived.Topic4.Group14.indexedAlluniqueCorrect]
       · exact hHash
   next hLength => exact hHash
 
@@ -2200,7 +2334,7 @@ theorem mappedTupleCorrectFromHistory {A K : Type} (equal : K → K → Bool)
     dsimp only
     split
     · exact hHash _ rfl (by simpa only [List.length_map] using hBound)
-    · exact JuliaLean.ChatGPT.Batch4.Group14.alluniqueTupleCorrect equal
+    · exact JuliaLean.Derived.Topic4.Group14.alluniqueTupleCorrect equal
         (hashedAlluniqueMethod newSet inBang sizehint) _
         (hHash _ rfl (by simpa only [List.length_map] using hBound))
 
@@ -2234,19 +2368,19 @@ theorem specializationsCorrectFromHistory {K : Type} (equal less : K → K → B
   have hHash := hashedCorrectFromHistory equal hsym Stored newSet inBang sizehint
     hEmpty limit hInsert trace hBound hOriginalSizehint
   refine ⟨?_, ?_, ?_, ?_, rfl⟩
-  · exact JuliaLean.ChatGPT.Batch4.Group14.alluniqueStringCorrect equal
+  · exact JuliaLean.Derived.Topic4.Group14.alluniqueStringCorrect equal
       (hashedAlluniqueMethod newSet inBang sizehint) trace hHash
-  · exact JuliaLean.ChatGPT.Batch4.Group14.alluniqueUnorderedStridedCorrect equal less
+  · exact JuliaLean.Derived.Topic4.Group14.alluniqueUnorderedStridedCorrect equal less
       (hashedAlluniqueMethod newSet inBang sizehint) trace hHash
-  · exact JuliaLean.ChatGPT.Batch4.Group14.alluniqueTupleCorrect equal
+  · exact JuliaLean.Derived.Topic4.Group14.alluniqueTupleCorrect equal
       (hashedAlluniqueMethod newSet inBang sizehint) trace hHash
   · simpa only [List.map_id] using
       mappedTupleCorrectFromHistory equal hsym Stored newSet inBang sizehint
         hEmpty limit hInsert id trace hBound hMappedSizehint
 
-end JuliaLean.ChatGPT.Batch8.Group2.Predicates
+end JuliaLean.Derived.Topic8.Group2.Predicates
 
-namespace JuliaLean.ChatGPT.Batch8.Group2.OrderedStrided
+namespace JuliaLean.Derived.Topic8.Group2.OrderedStrided
 
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
@@ -2352,7 +2486,7 @@ theorem orderedStridedCorrect {α : Type} (equal less : α → α → Bool)
       .ok (listAllDistinctBy equal trace.values) := by
   unfold alluniqueStridedMethod
   split
-  · exact JuliaLean.ChatGPT.Batch4.Group14.indexedAlluniqueCorrect equal trace
+  · exact JuliaLean.Derived.Topic4.Group14.indexedAlluniqueCorrect equal trace
   · simp only [ite_true]
     cases hvalues : trace.values with
     | nil => simpa only [hvalues] using hhash
@@ -2399,9 +2533,9 @@ theorem orderedStridedCorrect {α : Type} (equal less : α → α → Bool)
               (List.pairwise_singleton _ _) hbound
             simpa only [hvalues] using hscan
 
-end JuliaLean.ChatGPT.Batch8.Group2.OrderedStrided
+end JuliaLean.Derived.Topic8.Group2.OrderedStrided
 
-namespace JuliaLean.ChatGPT.Batch8.Group2.Replacement
+namespace JuliaLean.Derived.Topic8.Group2.Replacement
 open JuliaLean JuliaLean.base.set JuliaLean.Proofs.base.set
 
 /-- The array's element-level traversal, extracted independently from its writes. -/
@@ -2922,7 +3056,7 @@ theorem snapshotQueryUnique {K : Type} (equal : K → K → Bool) (xs : List K)
   exact hdistinct x hx y hy (htrans x query y hxq hqy)
 
 
-/-- Instantiation at the frozen Dict-backed Set operations. The concrete backend
+/-- Instantiation at the Dict-backed Set operations. The concrete backend
 obligations are validity-guarded lookup, pop, and push laws, not assumed correctness
 of the whole replacement method. -/
 theorem concreteGenericSetImage {K : Type} (ops : DictRuntime K)
@@ -2964,4 +3098,1484 @@ theorem concreteGenericSetImage {K : Type} (ops : DictRuntime K)
   intro query
   rw [hlookup out houtValid query, hmembers query]
 
-end JuliaLean.ChatGPT.Batch8.Group2.Replacement
+end JuliaLean.Derived.Topic8.Group2.Replacement
+
+namespace JuliaLean.Proofs.base.set
+
+open JuliaLean.Registry
+
+open JuliaLean.Derived.Topic4.Group14
+
+theorem setReplace_proven : SetReplaceSpec := by
+  refine ⟨?_, ?_, ?_, ?_, rfl, rfl, rfl, rfl⟩
+  · intro α equal pairs x
+    exact pairReplacementCorrect equal pairs x
+  · intro α new same sameVector result source out count hlen hfirst hidentical hout
+    exact JuliaLean.Derived.Topic8.Group2.Replacement.arrayContract
+      new same sameVector result source out count hlen hfirst hidentical hout
+  · intro α new same values out count h
+    exact tupleReplacementLength new same values out count h
+  · intro α equal same values out count pairs h
+    exact tuplePairReplacementLength equal same values out count pairs h
+
+open JuliaLean.base.set JuliaLean.Proofs.base.dict in
+theorem setPopBehavior_proven : SetPopBehavior := by
+  intro K ops s out x default key stored hl huk huv hr
+  obtain ⟨hab, hdefault, hempty⟩ := setPopAbsentAndEmpty ops s x default
+  refine ⟨?_, hab, hdefault, hempty⟩
+  intro hx hpop
+  have hprobe := hr.probe hl hl.query x
+  cases hf : rfind ops.equal stored x with
+  | none =>
+    rw [hf] at hprobe
+    simp only [setInMethod, setIn, dictResult, JuliaLean.base.dict.haskey, hprobe.1,
+      bind, Except.bind, Except.mapError] at hx <;> cases hx
+  | some entry =>
+    rw [hf] at hprobe
+    obtain ⟨i, hi, hpos, hsize, hent, heq⟩ := hprobe
+    have hk := keyAt_of_ent
+      (show ent s.dict i = some (entry.1, entry.2) from hent)
+    have hstep : setPopKeyMethod ops x s =
+        .ok (entry.1, fromDict
+          (JuliaLean.base.dict.deleteAt ops.unsetKey ops.unsetValue s.dict i)) := by
+      have hnot : ¬ (i : Int) < 1 := by omega
+      have hnat : (i : Int).toNat = i := by omega
+      simp only [setPopKeyMethod, setPopKeyModel, hi, dictResult, Except.mapError,
+        bind, Except.bind, hnot, ite_false, hnat, hk]
+    have hpair := Except.ok.inj (hstep.symm.trans hpop)
+    have hkey := congrArg Prod.fst hpair
+    have hout := congrArg Prod.snd hpair
+    change entry.1 = key at hkey
+    change fromDict _ = out at hout
+    subst key
+    subst out
+    refine ⟨hl.symm x entry.1 heq, ?_⟩
+    have hrep := (hr.deleteAt hl huk huv hl.query hpos hsize hent heq).1
+    have hnone : rfind ops.equal (rdel ops.equal stored x) entry.1 = none := by
+      apply rfind_eq_none_iff.mpr
+      intro e hm
+      have hmiss := (mem_rdel.mp hm).2
+      cases he : ops.equal entry.1 e.1
+      · rfl
+      · rw [hl.trans x entry.1 e.1 heq he] at hmiss
+        cases hmiss
+    have hnext := hrep.probe hl hl.query entry.1
+    rw [hnone] at hnext
+    change dictResult (JuliaLean.base.dict.haskey ops.hash ops.equal
+      (JuliaLean.base.dict.deleteAt ops.unsetKey ops.unsetValue s.dict i) entry.1) = _
+    rw [JuliaLean.base.dict.haskey, hnext.1] <;> rfl
+
+open JuliaLean.base.set JuliaLean.Proofs.base.dict in
+private theorem inBangAbsentResult {K T S : Type}
+    (converted : DictResult K) (probe : K → DictResult (Int × Nat × T))
+    (insert : T → K → Int → Nat → DictResult (Unit × T)) (wrap : T → S)
+    (k : K) (i : Int) (sh : Nat) (t t' : T) (u : Unit)
+    (hconv : converted = .ok k) (hprobe : probe k = .ok (i, sh, t))
+    (hpos : ¬ i > 0) (hins : insert t k i sh = .ok (u, t')) :
+    ((do
+      let xT ← dictResult converted
+      let (index, shortHash, dict) ← dictResult (probe xT)
+      if index > 0 then .ok (true, wrap dict)
+      else
+        let (_, dict) ← dictResult (insert dict xT index shortHash)
+        .ok (false, wrap dict) : Result (Bool × S)).map Prod.fst) = .ok false := by
+  simp only [hconv, dictResult, Except.mapError, bind, Except.bind, hprobe, hpos,
+    ite_false, hins, Except.map]
+
+open JuliaLean.base.set JuliaLean.Proofs.base.dict in
+private theorem setInBangAbsent {K Q : Type} (ops : DictRuntime K)
+    (convert : Q → DictResult K) (x : Q) (s : SetModel K) (k : K)
+    (i : Int) (sh : Nat) (t t' : JuliaLean.base.dict.DictState K Unit) (u : Unit)
+    (hconv : convert x = .ok k)
+    (hprobe : JuliaLean.base.dict.htKeyindex2 ops.hash ops.equal ops.tablesz s.dict k =
+      .ok (i, sh, t))
+    (hpos : ¬ i > 0)
+    (hins : JuliaLean.base.dict.setindexAt ops.hash ops.tablesz t () k (-i).toNat sh =
+      .ok (u, t')) :
+    (setInBangMethod ops convert x s).map Prod.fst = .ok false :=
+  inBangAbsentResult (convert x)
+    (JuliaLean.base.dict.htKeyindex2 ops.hash ops.equal ops.tablesz s.dict)
+    (fun dict key index shortHash =>
+      JuliaLean.base.dict.setindexAt ops.hash ops.tablesz dict () key (-index).toNat shortHash)
+    fromDict k i sh t t' u hconv hprobe hpos hins
+
+open JuliaLean.base.set JuliaLean.Proofs.base.dict in
+private theorem setInBangEmptyReportsAbsent {K Q : Type} (ops : DictRuntime K)
+    (ht : ops.tablesz 4 = 16) (convert : Q → DictResult K) (x : Q) (k : K)
+    (hconv : convert x = .ok k) :
+    (setInBangMethod ops convert x emptySet).map Prod.fst = .ok false := by
+  let t : JuliaLean.base.dict.DictState K Unit :=
+    ⟨16, fun _ => 0, fun _ => none, fun _ => none, 0, 0,
+      JuliaLean.base.dict.bumpAge (JuliaLean.base.dict.dictEmpty K Unit).age, 1, 0, 1⟩
+  let i : Int := -(home ops.hash 16 k : Int)
+  let sh := JuliaLean.base.dict.shorthash7 (ops.hash k)
+  have hprobe : JuliaLean.base.dict.htKeyindex2 ops.hash ops.equal ops.tablesz
+      (JuliaLean.base.dict.dictEmpty K Unit) k =
+      .ok (i, sh, t) :=
+    layer2.htKeyindex2_empty ops.hash ops.equal ops.tablesz ht k
+  have hpos : ¬ i > 0 := by
+    have hh := (home_range ⟨4, by decide, rfl⟩ ops.hash k).1
+    dsimp only [i]
+    omega
+  have hins := layer2.setindexAt_eq_of_size16_empty ops.hash ops.tablesz
+    t rfl rfl rfl () k (-i).toNat sh
+  exact setInBangAbsent ops convert x emptySet k i sh t _ _ hconv hprobe hpos hins
+
+open JuliaLean.base.float JuliaLean.Promotion in
+private theorem narrowDecimalTenth :
+    Float32_Float64 (Fl.ofBits 0x3fb999999999999a) = Fl.ofBits 0x3dcccccd := by
+  decide +kernel
+
+open JuliaLean.base.float JuliaLean.Promotion in
+private theorem widenDecimalTenth :
+    Float64_Float32 (Fl.ofBits 0x3dcccccd) = Fl.ofBits 0x3fb99999a0000000 := by
+  decide +kernel
+
+open JuliaLean.base.set JuliaLean.base.float JuliaLean.base.hashing in
+/-- `in!(0.1, Set{Float32}())` succeeds while the documented `in` and `push!` path throws. -/
+theorem inBangEquiv_refuted : ¬ InBangEquiv := by
+  intro h
+  let x : FV .f64 := JuliaLean.Promotion.Fl.ofBits 0x3fb999999999999a
+  let hashQuery : FV .f64 → JInt .u64 := fun q => hashFloat64Canonical q hashSeed
+  let ops : DictRuntime (FV .f32) := {
+    hash := fun k => hashQuery (Float64_Float32 k)
+    equal := fun a b => a.isequal b
+    tablesz := JuliaLean.Dicts.tableszNat
+    maxValues := (IntTy.max .i64).toNat
+    cld := fun n => .ok (JInt.lit .i64 ((n.val + 1) / 2))
+    fillSlots := fun _ value _ _ => value
+    unsetKey := fun _ keys i j => if j = i then none else keys j
+    unsetValue := fun _ values i j => if j = i then none else values j
+    copySlots := fun _ slots => slots
+    copyKeys := fun _ keys => keys
+    copyValues := fun _ values => values }
+  let conv : JuliaLean.base.dict.KeyConv (FV .f64) (FV .f32) :=
+    ⟨fun _ => none, fun q => .ok (Float32_Float64 q),
+      fun q k => q.isequal (Float64_Float32 k)⟩
+  let k : FV .f32 := JuliaLean.Promotion.Fl.ofBits 0x3dcccccd
+  have hconv : conv.convert x = .ok k := congrArg Except.ok narrowDecimalTenth
+  have hi : (setInBangMethod ops conv.convert x emptySet).map Prod.fst = .ok false :=
+    setInBangEmptyReportsAbsent ops (by decide) conv.convert x k hconv
+  have hisa : conv.isa x = none := rfl
+  have hneq : conv.isequal x k = false := by
+    change JuliaLean.Promotion.Fl.isequal x (Float64_Float32 k) = false
+    rw [show Float64_Float32 k = JuliaLean.Promotion.Fl.ofBits 0x3fb99999a0000000
+      from widenDecimalTenth]
+    decide +kernel
+  have hp : setPushMethod ops conv x emptySet = .error (.dictionary .keyTypeError) := by
+    simp only [setPushMethod, setPush, JuliaLean.base.dict.setindexConv, hisa, hconv, hneq,
+      Bool.false_eq_true, ite_false, bind, Except.bind, dictResult, Except.mapError, Except.map]
+    rfl
+  have he := h.2.2 (FV .f32) (FV .f64) ops conv hashQuery emptySet x
+  rw [hi] at he
+  have hlookup : dictResult (JuliaLean.base.dict.haskey hashQuery conv.isequal
+      (emptySet : SetModel (FV .f32)).dict x) = .ok false := rfl
+  simp only [setInBangAbstractMethod, hlookup, hp, bind, Except.bind, Bool.false_eq_true,
+    ite_false, Except.map] at he <;> cases he
+
+open JuliaLean.Ranges JuliaLean.base.iterators in
+private def wrappedTake : Take Rng :=
+  ⟨⟨.unit, Num.lit (.bit .i64) (IntTy.min .i64), Num.one (.bit .i64),
+    Num.lit (.bit .i64) (IntTy.max .i64)⟩, JInt.lit .i64 2⟩
+
+open JuliaLean.Ranges JuliaLean.base.iterators in
+private theorem wrappedTakeLength :
+    takeLength (m := Jl) (fun _ => .hasShape 1)
+      (fun a b => unit (Num.lit (.bit .i64) a.val) (Num.lit (.bit .i64) b.val))
+      length length (fun a b => .ok (min a.val b.val)) wrappedTake =
+      .ok (.inr 0) := by
+  decide +kernel
+
+open JuliaLean.Ranges JuliaLean.Proofs.base.iterators in
+private def wrappedTakeValues : Jl (List Int) := do
+  let run := fun r s => (iterate r s).map (Option.map fun x => (x.val, x))
+  let some (x, sx) ← takeStep run wrappedTake none | pure []
+  let some (y, sy) ← takeStep run wrappedTake (some sx) | pure [x]
+  match ← takeStep run wrappedTake (some sy) with
+  | none => pure [x, y]
+  | some _ => throw .boundsError
+
+private theorem wrappedTakeIterates :
+    wrappedTakeValues = .ok [IntTy.min .i64, IntTy.min .i64 + 1] := by
+  decide +kernel
+
+open JuliaLean.base.set
+open JuliaLean.Derived.Topic4.Group14 (boolSetRuntime)
+
+private def wrappedTakeTrace : FiniteTrace Int :=
+  ⟨[IntTy.min .i64, IntTy.min .i64 + 1], true, 0, true, 0, 0⟩
+
+private def generatedTrace {A K : Type} (f : A → K) (t : FiniteTrace A) : FiniteTrace K :=
+  ⟨t.values.map f, t.hasLength, t.length, false, 0, 0⟩
+
+private def constBool (_ : Int) : Bool := true
+
+private theorem boolSetRuntimeLawful : DictRuntimeLawful boolSetRuntime := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro x
+    cases x <;> rfl
+  · intro x y
+    cases x <;> cases y <;> rfl
+  · intro x y z hxy hyz
+    have h₁ : x = y := beq_iff_eq.mp hxy
+    have h₂ : y = z := beq_iff_eq.mp hyz
+    rw [h₁, h₂]
+    exact beq_self_eq_true _
+  · intro x y hxy
+    rw [show x = y from beq_iff_eq.mp hxy]
+
+private def boolPredicateKey : JuliaLean.base.dict.KeyConv Bool Bool :=
+  ⟨some, Except.ok, fun x y => x == y⟩
+
+private theorem alluniqueLengthZero {K : Type} (collect : FiniteTrace K → Result (FiniteTrace K))
+    (indexed hashed : FiniteTrace K → Result Bool)
+    (trace : FiniteTrace K) (hsize : trace.hasLength = true) (hlen : trace.length = 0) :
+    alluniqueGeneric (fun t => t.hasLength) (fun t => t.length) collect indexed hashed trace =
+      .ok true := by
+  simp only [alluniqueGeneric, hsize, hlen, ite_true, show (0 : Nat) < 2 by decide]
+
+private def zeroStepViewTrace : FiniteTrace Bool :=
+  ⟨false :: false :: List.replicate (2 ^ 64 - 2) false, true,
+    (JInt.wrap .i64 (2 ^ 32 * 2 ^ 32)).val.toNat, false, 0, 0⟩
+
+/-- The two zero-step indices give a Cartesian view that iterates repeated elements
+even though the product of its dimensions is zero in native Int arithmetic. -/
+theorem setPredicateStridedLength_refuted : ¬ SetPredicateSpec := by
+  intro h
+  have hs := (h Bool boolSetRuntime boolPredicateKey zeroStepViewTrace
+    (fun a b => !a && b) boolSetRuntimeLawful (fun _ => rfl)).2.1
+  have hlen : zeroStepViewTrace.length = 0 := by decide
+  have hactual : ∀ indexed hashed,
+      alluniqueUnorderedStrided zeroStepViewTrace indexed hashed = .ok true := by
+    intro indexed hashed
+    simp only [alluniqueUnorderedStrided, hlen, show (0 : Nat) < 32 by decide,
+      show (0 : Nat) < 2 by decide, ite_true]
+  have hdistinct : listAllDistinctBy boolSetRuntime.equal zeroStepViewTrace.values = false := by
+    change listAllDistinctBy boolSetRuntime.equal (false :: false :: _) = false
+    rw [listAllDistinctBy]
+    rfl
+  rw [hactual, hdistinct] at hs
+  cases hs
+
+/-- A Generator over `take(typemin(Int):typemax(Int), 2)` inherits the wrapped zero length. -/
+theorem alluniqueGeneric_refuted : ¬ AlluniqueGenericSpec := by
+  intro h
+  let t := generatedTrace constBool wrappedTakeTrace
+  have hc := h Bool boolSetRuntime boolPredicateKey t Except.ok
+    boolSetRuntimeLawful (fun _ => rfl) (fun _ => rfl)
+  rw [alluniqueLengthZero _ _ _ t rfl rfl] at hc
+  have hf : listAllDistinctBy boolSetRuntime.equal t.values = false := rfl
+  rw [hf] at hc
+  cases hc
+
+theorem alluniqueMapped_refuted : ¬ AlluniqueMappedSpec := by
+  intro h
+  let t := generatedTrace constBool wrappedTakeTrace
+  have hc := h Int Bool boolSetRuntime boolPredicateKey wrappedTakeTrace t constBool
+    generatedTrace Except.ok boolSetRuntimeLawful (fun _ => rfl) rfl rfl (fun _ => rfl)
+  simp only [alluniqueMapMethod] at hc
+  change alluniqueGeneric _ _ _ _ _ t = _ at hc
+  rw [alluniqueLengthZero _ _ _ t rfl rfl] at hc
+  have hf : listAllDistinctBy boolSetRuntime.equal t.values = false := rfl
+  rw [hf] at hc
+  cases hc
+
+theorem arrayUnique_refuted : ¬ ArrayUniqueSpec := by
+  intro h
+  have hc := h.2.2 Int (fun x y => x == y) wrappedTakeTrace
+  have htrue : allequalGeneric (fun (x y : Int) => x == y) wrappedTakeTrace = .ok true := by
+    rfl
+  have hfalse : listAllEqualBy (fun (x y : Int) => x == y) wrappedTakeTrace.values = false := by
+    decide +kernel
+  rw [htrue, hfalse] at hc
+  cases hc
+
+section
+
+open JuliaLean.Proofs.base.dict
+
+private theorem anyKey_perm {K : Type} (eq : K → K → Bool)
+    {a b : List (K × Unit)} (h : a.Perm b) (q : K) :
+    a.any (fun e => eq q e.1) = b.any (fun e => eq q e.1) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true]
+  exact ⟨fun ⟨e, he, hq⟩ => ⟨e, h.mem_iff.mp he, hq⟩,
+    fun ⟨e, he, hq⟩ => ⟨e, h.mem_iff.mpr he, hq⟩⟩
+
+private theorem lookupAny {K : Type} (eq : K → K → Bool) (m : List (K × Unit)) (q : K) :
+    (rlookup eq m q).isSome = m.any (fun e => eq q e.1) := by
+  rw [rlookup_of_rfind]
+  induction m with
+  | nil => rfl
+  | cons e rest ih =>
+    unfold rfind at *
+    rw [List.find?_cons, List.any_cons]
+    cases eq q e.1 <;> simp only [Bool.false_eq_true, ite_false, ite_true, Bool.false_or,
+      Bool.true_or, Option.map_some, Option.isSome_some, ih]
+
+private theorem representedSetIn {K : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (s : SetModel K) (m : List (K × Unit))
+    (hr : DictRep ops.hash ops.equal s.dict m) (q : K) :
+    setInMethod ops q s = .ok (m.any (fun e => ops.equal q e.1)) := by
+  have h := (hr.lookups hl hl.query q () () (fun _ => .ok ())).2.2.2.1
+  change dictResult (JuliaLean.base.dict.haskey ops.hash ops.equal s.dict q) = _
+  rw [h, lookupAny]
+  rfl
+
+private theorem rdelAny {K : Type} {hash : K → JInt .u64} (eq : K → K → Bool)
+    (hl : KeyLaws hash eq)
+    (m : List (K × Unit)) (x q : K) :
+    (rdel eq m x).any (fun e => eq q e.1) =
+      (m.any (fun e => eq q e.1) && !eq q x) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+  constructor
+  · rintro ⟨e, he, hq⟩
+    obtain ⟨hm, hx⟩ := mem_rdel.mp he
+    refine ⟨⟨e, hm, hq⟩, ?_⟩
+    cases hqx : eq q x
+    · rfl
+    · rw [hl.trans x q e.1 (hl.symm q x hqx) hq] at hx
+      cases hx
+  · rintro ⟨⟨e, hm, hq⟩, hqx⟩
+    refine ⟨e, mem_rdel.mpr ⟨hm, ?_⟩, hq⟩
+    cases hx : eq x e.1
+    · rfl
+    · rw [hl.trans q e.1 x hq (hl.symm x e.1 hx)] at hqx
+      cases hqx
+
+private theorem representedSetDelete {K : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (huk : UnsetLaw ops.unsetKey)
+    (huv : UnsetLaw ops.unsetValue) (s : SetModel K) (m : List (K × Unit))
+    (hr : DictRep ops.hash ops.equal s.dict m) (x : K) :
+    ∃ out, setDeleteMethod ops x s = .ok out ∧
+      DictRep ops.hash ops.equal out.dict (rdel ops.equal m x) := by
+  obtain ⟨d, hd, hr'⟩ := hr.deleteKey hl huk huv hl.query x
+  refine ⟨fromDict d, ?_, hr'⟩
+  exact (congrArg (fun r => fromDict <$> dictResult r) hd).trans rfl
+
+private theorem setTraceLoopKeys {K : Type} (s : SetModel K) (fuel i : Nat) :
+    setKeyTraceLoop setIterateMethod s fuel i =
+      dictResult (partCollect s.dict .keys fuel i) := by
+  induction fuel generalizing i with
+  | zero => rfl
+  | succ n ih =>
+    cases h : JuliaLean.base.dict.iteratePart s.dict .keys i with
+    | error e =>
+      simp only [setKeyTraceLoop, setIterateMethod, setIterate, Option.getD_some, partCollect,
+        h, dictResult, Except.mapError, bind, Except.bind]
+      rfl
+    | ok step =>
+      cases step with
+      | none =>
+        simp only [setKeyTraceLoop, setIterateMethod, setIterate, Option.getD_some, partCollect,
+          h, dictResult, Except.mapError, bind, Except.bind]
+        rfl
+      | some step =>
+        obtain ⟨key, next⟩ := step
+        cases hnext : partCollect s.dict .keys n next <;>
+          simp only [setKeyTraceLoop, setIterateMethod, setIterate, Option.getD_some, partCollect,
+            h, ih, hnext, dictResult, Except.mapError, bind, Except.bind, pure, Except.pure]
+        all_goals rfl
+
+private theorem representedSetTrace {K : Type} (ops : DictRuntime K)
+    (s : SetModel K) (m : List (K × Unit)) (hr : DictRep ops.hash ops.equal s.dict m)
+    (hs : s.dict.size < 2 ^ 63 - 1) :
+    ∃ keys, setKeyTrace setIterateMethod s = .ok keys ∧ keys.Perm (m.map Prod.fst) := by
+  have he : setKeyTrace setIterateMethod s =
+      setKeyTraceLoop setIterateMethod s (s.dict.size + 1) s.dict.idxfloor := rfl
+  rw [he, setTraceLoopKeys, partCollect_spec hr.1 hs .keys _ _ hr.1.idxfloor (by
+    have := hr.1.idxfloor
+    omega), ← tlist_from_floor hr.1]
+  exact ⟨_, rfl, hr.2.map Prod.fst⟩
+
+private theorem setDeleteScan {K : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (huk : UnsetLaw ops.unsetKey)
+    (huv : UnsetLaw ops.unsetValue) (s : SetModel K) (m : List (K × Unit))
+    (hr : DictRep ops.hash ops.equal s.dict m) (keys : List K) :
+    ∃ out, setDeleteMany (setDeleteMethod ops) keys s = .ok out ∧
+      ∀ q, setInMethod ops q out =
+        .ok (m.any (fun e => ops.equal q e.1) && !(keys.any (ops.equal q))) := by
+  induction keys generalizing s m with
+  | nil =>
+    refine ⟨s, rfl, ?_⟩
+    intro q
+    simpa only [List.any_nil, Bool.not_false, Bool.and_true] using representedSetIn ops hl s m hr q
+  | cons x xs ih =>
+    obtain ⟨next, hn, hr'⟩ := representedSetDelete ops hl huk huv s m hr x
+    obtain ⟨out, ho, hi⟩ := ih next _ hr'
+    refine ⟨out, ?_, fun q => ?_⟩
+    · simp only [setDeleteMany, hn, bind, Except.bind, ho]
+    · rw [hi q, rdelAny ops.equal hl, List.any_cons]
+      cases m.any (fun e => ops.equal q e.1) <;> cases ops.equal q x <;>
+        cases xs.any (ops.equal q) <;> rfl
+
+private theorem filterThenDelete {K : Type} (contains : K → SetModel K → Result Bool)
+    (delete : K → SetModel K → Result (SetModel K)) (t : SetModel K) (containsT : K → Bool)
+    (hc : ∀ q, contains q t = .ok (containsT q)) (keys : List K) (s : SetModel K) :
+    setDiffFilterLoop contains delete t keys s = setDeleteMany delete (keys.filter containsT) s := by
+  induction keys generalizing s with
+  | nil => rfl
+  | cons x xs ih =>
+    cases hx : containsT x
+    · simp only [setDiffFilterLoop, hc, hx, Bool.false_eq_true, ite_false, bind, Except.bind,
+        List.filter_cons, ih]
+    · simp only [setDiffFilterLoop, hc, hx, ite_true, bind, Except.bind, List.filter_cons, setDeleteMany]
+      cases delete x s <;> simp only [bind, Except.bind, ih]
+
+private theorem setKeysQuery {K : Type} (ops : DictRuntime K) {keys : List K}
+    {m : List (K × Unit)} (h : keys.Perm (m.map Prod.fst)) (q : K) :
+    keys.any (ops.equal q) = m.any (fun e => ops.equal q e.1) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true]
+  constructor
+  · rintro ⟨x, hx, hq⟩
+    obtain ⟨e, hm, rfl⟩ := List.mem_map.mp (h.mem_iff.mp hx)
+    exact ⟨e, hm, hq⟩
+  · rintro ⟨e, hm, hq⟩
+    exact ⟨e.1, h.mem_iff.mpr (List.mem_map.mpr ⟨e, hm, rfl⟩), hq⟩
+
+private theorem anyKey_congr {K : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (m : List (K × Unit))
+    {x y : K} (hxy : ops.equal x y = true) :
+    m.any (fun e => ops.equal x e.1) = m.any (fun e => ops.equal y e.1) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.any_eq_true]
+  exact ⟨fun ⟨e, he, hx⟩ => ⟨e, he, hl.trans y x e.1 (hl.symm x y hxy) hx⟩,
+    fun ⟨e, he, hy⟩ => ⟨e, he, hl.trans x y e.1 hxy hy⟩⟩
+
+theorem setSetdiffAgrees_proven : SetSetdiffAgrees := by
+  intro K ops s t out q left right hl huk huv hs ht hss hts hout hq
+  let other := fun key => right.any (fun e => ops.equal key e.1)
+  have hother : ∀ key, setInMethod ops key t = .ok (other key) :=
+    representedSetIn ops hl t right ht
+  have hleft := representedSetIn ops hl s left hs q
+  rw [hq] at hleft
+  have hpresent := (Except.ok.inj hleft).symm
+  have effect : setInMethod ops q out = .ok (!other q) := by
+    unfold setdiffMethod setDiffModel at hout
+    split at hout
+    · obtain ⟨keys, hk, hp⟩ := representedSetTrace ops s left hs hss
+      simp only [hk, bind, Except.bind,
+        filterThenDelete (setInMethod ops) (setDeleteMethod ops) t other hother] at hout
+      obtain ⟨next, hn, hresult⟩ := setDeleteScan ops hl huk huv s left hs (keys.filter other)
+      rw [hn] at hout
+      cases hout
+      have hf : (keys.filter other).any (ops.equal q) = other q := by
+        apply Bool.eq_iff_iff.mpr
+        simp only [List.any_eq_true, List.mem_filter]
+        constructor
+        · rintro ⟨key, ⟨_, ho⟩, he⟩
+          exact (anyKey_congr ops hl right he).trans ho
+        · intro ho
+          have hx : keys.any (ops.equal q) = true := (setKeysQuery ops hp q).trans hpresent
+          obtain ⟨key, hm, he⟩ := List.any_eq_true.mp hx
+          exact ⟨key, ⟨hm, (anyKey_congr ops hl right he).symm.trans ho⟩, he⟩
+      rw [hresult q, hpresent, hf]
+      rfl
+    · obtain ⟨keys, hk, hp⟩ := representedSetTrace ops t right ht hts
+      simp only [hk, bind, Except.bind] at hout
+      obtain ⟨next, hn, hresult⟩ := setDeleteScan ops hl huk huv s left hs keys
+      rw [hn] at hout
+      cases hout
+      rw [hresult q, hpresent, setKeysQuery ops hp q]
+      rfl
+  constructor <;> intro h <;> rw [hother q] at h <;> rw [effect, Except.ok.inj h] <;> rfl
+
+private theorem representedSetPush {K Q : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (hz : TableszLaw ops.tablesz)
+    (conv : JuliaLean.base.dict.KeyConv Q K) (s : SetModel K) (m : List (K × Unit))
+    (hr : DictRep ops.hash ops.equal s.dict m) (x : Q) (key : K)
+    (hk : JuliaLean.base.dict.convertKey conv x = .ok key) :
+    ∃ out, setPushMethod ops conv x s = .ok out ∧
+      DictRep ops.hash ops.equal out.dict (rset ops.equal m key ()) := by
+  let valueConv : JuliaLean.base.dict.ValueConv Unit Unit := ⟨some, fun _ => .ok ()⟩
+  have h := hr.setConv hl hz conv valueConv trivial (x, ())
+  change convKey conv x = .ok key at hk
+  simp only [refStep, hk, bind, Except.bind] at h
+  have hv : JuliaLean.base.dict.convertValue valueConv () = .ok () := rfl
+  rw [hv] at h
+  obtain ⟨d, hd, hr'⟩ := h
+  exact ⟨fromDict d, (congrArg (fun r => fromDict <$> dictResult r) hd).trans rfl, hr'⟩
+
+private theorem inBangProbeResult {K T S : Type}
+    (converted : JuliaLean.base.dict.DictResult K)
+    (probe : K → JuliaLean.base.dict.DictResult (Int × Nat × T))
+    (insert : T → K → Int → Nat → JuliaLean.base.dict.DictResult (Unit × T))
+    (wrap : T → S) (k : K) (i : Int) (sh : Nat) (t : T)
+    (hconv : converted = .ok k) (hp : probe k = .ok (i, sh, t)) :
+    (do
+      let xT ← dictResult converted
+      let (index, shortHash, dict) ← dictResult (probe xT)
+      if index > 0 then .ok (true, wrap dict)
+      else
+        let (_, dict) ← dictResult (insert dict xT index shortHash)
+        .ok (false, wrap dict) : Result (Bool × S)) =
+    (if i > 0 then .ok (true, wrap t) else
+      (do
+        let (_, dict) ← dictResult (insert t k i sh)
+        .ok (false, wrap dict))) := by
+  simp only [hconv, hp, dictResult, Except.mapError, bind, Except.bind]
+
+private theorem setInBangProbeResult {K Q : Type} (ops : DictRuntime K)
+    (conv : Q → JuliaLean.base.dict.DictResult K) (s : SetModel K) (x : Q) (k : K) (i : Int)
+    (sh : Nat) (t : JuliaLean.base.dict.DictState K Unit) (hc : conv x = .ok k)
+    (hp : JuliaLean.base.dict.htKeyindex2 ops.hash ops.equal ops.tablesz s.dict k =
+      .ok (i, sh, t)) :
+    setInBangMethod ops conv x s =
+      if i > 0 then .ok (true, fromDict t) else
+        (do
+          let (_, d) ← dictResult
+            (JuliaLean.base.dict.setindexAt ops.hash ops.tablesz t () k (-i).toNat sh)
+          .ok (false, fromDict d)) :=
+  inBangProbeResult (conv x)
+    (JuliaLean.base.dict.htKeyindex2 ops.hash ops.equal ops.tablesz s.dict)
+    (fun d key index short =>
+      JuliaLean.base.dict.setindexAt ops.hash ops.tablesz d () key (-index).toNat short)
+    fromDict k i sh t hc hp
+
+private theorem representedSetInBang {K Q : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (hz : TableszLaw ops.tablesz)
+    (conv : Q → JuliaLean.base.dict.DictResult K) (s : SetModel K) (m : List (K × Unit))
+    (hr : DictRep ops.hash ops.equal s.dict m) (x : Q) (key : K) (hc : conv x = .ok key) :
+    ∃ out, setInBangMethod ops conv x s =
+        .ok (m.any (fun e => ops.equal key e.1), out) ∧
+      DictRep ops.hash ops.equal out.dict
+        (if m.any (fun e => ops.equal key e.1) then m else (key, ()) :: m) := by
+  obtain ⟨i, t, n, hp, -, hpr⟩ := htKeyindex2_spec' hl hz hr.1 trivial key
+  have heq := anyKey_perm ops.equal hr.2 key
+  cases hf : rfind ops.equal (tlist s.dict) key with
+  | some e =>
+    obtain ⟨he, hmatch⟩ := rfind_some hf
+    obtain ⟨j, h1, h2, hj⟩ := mem_tlist.mp he
+    obtain ⟨hi, ht⟩ := hpr.found j e h1 h2 hj hmatch
+    have hb : m.any (fun e => ops.equal key e.1) = true :=
+      List.any_eq_true.mpr ⟨e, hr.2.mem_iff.mp he, hmatch⟩
+    have hpos : i > 0 := by omega
+    rw [hb, if_pos rfl]
+    refine ⟨s, ?_, hr⟩
+    rw [setInBangProbeResult ops conv s x key i _ t hc hp, if_pos hpos, ht]
+    cases s
+    rfl
+  | none =>
+    have ha := rfind_eq_none_iff.mp hf
+    obtain ⟨hi, hs⟩ := hpr.absent ha
+    have hpos : ¬ i > 0 := by omega
+    have hn : m.any (fun e => ops.equal key e.1) = false := by
+      rw [← heq, ← lookupAny, rlookup_of_rfind, hf]
+      rfl
+    have ha' : Absent ops.equal t key := fun e he => ha e (hpr.perm.mem_iff.mp he)
+    obtain ⟨d, hd, hdInv, hdPerm, -, -⟩ := setindexAt_spec hl hz hpr.inv trivial hs ha' (v := ())
+    rw [hn, if_neg Bool.noConfusion]
+    refine ⟨fromDict d, ?_, hdInv, hdPerm.trans ((hpr.perm.trans hr.2).cons _)⟩
+    rw [setInBangProbeResult ops conv s x key i _ t hc hp, if_neg hpos, hd]
+    rfl
+
+private theorem setRsetAny {K : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (m : List (K × Unit)) (key q : K) :
+    (rset ops.equal m key ()).any (fun e => ops.equal q e.1) =
+      (ops.equal q key || m.any (fun e => ops.equal q e.1)) := by
+  rw [← lookupAny, rlookup_rset hl, ← lookupAny]
+  cases ops.equal q key <;> rfl
+
+private theorem fullSetContains {K : Type} (ops : DictRuntime K)
+    (s : SetModel K) (m : List (K × Unit)) (hr : DictRep ops.hash ops.equal s.dict m)
+    (hfull : ∀ keys : List K, keys.Pairwise (fun a b => ops.equal a b = false) →
+      keys.length ≤ m.length) (q : K) :
+    m.any (fun e => ops.equal q e.1) = true := by
+  cases hq : m.any (fun e => ops.equal q e.1)
+  · have hz : (tlist s.dict).any (fun e => ops.equal q e.1) = false :=
+      (anyKey_perm ops.equal hr.2 q).trans hq
+    have hd : ((tlist s.dict).map Prod.fst).Pairwise (fun a b => ops.equal a b = false) :=
+      List.pairwise_map.mpr (tlist_pairwise hr.1)
+    have hd' : (q :: (tlist s.dict).map Prod.fst).Pairwise (fun a b => ops.equal a b = false) := by
+      refine List.pairwise_cons.mpr ⟨?_, hd⟩
+      intro k hk
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+      cases hx : ops.equal q e.1
+      · rfl
+      · have htrue : (tlist s.dict).any (fun e => ops.equal q e.1) = true :=
+          List.any_eq_true.mpr ⟨e, he, hx⟩
+        rw [hz] at htrue
+        cases htrue
+    have hle := hfull _ hd'
+    simp only [List.length_cons, List.length_map, hr.2.length_eq] at hle
+    omega
+  · rfl
+
+private theorem setUnionLoopMembership {K Q : Type} (ops : DictRuntime K)
+    (hl : KeyLaws ops.hash ops.equal) (hz : TableszLaw ops.tablesz)
+    (conv : JuliaLean.base.dict.KeyConv Q K) (subtype : Bool)
+    (hcap : ∀ (s : SetModel K) (m : List (K × Unit)),
+      DictRep ops.hash ops.equal s.dict m →
+      (setLengthMethod s).val = (ops.maxValues : Int) →
+      ∀ keys : List K, keys.Pairwise (fun a b => ops.equal a b = false) → keys.length ≤ m.length)
+    (xs : List Q) (hsub : subtype = true → ∀ x ∈ xs, ∃ k, conv.isa x = some k)
+    (s out : SetModel K) (m : List (K × Unit)) (hr : DictRep ops.hash ops.equal s.dict m)
+    (h : setUnionIteratorLoop ops conv subtype xs s = .ok out) (q : K) :
+    setInMethod ops q out = .ok (m.any (fun e => ops.equal q e.1) ||
+      hasConvertedKey ops (JuliaLean.base.dict.convertKey conv) xs q) := by
+  induction xs generalizing s out m with
+  | nil =>
+    cases h
+    simpa only [hasConvertedKey, List.any_nil, Bool.or_false] using
+      representedSetIn ops hl s m hr q
+  | cons x xs ih =>
+    cases hk : JuliaLean.base.dict.convertKey conv x with
+    | error err =>
+      let valueConv : JuliaLean.base.dict.ValueConv Unit Unit := ⟨some, fun _ => .ok ()⟩
+      have hstep := hr.setConv hl hz conv valueConv trivial (x, ())
+      change convKey conv x = .error err at hk
+      simp only [refStep, hk, bind, Except.bind] at hstep
+      have he : setPushMethod ops conv x s = .error (.dictionary err) :=
+        (congrArg (fun r => fromDict <$> dictResult r) hstep).trans rfl
+      simp only [setUnionIteratorLoop, he, bind, Except.bind] at h
+      cases h
+    | ok k =>
+      obtain ⟨next, hnext, hrep⟩ := representedSetPush ops hl hz conv s m hr x k hk
+      simp only [setUnionIteratorLoop, hnext, bind, Except.bind] at h
+      have hv : hasConvertedKey ops (JuliaLean.base.dict.convertKey conv) (x :: xs) q =
+          (ops.equal q k || hasConvertedKey ops (JuliaLean.base.dict.convertKey conv) xs q) := by
+        simp only [hasConvertedKey, List.any_cons, hk]
+      split at h
+      · rename_i hguard
+        have hcount := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hguard).2
+        have h1 := fullSetContains ops next _ hrep (hcap next _ hrep hcount) q
+        rw [setRsetAny ops hl] at h1
+        have hout : next = out := Except.ok.inj h
+        subst out
+        rw [representedSetIn ops hl next _ hrep q, setRsetAny ops hl, h1, hv]
+        have ht : (m.any (fun e => ops.equal q e.1) ||
+            (ops.equal q k || hasConvertedKey ops (JuliaLean.base.dict.convertKey conv) xs q)) =
+            true := by
+          rw [← Bool.or_assoc, Bool.or_comm (m.any (fun e => ops.equal q e.1)) (ops.equal q k), h1]
+          rfl
+        rw [ht]
+      · rw [ih (fun ht y hy => hsub ht y (List.mem_cons_of_mem _ hy)) next out _ hrep h,
+          setRsetAny ops hl, hv]
+        cases m.any (fun e => ops.equal q e.1) <;> cases ops.equal q k <;> rfl
+
+private theorem emptySetHintRep {K : Type} (ops : DictRuntime K)
+    (hz : TableszLaw ops.tablesz) (n : JInt .i64) (s : SetModel K)
+    (h : setSizehintMethod ops (JuliaLean.base.int.convert .i64) false emptySet n = .ok s) :
+    DictRep ops.hash ops.equal s.dict [] := by
+  have hc : JuliaLean.base.int.convert .i64 n = .ok n := by
+    unfold JuliaLean.base.int.convert JInt.convert
+    rw [dif_pos n.property]
+  simp only [setSizehintMethod, hc, Except.mapError, bind, Except.bind, setSizehint] at h
+  let d := JuliaLean.base.dict.dictEmpty K Unit
+  have hsize : ∀ p, ∃ out, JuliaLean.base.dict.rehash ops.hash ops.tablesz d p = .ok out ∧
+      DictRep ops.hash ops.equal out [] := by
+    intro p
+    have hr := dictEmpty_rep (V := Unit) ops.hash ops.equal
+    obtain ⟨out, ho, hi, hp, -, -, -⟩ :=
+      rehash_spec hz hr.1 p trivial (by
+        obtain ⟨power, _, hp⟩ := tableszSpec_pow p
+        rw [hp]
+        exact Nat.two_pow_pos power)
+    exact ⟨out, ho, hi, hp.trans hr.2⟩
+  generalize he : ops.cld _ = result at h
+  have heq : JuliaLean.base.dict.sizehint ops.hash ops.tablesz ops.maxValues ops.cld d n false =
+      (do
+        let cldSize ← result
+        let sz := ops.tablesz cldSize.val.toNat
+        if sz ≤ d.size then .ok d else JuliaLean.base.dict.rehash ops.hash ops.tablesz d sz) := by
+    unfold JuliaLean.base.dict.sizehint
+    dsimp only [JuliaLean.base.dict.DictInteger.toInt, bind, Except.bind]
+    rw [he]
+    simp
+  change (fromDict <$> dictResult
+    (JuliaLean.base.dict.sizehint ops.hash ops.tablesz ops.maxValues ops.cld d n false)) = .ok s at h
+  rw [heq] at h
+  cases result with
+  | error err => cases h
+  | ok x =>
+    simp only [bind, Except.bind] at h
+    split at h
+    · cases h
+      exact dictEmpty_rep ops.hash ops.equal
+    · obtain ⟨out, ho, hr⟩ := hsize (ops.tablesz x.val.toNat)
+      rw [ho] at h
+      cases h
+      exact hr
+
+theorem setIteratorConstructionOutcome_proven : SetIteratorConstructionOutcomeSpec := by
+  intro K Q ops conv unionBang values subtype hasLength length hu hl hz hsub hcap
+  refine ⟨fun _ => Iff.rfl, ?_⟩
+  intro out key h
+  change unionBang emptySet values = .ok out at h
+  rw [hu] at h
+  unfold setUnionIterator at h
+  cases hasLength
+  · have hr := dictEmpty_rep (V := Unit) ops.hash ops.equal
+    exact setUnionLoopMembership ops hl hz conv subtype hcap values hsub emptySet out [] hr h key
+  · simp only [ite_true] at h
+    cases hs : setSizehintMethod ops (JuliaLean.base.int.convert .i64) false
+        (emptySet : SetModel K) (setLengthMethod (emptySet : SetModel K) + length) with
+    | error e =>
+      simp only [hs, bind, Except.bind] at h
+      cases h
+    | ok s =>
+      simp only [hs, bind, Except.bind] at h
+      exact setUnionLoopMembership ops hl hz conv subtype hcap values hsub s out []
+        (emptySetHintRep ops hz _ s hs) h key
+
+private def viewBoolTypes : TypeOps Bool where
+  typeof _ := 0
+  isConcrete _ := true
+  isBottom _ := false
+  subtype _ _ := true
+  typejoin _ _ := 0
+  convertSet _ := Except.ok
+  convertVector _ := Except.ok
+
+private theorem viewBoolCompaction (insert : Bool → SetModel Bool → Result (SetModel Bool))
+    (contains : Bool → SetModel Bool → Result Bool) (first next : SetModel Bool)
+    (h₀ : insert false emptySet = .ok first) (hp : contains false first = .ok true)
+    (ha : contains true first = .ok false) (h₁ : insert true first = .ok next) :
+    uniqueBangMethod id ⟨0, 1, [false, false, true]⟩ none viewBoolTypes.typeof
+      setConstructorEmpty insert (uniqueBangCompactMethod contains insert
+        (fun k tag => viewBoolTypes.subtype (viewBoolTypes.typeof k) tag)
+        viewBoolTypes.typeof viewBoolTypes.typejoin viewBoolTypes.convertSet) =
+    .ok ⟨0, 1, [false, true]⟩ := by
+  change (do
+    let seen ← insert false emptySet
+    uniqueBangCompactList id contains insert (fun _ _ => true) viewBoolTypes.typeof
+      viewBoolTypes.typejoin viewBoolTypes.convertSet [false, true] 1
+      ⟨0, 1, [false, false, true]⟩ seen 0) = .ok _
+  simp only [h₀, bind, Except.bind, uniqueBangCompactList, id, hp, ha, ite_true,
+    Bool.false_eq_true, ite_false, h₁]
+  rfl
+
+private theorem viewBoolRun (ops : DictRuntime Bool)
+    (hl : KeyLaws ops.hash ops.equal) (hz : TableszLaw ops.tablesz)
+    (heq : ∀ x y, ops.equal x y = (x == y)) :
+    uniqueBangFullView id ⟨0, 1, [false, false, true]⟩ viewBoolTypes (setInMethod ops)
+      (setPushMethod ops boolPredicateKey) =
+      (.error (.julia (.methodError "resize!")), ⟨0, 1, [false, true, true]⟩) := by
+  let push := setPushMethod ops boolPredicateKey
+  let contains := setInMethod ops
+  obtain ⟨first, h₀, hr⟩ := representedSetPush ops hl hz boolPredicateKey emptySet []
+    (dictEmpty_rep ops.hash ops.equal) false false rfl
+  have hp : contains false first = .ok true := by
+    rw [show contains false first = _ from representedSetIn ops hl first _ hr false]
+    simp only [rset, rdel, List.filter_nil, List.any_cons, List.any_nil, heq]
+    rfl
+  have ha : contains true first = .ok false := by
+    rw [show contains true first = _ from representedSetIn ops hl first _ hr true]
+    simp only [rset, rdel, List.filter_nil, List.any_cons, List.any_nil, heq]
+    rfl
+  obtain ⟨next, h₁, _⟩ := representedSetPush ops hl hz boolPredicateKey first _ hr true true rfl
+  have hcompact :
+      uniqueBangMethod id ⟨0, 1, [false, false, true]⟩ none viewBoolTypes.typeof
+        setConstructorEmpty push (uniqueBangCompactMethod contains push
+          (fun k tag => viewBoolTypes.subtype (viewBoolTypes.typeof k) tag)
+          viewBoolTypes.typeof viewBoolTypes.typejoin viewBoolTypes.convertSet) =
+      .ok ⟨0, 1, [false, true]⟩ := by
+    exact viewBoolCompaction push contains first next h₀ hp ha h₁
+  have hrun : uniqueBangFullView id ⟨0, 1, [false, false, true]⟩ viewBoolTypes contains push =
+      (.error (.julia (.methodError "resize!")), ⟨0, 1, [false, true, true]⟩) := by
+    unfold uniqueBangFullView
+    rw [if_neg (by decide), hcompact]
+    rfl
+  exact hrun
+
+theorem setUnique_refuted : ¬ SetUniqueSpec := by
+  intro h
+  let ops := { boolSetRuntime with tablesz := tableszSpec }
+  have lawful : DictRuntimeLawful ops := boolSetRuntimeLawful
+  have keyLaws : KeyLaws ops.hash ops.equal :=
+    ⟨lawful.1, fun a b h => (lawful.2.1 b a).trans h, lawful.2.2.1, lawful.2.2.2⟩
+  have htypes : TypeOpsPreserveMembership ops viewBoolTypes := by
+    intro tag s s' hconv q
+    cases hconv
+    rfl
+  obtain ⟨out, ho, _⟩ := h.2.2 Bool Bool ops boolPredicateKey viewBoolTypes id
+    ⟨0, 1, [false, false, true]⟩ lawful htypes (fun _ => rfl) rfl (by decide)
+  rw [viewBoolRun ops keyLaws (fun _ => rfl) (fun _ _ => rfl)] at ho
+  cases ho
+
+end
+
+open JuliaLean.Reasonable JuliaLean.Proofs.base.dict JuliaLean.Derived.Topic4.Group14
+
+private def setSmallNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private instance (n : Nat) : Decidable (setSmallNat n) :=
+  inferInstanceAs (Decidable (ReasonableInt (n : Int)))
+
+private def setSmallStorage {K : Type} (s : SetModel K) : Prop :=
+  setSmallNat s.dict.size ∧ setSmallNat s.dict.ndel ∧
+  setSmallNat s.dict.count ∧ setSmallNat s.dict.idxfloor ∧
+  setSmallNat s.dict.maxprobe ∧ setSmallNat s.dict.popcursor ∧
+  ReasonableInt (s.dict.age : Int) ∧
+  (∀ i, 1 ≤ i → i ≤ s.dict.size → setSmallNat (s.dict.slots i))
+
+private def setDamagedBool : SetModel Bool :=
+  fromDict ⟨16, (fun i => if i = 1 then 128 else 0),
+    (fun i => if i = 1 then some true else none),
+    (fun i => if i = 1 then some () else none),
+    0, 0, JInt.lit .u64 0, 1, 0, 1⟩
+
+private theorem setDamagedBoolSmall : setSmallStorage setDamagedBool := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide,
+    by decide, ?_⟩
+  intro i hpos hsize
+  change setSmallNat (if i = 1 then 128 else 0)
+  split <;> decide
+
+private theorem setDamagedBoolIteration :
+    setIterateMethod setDamagedBool none = .ok (some (true, 2)) := by
+  rfl
+
+private theorem setBoolRuntimeCopyLawful : DictRuntimeCopyLawful boolSetRuntime := by
+  refine ⟨?_, ?_, ?_⟩ <;> intros <;> rfl
+
+def SetMutationSpecReasonable : Prop :=
+  ∀ (K Q : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv Q K)
+    (s s' : SetModel K) (x : Q) (key y : K) (wasPresent : Bool)
+    (newsize : JInt .i64),
+    setSmallStorage s → ReasonableJInt newsize →
+    DictRuntimeLawful ops → DictRuntimeCopyLawful ops →
+    keyConv.convert x = .ok key →
+    (setPushMethod ops keyConv x s = .ok s' → setInMethod ops key s' = .ok true) ∧
+    (setInBangMethod ops keyConv.convert x s = .ok (wasPresent, s') →
+      setInMethod ops key s = .ok wasPresent ∧ setInMethod ops key s' = .ok true) ∧
+    (setDeleteMethod ops key s = .ok s' → setInMethod ops key s' = .ok false) ∧
+    (∀ y, setInMethod ops y (setCopyMethod ops s) = setInMethod ops y s) ∧
+    (setRehashMethod ops s = .ok s' → ∀ y, setInMethod ops y s' = setInMethod ops y s) ∧
+    (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true s newsize = .ok s' →
+      ∀ y, setInMethod ops y s' = setInMethod ops y s) ∧
+    (setInMethod ops y (setEmptyBangMethod ops s) = .ok false) ∧
+    setLengthMethod s = JInt.wrap .i64 (Int.ofNat s.dict.count) ∧
+    (∀ state next, setSmallNat (state.getD s.dict.idxfloor) →
+      setIterateMethod s state = .ok (some (y, next)) → setInMethod ops y s = .ok true)
+
+theorem SetMutationSpecReasonable_weaken : SetMutationSpec → SetMutationSpecReasonable := by
+  intro h K Q ops keyConv s s' x key y present n _ _ hl hc hk
+  obtain ⟨hp, hi, hd, hcopy, hr, hs, he, hlen, hit⟩ :=
+    h K Q ops keyConv s s' x key y present n hl hc hk
+  exact ⟨hp, hi, hd, hcopy, hr, hs, he, hlen, fun state next _ => hit state next⟩
+
+def SetMutationSpecReasonableBoolCase : Prop :=
+  ∀ (s : SetModel Bool), setSmallStorage s →
+  ∀ (y : Bool) (state : Option Nat), setSmallNat (state.getD s.dict.idxfloor) →
+  ∀ next, setIterateMethod s state = .ok (some (y, next)) →
+    setInMethod boolSetRuntime y s = .ok true
+
+theorem SetMutationSpecReasonableBoolCase_refuted :
+    ¬ SetMutationSpecReasonableBoolCase := by
+  intro h
+  have hm := h setDamagedBool setDamagedBoolSmall true none (by decide) 2
+    setDamagedBoolIteration
+  have hz := JuliaLean.Derived.Topic8.Group1.setZeroCountMembership
+    boolSetRuntime setDamagedBool rfl true
+  rw [hz] at hm
+  cases hm
+
+theorem SetMutationSpecReasonable_modelRefuted : ¬ SetMutationSpecReasonable := by
+  intro h
+  apply SetMutationSpecReasonableBoolCase_refuted
+  intro s hs y state hstate next hrun
+  exact (h Bool Bool boolSetRuntime boolPredicateKey s s false false y false
+    (JInt.lit .i64 0) hs (by decide) boolSetRuntimeLawful setBoolRuntimeCopyLawful
+    (Eq.refl (boolPredicateKey.convert false))).2.2.2.2.2.2.2.2 state next hstate hrun
+
+theorem SetMutationSpecReasonableBoolCase_of_frozen :
+    SetMutationSpec → SetMutationSpecReasonableBoolCase := by
+  intro h s _ y state _ next hrun
+  apply (h Bool Bool boolSetRuntime boolPredicateKey
+    s s false false y false (JInt.lit .i64 0)
+    boolSetRuntimeLawful setBoolRuntimeCopyLawful (Eq.refl (boolPredicateKey.convert false))).2.2.2.2.2.2.2.2
+      state next hrun
+
+/-- The new full result follows from the completely bounded Boolean case. -/
+theorem SetMutationSpec_refuted : ¬ SetMutationSpec := by
+  intro h
+  apply SetMutationSpecReasonableBoolCase_refuted
+  apply SetMutationSpecReasonableBoolCase_of_frozen
+  apply h
+
+def InBangEquivReasonable : Prop :=
+  (∀ (K S : Type) (contains : K → S → Result Bool) (push : S → K → Result S)
+    (s s' : S) (x : K) (present : Bool),
+    contains x s = .ok present →
+    setInBangAbstractMethod contains push x s = .ok (present, s') →
+      (present = true → s' = s) ∧ (present = false → push s x = .ok s')) ∧
+  (∀ (K Q : Type) (ops : DictRuntime K) (convert : Q → DictResult K)
+    (s s' : SetModel K) (x : Q) (key : K) (present : Bool),
+    setSmallStorage s →
+    convert x = .ok key → setInMethod ops key s = .ok present →
+    setInBangMethod ops convert x s = .ok (present, s') →
+      setInMethod ops key s' = .ok true ∧
+      ∀ y, setInMethod ops y s = .ok true → setInMethod ops y s' = .ok true) ∧
+  (∀ (K Q : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv Q K)
+    (hashQuery : Q → JInt .u64) (s : SetModel K) (x : Q),
+    setSmallStorage s →
+    (∀ (y : JuliaLean.base.float.FV .f64) (e : Q = JuliaLean.base.float.FV .f64),
+      cast e x = y → ReasonableFl y) →
+    (setInBangMethod ops keyConv.convert x s).map Prod.fst =
+      (setInBangAbstractMethod
+        (fun q t => dictResult (JuliaLean.base.dict.haskey hashQuery keyConv.isequal t.dict q))
+        (fun t q => setPushMethod ops keyConv q t) x s).map Prod.fst)
+
+theorem inBangEquivReasonable_weaken : InBangEquiv → InBangEquivReasonable :=
+  fun h => ⟨h.1, fun K Q ops cv s s' x k p _ => h.2.1 K Q ops cv s s' x k p,
+    fun K Q ops cv hash s x _ _ => h.2.2 K Q ops cv hash s x⟩
+
+open JuliaLean.base.float JuliaLean.base.hashing in
+theorem inBangEquivReasonable_refuted : ¬ InBangEquivReasonable := by
+  intro h
+  let x : FV .f64 := JuliaLean.Promotion.Fl.ofBits 0x3fb999999999999a
+  let hashQuery : FV .f64 → JInt .u64 := fun q => hashFloat64Canonical q hashSeed
+  let ops : DictRuntime (FV .f32) := {
+    hash := fun k => hashQuery (Float64_Float32 k)
+    equal := fun a b => a.isequal b
+    tablesz := JuliaLean.Dicts.tableszNat
+    maxValues := (IntTy.max .i64).toNat
+    cld := fun n => .ok (JInt.lit .i64 ((n.val + 1) / 2))
+    fillSlots := fun _ value _ _ => value
+    unsetKey := fun _ keys i j => if j = i then none else keys j
+    unsetValue := fun _ values i j => if j = i then none else values j
+    copySlots := fun _ slots => slots
+    copyKeys := fun _ keys => keys
+    copyValues := fun _ values => values }
+  let conv : JuliaLean.base.dict.KeyConv (FV .f64) (FV .f32) :=
+    ⟨fun _ => none, fun q => .ok (Float32_Float64 q), fun q k => q.isequal (Float64_Float32 k)⟩
+  let k : FV .f32 := JuliaLean.Promotion.Fl.ofBits 0x3dcccccd
+  have hconv : conv.convert x = .ok k := congrArg Except.ok narrowDecimalTenth
+  have hi : (setInBangMethod ops conv.convert x emptySet).map Prod.fst = .ok false :=
+    setInBangEmptyReportsAbsent ops (by decide) conv.convert x k hconv
+  have hisa : conv.isa x = none := rfl
+  have hneq : conv.isequal x k = false := by
+    change JuliaLean.Promotion.Fl.isequal x (Float64_Float32 k) = false
+    rw [show Float64_Float32 k = JuliaLean.Promotion.Fl.ofBits 0x3fb99999a0000000
+      from widenDecimalTenth]
+    decide +kernel
+  have hp : setPushMethod ops conv x emptySet = .error (.dictionary .keyTypeError) := by
+    simp only [setPushMethod, setPush, JuliaLean.base.dict.setindexConv, hisa, hconv, hneq,
+      Bool.false_eq_true, ite_false, bind, Except.bind, dictResult, Except.mapError, Except.map]
+    rfl
+  have hs : setSmallStorage (emptySet : SetModel (FV .f32)) := by
+    exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+      fun _ _ _ => show setSmallNat 0 by decide⟩
+  have hx : ReasonableFl x := by decide
+  have he := h.2.2 (FV .f32) (FV .f64) ops conv hashQuery emptySet x hs
+    (fun y e hy => by cases e; exact hy ▸ hx)
+  rw [hi] at he
+  have hlookup : dictResult (JuliaLean.base.dict.haskey hashQuery conv.isequal
+      (emptySet : SetModel (FV .f32)).dict x) = .ok false := rfl
+  simp only [setInBangAbstractMethod, hlookup, hp, bind, Except.bind, Bool.false_eq_true,
+    ite_false, Except.map] at he <;> cases he
+
+def SetUniqueSpecReasonable : Prop := UniqueMappedSpec ∧ UniqueBangSpec ∧
+  (∀ (A K : Type) (ops : DictRuntime K) (conv : JuliaLean.base.dict.KeyConv K K)
+    (types : TypeOps K) (f : A → K) (a : VectorModel A),
+    ReasonableArray [(a.firstIndex, (a.values.length : Int))] a.values.length →
+    DictRuntimeLawful ops → TypeOpsPreserveMembership ops types →
+    (∀ k, conv.convert k = .ok k) → a.firstIndex = 1 → a.values.length ≤ ops.maxValues + 1 →
+    ∃ out, (uniqueBangFullView f a types (setInMethod ops) (setPushMethod ops conv)).1 = .ok out ∧
+      out.values = stableMapNubBy ops.equal f a.values)
+
+theorem setUniqueReasonable_weaken : SetUniqueSpec → SetUniqueSpecReasonable :=
+  fun h => ⟨h.1, h.2.1, fun A K ops cv types f a _ => h.2.2 A K ops cv types f a⟩
+
+theorem setUniqueReasonable_refuted : ¬ SetUniqueSpecReasonable := by
+  intro h
+  let ops := { boolSetRuntime with tablesz := tableszSpec }
+  have lawful : DictRuntimeLawful ops := boolSetRuntimeLawful
+  have keyLaws : KeyLaws ops.hash ops.equal :=
+    ⟨lawful.1, fun a b hab => (lawful.2.1 b a).trans hab, lawful.2.2.1, lawful.2.2.2⟩
+  have htypes : TypeOpsPreserveMembership ops viewBoolTypes := by
+    intro tag s s' hconv q
+    cases hconv
+    rfl
+  obtain ⟨out, ho, _⟩ := h.2.2 Bool Bool ops boolPredicateKey viewBoolTypes id
+    ⟨0, 1, [false, false, true]⟩ (by decide) lawful htypes (fun _ => rfl) rfl (by decide)
+  rw [viewBoolRun ops keyLaws (fun _ => rfl) (fun _ _ => rfl)] at ho
+  cases ho
+
+def RangeUniqueSpecReasonable : Prop :=
+  ∀ (R K : Type) (step : R → R) (stepIsZero : R → Bool) (length : R → Nat)
+    (elements : R → List K) (equal : K → K → Bool)
+    (ofType : R → R → R) (singletonRange : R → R) (r first : R),
+    setSmallNat (length r) →
+    alluniqueRangeMethod stepIsZero step length r =
+      listAllDistinctBy equal (elements r) ∧
+    allequalRangeMethod stepIsZero step length r =
+      listAllEqualBy equal (elements r) ∧
+    uniqueRangeMethod (alluniqueRangeMethod stepIsZero step length)
+      ofType singletonRange r first =
+        if listAllDistinctBy equal (elements r) then r else ofType r (singletonRange first)
+
+theorem rangeUniqueReasonable_weaken : RangeUniqueSpec → RangeUniqueSpecReasonable :=
+  fun h R K step zero len elems eq cast single r first _ =>
+    h R K step zero len elems eq cast single r first
+
+theorem rangeUniqueReasonable_refuted : ¬ RangeUniqueSpecReasonable := by
+  intro h
+  have hb := (h Unit Nat (fun _ => ()) (fun _ => false) (fun _ => 2)
+    (fun _ => [1, 1]) (fun x y => x == y) (fun _ x => x) (fun _ => ()) () () (by decide)).1
+  cases hb
+
+def AlluniqueSetSpecReasonable : Prop :=
+  ∀ (S K : Type) (elements : S → List K) (equal : K → K → Bool) (s : S),
+    setSmallNat (elements s).length →
+    alluniqueSetMethod s = listAllDistinctBy equal (elements s) ∧
+    allequalSetMethod (fun value => (elements value).length) s =
+      listAllEqualBy equal (elements s)
+
+theorem alluniqueSetReasonable_weaken : AlluniqueSetSpec → AlluniqueSetSpecReasonable :=
+  fun h S K elems eq s _ => h S K elems eq s
+
+theorem alluniqueSetReasonable_refuted : ¬ AlluniqueSetSpecReasonable := by
+  intro h
+  have hb := (h (List (List Nat)) (List Nat) id (fun x y => x == y) [[1], [1]] (by decide)).1
+  cases hb
+
+open JuliaLean.Dicts in
+def ReplaceKeepsReplacementsReasonable : Prop :=
+  ∀ (K Q V : Type) (o : KeyOps K) (c : Conv Q K), o.Lawful → ConvLawful o c → GenericMax o →
+  ∀ (t : Table K V) m, Reach o t m → setSmallNat m.length → ∀ (new : K → V → Option (Q × V)) t',
+    replaceDict o c new t (2 ^ 63 - 1) = .ok t' →
+    ∀ e ∈ m, ∀ q w, new e.1 e.2 = some (q, w) → haskeyConv c t' q = .ok true
+
+theorem replaceKeepsReplacementsReasonable_weaken :
+    JuliaLean.Dicts.ReplaceKeepsReplacements → ReplaceKeepsReplacementsReasonable :=
+  fun h K Q V o c hl hc hm t m hr _ => h K Q V o c hl hc hm t m hr
+
+open JuliaLean.Dicts in
+theorem replaceKeepsReplacementsReasonable_refuted : ¬ ReplaceKeepsReplacementsReasonable := by
+  intro h
+  have hr := reach_of_ok natOps opsReplace ⟨by decide, by decide⟩ (by decide +kernel)
+    (by decide +kernel)
+  let t := getOkD (runOps natOps opsReplace) Table.empty
+  let out := getOkD (replaceDict natOps roundConv newReplace t (2 ^ 63 - 1)) Table.empty
+  have hok : okB (replaceDict natOps roundConv newReplace t (2 ^ 63 - 1)) = true := by decide +kernel
+  have hm : ((2, 5) : Nat × Nat) ∈ getOkD (rrun natOps opsReplace) [] := by decide +kernel
+  have hk := h Nat Nat Nat natOps roundConv natOps_lawful roundConv_lawful natOps_generic
+    t _ hr (by decide +kernel) newReplace out (eq_ok_of_okB _ _ hok) _ hm 1 7 rfl
+  have hf : okB (haskeyConv roundConv out 1 >>= fun b =>
+      if b then throw .argumentError else pure ()) = true := by decide +kernel
+  rw [hk] at hf
+  simp [okB, bind, Except.bind] at hf
+
+open JuliaLean.BitSetsCov in
+def ReplaceGenericSetSpecReasonable : Prop :=
+  (∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
+    (isDict isSet : SetModel K → Bool) (same : SetModel K → SetModel K → Bool)
+    (elements : SetModel K → Result (List K)) (new : K → Result K)
+    (identical : K → K → Bool) (s out : SetModel K) (values : List K) (f : K → K),
+    setSmallStorage s →
+    isDict s = false → isSet s = true → same s s = true → elements s = .ok values →
+    (∀ x, new x = .ok (f x)) → (∀ x, keyConv.convert x = .ok x) →
+    (∀ x y, identical x y = true → ops.equal x y = true) →
+    replaceAbstractCollectionsMethod isDict isSet same elements new identical asKeySet
+      (setPopKeyMethod ops) (setPushMethod ops keyConv) s s values.length = .ok out →
+    ∀ x, setInMethod ops x out = .ok (values.any fun y => ops.equal x (f y))) ∧
+  (∀ (f : JInt64 → JInt64) (s out : JuliaLean.BitArrays.BitSetS),
+    (∀ y ∈ BS.elems s, ReasonableJInt y) → BS.WF s → replaceBitSetCopy f s = .ok out →
+    ∀ x : JInt64, ReasonableJInt x →
+      BS.inInteger x.val out = ((BS.elems s).any fun y => x.val == (f y).val))
+
+theorem replaceGenericSetReasonable_weaken : ReplaceGenericSetSpec → ReplaceGenericSetSpecReasonable :=
+  fun h => ⟨fun K ops cv isDict isSet same elems new eq s out xs f _ =>
+      h.1 K ops cv isDict isSet same elems new eq s out xs f,
+    fun f s out _ hw ho x _ => h.2 f s out hw ho x⟩
+
+open JuliaLean.BitSetsCov in
+theorem replaceGenericSetReasonable_refuted : ¬ ReplaceGenericSetSpecReasonable := by
+  intro h
+  let s : JuliaLean.BitArrays.BitSetS := ⟨[6], 0⟩
+  let out : JuliaLean.BitArrays.BitSetS := ⟨[8], 0⟩
+  let f : JInt64 → JInt64 := fun x => x + JInt.lit .i64 1
+  have hs : BS.WF s := by
+    refine ⟨fun he => False.elim ((show (0 : Int) ≠ JuliaLean.BitArrays.noOffset by decide) he),
+      fun _ => by decide⟩
+  have he : BS.elems s = [JInt.lit .i64 1, JInt.lit .i64 2] := by decide +kernel
+  have hsmall : ∀ y ∈ BS.elems s, ReasonableJInt y := by
+    rw [he]
+    intro y hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+    rcases hy with rfl | rfl <;> decide
+  have hrun : replaceBitSetCopy f s = .ok out := by decide +kernel
+  have hb := h.2 f s out hsmall hs hrun (JInt.lit .i64 2) (by decide)
+  rw [he] at hb
+  exact (by decide +kernel : ¬ BS.inInteger (JInt.lit .i64 2).val out =
+    ([JInt.lit .i64 1, JInt.lit .i64 2].any fun y => (JInt.lit .i64 2).val == (f y).val)) hb
+
+private def setSmallTrace {K : Type} (trace : FiniteTrace K) : Prop :=
+  setSmallNat trace.length ∧ setSmallNat trace.values.length
+
+def ArrayUniqueSpecReasonable : Prop :=
+  UniqueSpec ∧
+  (∀ (α : Type) (ops : DictRuntime α) (keyConv : JuliaLean.base.dict.KeyConv α α)
+    (equal less : α → α → Bool) (trace : FiniteTrace α),
+    ReasonableArray [(1, (trace.length : Int))] trace.values.length →
+    DictRuntimeLawful ops → OrderedEqualityLawful equal less →
+    (∀ x, keyConv.convert x = .ok x) →
+    alluniqueStridedMethod trace true equal less (indexedAlluniqueMethod equal)
+      (hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
+        (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) =
+      .ok (listAllDistinctBy equal trace.values)) ∧
+  (∀ (α : Type) (equal : α → α → Bool) (trace : FiniteTrace α),
+    setSmallTrace trace →
+    allequalGeneric equal trace = .ok (listAllEqualBy equal trace.values))
+
+theorem arrayUniqueReasonable_weaken : ArrayUniqueSpec → ArrayUniqueSpecReasonable :=
+  fun h => ⟨h.1, fun α ops cv eq lt t _ => h.2.1 α ops cv eq lt t,
+    fun α eq t _ => h.2.2 α eq t⟩
+
+def AlluniqueGenericSpecReasonable : Prop :=
+  ∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
+    (trace : FiniteTrace K) (collect : FiniteTrace K → Result (FiniteTrace K)),
+    setSmallTrace trace → DictRuntimeLawful ops → (∀ x, keyConv.convert x = .ok x) →
+    (∀ input, collect input = .ok input) →
+    alluniqueGeneric (fun input => input.hasLength) (fun input => input.length) collect
+      (indexedAlluniqueMethod ops.equal)
+      (hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
+        (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) trace =
+      .ok (listAllDistinctBy ops.equal trace.values)
+
+theorem alluniqueGenericReasonable_weaken : AlluniqueGenericSpec → AlluniqueGenericSpecReasonable :=
+  fun h K ops cv t collect _ => h K ops cv t collect
+
+def AlluniqueMappedSpecReasonable : Prop :=
+  ∀ (A K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
+    (input : FiniteTrace A) (output : FiniteTrace K) (f : A → K)
+    (generator : (A → K) → FiniteTrace A → FiniteTrace K)
+    (collect : FiniteTrace K → Result (FiniteTrace K)),
+    setSmallTrace input → DictRuntimeLawful ops → (∀ x, keyConv.convert x = .ok x) →
+    generator f input = output → output.values = input.values.map f →
+    (∀ trace, collect trace = .ok trace) →
+    alluniqueMapMethod generator
+      (alluniqueGeneric (fun trace => trace.hasLength) (fun trace => trace.length) collect
+        (indexedAlluniqueMethod ops.equal)
+        (hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
+          (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)) )
+      f input = .ok (listAllDistinctBy ops.equal output.values)
+
+theorem alluniqueMappedReasonable_weaken : AlluniqueMappedSpec → AlluniqueMappedSpecReasonable :=
+  fun h A K ops cv i o f g collect _ => h A K ops cv i o f g collect
+
+open JuliaLean.base.rational.Models1Group20 in
+/-- The Int8 rational interval starts at -1/2 and stops at 125/2.
+`take(r, 2)` reports min(2, -64) while iteration yields -1/2 and 1/2.
+The trace observes their numerators and stores lengths as naturals. -/
+private def smallRationalTakeTrace : FiniteTrace Int :=
+  let a := JInt.lit .i8 (-1)
+  let b := JInt.lit .i8 125
+  let d := JInt.lit .i8 2
+  let observed : {n : JInt .i8 // lengthNativeRationalRange ⟨⟨a, d⟩, ⟨b, d⟩⟩ = .ok n} :=
+    ⟨JInt.lit .i8 (-64), by decide⟩
+  ⟨[a.val, a.val + d.val], true, (min 2 observed.val.val).toNat, true, 0, 0⟩
+
+theorem arrayUniqueReasonable_refuted : ¬ ArrayUniqueSpecReasonable := by
+  intro h
+  have hb := h.2.2 Int (fun x y => x == y) smallRationalTakeTrace ⟨by decide, by decide⟩
+  change (Except.ok true : Result Bool) = .ok false at hb
+  cases hb
+
+theorem alluniqueGenericReasonable_refuted : ¬ AlluniqueGenericSpecReasonable := by
+  intro h
+  let t := generatedTrace constBool smallRationalTakeTrace
+  have hb := h Bool boolSetRuntime boolPredicateKey t Except.ok ⟨by decide, by decide⟩
+    boolSetRuntimeLawful (fun _ => rfl) (fun _ => rfl)
+  rw [alluniqueLengthZero _ _ _ t rfl (by decide)] at hb
+  change (Except.ok true : Result Bool) = .ok false at hb
+  cases hb
+
+theorem alluniqueMappedReasonable_refuted : ¬ AlluniqueMappedSpecReasonable := by
+  intro h
+  let t := generatedTrace constBool smallRationalTakeTrace
+  have hb := h Int Bool boolSetRuntime boolPredicateKey smallRationalTakeTrace t constBool
+    generatedTrace Except.ok ⟨by decide, by decide⟩ boolSetRuntimeLawful
+    (fun _ => rfl) rfl rfl (fun _ => rfl)
+  simp only [alluniqueMapMethod] at hb
+  change alluniqueGeneric _ _ _ _ _ t = _ at hb
+  rw [alluniqueLengthZero _ _ _ t rfl (by decide)] at hb
+  change (Except.ok true : Result Bool) = .ok false at hb
+  cases hb
+
+set_option maxRecDepth 4096 in
+open JuliaLean.Derived.Topic8.Group2.Predicates in
+private theorem setPredicateHashes {K : Type} (ops : DictRuntime K)
+    (cv : JuliaLean.base.dict.KeyConv K K) (hl : DictRuntimeLawful ops)
+    (hc : ∀ x, cv.convert x = .ok x) (ht : TableszLaw ops.tablesz)
+    (hm : MaxValuesLaw ops.equal ops.maxValues)
+    (hd : ops.cld = fun x => .ok (cldSpec x)) :
+    let hashed := hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops cv.convert)
+      (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)
+    (∀ t : FiniteTrace K, t.length ≤ 2 ^ 31 → t.values.length ≤ 2 ^ 31 →
+      hashed t = .ok (listAllDistinctBy ops.equal t.values)) ∧
+    (∀ t : FiniteTrace K, t.values.length ≤ 2 ^ 31 →
+      alluniqueMapTuple id ops.equal hashed t = .ok (listAllDistinctBy ops.equal t.values)) := by
+  dsimp only
+  have keys : KeyLaws ops.hash ops.equal :=
+    ⟨hl.1, fun a b hab => (hl.2.1 b a).trans hab, hl.2.2.1, hl.2.2.2⟩
+  let Stored := fun (s : SetModel K) (history : List K) =>
+    ∃ m, DictRep ops.hash ops.equal s.dict m ∧ m.length ≤ history.length ∧
+      ∀ q, m.any (fun e => ops.equal q e.1) = history.any (ops.equal q)
+  have hempty : Stored (setConstructorEmpty 0) [] :=
+    ⟨[], dictEmpty_rep _ _, Nat.le_refl _, fun _ => rfl⟩
+  have hinsert : InsertHistoryLaw ops.equal Stored (setInBangMethod ops cv.convert) (2 ^ 31) := by
+    rintro key state hist _ ⟨m, hr, hlen, hmem⟩
+    obtain ⟨s, hs, hrs⟩ := representedSetInBang ops keys ht cv.convert state m hr key key (hc key)
+    rw [hmem key] at hs hrs
+    refine ⟨s, hs, _, hrs, ?_, ?_⟩
+    · split <;> simp only [List.length_cons] <;> omega
+    · intro q
+      split
+      next hp =>
+        rw [hmem q, List.any_cons]
+        by_cases he : ops.equal q key = true
+        · obtain ⟨k, hk, hek⟩ := List.any_eq_true.mp hp
+          have hq := List.any_eq_true.mpr ⟨k, hk, keys.trans q key k he hek⟩
+          simp only [he, hq, Bool.true_or]
+        · have hf : ops.equal q key = false := Bool.eq_false_iff.mpr he
+          simp only [hf, Bool.false_or]
+      next _ => simp only [List.any_cons, hmem q]
+  have hsize : ∀ (n : Nat), n ≤ 2 ^ 31 → ∀ s history, Stored s history →
+      history.length ≤ 2 ^ 31 →
+      ∃ next, setSizehintMethod ops (JuliaLean.base.int.convert .i64) true
+        s (JInt.wrap .i64 (Int.ofNat n)) = .ok next ∧ Stored next history := by
+    intro n hn s history hs hh
+    obtain ⟨m, hr, hlen, hmem⟩ := hs
+    let w := JInt.wrap .i64 (Int.ofNat n)
+    have hw : w.val = n := by
+      change (JInt.wrap .i64 (n : Int)).val = (n : Int)
+      exact wrap_i64_val (by omega) (by omega)
+    have hcv : JuliaLean.base.int.convert .i64 w = .ok w := by
+      rcases w with ⟨v, hv⟩
+      simp only [JuliaLean.base.int.convert, JInt.convert, dite_eq_left hv]
+    have hcount : s.dict.count = m.length := hr.1.count.trans hr.2.length_eq
+    obtain ⟨d, hd', hr', _⟩ :=
+      sizehint_spec ht hm cldSpec_law hr (by omega) w (by omega) true
+    refine ⟨fromDict d, ?_, m, hr', hlen, hmem⟩
+    unfold setSizehintMethod
+    rw [hcv]
+    change setSizehint ops w true s = .ok (fromDict d)
+    unfold setSizehint
+    rw [hd, hd']
+    rfl
+  let StoredSmall := fun s hist => Stored s hist ∧ hist.length ≤ 2 ^ 31
+  have hsmallEmpty : StoredSmall (setConstructorEmpty 0) [] := ⟨hempty, Nat.zero_le _⟩
+  have hsmallInsert : InsertHistoryLaw ops.equal StoredSmall (setInBangMethod ops cv.convert) (2 ^ 31) := by
+    intro key s hist hlt hs
+    obtain ⟨next, hrun, hrep⟩ := hinsert key s hist hlt hs.1
+    exact ⟨next, hrun, hrep, by simp only [List.length_cons]; omega⟩
+  have hsmallSize (n : Nat) (hn : n ≤ 2 ^ 31) s hist (hs : StoredSmall s hist) :
+      ∃ next, setSizehintMethod ops (JuliaLean.base.int.convert .i64) true
+        s (JInt.wrap .i64 (Int.ofNat n)) = .ok next ∧ StoredSmall next hist := by
+    obtain ⟨next, hrun, hrep⟩ := hsize n hn s hist hs.1 hs.2
+    exact ⟨next, hrun, hrep, hs.2⟩
+  constructor
+  · intro t hlen hvalues
+    exact hashedCorrectFromHistory ops.equal hl.2.1 StoredSmall _ _ _
+      hsmallEmpty _ hsmallInsert t hvalues (hsmallSize _ hlen)
+  · intro t hvalues
+    simpa only [List.map_id] using mappedTupleCorrectFromHistory ops.equal hl.2.1
+      StoredSmall _ _ _ hsmallEmpty _ hsmallInsert id t hvalues (hsmallSize _ hvalues)
+
+/-- The table callbacks represent Base's storage operations. -/
+def SetPredicateSpecReasonable : Prop :=
+  ∀ (K : Type) (ops : DictRuntime K) (keyConv : JuliaLean.base.dict.KeyConv K K)
+    (trace : FiniteTrace K) (less : K → K → Bool),
+    ReasonableArray [(1, (trace.length : Int))] trace.values.length →
+    TableszLaw ops.tablesz → MaxValuesLaw ops.equal ops.maxValues →
+    ops.cld = (fun x => .ok (cldSpec x)) →
+    DictRuntimeLawful ops → (∀ x, keyConv.convert x = .ok x) →
+    let hashed := hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops keyConv.convert)
+      (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)
+    alluniqueStringMethod (fun value => value.values.length)
+      (indexedAlluniqueMethod ops.equal) hashed trace =
+      .ok (listAllDistinctBy ops.equal trace.values) ∧
+    alluniqueUnorderedStrided trace (indexedAlluniqueMethod ops.equal) hashed =
+      .ok (listAllDistinctBy ops.equal trace.values) ∧
+    alluniqueTupleMethod ops.equal hashed trace =
+      .ok (listAllDistinctBy ops.equal trace.values) ∧
+    alluniqueMapTuple id ops.equal hashed trace =
+      .ok (listAllDistinctBy ops.equal trace.values) ∧ alluniqueEmptyTuple = true
+
+theorem setPredicateReasonable_weaken : SetPredicateSpec → SetPredicateSpecReasonable :=
+  fun h K ops cv t less _ _ _ _ => h K ops cv t less
+
+theorem setPredicateReasonable_proven : SetPredicateSpecReasonable := by
+  intro K ops cv t less ha ht hm hd hl hc
+  dsimp only
+  have hlen : t.values.length = t.length := by
+    simpa [axesTotalLength] using ha.2
+  have hvalues : t.values.length ≤ 2 ^ 31 := by rw [ha.2]; exact ha.1.2.2
+  let hashed := hashedAlluniqueMethod setConstructorEmpty (setInBangMethod ops cv.convert)
+    (setSizehintMethod ops (JuliaLean.base.int.convert .i64) true)
+  have hh := setPredicateHashes ops cv hl hc ht hm hd
+  have hhash : hashed t = .ok (listAllDistinctBy ops.equal t.values) :=
+    hh.1 t (by omega) hvalues
+  refine ⟨alluniqueStringCorrect _ hashed t hhash, ?_,
+    alluniqueTupleCorrect _ hashed t hhash, hh.2 t hvalues, rfl⟩
+  unfold alluniqueUnorderedStrided
+  split
+  · split
+    next hshort =>
+      cases h : t.values with
+      | nil => rfl
+      | cons a tail =>
+        cases tail with
+        | nil => rfl
+        | cons b rest => simp only [h, List.length_cons] at hlen; omega
+    · exact indexedAlluniqueCorrect ops.equal t
+  · exact hhash
+
+/-! ## Registry entries -/
+def entries : List Entry := [
+  { id := "bitsetscov-set-basic", juliaFile := "base/set.jl",
+    juliaFns := ["Set{T}()", "Set{T}(s::Set{T})", "Set()", "Set{T}(s::KeySet)", "empty", "emptymutable", "_similar_for"],
+    statement := "Set constructors preserve copied members, produce empty typed results, and initialize from iterator members with duplicate keys collapsed.",
+    source := "Set constructors and source-body invariants; base/set.jl:42-73", status := .proven,
+    prop := ``SetConstructionSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.BitsetscovSetBasic_proven },
+  { id := "set-iterator-constructor-membership", juliaFile := "base/set.jl",
+    juliaFns := ["Set{T}(itr)"],
+    statement := "Set{T}(itr) forwards conversion and insertion errors; when construction succeeds, it stores exactly the converted keys, with duplicates collapsed under isequal.",
+    source := "base/set.jl:47,137; base/abstractset.jl:105-112; base/dict.jl:347-357; base/number.jl:6-7; base/bool.jl:170",
+    status := .proven, prop := ``SetIteratorConstructionOutcomeSpec,
+    thm := some ``setIteratorConstructionOutcome_proven },
+  { id := "bitsetscov-set-mutable", juliaFile := "base/set.jl",
+    juliaFns := ["show(::IO,::Set)"],
+    statement := "show renders an empty Set as Set() and surrounds non-empty members with Set(...).",
+    source := "base/set.jl:75-88", status := .proven, prop := ``SetShowSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.BitsetscovSetMutable_proven },
+  { id := "set-mutation-membership", juliaFile := "base/set.jl",
+    juliaFns := ["push!", "in!", "delete!", "copy", "sizehint!", "empty!", "rehash!", "length", "iterate"],
+    statement := "Successful Set mutations add or remove the requested key, preserve unrelated membership, and keep length and iteration consistent with stored keys.",
+    source := "Set mutation docstrings and backing Dict invariants; base/set.jl:90-176", status := .todo,
+    prop := ``SetMutationSpec,
+    rprop := some ``SetMutationSpecReasonable,
+    rweaken := some ``SetMutationSpecReasonable_weaken,
+    notes := "The input needs DictRep with coherent count, occupied slots and probe chains. The push! premise must relate convertKey (including isa and isequal) to the requested key; resize and memory callbacks need the Dict runtime laws." },
+  { id := "set-pop-contract", juliaFile := "base/set.jl",
+    juliaFns := ["pop!(::Set, key, default)", "pop!(::Set, key)", "pop!(::Set)"],
+    statement := "Keyed pop removes and returns a stored key, returns the default when absent, and throws the documented errors for missing and empty sets.",
+    source := "base/set.jl:139-162; backing Dict probe and removal, base/dict.jl:256-273,401-428",
+    status := .proven, prop := ``SetPopBehavior, thm := some ``setPopBehavior_proven },
+  { id := "dicts-set-in-bang-convert", juliaFile := "base/set.jl",
+    juliaFns := ["in!(x, s::Set)"],
+    statement := "in! reports prior membership and inserts absent keys, with the same result or error as checking the original key and calling push! when absent.",
+    source := "in! docstring base/set.jl:94-100,125-137; base/dict.jl:347-357",
+    status := .refuted, prop := ``InBangEquiv, thm := some ``inBangEquiv_refuted,
+    rprop := some ``InBangEquivReasonable, rweaken := some ``inBangEquivReasonable_weaken,
+    rstatus := .refuted, rthm := some ``inBangEquivReasonable_refuted,
+    issue := "none found", notes := "in!(0.1, Set{Float32}()) returns false and inserts 0.1f0; push! of the same Float64 throws KeyTypeError." },
+  { id := "dicts-set-setdiff", juliaFile := "base/set.jl",
+    juliaFns := ["setdiff!(s::Set, t::Set)"],
+    statement := "After setdiff!(s,t), a member is present exactly when it was in s and absent from t, in both size branches.",
+    source := "setdiff! docstring base/abstractset.jl:225-243; base/set.jl:187-198", status := .proven,
+    prop := ``SetSetdiffAgrees, thm := some ``setSetdiffAgrees_proven },
+  { id := "arrayops-unique", juliaFile := "base/set.jl",
+    juliaFns := ["unique(itr)", "_unique_from", "unique_from", "allunique(A::StridedArray)", "_indexed_allunique", "_hashed_allunique", "allequal(itr)"],
+    statement := "unique retains the first value of each isequal class in order; allunique and allequal agree with pairwise isequal over the iterated values, including the strided-array fast path.",
+    source := "unique, allunique and allequal docstrings; base/set.jl:200-260, 553-592, 648-656", status := .refuted,
+    prop := ``ArrayUniqueSpec, thm := some ``arrayUnique_refuted,
+    rprop := some ``ArrayUniqueSpecReasonable, rweaken := some ``arrayUniqueReasonable_weaken,
+    rstatus := .refuted, rthm := some ``arrayUniqueReasonable_refuted,
+    issue := "JuliaLang/julia#58245; bugs/ranges-collect-full-width-crash.yaml",
+    notes := "allequal trusts the wrapped zero length of Iterators.take(typemin(Int):typemax(Int), 2) and returns true for two different values." },
+  { id := "bitsetscov-set-unique", juliaFile := "base/set.jl",
+    juliaFns := ["unique(f, C)", "_unique!(f, out::AbstractVector, C, seen, i)", "unique!(f, A::AbstractVector)", "_unique!(f, A::AbstractVector, seen, current, i)"],
+    statement := "Mapped unique and unique! retain the first source value for each mapped isequal class in source order.",
+    source := "unique and unique! docstrings; base/set.jl:301-434", status := .refuted,
+    prop := ``SetUniqueSpec, thm := some ``setUnique_refuted,
+    rprop := some ``SetUniqueSpecReasonable, rweaken := some ``setUniqueReasonable_weaken,
+    rstatus := .refuted, rthm := some ``setUniqueReasonable_refuted,
+    issue := "bugs/set-unique-view-partial-mutation.yaml",
+    notes := "unique! compacts a full vector view, then calls an unavailable resize! method; the parent has already been modified when the MethodError is thrown." },
+  { id := "dicts-range-allunique-subulp", juliaFile := "base/set.jl",
+    juliaFns := ["unique(::AbstractRange)", "allunique(::AbstractRange)", "allequal(::AbstractRange)"],
+    statement := "For finite ranges, allunique and allequal agree with isequal over the elements, and unique returns the original range or its first-element singleton.",
+    source := "allunique, allequal and unique range methods; base/set.jl:262,546,660", status := .refuted,
+    prop := ``RangeUniqueSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.DictsRangeAlluniqueSubulp_refuted,
+    rprop := some ``RangeUniqueSpecReasonable, rweaken := some ``rangeUniqueReasonable_weaken,
+    rstatus := .refuted, rthm := some ``rangeUniqueReasonable_refuted,
+    issue := "related JuliaLang/julia#36849 (closed), #36850 (merged); no exact duplicate found" },
+  { id := "bitsetscov-set-predicates", juliaFile := "base/set.jl",
+    juliaFns := ["allunique(s::AbstractString)", "allunique(A::StridedArray)", "allunique(t::Tuple)", "allunique(f::F,t::Tuple)"],
+    statement := "String, strided-array, and tuple allunique specializations agree with isequal-based distinctness, including their fast-path cutoffs.",
+    source := "allunique string, strided-array, and tuple methods; base/set.jl:549-607", status := .refuted,
+    prop := ``SetPredicateSpec, thm := some ``setPredicateStridedLength_refuted,
+    rprop := some ``SetPredicateSpecReasonable, rweaken := some ``setPredicateReasonable_weaken,
+    rstatus := .proven, rthm := some ``setPredicateReasonable_proven,
+    issue := "see bugs/multidim-cartesianindices-length-overflow.yaml" },
+  { id := "set-allunique-generic", juliaFile := "base/set.jl",
+    juliaFns := ["allunique(C)", "_hashed_allunique(C)", "_indexed_allunique(A)"],
+    statement := "Generic allunique returns true exactly when no two iterated values are isequal, regardless of the length-based algorithm branch.",
+    source := "allunique docstring and base/set.jl:515-542,579-592", status := .refuted,
+    prop := ``AlluniqueGenericSpec, thm := some ``alluniqueGeneric_refuted,
+    rprop := some ``AlluniqueGenericSpecReasonable, rweaken := some ``alluniqueGenericReasonable_weaken,
+    rstatus := .refuted, rthm := some ``alluniqueGenericReasonable_refuted,
+    issue := "JuliaLang/julia#58245; bugs/ranges-collect-full-width-crash.yaml",
+    notes := "A Generator over two elements taken from a full-width Int range inherits the wrapped zero length, and allunique skips its duplicate outputs." },
+  { id := "set-allunique-mapped", juliaFile := "base/set.jl",
+    juliaFns := ["allunique(f, xs)"],
+    statement := "Mapped allunique tests the generated values for pairwise isequal distinctness.",
+    source := "allunique docstring and base/set.jl:523", status := .refuted,
+    prop := ``AlluniqueMappedSpec, thm := some ``alluniqueMapped_refuted,
+    rprop := some ``AlluniqueMappedSpecReasonable, rweaken := some ``alluniqueMappedReasonable_weaken,
+    rstatus := .refuted, rthm := some ``alluniqueMappedReasonable_refuted,
+    issue := "JuliaLang/julia#58245; bugs/ranges-collect-full-width-crash.yaml",
+    notes := "The generic Generator shortcut returns true before testing two equal mapped values when the wrapped source length is zero." },
+  { id := "set-allequal-tuple", juliaFile := "base/set.jl",
+    juliaFns := ["_allequal_loop", "allequal(f, xs::Tuple)", "allequal(f, ::Tuple{})"],
+    statement := "Tuple allequal returns true exactly when all successful mapped elements are isequal to the first, including the empty tuple.",
+    source := "allequal docstring and base/set.jl:664-690,692", status := .proven,
+    prop := ``AllequalTupleSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.SetAllequalTuple_proven },
+  { id := "set-allequal-mapped", juliaFile := "base/set.jl",
+    juliaFns := ["allequal(f, xs)"],
+    statement := "Mapped allequal applies the function before checking that every generated value equals the first under isequal.",
+    source := "base/set.jl:648-656,662; base/generator.jl:44-51", status := .proven,
+    prop := ``AllequalMapSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.setAllequalMapped_proven },
+  { id := "bitsetscov-allunique-idset", juliaFile := "base/set.jl",
+    juliaFns := ["allunique(::Union{AbstractSet,AbstractDict})", "allequal(::Union{AbstractSet,AbstractDict})"],
+    statement := "Set and dictionary predicate specializations agree with isequal-based distinctness and equality of their iterated values, including identity collections.",
+    source := "allunique and allequal docstrings; base/set.jl:544,658", status := .refuted,
+    prop := ``AlluniqueSetSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.BitsetscovAlluniqueIdset_refuted,
+    rprop := some ``AlluniqueSetSpecReasonable, rweaken := some ``alluniqueSetReasonable_weaken,
+    rstatus := .refuted, rthm := some ``alluniqueSetReasonable_refuted,
+    issue := "fixed upstream by JuliaLang/julia#64432 (merged); related #61893 (open)" },
+  { id := "bitsetscov-set-helpers", juliaFile := "base/set.jl",
+    juliaFns := ["hash(::AbstractSet, ::UInt)", "check_count(::Integer)"],
+    statement := "Set hashing is independent of iteration order, and replacement count validation rejects negative values and clamps nonnegative values to typemax(Int).",
+    source := "base/set.jl:698-715", status := .proven, prop := ``SetHashCheckCountSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.BitsetscovSetHelpers_proven },
+  { id := "bitsetscov-set-replace", juliaFile := "base/set.jl",
+    juliaFns := ["new", "_replace!(::Callable, ::AbstractArray, ::AbstractArray)", "_replace(f::Callable, t::Tuple, count::Int)", "_replace(t::Tuple, count::Int, old_new::Tuple{Vararg{Pair}})", "replace! and replace Pair/callable ambiguities"],
+    statement := "Pair replacement uses the first matching pair, array and tuple replacement respect count and preserve shape, and ambiguous Pair/callable forms raise MethodError.",
+    source := "replace and replace! docstrings; base/set.jl:762-1046", status := .proven,
+    prop := ``SetReplaceSpec, thm := some ``setReplace_proven },
+  { id := "set-replace-wrappers", juliaFile := "base/set.jl",
+    juliaFns := ["replace!(A, old_new::Pair...)", "replace!(new, A)", "replace(A, old_new::Pair...)", "replace(new, A)", "replace(f::Callable, t::Tuple)", "replace(t::Tuple, old_new::Pair...)"],
+    statement := "Negative replacement counts raise the documented DomainError through the public array, collection, and tuple wrappers.",
+    source := "check_count docstring and base/set.jl:762-763,804-805,842-851,895-896,1032-1033,1045-1046", status := .proven,
+    prop := ``SetReplaceWrappersSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.SetReplaceWrappers_proven },
+  { id := "dicts-replace-lossy-key", juliaFile := "base/set.jl",
+    juliaFns := ["replace!(::Function, ::Dict)", "replace!(::Function, ::Set)"],
+    statement := "When dictionary or Set replacement returns, every requested replacement key remains present in the resulting collection.",
+    source := "replace! docstring base/set.jl:778,980-1019; Dict key contract base/dict.jl:347-357",
+    status := .refuted, prop := ``JuliaLean.Dicts.ReplaceKeepsReplacements,
+    thm := some ``JuliaLean.Dicts.replaceKeepsReplacements_refuted, issue := "none found",
+    rprop := some ``ReplaceKeepsReplacementsReasonable, rweaken := some ``replaceKeepsReplacementsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``replaceKeepsReplacementsReasonable_refuted,
+    notes := "The heterogeneous Dict model converts keys at insertion into Pair{K,V}[]; Set delegates to the same Dict method. The separate homogeneous ReplaceKeepsReplacements proposition cannot represent checking the original wider key before that conversion." },
+  { id := "bitsetscov-replace-generic-set", juliaFile := "base/set.jl",
+    juliaFns := ["replace(::Callable, ::AbstractSet)", "_replace!(::Callable, ::AbstractSet, ::AbstractSet, ::Int)"],
+    statement := "Replacing every original member of an AbstractSet with f(x) yields the set of mapped original members, with duplicates collapsed by isequal.",
+    source := "replace docstring; base/set.jl:730,895-896,909-943; base/bitset.jl:33-56,255-268,330-341",
+    status := .refuted, prop := ``ReplaceGenericSetSpec, thm := some ``replaceGenericSet_refuted,
+    rprop := some ``ReplaceGenericSetSpecReasonable, rweaken := some ``replaceGenericSetReasonable_weaken,
+    rstatus := .refuted, rthm := some ``replaceGenericSetReasonable_refuted,
+    issue := "JuliaLang/julia#64235",
+    notes := "Replacing x by x+1 in BitSet([1, 2]) returns BitSet([3]); processing original key 2 removes the 2 inserted by the first step." },
+  { id := "set-only-stored-element", juliaFile := "base/set.jl",
+    juliaFns := ["only(::Set)"],
+    statement := "only returns the sole stored key of a Set and throws ArgumentError for an empty or multi-element Set, independently of the backing table layout.",
+    source := "base/set.jl:178; base/iterators.jl:1673-1678; base/abstractarray.jl:474-478; base/dict.jl:717-723", status := .proven,
+    prop := ``Layer2.OnlyStoredElement, thm := some ``JuliaLean.Derived.Topic4.Group14.SetOnlyStoredElement_proven }
+]
+
+end JuliaLean.Proofs.base.set

@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.RstTotal
   theorem: JuliaLean.Markdown.rstTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.RstTotalReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

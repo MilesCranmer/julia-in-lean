@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -19,32 +20,32 @@ import JuliaLean.Proofs.base.bitarray.common.shift
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Conversion failures in public resizing occur before any mutation. -/
 theorem rangeResize_conversion_error {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (B : BitVector) (n : X) (first : Bool) (e : JuliaLean.base.range.Exc)
     (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := I64) n = .error e) :
-    (Round5.Round2.resizeBitVectorPublic B n first).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
-  simp only [Round5.Round2.resizeBitVectorPublic, h,
-    Round5.Round2.liftRangeResult, shape_run_bind]
+    (Layer5.Layer2.resizeBitVectorPublic B n first).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
+  simp only [Layer5.Layer2.resizeBitVectorPublic, h,
+    Layer5.Layer2.liftRangeResult, shape_run_bind]
   rfl
 
-/-- The complete conversion-error branch of the frozen nonnegative-resize contract. -/
+/-- The complete conversion-error branch of the nonnegative-resize contract. -/
 theorem rangeResize_frozen_conversion_error {X : Type}
     [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (n : X) (first : Bool) (e : JuliaLean.base.range.Exc)
     (h : JuliaLean.base.range.JConvert.convert (T := I64) n = .error e) :
     let B := vectorBits xs
     let s := initWords (encodeBits xs)
-    match (Round5.Round2.resizeBitVectorPublic B n first).run s |>.1 with
-    | .error _ => ((Round5.Round2.resizeBitVectorPublic B n first).run s).2 = s
+    match (Layer5.Layer2.resizeBitVectorPublic B n first).run s |>.1 with
+    | .error _ => ((Layer5.Layer2.resizeBitVectorPublic B n first).run s).2 = s
     | .ok _ => False := by
   dsimp only
   rw [rangeResize_conversion_error (vectorBits xs) n first e
@@ -54,19 +55,19 @@ theorem rangeResize_frozen_conversion_error {X : Type}
 theorem rangeResize_same_length {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (B : BitVector) (n : X) (first : Bool) (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := I64) n = .ok B.len) :
-    (Round5.Round2.resizeBitVectorPublic B n first).run s = (.ok B, s) := by
+    (Layer5.Layer2.resizeBitVectorPublic B n first).run s = (.ok B, s) := by
   have hle : B.len ≤ B.len := Int.le_refl B.len.val
-  simp only [Round5.Round2.resizeBitVectorPublic, h,
-    Round5.Round2.liftRangeResult, shape_run_bind, shape_run_pure,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, h,
+    Layer5.Layer2.liftRangeResult, shape_run_bind, shape_run_pure,
     hle, or_true, ite_true, bitVectorResize, bitVectorResizeInt,
     beq_self_eq_true]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -74,37 +75,37 @@ open JuliaLean.Proofs.base.bitarray
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
 
-/-- Front-shrinking resize reaches the same frozen packed-copy discrepancy. -/
-theorem rangeResize_model_middle_bit :
-    (match (Round5.Round2.resizeBitVectorPublic (vectorBits rangeDeleteWitnessBits)
+/-- Shrinking from the front moves bit 65 to bit 64 across a chunk boundary. -/
+theorem rangeResize_moves_bit_to_64 :
+    (match (Layer5.Layer2.resizeBitVectorPublic (vectorBits rangeDeleteWitnessBits)
       (int 129) true).run (initWords (encodeBits rangeDeleteWitnessBits)) with
-    | (.ok B, s) => bitAt s B 126
+    | (.ok B, s) => bitAt s B 63
     | (.error _, _) => false) = true := by
   rw [rangeDeleteWitness_encode]
   change (match (bitVectorDeleteRange (fun _ => int 1)
     (⟨0, int 130, [int 130]⟩ : BitVector) ⟨int 1, int 1⟩).run
     (initWords [u64 0, u64 1, u64 0]) with
-    | (.ok B, s) => bitAt s B 126
+    | (.ok B, s) => bitAt s B 63
     | (.error _, _) => false) = true
   unfold bitVectorDeleteRange
   simp only [copyChunks]
   decide
 
-/-- The documented suffix retained by this resize has a false bit at index 127. -/
-theorem rangeResize_expected_middle_bit :
-    (rangeDeleteWitnessBits.drop 1).getD 126 false = false := by
+/-- The retained suffix places the true bit at index 64. -/
+theorem rangeResize_expected_bit_64 :
+    (rangeDeleteWitnessBits.drop 1).getD 63 false = true := by
   decide
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -314,7 +315,7 @@ theorem resizeInvariantLastZero (s : State) (B : BitArray 1) (n : Nat)
     (hp : 0 < n) (hn : n ≤ 9223372036854775807) (hl : B.len = int n)
     (hc : (s.contents B.chunks).length = wordCount n)
     (hz : (s.contents B.chunks).getLast? = some (some (u64 0))) :
-    Round5.Round2.PackedInvariant s B := by
+    Layer5.Layer2.PackedInvariant s B := by
   have hne : (B.len == int 0) = false := by
     apply beq_eq_false_iff_ne.mpr
     intro he
@@ -332,7 +333,7 @@ theorem resizeInvariantSameWords (s : State) (B : BitArray 1) (xs : List Bool) (
     (hle : xs.length ≤ n) (hn : n ≤ 9223372036854775807)
     (hl : B.len = int n) (hw : wordCount n = wordCount xs.length)
     (hc : s.contents B.chunks = (encodeBits xs).map some) :
-    Round5.Round2.PackedInvariant s B := by
+    Layer5.Layer2.PackedInvariant s B := by
   have hlen : (s.contents B.chunks).length = (numBitChunks B.len).val.toNat := by
     rw [hc, List.length_map, packedEncoded_length, hl, scalar_count_nat n hn, hw]
   by_cases hp : 0 < n
@@ -385,7 +386,7 @@ theorem resizePublicShrinkFrom {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hr : (bitVectorDeleteRange
       (fun _ => int 1 + (B.len - (n + int 1))) B ⟨n + int 1, B.len⟩).run s =
         (.ok outB, out)) :
-    (Round5.Round2.resizeBitVectorPublic B x false).run s = (.ok outB, out) := by
+    (Layer5.Layer2.resizeBitVectorPublic B x false).run s = (.ok outB, out) := by
   have hle : ¬ B.len ≤ n := by change ¬ B.len.val ≤ n.val; exact Int.not_le.mpr hlt
   have hne : (n == B.len) = false := by
     apply beq_eq_false_iff_ne.mpr
@@ -393,8 +394,8 @@ theorem resizePublicShrinkFrom {X : Type} [JuliaLean.base.range.JConvert I64 X]
     have := congrArg Subtype.val h
     change n.val < B.len.val at hlt
     omega
-  simp only [Round5.Round2.resizeBitVectorPublic, he,
-    Round5.Round2.liftRangeResult, shape_run_bind, shape_run_pure,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, he,
+    Layer5.Layer2.liftRangeResult, shape_run_bind, shape_run_pure,
     hn, hle, or_self, ite_false, Bool.false_eq_true, rangeDelete_length_formula,
     bitVectorResize, bitVectorResizeInt, hne, hlt, ite_true]
   exact hr
@@ -409,7 +410,7 @@ theorem resizePublicGrowFrom {X : Type} [JuliaLean.base.range.JConvert I64 X]
         growChunkVector B.chunks (numBitChunks n - oldCount)
         mutableSet B.chunks (u64 0) (← mutableLength B.chunks)
       else pure ()) : BitMutationM Unit).run s = (.ok (), out)) :
-    (Round5.Round2.resizeBitVectorPublic B x false).run s =
+    (Layer5.Layer2.resizeBitVectorPublic B x false).run s =
       (.ok {B with len := n}, out) := by
   have hle : B.len ≤ n := Int.le_of_lt hlt
   have hnlt : ¬ n < B.len := Int.not_lt.mpr hle
@@ -419,8 +420,8 @@ theorem resizePublicGrowFrom {X : Type} [JuliaLean.base.range.JConvert I64 X]
     have := congrArg Subtype.val h
     change B.len.val < n.val at hlt
     omega
-  simp only [Round5.Round2.resizeBitVectorPublic, he,
-    Round5.Round2.liftRangeResult, shape_run_bind, shape_run_pure,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, he,
+    Layer5.Layer2.liftRangeResult, shape_run_bind, shape_run_pure,
     hle, or_true, ite_true, bitVectorResize, bitVectorResizeInt,
     hne, Bool.false_eq_true, ite_false, hn, hnlt, hl]
   dsimp only [BitVector] at *
@@ -489,10 +490,10 @@ theorem resizeGrowthFromStore {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hcap : wordCount n ≤ slots.length)
     (hprefix : slots.take (wordCount xs.length) = (encodeBits xs).map some) :
     ∃ B' out,
-      (Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+      (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
         (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int (n : Int) ∧ xs = (bitValues out B').take xs.length ∧
-      Round5.Round2.PackedInvariant out B' := by
+      Layer5.Layer2.PackedInvariant out B' := by
   let B : BitArray 1 := vectorBits xs
   let k := wordCount n
   let newSlots := slots.set (k - 1) (some (u64 0))
@@ -558,7 +559,7 @@ theorem resizeGrowthSameWordRun {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hx : xs.length ≤ 9223372036854775807) (hn : n ≤ 9223372036854775807)
     (hlt : xs.length < n) (hwords : wordCount n = wordCount xs.length)
     (he : JuliaLean.base.range.JConvert.convert (T := I64) x = .ok (int (n : Int))) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
       (initWords (encodeBits xs)) =
         (.ok {vectorBits xs with len := int (n : Int)}, initWords (encodeBits xs)) := by
   let B : BitArray 1 := vectorBits xs
@@ -583,10 +584,10 @@ theorem resizeGrowthSameWordCorrect {X : Type} [JuliaLean.base.range.JConvert I6
     (hlt : xs.length < n) (hwords : wordCount n = wordCount xs.length)
     (he : JuliaLean.base.range.JConvert.convert (T := I64) x = .ok (int (n : Int))) :
     ∃ B' out,
-      (Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+      (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
         (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int (n : Int) ∧ xs = (bitValues out B').take xs.length ∧
-      Round5.Round2.PackedInvariant out B' := by
+      Layer5.Layer2.PackedInvariant out B' := by
   let B' : BitArray 1 := {vectorBits xs with len := int (n : Int)}
   let out := initWords (encodeBits xs)
   have hc : out.contents B'.chunks = (encodeBits xs).map some :=
@@ -638,10 +639,10 @@ theorem resizeGrowthRoomCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hroom : wordCount n ≤ wordCount xs.length + 32)
     (he : JuliaLean.base.range.JConvert.convert (T := I64) x = .ok (int (n : Int))) :
     ∃ B' out,
-      (Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+      (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
         (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int (n : Int) ∧ xs = (bitValues out B').take xs.length ∧
-      Round5.Round2.PackedInvariant out B' := by
+      Layer5.Layer2.PackedInvariant out B' := by
   let words := encodeBits xs
   let slots := words.map some ++ List.replicate 32 none
   let grown := resizeSlotStore slots (wordCount n)
@@ -664,16 +665,16 @@ theorem resizeGrowthRoomCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
   · rw [← hlen]
     exact resizeInitialSlotsPrefix words 32
 
-/-- Successful default resizing at a natural target length, retaining the frozen prefix contract. -/
+/-- Successful default resizing at a natural target length, retaining the prefix contract. -/
 def resizeDefaultSuccessAt {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (x : X) (n : Nat) : Prop :=
   ∃ B' out,
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
       (initWords (encodeBits xs)) = (.ok B', out) ∧
     B'.len = int (n : Int) ∧
     (if n < xs.length then bitValues out B' = xs.take n
       else xs = (bitValues out B').take xs.length) ∧
-    Round5.Round2.PackedInvariant out B'
+    Layer5.Layer2.PackedInvariant out B'
 
 /-- Unchanged lengths satisfy the default contract without mutating the store. -/
 theorem resizeDefaultSameLength {X : Type} [JuliaLean.base.range.JConvert I64 X]
@@ -688,7 +689,7 @@ theorem resizeDefaultSameLength {X : Type} [JuliaLean.base.range.JConvert I64 X]
     rw [hv, List.take_length]
   · exact scalar_initial_invariant xs [int xs.length] hn
 
-/-- The frozen nonnegative-resize observations restricted to the documented default end. -/
+/-- The nonnegative-resize observations restricted to the documented default end. -/
 def resizeDefaultObservation (xs : List Bool) (initial : State)
     (converted : JuliaLean.base.range.JlX I64)
     (result : Id (Except Error BitVector × MutableMemory U64)) : Prop :=
@@ -697,14 +698,14 @@ def resizeDefaultObservation (xs : List Bool) (initial : State)
     | .error _ => result.2 = initial
     | .ok _ => False
   | .ok newLength =>
-    if 0 ≤ newLength.val ∧ newLength.val.toNat < Round5.maxVectorLength then
+    if 0 ≤ newLength.val ∧ newLength.val.toNat < Layer5.maxVectorLength then
       match result.1 with
       | .ok B' =>
         B'.len = newLength ∧
         (if newLength.val.toNat < xs.length then
           bitValues result.2 B' = xs.take newLength.val.toNat
          else xs = (bitValues result.2 B').take xs.length) ∧
-        Round5.Round2.PackedInvariant result.2 B'
+        Layer5.Layer2.PackedInvariant result.2 B'
       | .error _ => False
     else True
 
@@ -719,7 +720,7 @@ theorem resizeNonnegNat (n : I64) (hn : 0 ≤ n.val) :
 theorem resizeDefaultObservationError (xs : List Bool) (initial : State)
     (e : JuliaLean.base.range.Exc)
     (result : Id (Except Error BitVector × MutableMemory U64))
-    (hr : result = (.error (Round5.Round2.mutationErrorOfRange e), initial)) :
+    (hr : result = (.error (Layer5.Layer2.mutationErrorOfRange e), initial)) :
     resizeDefaultObservation xs initial (.error e) result := by
   rw [hr]
   rfl
@@ -732,10 +733,10 @@ theorem resizeDefaultObservationOk (xs : List Bool) (initial out : State)
     (hl : B'.len = n)
     (hb : if n.val.toNat < xs.length then bitValues out B' = xs.take n.val.toNat
       else xs = (bitValues out B').take xs.length)
-    (hi : Round5.Round2.PackedInvariant out B') :
+    (hi : Layer5.Layer2.PackedInvariant out B') :
     resizeDefaultObservation xs initial (.ok n) result := by
   rw [hr]
-  by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Round5.maxVectorLength
+  by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Layer5.maxVectorLength
   · simp only [resizeDefaultObservation, hn, ite_true]
     exact ⟨hl, hb, hi⟩
   · simp only [resizeDefaultObservation, hn, ite_false]
@@ -743,34 +744,34 @@ theorem resizeDefaultObservationOk (xs : List Bool) (initial out : State)
 /-- Natural-length success facts lift to the complete converted default-resize contract. -/
 theorem resizeDefaultFromNatural {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (x : X)
-    (hsuccess : ∀ n : Nat, n < Round5.maxVectorLength →
+    (hsuccess : ∀ n : Nat, n < Layer5.maxVectorLength →
       JuliaLean.base.range.JConvert.convert (T := I64) x = .ok (int (n : Int)) →
         resizeDefaultSuccessAt xs x n) :
     resizeDefaultObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) x)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) x false).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) x false).run
         (initWords (encodeBits xs))) := by
   cases he : JuliaLean.base.range.JConvert.convert (T := I64) x with
   | error e =>
     exact resizeDefaultObservationError xs _ e _
       (rangeResize_conversion_error (vectorBits xs) x false e _ he)
   | ok n =>
-    by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Round5.maxVectorLength
+    by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Layer5.maxVectorLength
     · have hnat := resizeNonnegNat n hn.1
       have he' : JuliaLean.base.range.JConvert.convert (T := I64) x =
           .ok (int (n.val.toNat : Int)) := he.trans (congrArg Except.ok hnat)
       obtain ⟨B', out, hr, hl, hb, hi⟩ := hsuccess n.val.toNat hn.2 he'
       exact resizeDefaultObservationOk xs _ out n B' _ hr (hl.trans hnat.symm) hb hi
     · simp only [resizeDefaultObservation, hn, ite_false]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -780,9 +781,9 @@ theorem rangeSingleResizeShrinkFrom {X : Type} [JuliaLean.base.range.JConvert I6
     (B result : BitVector) (requested : X) (first : Bool) (n : I64) (s out : State)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok n)
     (hzero : int 0 ≤ n) (hlt : n < B.len)
-    (hr : (Round5.Round2.deleteBitRangePublic B
+    (hr : (Layer5.Layer2.deleteBitRangePublic B
       (if first then ⟨int 1, B.len - n⟩ else ⟨n + int 1, B.len⟩)).run s = (.ok result, out)) :
-    (Round5.Round2.resizeBitVectorPublic B requested first).run s = (.ok result, out) := by
+    (Layer5.Layer2.resizeBitVectorPublic B requested first).run s = (.ok result, out) := by
   have hneg : ¬ n < int 0 := by change ¬ n.val < 0; change 0 ≤ n.val at hzero; omega
   have hle : ¬ B.len ≤ n := by change ¬ B.len.val ≤ n.val; exact Int.not_le.mpr hlt
   have hneq : (n == B.len) = false := by
@@ -791,7 +792,7 @@ theorem rangeSingleResizeShrinkFrom {X : Type} [JuliaLean.base.range.JConvert I6
     subst n
     exact (Int.lt_irrefl B.len.val) hlt
   rw [rangeDelete_public_eq] at hr
-  simp only [Round5.Round2.resizeBitVectorPublic, hc, Round5.Round2.liftRangeResult,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, hc, Layer5.Layer2.liftRangeResult,
     shape_run_bind, shape_run_pure, hneg, hle, or_self, ite_false,
     rangeDelete_length_formula, bitVectorResize, bitVectorResizeInt, hneq,
     Bool.false_eq_true, hlt, ite_true]
@@ -893,15 +894,15 @@ theorem resizeFrontSingleRtolRun (chunks offset count : Nat) (word : U64) (s out
     shape_run_pure]
   rw [resizeFrontLoopUnfold]
   simp only [show ¬ int 0 > int 0 from by decide, ite_false, shape_run_pure, shape_run_bind]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -963,15 +964,15 @@ theorem resizeFrontSingleEmptyBits (added : Nat) :
     resizeFrontSingleBits [] added = List.replicate added false := by
   simp only [resizeFrontSingleBits, List.getD_nil, List.append_nil]
   simpa only [List.length_range] using (List.map_const' (l := List.range added) (b := false))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -1014,7 +1015,7 @@ theorem resizeFrontSinglePublicGrowFrom {X : Type} [JuliaLean.base.range.JConver
       else pure ()) : BitMutationM Unit).run s = (.ok (), grown))
     (hcopy : (copyChunks B.chunks (int 1 + n - B.len) B.chunks (int 1) B.len).run grown =
       (.ok (), out)) :
-    (Round5.Round2.resizeBitVectorPublic B requested true).run s =
+    (Layer5.Layer2.resizeBitVectorPublic B requested true).run s =
       (.ok {B with len := n}, out) := by
   have hle : B.len ≤ n := Int.le_of_lt hlt
   have hnlt : ¬ n < B.len := Int.not_lt.mpr hle
@@ -1024,7 +1025,7 @@ theorem resizeFrontSinglePublicGrowFrom {X : Type} [JuliaLean.base.range.JConver
     have hv := congrArg Subtype.val he
     change B.len.val < n.val at hlt
     omega
-  simp only [Round5.Round2.resizeBitVectorPublic, hc, Round5.Round2.liftRangeResult,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, hc, Layer5.Layer2.liftRangeResult,
     shape_run_bind, shape_run_pure, hle, or_true, ite_true,
     bitVectorResize, bitVectorResizeInt, hne, Bool.false_eq_true, ite_false, hzero, hnlt, hl]
   dsimp only [BitVector] at *
@@ -1053,7 +1054,7 @@ theorem resizeFrontSingleNonemptyGrowRun {X : Type} [JuliaLean.base.range.JConve
     (xs : List Bool) (requested : X) (n : Nat)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n))
     (hp : 0 < xs.length) (hg : xs.length < n) (hn : n ≤ 64) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
       (.ok {vectorBits xs with len := int n},
         initWords (encodeBits (resizeFrontSingleBits xs (n - xs.length)))) := by
   let word := packedPrefix xs 0 64
@@ -1111,7 +1112,7 @@ theorem resizeFrontSingleEmptyGrowRun {X : Type} [JuliaLean.base.range.JConvert 
     (requested : X) (n : Nat)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n))
     (hp : 0 < n) (hn : n ≤ 64) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits []) requested true).run (initWords (encodeBits [])) =
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits []) requested true).run (initWords (encodeBits [])) =
       (.ok {vectorBits [] with len := int n}, dequeWordStore (encodeBits (List.replicate n false)) 31) := by
   have hpos : ¬ int n < int 0 := by
     change ¬ (int n).val < 0
@@ -1145,10 +1146,10 @@ theorem resizeFrontSingleGrowthCorrect {X : Type} [JuliaLean.base.range.JConvert
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n))
     (hg : xs.length < n) (hn : n ≤ 64) :
     ∃ B' out,
-      (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int n ∧ xs = (bitValues out B').drop (n - xs.length) ∧
-      Round5.Round2.PackedInvariant out B' := by
+      Layer5.Layer2.PackedInvariant out B' := by
   let ys := resizeFrontSingleBits xs (n - xs.length)
   let B' : BitArray 1 := {vectorBits xs with len := int n}
   have hys : ys.length = n := by rw [resizeFrontSingleLength]; omega
@@ -1183,12 +1184,12 @@ theorem resizeFrontSingleGrowthCorrect {X : Type} [JuliaLean.base.range.JConvert
 def resizeFrontSingleSuccessAt {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X) (n : Nat) : Prop :=
   ∃ B' out,
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
       (initWords (encodeBits xs)) = (.ok B', out) ∧
     B'.len = int (n : Int) ∧
     (if n < xs.length then bitValues out B' = xs.drop (xs.length - n)
       else xs = (bitValues out B').drop (n - xs.length)) ∧
-    Round5.Round2.PackedInvariant out B'
+    Layer5.Layer2.PackedInvariant out B'
 
 /-- Front resizing to the existing length retains the entire logical vector and padding. -/
 theorem resizeFrontSingleSameLength {X : Type} [JuliaLean.base.range.JConvert I64 X]
@@ -1202,7 +1203,7 @@ theorem resizeFrontSingleSameLength {X : Type} [JuliaLean.base.range.JConvert I6
     exact (scalar_bits_initial xs [int xs.length] hn).symm
   · exact scalar_initial_invariant xs [int xs.length] hn
 
-/-- The frozen nonnegative-resize observation specialized to front preservation. -/
+/-- The nonnegative-resize observation specialized to front preservation. -/
 def resizeFrontSingleObservation (xs : List Bool) (initial : State)
     (converted : JuliaLean.base.range.JlX I64)
     (result : Id (Except Error BitVector × MutableMemory U64)) : Prop :=
@@ -1211,14 +1212,14 @@ def resizeFrontSingleObservation (xs : List Bool) (initial : State)
     | .error _ => result.2 = initial
     | .ok _ => False
   | .ok newLength =>
-    if 0 ≤ newLength.val ∧ newLength.val.toNat < Round5.maxVectorLength then
+    if 0 ≤ newLength.val ∧ newLength.val.toNat < Layer5.maxVectorLength then
       match result.1 with
       | .ok B' =>
         B'.len = newLength ∧
         (if newLength.val.toNat < xs.length then
           bitValues result.2 B' = xs.drop (xs.length - newLength.val.toNat)
          else xs = (bitValues result.2 B').drop (newLength.val.toNat - xs.length)) ∧
-        Round5.Round2.PackedInvariant result.2 B'
+        Layer5.Layer2.PackedInvariant result.2 B'
       | .error _ => False
     else True
 
@@ -1229,11 +1230,11 @@ theorem resizeFrontSingleNonnegNat (n : I64) (hn : 0 ≤ n.val) :
   change n.val = wrapInt .i64 (n.val.toNat : Int)
   rw [Int.toNat_of_nonneg hn, wrapInt_of_inRange .i64 n.val n.property]
 
-/-- Failed conversion supplies the frozen front-resize failure observation without mutation. -/
+/-- Failed conversion supplies the front-resize failure observation without mutation. -/
 theorem resizeFrontSingleObservationError (xs : List Bool) (initial : State)
     (e : JuliaLean.base.range.Exc)
     (result : Id (Except Error BitVector × MutableMemory U64))
-    (hr : result = (.error (Round5.Round2.mutationErrorOfRange e), initial)) :
+    (hr : result = (.error (Layer5.Layer2.mutationErrorOfRange e), initial)) :
     resizeFrontSingleObservation xs initial (.error e) result := by
   rw [hr]
   rfl
@@ -1247,10 +1248,10 @@ theorem resizeFrontSingleObservationOk (xs : List Bool) (initial out : State)
     (hb : if n.val.toNat < xs.length then
       bitValues out B' = xs.drop (xs.length - n.val.toNat)
       else xs = (bitValues out B').drop (n.val.toNat - xs.length))
-    (hi : Round5.Round2.PackedInvariant out B') :
+    (hi : Layer5.Layer2.PackedInvariant out B') :
     resizeFrontSingleObservation xs initial (.ok n) result := by
   rw [hr]
-  by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Round5.maxVectorLength
+  by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Layer5.maxVectorLength
   · simp only [resizeFrontSingleObservation, hn, ite_true]
     exact ⟨hl, hb, hi⟩
   · simp only [resizeFrontSingleObservation, hn, ite_false]
@@ -1258,36 +1259,36 @@ theorem resizeFrontSingleObservationOk (xs : List Bool) (initial out : State)
 /-- Natural-length front-resize success facts lift through arbitrary installed conversions. -/
 theorem resizeFrontSingleFromNatural {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X)
-    (hsuccess : ∀ n : Nat, n < Round5.maxVectorLength →
+    (hsuccess : ∀ n : Nat, n < Layer5.maxVectorLength →
       JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n) →
         resizeFrontSingleSuccessAt xs requested n) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   cases he : JuliaLean.base.range.JConvert.convert (T := I64) requested with
   | error e =>
     exact resizeFrontSingleObservationError xs _ e _
       (rangeResize_conversion_error (vectorBits xs) requested true e _ he)
   | ok n =>
-    by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Round5.maxVectorLength
+    by_cases hn : 0 ≤ n.val ∧ n.val.toNat < Layer5.maxVectorLength
     · have hnat := resizeFrontSingleNonnegNat n hn.1
       have he' : JuliaLean.base.range.JConvert.convert (T := I64) requested =
           .ok (int (n.val.toNat : Int)) := he.trans (congrArg Except.ok hnat)
       obtain ⟨B', out, hr, hl, hb, hi⟩ := hsuccess n.val.toNat hn.2 he'
       exact resizeFrontSingleObservationOk xs _ out n B' _ hr (hl.trans hnat.symm) hb hi
     · simp only [resizeFrontSingleObservation, hn, ite_false]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -1297,8 +1298,8 @@ theorem rangeSuffixResizeRunEq {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (B : BitVector) (requested : X) (n : I64) (s : State)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok n)
     (hn : ¬ n < int 0) (hlt : n < B.len) :
-    (Round5.Round2.resizeBitVectorPublic B requested false).run s =
-      (Round5.Round2.deleteBitRangePublic B ⟨n + int 1, B.len⟩).run s := by
+    (Layer5.Layer2.resizeBitVectorPublic B requested false).run s =
+      (Layer5.Layer2.deleteBitRangePublic B ⟨n + int 1, B.len⟩).run s := by
   have hle : ¬ B.len ≤ n := by change ¬ B.len.val ≤ n.val; exact Int.not_le.mpr hlt
   have hne : (n == B.len) = false := by
     apply beq_eq_false_iff_ne.mpr
@@ -1307,19 +1308,19 @@ theorem rangeSuffixResizeRunEq {X : Type} [JuliaLean.base.range.JConvert I64 X]
     change n.val < B.len.val at hlt
     omega
   rw [rangeDelete_public_eq]
-  simp only [Round5.Round2.resizeBitVectorPublic, hc, Round5.Round2.liftRangeResult,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, hc, Layer5.Layer2.liftRangeResult,
     shape_run_bind, shape_run_pure, hn, hle, or_self, ite_false, Bool.false_eq_true,
     rangeDelete_length_formula, bitVectorResize, bitVectorResizeInt, hne, hlt, ite_true]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
@@ -1367,7 +1368,7 @@ theorem resizeFrontGrowthErrorFrom {X : Type} [JuliaLean.base.range.JConvert I64
       else pure ()) : BitMutationM Unit).run s = (.ok (), grown))
     (hcopy : (copyChunks B.chunks (int 1 + n - B.len) B.chunks (int 1) B.len).run grown =
       (.error error, out)) :
-    (Round5.Round2.resizeBitVectorPublic B requested true).run s =
+    (Layer5.Layer2.resizeBitVectorPublic B requested true).run s =
       (.error error, out) := by
   have hle : B.len ≤ n := Int.le_of_lt hlt
   have hnlt : ¬ n < B.len := Int.not_lt.mpr hle
@@ -1377,7 +1378,7 @@ theorem resizeFrontGrowthErrorFrom {X : Type} [JuliaLean.base.range.JConvert I64
     have hv := congrArg Subtype.val he
     change B.len.val < n.val at hlt
     omega
-  simp only [Round5.Round2.resizeBitVectorPublic, hc, Round5.Round2.liftRangeResult,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, hc, Layer5.Layer2.liftRangeResult,
     shape_run_bind, shape_run_pure, hle, or_true, ite_true,
     bitVectorResize, bitVectorResizeInt, hne, Bool.false_eq_true, ite_false, hzero, hnlt, hl]
   dsimp only [BitVector] at *
@@ -1400,9 +1401,9 @@ theorem resizeFrontGrowthErrorFrom {X : Type} [JuliaLean.base.range.JConvert I64
     have he : s = grown := congrArg Prod.snd hg
     rw [he, shape_run_bind, hcopy]
 
-/-- The frozen front-growth model reads an uninitialized intermediate destination chunk. -/
+/-- The front-growth model reads an uninitialized intermediate destination chunk. -/
 theorem resizeFrontGrowthUndefinedReference :
-    ((Round5.Round2.resizeBitVectorPublic (vectorBits [true, false]) (int 129) true).run
+    ((Layer5.Layer2.resizeBitVectorPublic (vectorBits [true, false]) (int 129) true).run
       (initWords (encodeBits [true, false]))).1 = .error .undefinedReference := by
   let grown := resizeSlotStore ([some (u64 1), none, some (u64 0)] ++ List.replicate 30 none) 3
   have hc := resizeFrontUndefinedCopy 0 grown (u64 1) rfl rfl
@@ -1416,15 +1417,15 @@ theorem resizeFrontGrowthUndefinedReference :
     (by rfl) hcopy
   rw [resizeFrontGrowthWitnessEncoding]
   exact congrArg Prod.fst hr
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -1453,17 +1454,17 @@ def resizeFrontPairOutput (xs : List Bool) (n : Nat) : U64 × U64 :=
     let stage := resizeFrontPairStage xs n
     resizeFrontPairPaste stage.1 stage.2 (resizeFrontPairClip stage.1 (xs.length - 64))
       (n - xs.length) (xs.length - 64)
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -1644,15 +1645,15 @@ theorem resizeFrontPairOutputEncoding (xs : List Bool) (n : Nat)
       show 64 + bit - 64 = bit by omega] using h
   rw [hlo, hhi]
   exact (copyPairEncoding ys (by rw [hlen]; exact hp) (by rw [hlen]; exact hn)).symm
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -2032,17 +2033,17 @@ theorem resizeFrontPairCopyRun (xs : List Bool) (n spare : Nat)
   simp only [copyChunks, hz, Bool.false_eq_true, ite_false, hd, and_self, dite_true]
   exact (resizeFrontPairRtolRun xs n spare hpos hg hp hn).trans (by
     rw [resizeFrontPairOutputEncoding xs n hg hp hn])
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -2079,7 +2080,7 @@ def resizeInternalProgram
   if first then copy Bc (int 1 + n - n0) Bc (int 1) n0
   return {B with len := n}
 
-/-- The factorization uses exactly the frozen resize implementation and callbacks. -/
+/-- The factorization uses exactly the resize implementation and callbacks. -/
 theorem resizeInternalProgramFactor (rangeLength : BitRange → I64)
     (B : BitVector) (n : I64) (first : Bool) :
     bitVectorResizeInt rangeLength B n first =
@@ -2121,10 +2122,10 @@ theorem resizeEmptyPublicEndsEqual {X : Type} [JuliaLean.base.range.JConvert I64
     (B : BitVector) (requested : X) (hB : B.len = int 0) (n : I64)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok n)
     (hn : ¬ n < int 0) :
-    Round5.Round2.resizeBitVectorPublic B requested true =
-      Round5.Round2.resizeBitVectorPublic B requested false := by
+    Layer5.Layer2.resizeBitVectorPublic B requested true =
+      Layer5.Layer2.resizeBitVectorPublic B requested false := by
   have hle : B.len ≤ n := by rw [hB]; change (0 : Int) ≤ n.val; exact Int.le_of_not_gt hn
-  simp only [Round5.Round2.resizeBitVectorPublic, hc, Round5.Round2.liftRangeResult,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, hc, Layer5.Layer2.liftRangeResult,
     pure_bind, hle, or_true, ite_true, bitVectorResize]
   exact resizeEmptyEndsEqual B n hB _
 
@@ -2137,7 +2138,7 @@ theorem resizeFrontPairNonemptyGrowFromCopy {X : Type} [JuliaLean.base.range.JCo
       (copyChunks 0 (int ((n - xs.length + 1 : Nat) : Int)) 0 (int 1) (int xs.length)).run
         (dequeWordStore [packedPrefix xs 0 64, packedPrefix xs 1 64] spare) =
         (.ok (), dequeWordStore (encodeBits (resizeFrontSingleBits xs (n - xs.length))) spare)) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
       (.ok {vectorBits xs with len := int n},
         dequeWordStore (encodeBits (resizeFrontSingleBits xs (n - xs.length)))
           (if xs.length ≤ 64 then 31 else 32)) := by
@@ -2203,7 +2204,7 @@ theorem resizeFrontPairNonemptyGrowRun {X : Type} [JuliaLean.base.range.JConvert
     (xs : List Bool) (requested : X) (n : Nat)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n))
     (hp : 0 < xs.length) (hg : xs.length < n) (hnew : 64 < n) (hn : n ≤ 128) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run (initWords (encodeBits xs)) =
       (.ok {vectorBits xs with len := int n},
         dequeWordStore (encodeBits (resizeFrontSingleBits xs (n - xs.length)))
           (if xs.length ≤ 64 then 31 else 32)) :=
@@ -2216,10 +2217,10 @@ theorem resizeFrontPairNonemptyGrowthCorrect {X : Type} [JuliaLean.base.range.JC
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok (int n))
     (hp : 0 < xs.length) (hg : xs.length < n) (hnew : 64 < n) (hn : n ≤ 128) :
     ∃ B' out,
-      (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int n ∧ xs = (bitValues out B').drop (n - xs.length) ∧
-      Round5.Round2.PackedInvariant out B' := by
+      Layer5.Layer2.PackedInvariant out B' := by
   let ys := resizeFrontSingleBits xs (n - xs.length)
   let B' : BitArray 1 := {vectorBits xs with len := int n}
   let spare := if xs.length ≤ 64 then 31 else 32
@@ -2234,15 +2235,15 @@ theorem resizeFrontPairNonemptyGrowthCorrect {X : Type} [JuliaLean.base.range.JC
     scalar_invariant_of_contents out B' ys hb hnewLength hcontents⟩
   rw [hv]
   exact (resizeFrontSingleSuffix xs (n - xs.length)).symm
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -2313,15 +2314,15 @@ theorem frontWholeStageFinal (words : List U64) :
     | succ i =>
       simp only [Nat.succ_eq_add_one, show ¬ i + 1 ≤ 0 by omega, ite_false,
         Nat.add_sub_cancel, List.getD_cons_succ]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -2520,7 +2521,7 @@ theorem resizeFrontWholeRun {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hm : xs.length % 64 = 0) (hn : xs.length + 64 ≤ 9223372036854775807)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested =
       .ok (int ((xs.length + 64 : Nat) : Int))) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
       (initWords (encodeBits xs)) =
         (.ok {vectorBits xs with len := int ((xs.length + 64 : Nat) : Int)},
           dequeWordStore (encodeBits (resizeFrontSingleBits xs 64)) 31) := by
@@ -2598,7 +2599,7 @@ theorem resizeFrontWholeSuccess {X : Type} [JuliaLean.base.range.JConvert I64 X]
   rw [if_neg (by omega), show xs.length + 64 - xs.length = 64 by omega, hv]
   exact (resizeFrontSingleSuffix xs 64).symm
 
-/-- All installed conversion outcomes satisfy the frozen front-resize observation when successful conversion requests this aligned word growth. -/
+/-- All installed conversion outcomes satisfy the front-resize observation when successful conversion requests this aligned word growth. -/
 theorem resizeFrontWholeCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X)
     (hm : xs.length % 64 = 0) (hn : xs.length + 64 ≤ 9223372036854775807)
@@ -2606,7 +2607,7 @@ theorem resizeFrontWholeCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
       n = int ((xs.length + 64 : Nat) : Int)) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   apply resizeFrontSingleFromNatural xs requested
   intro n hbound hc
@@ -2618,15 +2619,15 @@ theorem resizeFrontWholeCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
   have hnEq : n = xs.length + 64 := by omega
   subst n
   exact resizeFrontWholeSuccess xs requested hm hn hc
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- The temporary boundary word retains its old low added bits and shifts the rest upward. -/
 def frontBlockPartial (word : U64) (added : Nat) : U64 :=
@@ -2642,15 +2643,15 @@ def frontBlockStage (words : List U64) (added remaining : Nat) : List U64 :=
     if i < remaining then words.getD i (u64 0)
     else if i = remaining then frontBlockPartial (words.getD i (u64 0)) added
     else frontBlockCarry (words.getD i (u64 0)) (words.getD (i - 1) (u64 0)) added
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -2805,15 +2806,15 @@ theorem frontBlockStageEncoding (xs : List Bool) (added : Nat)
       · rw [if_neg hlow, packedWord_bit xs chunk (bit - added) (by omega)]
         congr 1
         omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3036,7 +3037,7 @@ theorem resizeFrontBlockSmallRun {X : Type} [JuliaLean.base.range.JConvert I64 X
     (hm : xs.length % 64 = 0) (hn : xs.length + 64 ≤ 9223372036854775807)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested =
       .ok (int ((xs.length + added : Nat) : Int))) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
       (initWords (encodeBits xs)) =
         (.ok {vectorBits xs with len := int ((xs.length + added : Nat) : Int)},
           dequeWordStore (encodeBits (resizeFrontSingleBits xs added)) 31) := by
@@ -3116,7 +3117,7 @@ theorem resizeFrontBlockSmallSuccess {X : Type} [JuliaLean.base.range.JConvert I
   rw [if_neg (by omega), show xs.length + added - xs.length = added by omega, hv]
   exact (resizeFrontSingleSuffix xs added).symm
 
-/-- All installed conversion outcomes satisfy the frozen front-resize observation when successful conversion requests this aligned partial-word growth. -/
+/-- All installed conversion outcomes satisfy the front-resize observation when successful conversion requests this aligned partial-word growth. -/
 theorem resizeFrontBlockSmallCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X) (added : Nat)
     (ha : 0 < added) (hab : added < 64)
@@ -3125,7 +3126,7 @@ theorem resizeFrontBlockSmallCorrect {X : Type} [JuliaLean.base.range.JConvert I
       n = int ((xs.length + added : Nat) : Int)) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   apply resizeFrontSingleFromNatural xs requested
   intro n hbound hc
@@ -3156,15 +3157,15 @@ theorem resizeFrontAlignedSuccess {X : Type} [JuliaLean.base.range.JConvert I64 
       exact resizeFrontWholeSuccess xs requested hm hn hc
     · exact resizeFrontBlockSmallSuccess xs requested added (by omega) (by omega) hm hn hc
 
-/-- Every installed conversion to a front-growth length within the next word satisfies the complete frozen observation. -/
+/-- Every installed conversion to a front-growth length within the next word satisfies the complete observation. -/
 theorem resizeFrontAlignedCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X)
-    (hm : xs.length % 64 = 0) (hx : xs.length < Round5.maxVectorLength)
+    (hm : xs.length % 64 = 0) (hx : xs.length < Layer5.maxVectorLength)
     (hrequested : ∀ n : I64, JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok n →
       xs.length ≤ n.val.toNat ∧ n.val.toNat ≤ xs.length + 64) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   have hn : xs.length + 64 ≤ 9223372036854775807 := by
     change xs.length < 4611686018427387903 at hx
@@ -3228,15 +3229,15 @@ theorem frontCopyLoopResidue (chunks : Nat) (posD posS : I64) (count : Nat)
           (stage left) (stage (left - min left 64)) (stage 0)
           hpos (hstep left hp hl hr) (by simpa only [hd] using ht)
   exact hall count (Nat.le_refl _) (Or.inr rfl)
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -3383,15 +3384,15 @@ theorem frontUnalignedStageFinal (words : List U64) (r : Nat) (hp : 0 < words.le
       | succ i =>
         rw [if_neg (by omega), if_neg (by omega)]
         simp only [Nat.succ_eq_add_one, Nat.add_sub_cancel, List.getD_cons_succ]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3569,16 +3570,16 @@ theorem frontUnalignedCopyRun (words : List U64) (n r spare : Nat)
   simp only [copyChunks, fillPositiveLength n hnp hnative, Bool.false_eq_true, ite_false,
     show (0=(0:Nat) ∧ int 65>int 1) from by decide, dite_true]
   exact hrun
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -3599,15 +3600,15 @@ theorem frontLastEncodedClip (xs : List Bool) (hr : xs.length % 64 ≠ 0) :
       (encodeBits xs).getD ((encodeBits xs).length - 1) (u64 0) := by
   rw [frontLastEncodedGet xs (by omega)]
   exact frontLastPackedClip xs hr
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3647,7 +3648,7 @@ theorem resizeFrontWordAnyRunFromCopy {X : Type} [JuliaLean.base.range.JConvert 
     (hcopyRun : frontWordAnyCopyContract xs)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested =
       .ok (int ((xs.length + 64 : Nat) : Int))) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
       (initWords (encodeBits xs)) =
         (.ok {vectorBits xs with len := int ((xs.length + 64 : Nat) : Int)},
           dequeWordStore (encodeBits (resizeFrontSingleBits xs 64)) 31) := by
@@ -3728,7 +3729,7 @@ theorem resizeFrontWordAnySuccessFromCopy {X : Type} [JuliaLean.base.range.JConv
   rw [if_neg (by omega), show xs.length + 64 - xs.length = 64 by omega, hv]
   exact (resizeFrontSingleSuffix xs 64).symm
 
-/-- All installed conversion outcomes satisfy the frozen front-resize observation when successful conversion requests this word growth. -/
+/-- All installed conversion outcomes satisfy the front-resize observation when successful conversion requests this word growth. -/
 theorem resizeFrontWordAnyCorrectFromCopy {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (xs : List Bool) (requested : X)
     (hcapacity : (wordCount xs.length + 1) * 64 ≤ 9223372036854775807)
@@ -3737,7 +3738,7 @@ theorem resizeFrontWordAnyCorrectFromCopy {X : Type} [JuliaLean.base.range.JConv
       n = int ((xs.length + 64 : Nat) : Int)) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   have hn := frontWordAnyLengthBound xs hcapacity
   apply resizeFrontSingleFromNatural xs requested
@@ -3750,15 +3751,15 @@ theorem resizeFrontWordAnyCorrectFromCopy {X : Type} [JuliaLean.base.range.JConv
   have hnEq : n = xs.length + 64 := by omega
   subst n
   exact resizeFrontWordAnySuccessFromCopy xs requested hcapacity hcopyRun hc
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -3774,7 +3775,7 @@ theorem resizeFrontWordAnyRun {X : Type} [JuliaLean.base.range.JConvert I64 X]
     (hcapacity : (wordCount xs.length + 1) * 64 ≤ 9223372036854775807)
     (hc : JuliaLean.base.range.JConvert.convert (T := I64) requested =
       .ok (int ((xs.length + 64 : Nat) : Int))) :
-    (Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
       (initWords (encodeBits xs)) =
         (.ok {vectorBits xs with len := int ((xs.length + 64 : Nat) : Int)},
           dequeWordStore (encodeBits (resizeFrontSingleBits xs 64)) 31) :=
@@ -3795,41 +3796,41 @@ theorem resizeFrontWordAnyCorrect {X : Type} [JuliaLean.base.range.JConvert I64 
       n = int ((xs.length + 64 : Nat) : Int)) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) :=
   resizeFrontWordAnyCorrectFromCopy xs requested hcapacity (frontWordAnyCopyCorrect xs hcapacity) hrequested
 
 /-- Every frozen-supported original vector has the complete front-resize observation for growth by one whole word. -/
 theorem resizeFrontWordSupportedCorrect {X : Type} [JuliaLean.base.range.JConvert I64 X]
-    (xs : List Bool) (requested : X) (hx : xs.length < Round5.maxVectorLength)
+    (xs : List Bool) (requested : X) (hx : xs.length < Layer5.maxVectorLength)
     (hrequested : ∀ n : I64, JuliaLean.base.range.JConvert.convert (T := I64) requested = .ok n →
       n = int ((xs.length + 64 : Nat) : Int)) :
     resizeFrontSingleObservation xs (initWords (encodeBits xs))
       (JuliaLean.base.range.JConvert.convert (T := I64) requested)
-      ((Round5.Round2.resizeBitVectorPublic (vectorBits xs) requested true).run
+      ((Layer5.Layer2.resizeBitVectorPublic (vectorBits xs) requested true).run
         (initWords (encodeBits xs))) := by
   have hb : (wordCount xs.length + 1) * 64 ≤ 9223372036854775807 := by
     change xs.length < 4611686018427387903 at hx
     unfold wordCount
     omega
   exact resizeFrontWordAnyCorrect xs requested hb hrequested
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 
 /-- The installed empty-vector proof applies to the bounded public statement. -/
 theorem BitarrayBitVectorEmptyAgrees_proven :
-    JuliaLean.Proofs.base.bitarray.Round2.BitVectorEmptyAgrees := by
+    JuliaLean.Proofs.base.bitarray.Layer2.BitVectorEmptyAgrees := by
   intro xs _
   dsimp only
   generalize hb : vectorBits xs = B
@@ -3837,7 +3838,7 @@ theorem BitarrayBitVectorEmptyAgrees_proven :
   have hc : B.chunks = 0 := by
     rw [← hb]
     rfl
-  exact JuliaLean.ChatGPT.Batch2.Group4.emptyWordsFrozen B words hc
+  exact JuliaLean.Derived.Topic2.Group4.emptyWordsFrozen B words hc
 
 /-- Failed Integer conversion in resizing leaves the complete store unchanged. -/
 theorem resizeNegative_conversion_error {X : Type}
@@ -3845,10 +3846,10 @@ theorem resizeNegative_conversion_error {X : Type}
     (B : BitVector) (n : X) (first : Bool) (e : JuliaLean.base.range.Exc)
     (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := I64) n = .error e) :
-    (Round5.Round2.resizeBitVectorPublic B n first).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
-  simp only [Round5.Round2.resizeBitVectorPublic, h,
-    Round5.Round2.liftRangeResult, shape_run_bind]
+    (Layer5.Layer2.resizeBitVectorPublic B n first).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
+  simp only [Layer5.Layer2.resizeBitVectorPublic, h,
+    Layer5.Layer2.liftRangeResult, shape_run_bind]
   rfl
 
 /-- A negative converted length fails before storage is touched. -/
@@ -3857,22 +3858,22 @@ theorem resizeNegative_negative {X : Type}
     (B : BitVector) (n : X) (first : Bool) (newLength : I64) (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := I64) n = .ok newLength)
     (hB : 0 ≤ B.len.val) (hn : newLength.val < 0) :
-    (Round5.Round2.resizeBitVectorPublic B n first).run s = (.error .bounds, s) := by
+    (Layer5.Layer2.resizeBitVectorPublic B n first).run s = (.error .bounds, s) := by
   have hlt : newLength < int 0 := hn
   have hne : (newLength == B.len) = false := by
     apply beq_eq_false_iff_ne.mpr
     intro he
     have hv := congrArg Subtype.val he
     omega
-  simp only [Round5.Round2.resizeBitVectorPublic, h,
-    Round5.Round2.liftRangeResult, shape_run_bind, shape_run_pure,
+  simp only [Layer5.Layer2.resizeBitVectorPublic, h,
+    Layer5.Layer2.liftRangeResult, shape_run_bind, shape_run_pure,
     hlt, true_or, ite_true, bitVectorResize, bitVectorResizeInt,
     hne, Bool.false_eq_true, ite_false]
   rfl
 
-/-- Negative requests and rejected conversions are atomic under the frozen bound. -/
+/-- Negative requests and rejected conversions are atomic under the bound. -/
 theorem BitarraysResizeNegative_proven :
-    JuliaLean.Proofs.base.bitarray.Round5.ResizeNegativeAgrees := by
+    JuliaLean.Proofs.base.bitarray.Layer5.ResizeNegativeAgrees := by
   intro xs X inst n hlen
   have hbound : xs.length ≤ 9223372036854775807 := by
     change xs.length < 4611686018427387903 at hlen
@@ -3891,7 +3892,17 @@ theorem BitarraysResizeNegative_proven :
     · simp only [hn, ite_true, resizeNegative_negative (vectorBits xs) n false
         newLength (initWords (encodeBits xs)) hconv hB hn]
     · simp only [hn, ite_false]
-end JuliaLean.ChatGPT.Batch3.Group2
+
+theorem ResizeAgrees_refuted : ¬ JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgrees := by
+  intro h
+  have bad := h [] (int (-1)) false (by decide)
+  have run := resizeNegative_negative (vectorBits []) (int (-1)) false (int (-1))
+    (initWords (encodeBits [])) rfl (by decide) (by decide)
+  dsimp only at bad
+  rw [run] at bad
+  obtain ⟨_, message, impossible⟩ := bad
+  cases impossible
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 
@@ -3956,26 +3967,700 @@ set_option Elab.async false
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean.Registry
+namespace Layer5
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def ResizeAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) (n : I64) (first : Bool),
+    ReasonableInt (xs.length : Int) → ReasonableJInt n →
+    xs.length < 2 ^ 62 →
+    let B := vectorBits xs
+    let state := initWords (encodeBits xs)
+    let result := (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.resizeBitVectorPublic B n first).run state
+    match result.1 with
+    | .ok B' =>
+        0 ≤ n.val ∧ B'.len = n ∧
+        (if first then
+          if n.val.toNat < xs.length then
+            bitValues result.2 B' = xs.drop (xs.length - n.val.toNat)
+          else xs = (bitValues result.2 B').drop (n.val.toNat - xs.length)
+         else
+          if n.val.toNat < xs.length then
+            bitValues result.2 B' = xs.take n.val.toNat
+          else xs = (bitValues result.2 B').take xs.length) ∧
+        _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant result.2 B'
+    | .error error =>
+        n.val < 0 ∧ ∃ message, error = .argument message
+
+theorem ResizeAgreesReasonable_weaken : ResizeAgrees → ResizeAgreesReasonable := by
+  intro h xs n first _ _ hn
+  apply h xs n first hn
+
+def ResizeNonnegAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) {X : Type} [JuliaLean.base.range.JConvert I64 X]
+    (n : X) (first : Bool),
+    ReasonableInt (xs.length : Int) → OriginalNumericInput n →
+    xs.length < maxVectorLength →
+    let B := vectorBits xs
+    let state := initWords (encodeBits xs)
+    let result := (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.resizeBitVectorPublic B n first).run state
+    match JuliaLean.base.range.JConvert.convert (T := I64) n with
+    | .error _ => (match result.1 with | .error _ => result.2 = state | .ok _ => False)
+    | .ok newLength =>
+      if 0 ≤ newLength.val ∧ newLength.val.toNat < maxVectorLength then
+        match result.1 with
+        | .ok B' =>
+            let state' := result.2
+            B'.len = newLength ∧
+            (if first then
+              if newLength.val.toNat < xs.length then
+                bitValues state' B' = xs.drop (xs.length - newLength.val.toNat)
+              else xs = (bitValues state' B').drop (newLength.val.toNat - xs.length)
+             else
+              if newLength.val.toNat < xs.length then
+                bitValues state' B' = xs.take newLength.val.toNat
+              else xs = (bitValues state' B').take xs.length) ∧
+            _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant state' B'
+        | .error _ => False
+      else True
+
+theorem ResizeNonnegAgreesReasonable_weaken :
+    ResizeNonnegAgrees → ResizeNonnegAgreesReasonable := by
+  intro h xs X inst n first _ _ hn
+  apply h xs n first hn
+
+/-- Front growth from length two to length 129 reaches an uninitialized
+destination word when the retained suffix crosses the last chunk boundary. -/
+theorem resizeNonnegReasonableUninitializedDestination : ¬ ResizeNonnegAgreesReasonable := by
+  intro h
+  have bad := h [true, false] (int 129) true (by decide) (by
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨.i64, int 129, HEq.rfl, by decide⟩)))) (by decide)
+  change (if 0 ≤ (int 129).val ∧ (int 129).val.toNat < maxVectorLength then
+      match ((Layer2.resizeBitVectorPublic (vectorBits [true, false]) (int 129) true).run
+        (initWords (encodeBits [true, false]))).1 with
+      | .ok B' => _
+      | .error _ => False
+    else True) at bad
+  rw [if_pos (by decide : 0 ≤ (int 129).val ∧ (int 129).val.toNat < maxVectorLength),
+    JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1.resizeFrontGrowthUndefinedReference] at bad
+  exact bad
+
+end Layer5
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Derived.Topic2.Group4 JuliaLean.Derived.Topic3.Group1
+
+private theorem nov21mutation_resizeNegativeRun :
+    (Layer5.Layer2.resizeBitVectorPublic (vectorBits []) (int (-1)) false).run
+      (initWords (encodeBits [])) =
+      (.error .bounds, initWords (encodeBits [])) := by
+  apply JuliaLean.Derived.Topic3.Group2.resizeNegative_negative
+    (vectorBits []) (int (-1)) false (int (-1))
+    (initWords (encodeBits [])) rfl
+  · decide
+  · decide
+
+end
+
+namespace Layer5
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+theorem ResizeAgreesReasonable_refuted : ¬ ResizeAgreesReasonable := by
+  intro h
+  have bad := h [] (int (-1)) false (by decide) (by decide) (by decide)
+  dsimp only at bad
+  rw [nov21mutation_resizeNegativeRun] at bad
+  obtain ⟨_, message, impossible⟩ := bad
+  cases impossible
+
+end Layer5
 def entriesResize1 : List JuliaLean.Registry.Entry := [
-  { id := "bitarrays-resize-negative", juliaFile := "base/bitarray.jl", juliaFns := ["resize!(::BitVector, n)"],
+  { id := "bitarrays-resize-negative", juliaFile := "base/bitarray.jl", juliaFns := ["resize!(::BitVector, n; first)"],
+    statement := "resize!(B, n; first) throws the same exception type as resize!(v, n) on Vector{Bool} (ArgumentError for n < 0) and otherwise keeps the old elements and the invariant.",
+    source := "base/bitarray.jl:803-825; base/array.jl:1523-1530", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgreesReasonable_refuted,
+    prop := ``Layer5.ResizeAgrees,
+    thm := some ``JuliaLean.Derived.Topic3.Group2.ResizeAgrees_refuted,
+    issue := "No exact match in focused searches for BitVector resize negative and resize BitArray on 2026-11-08; returned #36374 concerns invalidations. See bugs/bitarrays-resize-negative.yaml." },
+  { id := "bitarray-resize-negative-preserves", juliaFile := "base/bitarray.jl", juliaFns := ["resize!(::BitVector, n)"],
     statement := "Negative resize lengths and failed Integer conversions return an error without changing the BitVector; no error class is asserted.", source := "base/bitarray.jl:803-825",
-    status := .proven, prop := ``Round5.ResizeNegativeAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group2.BitarraysResizeNegative_proven },
+    status := .proven, prop := ``Layer5.ResizeNegativeAgrees, thm := some ``JuliaLean.Derived.Topic3.Group2.BitarraysResizeNegative_proven },
   { id := "bitarrays-resize-nonneg", juliaFile := "base/bitarray.jl", juliaFns := ["resize!(::BitVector, n; first)"],
     statement := "For converted nonnegative lengths below the model bound, resize! returns that length, retains the prefix or the first=true suffix, and preserves packed padding; new values are unspecified and failed conversions leave state unchanged.", source := "base/bitarray.jl:803-825",
-    status := .todo, prop := ``Round5.ResizeNonnegAgrees, thm := none, notes := "No complete exact proof returned. the remaining exact target is blocked by the old forward-copy source-index discrepancy." }
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Layer5.ResizeNonnegAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Layer5.ResizeNonnegAgreesReasonable_weaken,
+    status := .todo, prop := ``Layer5.ResizeNonnegAgrees, thm := none, notes := "The front-shrink boundary regression passes; general retained-bit and padding proofs for resize remain open." }
 ]
 def entriesResize2 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-bit-vector-empty-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["empty!@1137"],
     statement := "For BitVectors shorter than typemax(Int)/2, empty! sets length to zero and removes all chunks.", source := "base/bitarray.jl:1137-1141",
-    status := .proven, prop := ``Round2.BitVectorEmptyAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group2.BitarrayBitVectorEmptyAgrees_proven }
+    status := .proven, prop := ``Layer2.BitVectorEmptyAgrees, thm := some ``JuliaLean.Derived.Topic3.Group2.BitarrayBitVectorEmptyAgrees_proven }
 ]
+namespace Models1Group16
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def ResizeLastMachineContractReasonable : Prop :=
+  ∀ (t : IntTy) (s : Heap) (B : BitVector) (n : JInt t),
+    HeapInput s → ArrayInput B → ReasonableJInt n →
+    Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s
+    if ¬ FitsNative n.val then
+      result.1 = .error .inexact ∧ result.2 = s
+    else if n.val < 0 then
+      result.1 = .error .bounds ∧ result.2 = s
+    else
+      (n.val = B.len.val → result = (.ok B, s)) ∧
+      match result.1 with
+      | .ok updated =>
+          updated.chunks = B.chunks ∧ updated.len.val = n.val ∧
+          updated.dims = B.dims ∧ result.2.validVector updated.chunks ∧
+          (n.val.toNat + 63) / 64 ≤ (result.2.contents updated.chunks).length ∧
+          ∀ i, i < min B.len.val.toNat n.val.toNat →
+            KnownBit result.2 updated i (bitAt s B i)
+      | .error _ => False
+
+theorem ResizeLastMachineContractReasonable_weaken :
+    ResizeLastMachineContract → ResizeLastMachineContractReasonable := by
+  intro h t s B n _ _ _ hr
+  apply h t s B n hr
+
+open JuliaLean.Proofs.base.array (stateExcept_bind)
+
+theorem resizeLastMachineInexact {t : IntTy} (s : Heap) (B : BitVector) (n : JInt t)
+    (h : ¬ FitsNative n.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s =
+      (.error .inexact, s) := by
+  have hn : ¬ (IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max) := by
+    change ¬ (-9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808) at h
+    change ¬ (-9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807)
+    omega
+  simp only [JuliaLean.base.bitarray.Models1Group16.resizeLastMachine,
+    JuliaLean.base.bitarray.Models1Group16.nativeInteger,
+    JuliaLean.base.int.convert, JInt.convert, hn, dite_false, stateExcept_bind]
+  rfl
+
+theorem resizeLastMachineNative {t : IntTy} (s : Heap) (B : BitVector) (n : JInt t)
+    (h : FitsNative n.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s =
+      (JuliaLean.base.bitarray.Models1Group16.resizeLast B (int n.val)).run s := by
+  have hn : IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max := by
+    change -9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808 at h
+    change -9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807
+    omega
+  have hi : (⟨n.val, hn⟩ : I64) = int n.val := by
+    apply Subtype.ext
+    exact (wrapInt_of_inRange .i64 n.val hn).symm
+  simp only [JuliaLean.base.bitarray.Models1Group16.resizeLastMachine,
+    JuliaLean.base.bitarray.Models1Group16.nativeInteger,
+    JuliaLean.base.int.convert, JInt.convert, hn, dite_true, hi, stateExcept_bind]
+  rfl
+
+theorem resizeLastMachineNegative {t : IntTy} (s : Heap) (B : BitVector) (n : JInt t)
+    (hn : FitsNative n.val) (hneg : n.val < 0) (hB : 0 ≤ B.len.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s =
+      (.error .bounds, s) := by
+  have hv : (int n.val).val = n.val := by
+    change wrapInt .i64 n.val = n.val
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808 at hn
+    change -9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807
+    omega
+  have hne : (int n.val == B.len) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    intro h
+    have he := congrArg Subtype.val h
+    rw [hv] at he
+    omega
+  have hlt : int n.val < int 0 := by
+    change (int n.val).val < 0
+    simpa only [hv] using hneg
+  rw [resizeLastMachineNative s B n hn]
+  simp only [JuliaLean.base.bitarray.Models1Group16.resizeLast, hne, Bool.false_eq_true,
+    ite_false, hlt, ite_true]
+  rfl
+
+theorem resizeLastMachineSame {t : IntTy} (s : Heap) (B : BitVector) (n : JInt t)
+    (hn : FitsNative n.val) (he : n.val = B.len.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s = (.ok B, s) := by
+  have hi : int B.len.val = B.len := Subtype.ext (wrapInt_of_inRange .i64 _ B.len.property)
+  rw [resizeLastMachineNative s B n hn, he, hi]
+  simp only [JuliaLean.base.bitarray.Models1Group16.resizeLast, beq_self_eq_true, ite_true]
+  rfl
+
+/-- Growing within the visible chunk extent changes only the logical length. -/
+theorem resizeLastMachineWithinChunks {t : IntTy} (s : Heap) (B : BitVector) (n : JInt t)
+    (hn : FitsNative n.val) (hg : B.len.val ≤ n.val) (hz : 0 ≤ n.val)
+    (header : MutableVector) (hh : s.arrays[B.chunks]? = some header)
+    (hc : (numBitChunks (int n.val)).val ≤ header.size.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s =
+      (.ok { B with len := int n.val }, s) := by
+  have hv : (int n.val).val = n.val := by
+    change wrapInt .i64 n.val = n.val
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808 at hn
+    change -9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807
+    omega
+  by_cases he : n.val = B.len.val
+  · have hi : int n.val = B.len := by apply Subtype.ext; exact hv.trans he
+    rw [resizeLastMachineSame s B n hn he, hi]
+    cases B
+    rfl
+  · have hne : (int n.val == B.len) = false := by
+      apply beq_eq_false_iff_ne.mpr
+      intro h
+      exact he (hv.symm.trans (congrArg Subtype.val h))
+    have hneg : ¬ int n.val < int 0 := by
+      change ¬ (int n.val).val < 0
+      omega
+    have hlt : ¬ int n.val < B.len := by
+      change ¬ (int n.val).val < B.len.val
+      omega
+    have hsame : ¬ numBitChunks (int n.val) > header.size := Int.not_lt.mpr hc
+    rw [resizeLastMachineNative s B n hn]
+    simp only [JuliaLean.base.bitarray.Models1Group16.resizeLast, hne, Bool.false_eq_true,
+      hneg, hlt, ite_false, stateExcept_bind,
+      JuliaLean.Proofs.base.array.mutableLength_run s B.chunks header hh, hsame]
+    rfl
+
+theorem resizeLastOldBit (s : Heap) (B : BitVector) (h : Readable s B)
+    (updated : BitVector) (hc : updated.chunks = B.chunks)
+    (i : Nat) (hi : i < B.len.val.toNat) :
+    KnownBit s updated i (bitAt s B i) := by
+  have hk := h.2.2.2.2.2.2.2.1
+  have hj : i / 64 < (s.contents B.chunks).length := by omega
+  have hp := h.2.2.2.2.2.2.2.2.1 _ (List.getElem_mem hj)
+  cases hw : (s.contents B.chunks)[i / 64] with
+  | none =>
+    rw [hw] at hp
+    contradiction
+  | some w =>
+    refine ⟨w, ?_, ?_⟩
+    · rw [hc, List.getElem?_eq_getElem hj, hw]
+    · unfold bitAt
+      simp only [List.getElem?_eq_getElem hj, hw, Option.getD_some]
+
+theorem resizeLastMachineWithinChunksCorrect {t : IntTy} (s : Heap) (B : BitVector)
+    (n : JInt t) (h : Readable s B) (hn : FitsNative n.val) (hg : B.len.val ≤ n.val)
+    (hc : (n.val.toNat + 63) / 64 ≤ (s.contents B.chunks).length) :
+    ∃ updated : BitVector,
+      (JuliaLean.base.bitarray.Models1Group16.resizeLastMachine B n).run s = (.ok updated, s) ∧
+      updated.chunks = B.chunks ∧ updated.len.val = n.val ∧ updated.dims = B.dims ∧
+      s.validVector updated.chunks ∧
+      (n.val.toNat + 63) / 64 ≤ (s.contents updated.chunks).length ∧
+      ∀ i, i < min B.len.val.toNat n.val.toNat → KnownBit s updated i (bitAt s B i) := by
+  have hz : 0 ≤ n.val := Int.le_trans h.2.1 hg
+  have hv : (int n.val).val = n.val := by
+    change wrapInt .i64 n.val = n.val
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808 at hn
+    change -9223372036854775808 ≤ n.val ∧ n.val ≤ 9223372036854775807
+    omega
+  obtain ⟨m, off, size, slots, hw⟩ := JuliaLean.Proofs.base.array.validVector_vecAt h.1
+  have hsz : (s.contents B.chunks).length = size.val.toNat := by
+    rw [hw.contents, JuliaLean.Proofs.base.array.vwWindow_length hw]
+  have hsz0 := hw.2.2.2.1
+  have hnc := JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1.scalar_num_chunks
+    (int n.val) (by rw [hv]; exact hz)
+  have hroom : (numBitChunks (int n.val)).val ≤ size.val := by
+    rw [hnc, hv]
+    omega
+  have hr := resizeLastMachineWithinChunks s B n hn hg hz ⟨(m, off), size⟩ hw.1 hroom
+  refine ⟨{ B with len := int n.val }, hr, rfl, hv, rfl, h.1, hc, ?_⟩
+  intro i hi
+  exact resizeLastOldBit s B h _ rfl i (Nat.lt_of_lt_of_le hi (Nat.min_le_left _ _))
+
+open JuliaLean.Proofs.base.array
+
+private theorem resizeChunkGrowthFits (capacity offset size delta : Nat)
+    (hoff : 1 ≤ offset) (hwindow : offset - 1 + size ≤ capacity)
+    (hcap : capacity < 2 ^ 60) (hsize : size + delta ≤ 2 ^ 57) :
+    ∃ geometry, growendPlan (allocationSummary uint64Layout) ⟨capacity, offset, size⟩ delta =
+      .ok geometry := by
+  by_cases hfast : delta ≤ capacity - (offset - 1) - size
+  · simp only [growendPlan, hfast, ite_true]
+    exact ⟨_, rfl⟩
+  · have hsum : ¬ typemaxNat < offset - 1 + (size + delta) := by
+      unfold typemaxNat
+      omega
+    simp only [growendPlan, growendInternalPlan, hfast, hsum, ite_false]
+    split
+    · exact ⟨_, rfl⟩
+    · rename_i hslide
+      have htarget : offset - 1 + (size + delta) < 2 ^ 59 := by omega
+      have hcapacity : capacity < 2 ^ 59 := by omega
+      have hwidth : (if capacity = 0 then 0 else capacity.log2 + 1) * 7 / 8 ≤ 52 := by
+        by_cases hz : capacity = 0
+        · simp only [hz, ite_true, Nat.zero_mul, Nat.zero_div, Nat.zero_le]
+        · have hlog : capacity.log2 < 59 := (Nat.log2_lt hz).mpr hcapacity
+          simp only [hz, ite_false]
+          omega
+      have hpow : 2 ^ ((if capacity = 0 then 0 else capacity.log2 + 1) * 7 / 8) ≤
+          (2 : Nat) ^ 52 := Nat.pow_le_pow_right (by decide) hwidth
+      have hfit : memoryFits (allocationSummary uint64Layout)
+          (max (overallocationNat capacity) (offset - 1 + (size + delta))) := by
+        have hall : overallocationNat capacity < 2 ^ 60 := by
+          unfold overallocationNat typemaxNat
+          dsimp only
+          rw [if_neg (by omega)]
+          omega
+        have hk : max (overallocationNat capacity) (offset - 1 + (size + delta)) < 2 ^ 60 := by
+          rw [Nat.max_def]
+          split <;> omega
+        change _ < 9223372036854775806 ∧ _ * 8 + 0 < 9223372036854775806
+        omega
+      simp only [allocationPlan, hfit, ite_true]
+      exact ⟨_, rfl⟩
+
+theorem resizeLastNewChunks (s : Heap) (B : BitVector) (n : I64) (h : Readable s B)
+    (hg : B.len.val ≤ n.val)
+    (hnew : (s.contents B.chunks).length < (n.val.toNat + 63) / 64) :
+    ∃ after : Heap,
+      (JuliaLean.base.bitarray.Models1Group16.resizeLast B n).run s =
+        (.ok { B with len := n }, after) ∧
+      after.validVector B.chunks ∧
+      (after.contents B.chunks).length = (n.val.toNat + 63) / 64 ∧
+      (after.contents B.chunks).take (s.contents B.chunks).length = s.contents B.chunks := by
+  obtain ⟨mem, off, size, slots, hw⟩ := validVector_vecAt h.1
+  have hoff := hw.2.2.1
+  have hsize := hw.2.2.2.1
+  have hwindow := hw.2.2.2.2.1
+  have hcap := h.2.2.2.2.2.2.2.2.2 slots (List.mem_of_getElem? hw.2.1)
+  have hlen : (s.contents B.chunks).length = size.val.toNat := by
+    rw [hw.contents, vwWindow_length hw]
+  have hz : 0 ≤ n.val := Int.le_trans h.2.1 hg
+  let count := numBitChunks n
+  let delta := count - size
+  have hcount : count.val = (n.val + 63) / 64 :=
+    JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1.scalar_num_chunks n hz
+  have hb := ival_bounds n
+  have hd : delta.val = count.val - size.val := ival_sub _ _ (by omega)
+  have hdpos : 0 < delta.val := by omega
+  obtain ⟨geometry, hplan⟩ := resizeChunkGrowthFits slots.length off.val.toNat size.val.toNat
+    delta.val.toNat (by omega) (by omega) hcap (by omega)
+  obtain ⟨mid, midmem, midoff, midslots, hr, hm, _, hmidCount, hprefix, _⟩ :=
+    (opusGrowth.growend_plan uint64Layout hw delta (by omega)).2 geometry hplan
+  have hcountEq : size + delta = count := Subtype.ext (by omega)
+  rw [hcountEq] at hm
+  have hpositive : 1 ≤ count.val := by omega
+  have hwset := vwSet_run mid B.chunks midmem midoff count midslots hm count
+    ⟨hpositive, Int.le_refl _⟩ (u64 0)
+  let pos := (midoff.val - 1 + count.val - 1).toNat
+  let after : Heap := { mid with memories := mid.memories.set midmem (midslots.set pos (some (u64 0))) }
+  have haf : VecAt after B.chunks midmem midoff count (midslots.set pos (some (u64 0))) :=
+    hm.set pos _
+  have hnne : (n == B.len) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    intro he
+    have he' := congrArg Subtype.val he
+    have hroom := h.2.2.2.2.2.2.2.1
+    omega
+  have hrun : (JuliaLean.base.bitarray.Models1Group16.resizeLast B n).run s =
+      (.ok { B with len := n }, after) := by
+    have hy : ¬ n < int 0 := by change ¬ n.val < 0; omega
+    have hge : ¬ n < B.len := Int.not_lt.mpr hg
+    have hcgt : count > size := by change size.val < count.val; omega
+    change (growChunkVector B.chunks delta).run s = (.ok (), mid) at hr
+    simp only [JuliaLean.base.bitarray.Models1Group16.resizeLast, hnne, hy, hge,
+      Bool.false_eq_true, ite_false, stateExcept_bind,
+      mutableLength_run s B.chunks _ hw.1, ← show count = numBitChunks n from rfl,
+      stateExcept_pure]
+    change ((if count > size then do
+      growChunkVector B.chunks delta
+      let last ← mutableLength B.chunks
+      mutableSet B.chunks (u64 0) last
+      pure { B with len := n }
+    else pure { B with len := n }) : BitMutationM BitVector).run s = _
+    rw [if_pos hcgt]
+    simp only [stateExcept_bind, hr, mutableLength_run mid B.chunks _ hm.1,
+      hwset, stateExcept_pure]
+    rfl
+  refine ⟨after, hrun, haf.valid, ?_, ?_⟩
+  · rw [haf.contents, vwWindow_length haf]
+    omega
+  · rw [haf.contents, vwWindow_set _ _ _ _ _ hm.2.2.1 hpositive, hlen,
+      List.take_set_of_le (show size.val.toNat ≤ (count.val - 1).toNat by omega)]
+    rwa [hcountEq, ← hw.contents] at hprefix
+
+open JuliaLean.base.range (UnitRange colon_T_T_Real JColon2 length_AbstractUnitRange
+  JFirst JLast first_OrdinalRange last_OrdinalRange JFieldStart JFieldStop JType JInteger JOneunit)
+open JuliaLean.Proofs.base.range (colon_unit unitStop convert_self liftIntegerConvertI64 oneunit_iv)
+open JuliaLean.base.bitarray.Models1Group16 (resizeLiftRange nativeUnitRangeLength)
+
+macro "unfoldNativeResizeTail" : tactic => do
+  let base : Lean.Name := .str (.str (.str (.num `_private.JuliaLean.base.bitarray 0)
+    "JuliaLean") "base") "bitarray"
+  `(tactic| unfold $(Lean.mkIdent (.str (.str base "Models1Group16") "deleteNativeTailRange")))
+
+private theorem resizeLastTailDispatch (s : Heap) (B : BitVector) (n : I64)
+    (hn : 0 ≤ n.val) (hlt : n.val < B.len.val) :
+    (JuliaLean.base.bitarray.Models1Group16.resizeLast B n).run s =
+      (bitVectorDeleteRange (fun _ => B.len - n) B ⟨n + int 1, B.len⟩).run s := by
+  have hb := ival_bounds B.len
+  have hstart : (n + int 1).val = n.val + 1 := ival_add_one n (by omega)
+  have hord : (n + int 1).val ≤ B.len.val := by omega
+  let r : UnitRange I64 := ⟨n + int 1, B.len⟩
+  have hrange : colon_T_T_Real (n + int 1) B.len = .ok r := by
+    have h := colon_unit (n + int 1) B.len
+    simpa only [JColon2.colon, unitStop, hord, dite_true] using h
+  have hcount : nativeUnitRangeLength r = (pure (B.len - n) : BitMutationM I64) := by
+    unfold nativeUnitRangeLength resizeLiftRange
+    simp only [length_AbstractUnitRange, JFirst.first, JLast.last, first_OrdinalRange,
+      last_OrdinalRange, JFieldStart.start, JFieldStop.stop, r, convert_self, bind, Except.bind,
+      pure, Except.pure, JType.isSigned, IntTy.signed, Bool.true_or, ite_true, JInteger.integer,
+      liftIntegerConvertI64]
+    apply congrArg (fun x : I64 => (pure x : BitMutationM I64))
+    have hv : (B.len - (n + int 1)).val = B.len.val - (n.val + 1) := by
+      rw [ival_sub _ _ (by rw [hstart]; omega), hstart]
+    apply Subtype.ext
+    change wrapInt .i64 ((JOneunit.oneunit : I64).val + (B.len - (n + int 1)).val) = _
+    rw [oneunit_iv, hv]
+    rw [show 1 + (B.len.val - (n.val + 1)) = B.len.val - n.val by omega]
+    rfl
+  have he : (n == B.len) = false := beq_eq_false_iff_ne.mpr fun eq =>
+    Int.ne_of_lt hlt (congrArg Subtype.val eq)
+  have hneg : ¬ n < int 0 := Int.not_lt.mpr hn
+  have hs : ¬ n + int 1 < int 1 := by change ¬ (n + int 1).val < 1; omega
+  simp only [JuliaLean.base.bitarray.Models1Group16.resizeLast, he, hneg,
+    show n < B.len from hlt, Bool.false_eq_true, ite_true, ite_false, stateExcept_bind,
+    hrange, resizeLiftRange, stateExcept_pure]
+  unfoldNativeResizeTail
+  have hfirst : first_OrdinalRange r = .ok (n + int 1) := by
+    simp only [first_OrdinalRange, JFieldStart.start, r, convert_self, pure, Except.pure]
+  have hlast : last_OrdinalRange r = .ok B.len := by
+    simp only [last_OrdinalRange, JFieldStop.stop, r, convert_self, pure, Except.pure]
+  simp only [hfirst, hlast, resizeLiftRange, stateExcept_bind, stateExcept_pure,
+    if_neg hs, if_neg (show ¬ B.len > B.len from Int.lt_irrefl _), hcount]
+
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1 (resizeCopyZero
+  scalar_num_chunks)
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4 (packedInt_val
+  packedMask_last_bit packedBit)
+
+theorem resizeLastShrink (s : Heap) (B : BitVector) (n : I64) (h : Readable s B)
+    (hn : 0 ≤ n.val) (hlt : n.val < B.len.val) :
+    ∃ after : Heap,
+      (JuliaLean.base.bitarray.Models1Group16.resizeLast B n).run s =
+        (.ok { B with len := n }, after) ∧ after.validVector B.chunks ∧
+      (after.contents B.chunks).length = (n.val.toNat + 63) / 64 ∧
+      ∀ i, i < n.val.toNat → KnownBit after { B with len := n } i (bitAt s B i) := by
+  obtain ⟨mem, off, size, slots, hw⟩ := validVector_vecAt h.1
+  have hsize := hw.2.2.2.1
+  have hlen : (s.contents B.chunks).length = size.val.toNat := by
+    rw [hw.contents, vwWindow_length hw]
+  let count := numBitChunks n
+  let delta := count - size
+  have hc : count.val = (n.val + 63) / 64 := scalar_num_chunks n hn
+  have hroom := h.2.2.2.2.2.2.2.1
+  have hle : count.val ≤ size.val := by omega
+  have hcn : 0 ≤ count.val := by omega
+  have hsizeBound := ival_bounds size
+  have hcountBound := ival_bounds count
+  have hdelta : delta.val = count.val - size.val := ival_sub _ _ (by omega)
+  have hnegDelta : (-delta).val = size.val - count.val := by
+    change wrapInt .i64 (-delta.val) = _
+    rw [hdelta]
+    have hwrap := ival_wrap (-(count.val - size.val)) (by omega)
+    change wrapInt .i64 _ = _ at hwrap
+    rw [hwrap]
+    omega
+  have hshorten : ∃ mid slots',
+      ((if delta < int 0 then deleteChunkEnd B.chunks (-delta)
+        else pure ()) : BitMutationM Unit).run s = (.ok (), mid) ∧
+      VecAt mid B.chunks mem off count slots' ∧
+      mid.contents B.chunks = (s.contents B.chunks).take count.val.toNat := by
+    by_cases hd : delta.val < 0
+    · obtain ⟨mid, slots', hr, hm, _, _, hprefix⟩ :=
+        vwDeleteend_run (layout := MemoryLayoutMetadata.ofRuntime uint64Layout)
+          s B.chunks mem off size slots hw (-delta)
+          (by omega) (by omega) (by omega)
+      have he : size - (-delta) = count := Subtype.ext
+        (by rw [ival_sub _ _ (by omega), hnegDelta]; omega)
+      rw [he] at hm hprefix
+      change (deleteChunkEnd B.chunks (-delta)).run s = (.ok (), mid) at hr
+      refine ⟨mid, slots', ?_, hm, ?_⟩
+      · simpa only [show delta < int 0 from hd, ite_true] using hr
+      · rw [hm.contents, hprefix, ← hw.contents, hnegDelta]
+        congr 1
+        omega
+    · have he : size = count := Subtype.ext (by omega)
+      refine ⟨s, slots, ?_, he ▸ hw, ?_⟩
+      · simp only [show ¬ delta < int 0 from hd, ite_false, stateExcept_pure]
+      · rw [← he, ← hlen, List.take_length]
+  obtain ⟨mid, slots', hdelete, hm, hpref⟩ := hshorten
+  have hstart : ¬ n + int 1 < int 1 := by
+    change ¬ (n + one).val < 1
+    rw [ival_add_one n (by have := ival_bounds B.len; omega)]
+    omega
+  have htarget : B.len - (B.len - n) = n := by
+    have hb := ival_bounds B.len
+    have hsub : (B.len - n).val = B.len.val - n.val := ival_sub _ _ (by omega)
+    apply Subtype.ext
+    rw [ival_sub _ _ (by omega), hsub]
+    omega
+  have hrun : (JuliaLean.base.bitarray.Models1Group16.resizeLast B n).run s =
+      ((do
+        if n > int 0 then
+          let last ← mutableGet B.chunks (← mutableLength B.chunks)
+          mutableSet B.chunks (and_int last (maskEnd n)) (← mutableLength B.chunks)
+        return { B with len := n }) : BitMutationM BitVector).run mid := by
+    rw [resizeLastTailDispatch s B n hn hlt]
+    have hzero : B.len - B.len = int 0 := Subtype.ext (by
+      rw [ival_sub _ _ (by omega)]
+      change B.len.val - B.len.val = 0
+      omega)
+    simp only [bitVectorDeleteRange, hstart, show ¬ B.len > B.len from Int.lt_irrefl _,
+      ite_false, htarget, stateExcept_bind, mutableLength_run s B.chunks _ hw.1,
+      hzero, resizeCopyZero, stateExcept_pure, ← show delta = numBitChunks n - size from rfl]
+    by_cases hd : delta < int 0
+    · simp only [if_pos hd] at hdelete ⊢
+      simp only [stateExcept_bind, hdelete]
+      rfl
+    · rw [if_neg hd, stateExcept_pure] at hdelete
+      have he : s = mid := congrArg Prod.snd hdelete
+      rw [if_neg hd, he]
+      rfl
+  by_cases hz : n.val = 0
+  · refine ⟨mid, ?_, hm.valid, ?_, fun i hi => by omega⟩
+    · rw [hrun]
+      split
+      · rename_i hp
+        change 0 < n.val at hp
+        omega
+      · rfl
+    · rw [hm.contents, vwWindow_length hm]
+      omega
+  · have hpos : 0 < n.val := by omega
+    have hcpos : 1 ≤ count.val := by omega
+    have hnread : (count.val - 1).toNat < (s.contents B.chunks).length := by omega
+    obtain ⟨word, hword, _⟩ := resizeLastOldBit s B h B rfl (n.val.toNat - 1) (by omega)
+    rw [show (n.val.toNat - 1) / 64 = (count.val - 1).toNat by omega] at hword
+    have hget := vwGet_run mid B.chunks mem off count slots' hm count ⟨hcpos, Int.le_refl _⟩
+    rw [← hm.contents, hpref, List.getElem?_take_of_lt (by omega), hword] at hget
+    let mask := and_int word (maskEnd n)
+    let cell := (off.val - 1 + count.val - 1).toNat
+    let after : Heap := { mid with memories := mid.memories.set mem (slots'.set cell (some mask)) }
+    have ha : VecAt after B.chunks mem off count (slots'.set cell (some mask)) := hm.set cell _
+    have hset := vwSet_run mid B.chunks mem off count slots' hm count ⟨hcpos, Int.le_refl _⟩ mask
+    refine ⟨after, ?_, ha.valid, ?_, ?_⟩
+    · rw [hrun]
+      split
+      · simp only [stateExcept_bind, mutableLength_run mid B.chunks _ hm.1,
+          hget, hset, stateExcept_pure]
+        change ((mutableSet B.chunks mask count >>= fun _ =>
+          (pure { B with len := n } : BitMutationM BitVector))).run mid = _
+        rw [stateExcept_bind, hset]
+        rfl
+      · rename_i hnonpos
+        exact False.elim (hnonpos hpos)
+    · rw [ha.contents, vwWindow_length ha]
+      omega
+    · intro i hi
+      obtain ⟨old, hold, hv⟩ := resizeLastOldBit s B h B rfl i (by omega)
+      have hview : after.contents B.chunks =
+          ((s.contents B.chunks).take count.val.toNat).set (count.val - 1).toNat (some mask) := by
+        rw [ha.contents, vwWindow_set _ _ _ _ _ hm.2.2.1 hcpos, ← hm.contents, hpref]
+      have hi' : i / 64 < count.val.toNat := by omega
+      change ∃ w : U64, (after.contents B.chunks)[i / 64]? = some (some w) ∧ _
+      rw [hview]
+      by_cases he : i / 64 = (count.val - 1).toNat
+      · have hmold : old = word := by rw [he, hword] at hold; cases hold; rfl
+        refine ⟨mask, ?_, ?_⟩
+        · rw [he, List.getElem?_set_self (by rw [List.length_take]; omega)]
+        · have hnative : n = int n.val.toNat := Subtype.ext
+            (by rw [packedInt_val _ (by have := ival_bounds n; omega)]; omega)
+          have hmask := packedMask_last_bit n.val.toNat (i % 64) (by omega)
+            (by have := ival_bounds n; omega)
+          rw [← hnative] at hmask
+          have hb : (wordCount n.val.toNat - 1) * 64 + i % 64 < n.val.toNat := by
+            unfold wordCount
+            omega
+          have hm : packedBit mask (i % 64) = packedBit word (i % 64) := by
+            rw [show mask = and_int word (maskEnd n) from rfl,
+              JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1.scalar_packedBit_and,
+              hmask, decide_eq_true hb, Bool.and_true]
+          change decide (mask.val.toNat / 2 ^ (i % 64) % 2 = 1) = _
+          rw [← Nat.testBit_eq_decide_div_mod_eq]
+          change packedBit mask (i % 64) = _
+          rw [hm]
+          simpa only [hmold, packedBit, Nat.testBit_eq_decide_div_mod_eq] using hv
+      · refine ⟨old, ?_, hv⟩
+        rw [List.getElem?_set_ne (Ne.symm he), List.getElem?_take_of_lt hi', hold]
+
+theorem ResizeLastMachineContract_proven : ResizeLastMachineContract := by
+  intro t s B n h
+  dsimp only
+  by_cases hn : FitsNative n.val
+  · rw [if_neg (not_not_intro hn)]
+    by_cases hneg : n.val < 0
+    · rw [if_pos hneg, resizeLastMachineNegative s B n hn hneg h.2.1]
+      exact ⟨rfl, rfl⟩
+    · rw [if_neg hneg]
+      refine ⟨resizeLastMachineSame s B n hn, ?_⟩
+      have hv : (int n.val).val = n.val := by
+        change wrapInt .i64 n.val = n.val
+        have hb := hn
+        change -9223372036854775808 ≤ n.val ∧ n.val < 9223372036854775808 at hb
+        exact ival_wrap _ (by omega)
+      by_cases hg : B.len.val ≤ n.val
+      · by_cases hroom : (n.val.toNat + 63) / 64 ≤ (s.contents B.chunks).length
+        · obtain ⟨out, hr, hc, hl, hd, hw, hs, hb⟩ :=
+            resizeLastMachineWithinChunksCorrect s B n h hn hg hroom
+          rw [hr]
+          exact ⟨hc, hl, hd, hw, hs, hb⟩
+        · obtain ⟨after, hr, ha, hlen, hprefix⟩ :=
+            resizeLastNewChunks s B (int n.val) h (by rw [hv]; exact hg) (by rw [hv]; omega)
+          rw [resizeLastMachineNative s B n hn, hr]
+          rw [hv] at hlen
+          refine ⟨rfl, hv, rfl, ha, Nat.le_of_eq hlen.symm, ?_⟩
+          intro i hi
+          have hi' : i < B.len.val.toNat := Nat.lt_of_lt_of_le hi (Nat.min_le_left _ _)
+          obtain ⟨word, hword, hbit⟩ := resizeLastOldBit s B h B rfl i hi'
+          have hcap := h.2.2.2.2.2.2.2.1
+          have hindex : i / 64 < (s.contents B.chunks).length := by omega
+          refine ⟨word, ?_, hbit⟩
+          change (after.contents B.chunks)[i / 64]? = _
+          have hget := congrArg (fun cells : List (Option U64) => cells[i / 64]?) hprefix
+          change ((after.contents B.chunks).take (s.contents B.chunks).length)[i / 64]? =
+            (s.contents B.chunks)[i / 64]? at hget
+          rw [List.getElem?_take_of_lt hindex] at hget
+          exact hget.trans hword
+      · obtain ⟨after, hr, ha, hlen, hbits⟩ :=
+          resizeLastShrink s B (int n.val) h (by rw [hv]; omega) (by rw [hv]; omega)
+        rw [resizeLastMachineNative s B n hn, hr]
+        rw [hv] at hlen
+        refine ⟨rfl, hv, rfl, ha, Nat.le_of_eq hlen.symm, ?_⟩
+        intro i hi
+        exact hbits i (by rw [hv]; exact Nat.lt_of_lt_of_le hi (Nat.min_le_right _ _))
+  · rw [if_pos hn, resizeLastMachineInexact s B n hn]
+    exact ⟨rfl, rfl⟩
+
+theorem ResizeLastMachineContractReasonable_proven : ResizeLastMachineContractReasonable :=
+  ResizeLastMachineContractReasonable_weaken ResizeLastMachineContract_proven
+
+end Models1Group16
 def entriesResize3 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-resize-last-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["resize!(::BitVector, ::BitInteger; first=false)", "_resize_int!(::BitVector, ::Int, false)"],
     statement := "Default-direction resize preserves the retained logical prefix and actual chunk identity, returns the requested native length, and retains conversion/negative-length errors; newly exposed bits have no promised value.",
-    source := "base/bitarray.jl:803-825; base/array.jl:1523-1530", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.ResizeLastMachineContract, thm := none,
-    notes := "No complete exact proof returned. Conversion and growth/shrink retained-prefix preservation remain open." }
+    source := "base/bitarray.jl:803-825; base/array.jl:1523-1530", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.ResizeLastMachineContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.ResizeLastMachineContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models1Group16.ResizeLastMachineContractReasonable_proven,
+    prop := ``Models1Group16.ResizeLastMachineContract, thm := some ``Models1Group16.ResizeLastMachineContract_proven }
 ]
 end JuliaLean.Proofs.base.bitarray
 

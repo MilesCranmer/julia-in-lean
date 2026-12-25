@@ -80,6 +80,173 @@ def RawTruncationAndRoundingCorrect : Prop :=
       roundingStickyBit ops h =
         tailBitsNonzero ops x (elemCountDataBits ops x - len - int 1))
 
+open JuliaLean JuliaLean.base.rawbigfloats
+
+/- The numeric hypotheses below unfold ReasonableInt and ReasonableJInt. Bounds apply to inputs only. -/
+
+private theorem raw_rounding_helper_observations
+    (Word R : Type) (ops : Ops Word R) (x : BigFloatData Word)
+    (len : I) (h : BigFloatDataRoundingIncrementHelper Word)
+    (success : roundingHelperInner ops x len = .ok h) :
+    h.n = x ∧ h.truncLen = len ∧
+    getElemDataBitAscending ops x
+      (elemCountDataBits ops x - (len - int 1) - int 1) = .ok h.finalBit ∧
+    getElemDataBitAscending ops x
+      (elemCountDataBits ops x - len - int 1) = .ok h.roundBit ∧
+    roundingFinalBit h = h.finalBit ∧ roundingRoundBit h = h.roundBit ∧
+    roundingStickyBit ops h =
+      tailBitsNonzero ops x (elemCountDataBits ops x - len - int 1) := by
+  change
+    (do
+      let finalBit ← getElemDataBitAscending ops x
+        (elemCountDataBits ops x - (len - int 1) - int 1)
+      let roundBit ← getElemDataBitAscending ops x
+        (elemCountDataBits ops x - len - int 1)
+      pure (⟨x, len, finalBit, roundBit⟩ : BigFloatDataRoundingIncrementHelper Word)) =
+        .ok h at success
+  cases hf : getElemDataBitAscending ops x
+      (elemCountDataBits ops x - (len - int 1) - int 1) with
+  | error e =>
+      rw [hf] at success
+      cases success
+  | ok finalBit =>
+      cases hr : getElemDataBitAscending ops x
+          (elemCountDataBits ops x - len - int 1) with
+      | error e =>
+          rw [hf, hr] at success
+          cases success
+      | ok roundBit =>
+          simp only [hf, hr, Bind.bind, Except.bind, Pure.pure, Except.pure] at success
+          have fields :
+              (⟨x, len, finalBit, roundBit⟩ : BigFloatDataRoundingIncrementHelper Word) = h :=
+            Except.ok.inj success
+          subst h
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem raw_zero_length
+    (ops : Ops (JInt .u64) JuliaLean.base.gmp.BigInt)
+    (x : BigFloatData (JInt .u64)) :
+    truncated ops x (int 0) = .ok ops.zeroR := by
+  have hz : ¬ int 0 < int 0 := by
+    change ¬ (int 0).val < (int 0).val
+    omega
+  rw [truncated, if_neg hz]
+  rfl
+
+def RawTruncationAndRoundingCorrectReasonable : Prop :=
+  (∀ (ops : Ops (JInt .u64) JuliaLean.base.gmp.BigInt)
+      (x : BigFloatData (JInt .u64)) (len : I),
+    ops.wordBytes.val.natAbs ≤ 2 ^ 31 →
+    ops.zeroWord.val.natAbs ≤ 2 ^ 31 →
+    ops.zeroR.val.natAbs ≤ 2 ^ 31 →
+    (x.length : Int).natAbs ≤ 2 ^ 31 →
+    (∀ word ∈ (show List (JInt .u64) from x), word.val.natAbs ≤ 2 ^ 31) →
+    len.val.natAbs ≤ 2 ^ 31 →
+    (truncated ops x len).map (fun result => result.val) =
+      (List.range len.val.toNat).foldlM (fun acc i => do
+        let bit ← getElemDataBitAscending ops x
+          (elemCountDataBits ops x - int (Int.ofNat i) - int 1)
+        pure (2 * acc + if bit then 1 else 0)) (0 : Int)) ∧
+  (∀ (Word R : Type) (ops : Ops Word R)
+      (x : BigFloatData Word) (len : I) (h : BigFloatDataRoundingIncrementHelper Word),
+    ops.wordBytes.val.natAbs ≤ 2 ^ 31 →
+    (x.length : Int).natAbs ≤ 2 ^ 31 →
+    len.val.natAbs ≤ 2 ^ 31 →
+    roundingHelperInner ops x len = .ok h →
+      h.n = x ∧ h.truncLen = len ∧
+      getElemDataBitAscending ops x
+        (elemCountDataBits ops x - (len - int 1) - int 1) = .ok h.finalBit ∧
+      getElemDataBitAscending ops x
+        (elemCountDataBits ops x - len - int 1) = .ok h.roundBit ∧
+      roundingFinalBit h = h.finalBit ∧ roundingRoundBit h = h.roundBit ∧
+      roundingStickyBit ops h =
+        tailBitsNonzero ops x (elemCountDataBits ops x - len - int 1))
+
+/- Diagnostic consequence of the reasonable tier.  Even at length zero,
+it forces an additional law on an otherwise unrestricted operation record.
+The source fixes this field with zero(R); it is not a user-chosen Julia value. -/
+private theorem rawReasonable_requires_zeroR
+    (contract : RawTruncationAndRoundingCorrectReasonable)
+    (ops : Ops (JInt .u64) JuliaLean.base.gmp.BigInt)
+    (widthBound : ops.wordBytes.val.natAbs ≤ 2 ^ 31)
+    (wordBound : ops.zeroWord.val.natAbs ≤ 2 ^ 31)
+    (zeroBound : ops.zeroR.val.natAbs ≤ 2 ^ 31) :
+    ops.zeroR.val = 0 := by
+  have h := contract.1 ops (show BigFloatData (JInt .u64) from []) (int 0)
+    widthBound wordBound zeroBound
+    (by decide) (by intro word member; cases member) (by decide)
+  rw [raw_zero_length] at h
+  change (Except.ok ops.zeroR.val : Jl Int) = .ok 0 at h
+  exact Except.ok.inj h
+
+private def rawNonzeroSeedOps : Ops (JInt .u64) JuliaLean.base.gmp.BigInt where
+  wordBytes := int 8
+  zeroWord := JInt.wrap .u64 0
+  wordAtUnchecked := fun _ _ => JInt.wrap .u64 0
+  wordIsZero := fun w => decide (w.val = 0)
+  wordModBool := fun w => decide (w.val % 2 = 1)
+  wordShiftLeft := fun w _ => w
+  wordShiftRight := fun w _ => w
+  divremToZero := fun i _ => .ok (int 0, i)
+  anyIntRange := fun _ _ _ => false
+  foldIntRange := fun _ _ seed _ => .ok seed
+  zeroR := JuliaLean.base.gmp.ofInt 1
+  ofWord := fun w => .ok (JuliaLean.base.gmp.ofInt w.val)
+  shiftLeftR := fun r _ => r
+  orR := fun r _ => r
+
+/-- The unrestricted record admits a nonzero seed even at reasonable sizes. -/
+theorem RawTruncationAndRoundingCorrectReasonable_model_refuted :
+    ¬ RawTruncationAndRoundingCorrectReasonable := by
+  intro h
+  have hzero := rawReasonable_requires_zeroR h rawNonzeroSeedOps
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  have hone : rawNonzeroSeedOps.zeroR.val = 1 := by decide +kernel
+  omega
+
+theorem RawTruncationAndRoundingCorrectReasonable_weaken :
+    RawTruncationAndRoundingCorrect → RawTruncationAndRoundingCorrectReasonable := by
+  intro full
+  apply And.intro
+  · intro ops x len _ _ _ _ _ _
+    apply full.1
+  · intro Word R ops x len h _ _ _ success
+    apply full.2 Word R ops x len h success
+
+theorem RawTruncationAndRoundingCorrect_model_refuted :
+    ¬ RawTruncationAndRoundingCorrect :=
+  fun h => RawTruncationAndRoundingCorrectReasonable_model_refuted
+    (RawTruncationAndRoundingCorrectReasonable_weaken h)
+
+/-- The rounding-helper conjunct, unchanged and with unrestricted inputs. -/
+def RawRoundingHelperCorrect : Prop :=
+  ∀ (Word R : Type) (ops : Ops Word R)
+      (x : BigFloatData Word) (len : I) (h : BigFloatDataRoundingIncrementHelper Word),
+    roundingHelperInner ops x len = .ok h →
+      h.n = x ∧ h.truncLen = len ∧
+      getElemDataBitAscending ops x
+        (elemCountDataBits ops x - (len - int 1) - int 1) = .ok h.finalBit ∧
+      getElemDataBitAscending ops x
+        (elemCountDataBits ops x - len - int 1) = .ok h.roundBit ∧
+      roundingFinalBit h = h.finalBit ∧ roundingRoundBit h = h.roundBit ∧
+      roundingStickyBit ops h =
+        tailBitsNonzero ops x (elemCountDataBits ops x - len - int 1)
+
+theorem RawRoundingHelperCorrect_proven : RawRoundingHelperCorrect := by
+  intro Word R ops x len h success
+  exact raw_rounding_helper_observations Word R ops x len h success
+
+/-- Truncation with a specified native operation record, paired with the rounding helper contract. -/
+def RawTruncationAndRoundingCorrectWithNativeOps
+    (nativeOps : Ops (JInt .u64) JuliaLean.base.gmp.BigInt) : Prop :=
+  (∀ (x : BigFloatData (JInt .u64)) (len : I),
+    (truncated nativeOps x len).map (fun result => result.val) =
+      (List.range len.val.toNat).foldlM (fun acc i => do
+        let bit ← getElemDataBitAscending nativeOps x
+          (elemCountDataBits nativeOps x - int (Int.ofNat i) - int 1)
+        pure (2 * acc + if bit then 1 else 0)) (0 : Int)) ∧
+  RawRoundingHelperCorrect
+
 open JuliaLean.Registry
 
 def entries : List Entry := [
@@ -98,7 +265,9 @@ def entries : List Entry := [
     statement := "Truncation consumes descending significant bits with zero extension, and the rounding helper caches the final and round bits while computing sticky bits from the remaining tail."
     source := "base/rawbigfloats.jl:89-142"
     status := .todo, prop := ``RawTruncationAndRoundingCorrect, thm := none
-    notes := "Retired JuliaLean.BigNumsCov.Raw.rawTruncationAndRoundingCorrect at a2fd59b64fda5264fda1337c1534d56a17b98872; the installed chunked word fold needs a proof of equivalence to the old bit-at-a-time specification, including the native Ops installation." }
+    rprop := some ``RawTruncationAndRoundingCorrectReasonable,
+    rweaken := some ``RawTruncationAndRoundingCorrectReasonable_weaken,
+    notes := "The truncation clause quantifies over arbitrary operations, allowing nonzero zeroR. The rounding helper clause is proved separately." }
 ]
 
 end JuliaLean.Proofs.base.rawbigfloats

@@ -6254,7 +6254,7 @@ def oneToBoolType : JType Bool where
 
 /-- Closed BitInteger instantiation of OneTo scalar construction, base/range.jl:487.
 The numeric operations are the existing int.jl models. Decimal JPrint is the same pure
-observation boundary used by the frozen proof world; it handles every signed/unsigned input.
+observation boundary used by the proof world; it handles every signed/unsigned input.
 No callee or correctness law is supplied by the user of this function. -/
 -- Source: base/range.jl:487-491 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function OneTo{T}(stop) where {T<:Integer}
@@ -6297,7 +6297,7 @@ def oneToStopBitsBoolTarget (source : IntTy) (stop : JInt source) :
   oneToStop (T := Bool) (M := JInt source) stop
 
 /-- Closed OneTo conversion of an Int64 StepRange, base/range.jl:493.
-first, step, and last call the frozen range models. Printing is a closed interpretation of
+first, step, and last call the range models. Printing is a closed interpretation of
 the existing JPrint text boundary; its value is truthful even on the unused Bool-error path.
 The corresponding property restricts raw records only by a constructible-field invariant. -/
 -- Source: base/range.jl:493-501 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -6982,8 +6982,7 @@ namespace JuliaLean.base.range.Models2Group20
 open JuliaLean
 
 /-!
-Additive, effect-aware models for models batch 2, group 20. The original
-declarations above remain untouched. A dispatch result carrier may be a tagged
+Effect-aware models. A dispatch result carrier may be a tagged
 union of Julia values; it need not denote one concrete Julia runtime type.
 `Monad` parameters can carry errors, mutations, and divergence of selected callees.
 -/

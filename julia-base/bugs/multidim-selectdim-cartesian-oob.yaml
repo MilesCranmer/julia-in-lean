@@ -35,11 +35,10 @@ output:
     size(selectdim(B, 1, CartesianIndex(2, 2))) = (2,) (B has 4 elements; S[2] is B[2, 2, 2])
     REPRODUCED multidim-selectdim-cartesian-oob
   nightly: |
-    size(selectdim(A, 2, CartesianIndex(1, 1))) = (2, 4), size(view(A, :, CartesianIndex(1, 1), :)) = (2, 1)
+    size(selectdim(A, 2, CartesianIndex(1, 1))) = (2, 1), size(view(A, :, CartesianIndex(1, 1), :)) = (2, 1)
     A[1, 1, 1, 2] in bounds? false
-    size(selectdim(B, 1, CartesianIndex(2, 2))) = (2,) (B has 4 elements; S[2] is B[2, 2, 2])
-    REPRODUCED multidim-selectdim-cartesian-oob
-reproduced: {release: true, nightly: true}
+    size(selectdim(B, 1, CartesianIndex(2, 2))) = (1,) (B has 4 elements; S[2] is B[2, 2, 2])
+reproduced: {release: true, nightly: false}
 expected: |
   view(A, :, CartesianIndex(1, 1), :), a 2x1 view of A[:, 1, 1] (or an error if
   multi-dimensional indices are not supported). In a separate exploratory run,
@@ -59,12 +58,26 @@ cause: |
   them against the axis they land on, so the out-of-range Slice(OneTo(4)) on the
   trailing singleton dimension 4 is accepted.
 possible_fix: |
-  Build the index tuple as (ntuple(_ -> :, d-1)..., i, ntuple(_ -> :, N-d-K+1)...)
-  with Colons (which to_indices checks), or reject CartesianIndex arguments.
+  Fixed on master by PR #64215 (merge commit c090bc0a8c, 2026-10-26), which
+  replaced prebuilt Slice(axes(A, d)) indices with Colons and let view's indexing
+  machinery construct and check the consumed dimensions. It is an ancestor of the
+  pinned nightly f755f49a, where the repro no longer reproduces; the backport
+  d8f0cfefad is on release-1.14. Release 1.13.2 is unfixed.
 duplicates:
   issues:
-    - {number: 64175, state: open, relation: duplicate}
-  queries: ["issues: selectdim (titles scanned; #64175 was opened by MilesCranmerBot on 2026-10-25 from this write-up)", "issues: selectdim CartesianIndex", "issues: selectdim view", "issues: selectdim BoundsError", "prs: selectdim"]
+    - {number: 64175, state: closed, relation: duplicate}
+  prs:
+    - {number: 64215, state: merged, relation: fixed}
+  queries:
+    - "issues: selectdim (titles scanned; #64175 was opened on 2026-10-25 from this report)"
+    - "issues: selectdim CartesianIndex"
+    - "issues: selectdim view"
+    - "issues: selectdim BoundsError"
+    - "prs: selectdim"
+  notes: |
+    PR #64215 is in the pinned nightly f755f49a (c090bc0a8c is an ancestor). Its regression test
+    directly checks selectdim(A, 2, CartesianIndex(1, 1)) against the matching
+    view, and its source change removes the unsafe prebuilt Slices.
 lean:
   property: JuliaLean.Multidim.SelectdimInBounds
   theorem: JuliaLean.Multidim.selectdimInBounds_refuted

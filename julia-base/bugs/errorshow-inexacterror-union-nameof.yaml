@@ -1,0 +1,119 @@
+id: errorshow-inexacterror-union-nameof
+title: "Base.showerror(::IO, ::InexactError) crashes with MethodError(nameof, ...) on Union/Union{}/non-type first args, crashes on 0-arg InexactError, and duplicates 1-arg InexactError"
+priority: P1
+kind: crash
+area: ErrorShow
+files: [base/errorshow.jl]
+functions:
+  - "Base.showerror(::IO, ::InexactError)"
+summary: |
+  `Core.InexactError` (`base/boot.jl:539-543`, documented as `InexactError(name::Symbol, T, val)`:
+  "Cannot exactly convert `val` to type `T` in a method of function `name`") accepts any Julia
+  `Type` `T`, including `Union` types (`Union{Int, Float32}`) and `Union{}`.
+  However, `Base.showerror(io::IO, ex::InexactError)` (`base/errorshow.jl:192-205`) unconditionally
+  extracts `T = first(ex.args)` and calls `nameof(T)`. Because `nameof` has no method for `Union`,
+  `Core.TypeofBottom` (`Union{}`), or non-type values:
+  1. `sprint(showerror, InexactError(:convert, Union{Int, Float32}, 1.5))` crashes inside `showerror`
+     with `MethodError: no method matching nameof(::Type{Union{Float32, Int64}})`, masking the
+     original `InexactError` during REPL/stacktrace error display.
+  2. `sprint(showerror, InexactError(:convert, Union{}, 1))` and `sprint(showerror, InexactError(:sqrt, -1.0))`
+     likewise crash with `MethodError(nameof, ...)`.
+  3. `sprint(showerror, InexactError(:convert))` (0 args) crashes with
+     `ArgumentError("tuple must be non-empty")` at `first(ex.args)`.
+  4. `sprint(showerror, InexactError(:convert, Int))` (1 arg) silently duplicates the sole argument,
+     printing `"InexactError: convert(Int64, Int64)"`.
+likelihood: |
+  Occurs whenever generic conversion or constructor code throws `InexactError(:convert, T, x)` for
+  a `Union` target type `T` (the exact fix suggested in #55756 for `rational.jl` still hits this
+  crash in `showerror`), or constructs `InexactError` with a non-type or fewer than 2 arguments.
+  A crash inside `Base.showerror` breaks REPL error printing, `Test.@test_throws` failure reporting,
+  and logging backtraces.
+maybe_intended: ""
+reproducer: |
+  sprint(showerror, InexactError(:convert, Union{Int, Float32}, 1.5))
+  # => ERROR: MethodError: no method matching nameof(::Type{Union{Float32, Int64}})
+  sprint(showerror, InexactError(:convert, Union{}, 1))
+  # => ERROR: MethodError: no method matching nameof(::Core.TypeofBottom)
+  sprint(showerror, InexactError(:sqrt, -1.0))
+  # => ERROR: MethodError: no method matching nameof(::Float64)
+  sprint(showerror, InexactError(:convert, Int))
+  # => "InexactError: convert(Int64, Int64)"
+  sprint(showerror, InexactError(:convert))
+  # => ERROR: ArgumentError: tuple must be non-empty
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    showerror(InexactError(:convert, Union{Int, Float32}, 1.5)) => MethodError: MethodError(nameof, (Union{Float32, Int64},), 0x000000000000994d)
+    showerror(InexactError(:convert, Union{}, 1)) => MethodError: MethodError(nameof, (Union{},), 0x000000000000994f)
+    showerror(InexactError(:sqrt, -1.0)) => MethodError: MethodError(nameof, (-1.0,), 0x0000000000009951)
+    showerror(InexactError(:convert, Int)) => "InexactError: convert(Int64, Int64)"
+    showerror(InexactError(:convert)) => ArgumentError: ArgumentError("tuple must be non-empty")
+    REPRODUCED errorshow-inexacterror-union-nameof
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    showerror(InexactError(:convert, Union{Int, Float32}, 1.5)) => MethodError: MethodError(nameof, (Union{Float32, Int64},), 0x000000000000b21f)
+    showerror(InexactError(:convert, Union{}, 1)) => MethodError: MethodError(nameof, (Union{},), 0x000000000000b221)
+    showerror(InexactError(:sqrt, -1.0)) => MethodError: MethodError(nameof, (-1.0,), 0x000000000000b223)
+    showerror(InexactError(:convert, Int)) => "InexactError: convert(Int64, Int64)"
+    showerror(InexactError(:convert)) => ArgumentError: ArgumentError("tuple must be non-empty")
+    REPRODUCED errorshow-inexacterror-union-nameof
+reproduced: {release: true, nightly: true}
+expected: |
+  `Base.showerror(io, ex::InexactError)` should format every constructible `InexactError` without
+  throwing:
+  - `InexactError(:convert, Union{Int, Float32}, 1.5)` -> `"InexactError: convert(Union{Float32, Int64}, 1.5)"`
+  - `InexactError(:convert, Union{}, 1)` -> `"InexactError: convert(Union{}, 1)"`
+  - `InexactError(:sqrt, -1.0)` -> `"InexactError: sqrt(-1.0)"`
+  - `InexactError(:convert, Int)` -> `"InexactError: convert(Int64)"`
+  - `InexactError(:convert)` -> `"InexactError: convert()"`
+promised_by: |
+  `InexactError` docstring (`InexactError(name::Symbol, T, val)`: "Cannot exactly convert `val`
+  to type `T` in a method of function `name`"), `Core.InexactError(f::Symbol, args...)` constructor
+  (`base/boot.jl:539-543`), and `Base.showerror`'s contract to display any exception cleanly without
+  throwing an error during error reporting.
+cause: |
+  In `base/errorshow.jl:192-205`:
+  ```julia
+  function showerror(io::IO, ex::InexactError)
+      print(io, "InexactError: ", ex.func, '(')
+      T = first(ex.args)
+      nameof(T) === ex.func || print(io, T, ", ")
+      for arg in ex.args[2:end-1]
+          show(io, arg)
+          print(io, ", ")
+      end
+      show(io, ex.args[end])
+      print(io, ")")
+      Experimental.show_error_hints(io, ex)
+  end
+  ```
+  1. Line 195 calls `nameof(T)` without guarding `(T isa DataType || T isa UnionAll)`, throwing
+     `MethodError` for `Union`, `Union{}`, and non-type arguments.
+  2. Line 194 calls `first(ex.args)` without checking `!isempty(ex.args)`.
+  3. When `length(ex.args) == 1`, line 195 prints `T, ` and line 202 prints `ex.args[end]` (`T`) again.
+possible_fix: |
+  Guard empty `ex.args`, check `(T isa DataType || T isa UnionAll) && nameof(T) === ex.func` before
+  suppressing the first argument, and iterate `args_to_show` with a separator (`i > firstindex` -> `", "`)
+  so 0-arg, 1-arg, and multi-arg `InexactError`s all print cleanly without duplicating or crashing.
+duplicates:
+  issues:
+    - number: 55756
+      relation: related
+  queries:
+    - 'JuliaLang/julia "InexactError" "nameof"'
+    - 'JuliaLang/julia PRs "InexactError" "nameof"'
+    - 'JuliaLang/julia "InexactError" "showerror"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. Related issue #55756 is about `base/rational.jl:151`
+    calling `nameof(T)` while *constructing* `InexactError` (and suggests replacing `nameof(T)` with
+    `:convert`, which still crashes here in `base/errorshow.jl:195` when displaying the exception).
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.ErrorShowInexactErrorUnionNameof.ShowErrorInexactSucceeds
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.ErrorShowInexactErrorUnionNameof.ShowErrorInexactSucceeds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.ErrorShowInexactErrorUnionNameof.ShowErrorInexactSucceeds_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.ErrorShowInexactErrorUnionNameof.ShowErrorInexactSucceedsReasonable_refuted
+    Also proved `witness_union_inexact_methoderror`, `witness_bottom_inexact_methoderror`,
+    `witness_onearg_inexact_duplicates`, `witness_zeroarg_inexact_argerror`, and positive controls
+    `control_datatype_inexact_ok` in JuliaLean/Proofs/Bugs/DatesTestShow.lean.

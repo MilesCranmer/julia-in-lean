@@ -18,20 +18,20 @@ base/reshapedarray.jl	132	132	reshape	reshape(parent::AbstractVector, ::Tuple{Co
 base/reshapedarray.jl	133	133	reshape	reshape(parent::AbstractArray, dims::Int...)	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	134	134	reshape	reshape(parent::AbstractArray, dims::Integer...)	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	135	135	reshape	reshape(parent::AbstractArray, dims::Union{Integer,Colon}...)	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
-base/reshapedarray.jl	136	136	reshape	reshape(parent::AbstractArray, dims::Tuple{Vararg{Union{Integer,Colon}}})	todo		trivial: colon tuple overload delegates to colon inference
+base/reshapedarray.jl	136	136	reshape	reshape(parent::AbstractArray, dims::Tuple{Vararg{Union{Integer,Colon}}})	modelled	reshapedarray-colon-tuple-rejects-duplicates	Native integer colon inference rejects two leading omitted axes before length or reshape dispatch.
 base/reshapedarray.jl	138	139	throw1	throw1(dims)	modelled	reshapedarray-dimension-errors	row-specific faithful source-order replacement
 base/reshapedarray.jl	140	141	throw2	throw2(lenA, dims)	modelled	reshapedarray-dimension-errors	row-specific faithful source-order replacement
 base/reshapedarray.jl	143	151	_reshape_uncolon	_reshape_uncolon(A, _dims::Tuple{Vararg{Union{Integer, Colon}}})	modelled	reinterpretarrays-reshape-colon-sound	row-specific faithful source-order replacement
 base/reshapedarray.jl	152	162	_reshape_uncolon_computesize	_reshape_uncolon_computesize(len::Int, dims, pre::Tuple{Vararg{Int}}, post::Tuple{Vararg{Int}})	modelled	reinterpretarrays-reshape-colon-sound	row-specific faithful source-order replacement
 base/reshapedarray.jl	163	171	_reshape_uncolon_computesize	_reshape_uncolon_computesize(len, dims, pre, post)	modelled	reshapedarray-generic-colon-product	row-specific faithful source-order replacement
 base/reshapedarray.jl	172	177	_reshape_uncolon_computesize_nonempty	_reshape_uncolon_computesize_nonempty(len, dims, pr)	modelled	reinterpretarrays-reshape-check-sound	
-base/reshapedarray.jl	178	178	_any_colon	_any_colon()	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	179	179	_any_colon	_any_colon(dim::Colon, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	180	180	_any_colon	_any_colon(dim::Any, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	181	181	_before_colon	_before_colon(dim::Any, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	182	182	_before_colon	_before_colon(dim::Colon, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	183	183	_after_colon	_after_colon(dim::Any, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
-base/reshapedarray.jl	184	184	_after_colon	_after_colon(dim::Colon, tail...)	todo		trivial: overload wrappers and colon scanners restate dispatch
+base/reshapedarray.jl	178	178	_any_colon	_any_colon()	modelled	reshapedarray-colon-scanner	anyColonDispatch binds all three installed methods; checked against pinned f755f49.
+base/reshapedarray.jl	179	179	_any_colon	_any_colon(dim::Colon, tail...)	modelled	reshapedarray-colon-scanner	anyColonDispatch binds all three installed methods; checked against pinned f755f49.
+base/reshapedarray.jl	180	180	_any_colon	_any_colon(dim::Any, tail...)	modelled	reshapedarray-colon-scanner	anyColonDispatch binds all three installed methods; checked against pinned f755f49.
+base/reshapedarray.jl	181	181	_before_colon	_before_colon(dim::Any, tail...)	modelled	reshapedarray-colon-splitting	beforeColonDispatch binds recursive methods and retains the missing empty-tuple MethodError; checked against pinned f755f49.
+base/reshapedarray.jl	182	182	_before_colon	_before_colon(dim::Colon, tail...)	modelled	reshapedarray-colon-splitting	beforeColonDispatch stops at the first Colon; checked against pinned f755f49.
+base/reshapedarray.jl	183	183	_after_colon	_after_colon(dim::Any, tail...)	modelled	reshapedarray-colon-splitting	afterColonDispatch binds recursive methods and retains the missing empty-tuple MethodError; checked against pinned f755f49.
+base/reshapedarray.jl	184	184	_after_colon	_after_colon(dim::Colon, tail...)	modelled	reshapedarray-colon-splitting	afterColonDispatch returns the unchanged suffix; checked against pinned f755f49.
 base/reshapedarray.jl	186	186	reshape	reshape(parent::AbstractArray{T,N}, ndims::Val{N}) where {T,N}	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	187	189	reshape	reshape(parent::AbstractArray, ndims::Val{N}) where N	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	194	194	rdims_trailing	rdims_trailing(l, inds...)	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
@@ -46,14 +46,14 @@ base/reshapedarray.jl	202	202	rdims	rdims(out::Tuple{Any}, inds::Tuple{Any})	mod
 base/reshapedarray.jl	203	203	rdims	rdims(out::Tuple{Any}, inds::NTuple{M,Any}) where {M}	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	204	204	rdims	rdims(out::NTuple{N,Any}, inds::NTuple{N,Any}) where {N}	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
 base/reshapedarray.jl	205	205	rdims	rdims(out::NTuple{N,Any}, inds::NTuple{M,Any}) where {N,M}	modelled	reshapedarray-vector-strides	Reviewed line by line against pinned f755f49 source.
-base/reshapedarray.jl	209	209	_reshape	_reshape(parent::Vector, dims::Dims{1})	todo		trivial: rank routing restates the dispatch body
-base/reshapedarray.jl	210	210	_reshape	_reshape(parent::Array, dims::Dims{1})	todo		trivial: rank routing restates the dispatch body
-base/reshapedarray.jl	211	211	_reshape	_reshape(parent::Array, dims::Dims)	todo		trivial: rank routing restates the dispatch body
+base/reshapedarray.jl	209	209	_reshape	_reshape(parent::Vector, dims::Dims{1})	modelled	reshapedarray-vector-routing-storage	Internal vector dispatch preserves storage and axes; nested shape validation is tracked separately.
+base/reshapedarray.jl	210	210	_reshape	_reshape(parent::Array, dims::Dims{1})	modelled	reshapedarray-dense-routing-shape	Checked dense composition proves axes and storage preservation or the exact exception class.
+base/reshapedarray.jl	211	211	_reshape	_reshape(parent::Array, dims::Dims)	modelled	reshapedarray-dense-routing-shape	Checked dense composition proves axes and storage preservation or the exact exception class.
 base/reshapedarray.jl	214	219	_reshape	_reshape(v::AbstractVector, dims::Dims{1})	modelled	reinterpretarrays-reshape-check-sound	row-specific faithful source-order replacement
 base/reshapedarray.jl	221	225	_reshape	_reshape(parent::AbstractArray, dims::Dims)	modelled	reinterpretarrays-reshape-check-sound	row-specific faithful source-order replacement
 base/reshapedarray.jl	227	229	_throw_dmrs	_throw_dmrs(n, str, dims)	modelled	reshapedarray-dimension-errors	row-specific faithful source-order replacement
-base/reshapedarray.jl	232	232	_reshape	_reshape(v::ReshapedArray{<:Any,1}, dims::Dims{1})	todo		trivial: reshaped-vector overload forwards its parent
-base/reshapedarray.jl	233	233	_reshape	_reshape(R::ReshapedArray, dims::Dims)	todo		trivial: reshaped-array overload forwards its parent
+base/reshapedarray.jl	232	232	_reshape	_reshape(v::ReshapedArray{<:Any,1}, dims::Dims{1})	modelled	reshapedarray-vector-routing-storage	Removing a rank-one wrapper over a dense vector preserves the underlying storage and axes.
+base/reshapedarray.jl	233	233	_reshape	_reshape(R::ReshapedArray, dims::Dims)	modelled	reshapedarray-reshape-vector-ignores-length	Both Lean tiers refute the length check; BugDesk reproduced the mismatch on Julia 1.13.2 and pinned nightly.
 base/reshapedarray.jl	235	241	__reshape	__reshape(p::Tuple{AbstractArray,IndexStyle}, dims::Dims)	modelled	reshapedarray-array-shares-storage	row-specific faithful source-order replacement
 base/reshapedarray.jl	243	246	__reshape	__reshape(p::Tuple{AbstractArray{<:Any,0},IndexCartesian}, dims::Dims)	modelled	reinterpretarrays-reshape-check-sound	
 base/reshapedarray.jl	248	251	__reshape	__reshape(p::Tuple{AbstractArray,IndexLinear}, dims::Dims)	modelled	reinterpretarrays-reshape-check-sound	

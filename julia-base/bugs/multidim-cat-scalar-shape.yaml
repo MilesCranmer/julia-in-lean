@@ -101,3 +101,16 @@ duplicates:
 lean:
   property: JuliaLean.Multidim.CatShapeChecked
   theorem: JuliaLean.Multidim.catShapeChecked_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.CatRow1905OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow1918OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2003OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2055OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2176OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2185OrdinaryReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatSizeShapeEntrySpecReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatShapeSpecReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatSizeShapeFromSpecReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatShapeCheckedReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`), which also covers the empty-vector and higher-rank trailing-dimension case.

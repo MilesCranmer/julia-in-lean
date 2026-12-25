@@ -1,0 +1,102 @@
+id: printf-pointer-plength-oob-overflow
+title: "Printf %p under-allocates buffer for %+p/% p (out-of-bounds @inbounds heap write) and narrow integers (BoundsError)"
+priority: P0
+kind: crash
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Printf.plength(::Printf.Spec{Printf.Pointer}, x)"
+  - "Printf.ptrfmt(::Printf.Spec, x)"
+  - "Printf.fmt(buf, pos, arg, spec::Printf.Spec{Printf.Pointer})"
+  - "Printf.fmt(buf, pos, arg, spec::Printf.Spec{<:Printf.Ints})"
+  - "Printf.format(::Printf.Format, args...)"
+summary: |
+  `Printf.plength(::Spec{Pointer}, x)` reserves only `max(f.width, 2 * sizeof(x) + 2)` bytes,
+  ignoring both sign flags (`+` / space) and the 8-hex-digit minimum precision forced by
+  `ptrfmt` whenever `sizeof(x) != 8`. As a result:
+  1. `@sprintf("%+p", Ptr{Nothing}(UInt(0x1234)))` and `@sprintf("% p", Ptr{Nothing}(UInt(0x1234)))`
+     allocate an 18-byte `StringVector`, write 18 bytes of sign + `"0x"` + leading zeros + digits,
+     and then write the final hex digit at `buf[19]` **past the end of the heap buffer** via
+     `@inbounds` in `fmt(::Spec{<:Ints})` (`Printf.jl:441`). `resize!(buf, 19)` then returns
+     corrupted output containing an uninitialized byte (e.g. `"+0x000000000000123\0"` or heap
+     garbage instead of `"+0x0000000000001234"`), and running with `--check-bounds=yes` confirms
+     `BoundsError: attempt to access 18-element Vector{UInt8} at index [19]`.
+  2. `@sprintf("%p", x)` for any 1- or 2-byte integer (`UInt8`, `Int8`, `UInt16`, `Int16`, `Bool`)
+     allocates 4 or 6 bytes while `ptrfmt` formats 10 bytes (`"0x"` + 8 hex digits), immediately
+     crashing with `BoundsError` even under default bounds checking.
+likelihood: |
+  High for any `%+p` / `% p` pointer formatting or `%p` with narrow integer arguments: a single
+  everyday call such as `@sprintf("%+p", C_NULL)` performs an out-of-bounds heap write past the
+  allocated buffer and leaks an uninitialized memory byte into the returned `String`.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  @sprintf("%+p", Ptr{Nothing}(UInt(0x1234)))  # writes buf[19] past 18-byte buffer via @inbounds; returns "+0x000000000000123\0" / garbage
+  @sprintf("% p", Ptr{Nothing}(UInt(0x1234)))  # same 1-byte heap buffer overflow
+  @sprintf("%p", UInt8(1))                     # throws BoundsError on 4-element Vector{UInt8} at index [5]
+  @sprintf("%p", UInt16(1))                    # throws BoundsError on 6-element Vector{UInt8} at index [7]
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    --check-bounds=yes %+p(0x1234): ERROR: BoundsError: attempt to access 18-element Vector{UInt8} at index [19]
+    --check-bounds=auto %+p(0x1234): "+0x000000000000123\0"
+    direct @sprintf("%+p", 0x1234) == "+0x0000000000001234": false (len=19, last byte=0x00)
+    direct @sprintf("% p", 0x1234) == " 0x0000000000001234": false (len=19, last byte=0x00)
+    @sprintf("%p", UInt8(0x01)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    @sprintf("%p", Int8(1)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    @sprintf("%p", UInt16(0x0001)) => BoundsError: BoundsError: attempt to access 6-element Vector{UInt8} at index [7]
+    @sprintf("%p", Int16(1)) => BoundsError: BoundsError: attempt to access 6-element Vector{UInt8} at index [7]
+    @sprintf("%p", Bool(true)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    REPRODUCED printf-pointer-plength-oob-overflow
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    --check-bounds=yes %+p(0x1234): ERROR: BoundsError: attempt to access 18-element Vector{UInt8} at index [19]
+    --check-bounds=auto %+p(0x1234): "+0x000000000000123\0"
+    direct @sprintf("%+p", 0x1234) == "+0x0000000000001234": false (len=19, last byte=0x00)
+    direct @sprintf("% p", 0x1234) == " 0x0000000000001234": false (len=19, last byte=0x00)
+    @sprintf("%p", UInt8(0x01)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    @sprintf("%p", Int8(1)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    @sprintf("%p", UInt16(0x0001)) => BoundsError: BoundsError: attempt to access 6-element Vector{UInt8} at index [7]
+    @sprintf("%p", Int16(1)) => BoundsError: BoundsError: attempt to access 6-element Vector{UInt8} at index [7]
+    @sprintf("%p", Bool(true)) => BoundsError: BoundsError: attempt to access 4-element Vector{UInt8} at index [5]
+    REPRODUCED printf-pointer-plength-oob-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  `Printf.format` reserves enough space for every byte `fmt(::Spec{Pointer})` can write
+  (including sign flags and the full precision chosen by `ptrfmt`), never writing out of bounds,
+  never leaking uninitialized memory, and never throwing `BoundsError` on narrow integers.
+promised_by: |
+  Memory-safety invariant (`stdlib/Printf/src/Printf.jl:68,880,945-950`): safe public `Printf`
+  formatting must never write outside the buffer allocated by `computelen`/`plength` and must
+  format valid pointer/integer arguments without out-of-bounds accesses.
+cause: |
+  `plength(f::Spec{Pointer}, x)` (`stdlib/Printf/src/Printf.jl:880`) computes
+  `max(f.width, 2 * sizeof(x) + 2)`, whereas `fmt(::Spec{Pointer})` (`Printf.jl:681`) delegates
+  to `fmt(buf, pos, UInt64(arg), ptrfmt(spec, arg))` where `ptrfmt` (`Printf.jl:62-63`) keeps
+  `s.plus` and `s.space` (+1 byte) and forces `precision = sizeof(x) == 8 ? 16 : 8` (10 bytes
+  even when `sizeof(x) < 4`, and up to 19 bytes when `plus` or `space` is set on 8-byte pointers).
+  Because the digit store loop at `Printf.jl:440-452` uses `@inbounds buf[pos + i - 1] = ...`,
+  a 1-byte shortfall writes past the end of `buf` and `resize!(buf, pos - 1)` exposes an
+  uninitialized byte.
+possible_fix: |
+  Compute `plength(f::Spec{Pointer}, x)` directly from `ptrfmt(f, x)` and `UInt64(x)` (i.e.
+  `plength(ptrfmt(f, x), UInt64(x))`, or `max(f.width, (sizeof(x) == 8 ? 16 : max(8, ndigits(UInt64(x), base=16))) + 2 + (f.plus || f.space))`),
+  and/or clear `plus`/`space` in `ptrfmt` if pointers are unsigned.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia Printf ptrfmt OR Printf plength Pointer OR sprintf %p BoundsError OR sprintf %+p"
+  notes: |
+    No duplicate found in JuliaLang/julia. Existing Printf OOB bugs (`printf-bigfloat-buffer-overflow`,
+    `printf-negative-precision-int-oob`, `printf-string-alternate-zero-precision-oob`) concern
+    BigFloat, negative dynamic precision on `%d`, and `%#.0s` respectively, not `%p`/`ptrfmt`/`plength(::Spec{Pointer})`.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfPointerPlengthOOB.PrintfPointerInBounds
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfPointerPlengthOOB.PrintfPointerInBounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfPointerPlengthOOB.PrintfPointerInBounds_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.PrintfPointerPlengthOOB.PrintfPointerInBoundsReasonable_refuted
+    Also proved concrete witnesses for both the `@inbounds` heap OOB write (`witness_plus_ptr_inbounds_oob`)
+    and narrow-integer `BoundsError` (`witness_uint8_ptr_bounds_err`) in
+    JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

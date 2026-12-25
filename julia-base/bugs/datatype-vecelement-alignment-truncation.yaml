@@ -1,0 +1,77 @@
+id: datatype-vecelement-alignment-truncation
+title: "Large VecElement tuple alignments truncate to zero in datatype layouts"
+priority: P2
+kind: wrong-result
+area: CodegenLayout
+files: [src/datatype.c, src/julia.h, src/support/dtypes.h, base/runtime_internals.jl, base/reinterpretarray.jl]
+functions: ["jl_compute_field_offsets", "jl_get_layout", "Base.datatype_alignment", "Base.aligned_sizeof", "Base.elsize", "reinterpret"]
+covers: [codegen-layout-heap-alignment, codegen-layout-heap-address-alignment, codegen-layout-field-offsets]
+summary: |
+  Homogeneous VecElement tuples whose vector ABI alignment reaches 65536 bytes receive a
+  zero alignment in their stored datatype layout. The first Int64 case,
+  NTuple{4097,Core.VecElement{Int64}}, has sizeof 65536 but datatype_alignment,
+  aligned_sizeof, and Vector/Memory element size zero. Two array element pointers alias,
+  and reinterpret throws DivideError.
+likelihood: |
+  Low. The trigger needs an unusually wide explicit SIMD type. It is nevertheless reachable
+  through the public storage pattern used by SIMD.jl's Vec{N,T}; merely querying the concrete
+  type or allocating an array is enough.
+maybe_intended: |
+  PR #57722 deliberately stopped clamping nested aggregate alignment to MAX_ALIGN so Julia
+  could match C and LLVM vector ABI layouts. Very large vector tuples may be outside practical
+  ABI use, but zero-size array storage, aliased element pointers, and DivideError are not
+  plausible intended consequences of a valid nonempty concrete type.
+reproducer: |
+  T = NTuple{4097, Core.VecElement{Int64}}
+  sizeof(T)                   # 65536
+  Base.datatype_alignment(T)  # 0
+  Base.aligned_sizeof(T)      # 0
+  # Alignment threshold, array storage, and reinterpret checks:
+  include("repro/datatype-vecelement-alignment-truncation.jl")
+output:
+  release: |
+    Int64: n = 4096 alignment = 32768; n = 4097 alignment = 0, sizeof = 65536
+    BadTuple: sizeof = 65536, alignment = 0, aligned_sizeof = 0, last_fieldoffset = 32768
+    SIMD-style Vec{4097,Int64}: sizeof = 65536, alignment = 1, fieldoffset = 0
+    vector elsize = 0
+    vector pointers alias = true
+    memory elsize = 0
+    child reinterpret exit = 1
+    ERROR: LoadError: DivideError: integer division error
+    downstream child failure = true
+    REPRODUCED datatype-vecelement-alignment-truncation
+  nightly: |
+    Int64: n = 4096 alignment = 32768; n = 4097 alignment = 0, sizeof = 65536
+    BadTuple: sizeof = 65536, alignment = 0, aligned_sizeof = 0, last_fieldoffset = 32768
+    SIMD-style Vec{4097,Int64}: sizeof = 65536, alignment = 1, fieldoffset = 0
+    vector elsize = 0
+    vector pointers alias = true
+    memory elsize = 0
+    child reinterpret exit = 1
+    ERROR: LoadError: DivideError: integer division error
+    downstream child failure = true
+    REPRODUCED datatype-vecelement-alignment-truncation
+reproduced: {release: true, nightly: true}
+expected: |
+  A positive representable power-of-two datatype alignment, nonzero array element storage,
+  distinct pointers for distinct elements, and an aligned_sizeof value at least sizeof(T).
+  The layout should not silently encode 65536 as UInt16 zero.
+promised_by: |
+  base/runtime_internals.jl:648-656 documents datatype_alignment as the memory allocation
+  minimum alignment. src/datatype.c:194-202 requires jl_get_layout's input alignment to be
+  nonzero, and src/support/dtypes.h:267 assumes a usable alignment in LLT_ALIGN.
+cause: |
+  src/datatype.c:842-848 installs jl_special_vector_alignment without an upper bound after
+  PR #57722. jl_get_layout receives 65536, passes its nonzero assertion, then stores the value
+  in jl_datatype_layout_t::alignment, the uint16_t field at src/julia.h:727, truncating it to 0.
+possible_fix: |
+  Widen the stored alignment field, or reject or cap values above the largest representable
+  power-of-two before jl_get_layout stores them. Keep the nested-layout ABI requirement explicit.
+duplicates:
+  issues:
+    - {number: 56937, state: closed, relation: related}
+    - {number: 57713, state: closed, relation: related}
+  queries: ["datatype_alignment VecElement", "NTuple VecElement alignment zero", "65536 alignment", "aligned_sizeof zero", "UInt16 datatype alignment"]
+lean:
+  property: JuliaLean.Codegen.Layout.FieldAccess.FieldOffsetsSafe
+  theorem: JuliaLean.Codegen.Layout.FieldAccess.fieldOffsetsSafe_refuted

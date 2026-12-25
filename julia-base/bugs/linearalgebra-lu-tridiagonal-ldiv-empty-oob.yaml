@@ -1,0 +1,103 @@
+id: linearalgebra-lu-tridiagonal-ldiv-empty-oob
+title: "ldiv! and rdiv! on a 0x0 LU{T,Tridiagonal} (and its transpose/adjoint) execute @inbounds out-of-bounds reads/writes, corrupting adjacent memory"
+priority: P0
+kind: crash
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/lu.jl]
+functions: ["ldiv!(A::LU{T,Tridiagonal{T,V}}, B::AbstractVecOrMat)", "ldiv!(transA::TransposeFactorization{<:Any,<:LU{T,Tridiagonal{T,V}}}, B::AbstractVecOrMat)", "ldiv!(adjA::AdjointFactorization{<:Any,<:LU{T,Tridiagonal{T,V}}}, B::AbstractVecOrMat)", "rdiv!(B::AbstractMatrix, A::LU{T,Tridiagonal{T,V}})"]
+summary: |
+  In `stdlib/LinearAlgebra/src/lu.jl:742-847`, all three specialized `LU{T,Tridiagonal{T,V}}`
+  triangular solvers (`plain`, `TransposeFactorization`, and `AdjointFactorization`, plus
+  `rdiv!` which delegates to `transpose(ldiv!(transpose(A), transpose(B)))`) enter an
+  `@inbounds` loop over `j = 1:nrhs` without checking `n == 0`:
+  - `ldiv!(A::LU{T,Tridiagonal}, B)` (line 762) executes `B[n, j] /= d[n]` (`B[0, j]`, `d[0]`).
+  - `ldiv!(transpose(A), B)` (line 789) and `rdiv!(B, A)` (line 847) execute `B[1, j] /= d[1]`.
+  - `ldiv!(adjoint(A), B)` (line 826) executes `B[1, j] /= conj(d[1])`.
+  When `F = lu(Tridiagonal(Float64[], Float64[], Float64[]))` (`0×0`), all three solvers
+  silently corrupt live memory outside an empty `0×3` `SubArray` view under default bounds
+  checking (`ldiv!(F, view(X, 2:1, 1:3))`, `ldiv!(transpose(F), view(X, 1:0, 1:3))`, and
+  `ldiv!(adjoint(F), view(X, 1:0, 1:3))` all overwrite `X[1, :]` from `[10.0, 20.0, 30.0]`
+  to `[Inf, Inf, Inf]`). Under `--check-bounds=yes`, all four operations crash immediately
+  with `BoundsError` on `0×3` / `3×0` `Matrix{Float64}` at `[0, 1]` or `[1, 1]`.
+likelihood: |
+  Any solver caching `F = lu(T)` for a `Tridiagonal` matrix and calling `ldiv!(F, B)`,
+  `ldiv!(transpose(F), B)`, `ldiv!(adjoint(F), B)`, or `rdiv!(B, F)` silently corrupts
+  adjacent memory whenever the tridiagonal system is `0×0`.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  F = lu(Tridiagonal(Float64[], Float64[], Float64[]))
+
+  Xp = [10.0 20.0 30.0; 40.0 50.0 60.0]
+  ldiv!(F, view(Xp, 2:1, 1:3))
+  Xp[1, :]  # silently corrupted from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+
+  Xt = [10.0 20.0 30.0; 40.0 50.0 60.0]
+  ldiv!(transpose(F), view(Xt, 1:0, 1:3))
+  Xt[1, :]  # silently corrupted from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+
+  Xa = [10.0 20.0 30.0; 40.0 50.0 60.0]
+  ldiv!(adjoint(F), view(Xa, 1:0, 1:3))
+  Xa[1, :]  # silently corrupted from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+
+  # Under --check-bounds=yes:
+  # ldiv!(F, zeros(0, 3))            -> BoundsError: 0x3 Matrix at index [0, 1]
+  # ldiv!(transpose(F), zeros(0, 3)) -> BoundsError: 0x3 Matrix at index [1, 1]
+  # ldiv!(adjoint(F), zeros(0, 3))   -> BoundsError: 0x3 Matrix at index [1, 1]
+  # rdiv!(zeros(3, 0), F)            -> BoundsError: 3x0 Matrix at index [1, 1]
+output:
+  release: |
+    ldiv!(F, view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    ldiv!(transpose(F), view(X, 1:0, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    ldiv!(adjoint(F), view(X, 1:0, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    --check-bounds=yes plain    : exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [0, 1]
+    --check-bounds=yes transpose: exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [1, 1]
+    --check-bounds=yes adjoint  : exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [1, 1]
+    --check-bounds=yes rdiv!    : exit=1 err=ERROR: BoundsError: attempt to access 3×0 Matrix{Float64} at index [1, 1]
+    REPRODUCED linearalgebra-lu-tridiagonal-ldiv-empty-oob
+  nightly: |
+    ldiv!(F, view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    ldiv!(transpose(F), view(X, 1:0, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    ldiv!(adjoint(F), view(X, 1:0, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    --check-bounds=yes plain    : exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [0, 1]
+    --check-bounds=yes transpose: exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [1, 1]
+    --check-bounds=yes adjoint  : exit=1 err=ERROR: BoundsError: attempt to access 0×3 Matrix{Float64} at index [1, 1]
+    --check-bounds=yes rdiv!    : exit=1 err=ERROR: BoundsError: attempt to access 3×0 Matrix{Float64} at index [1, 1]
+    REPRODUCED linearalgebra-lu-tridiagonal-ldiv-empty-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `ldiv!(F, B)`, `ldiv!(transpose(F), B)`, `ldiv!(adjoint(F), B)`, and `rdiv!(B, F)` on a
+  `0×0` `LU{T, Tridiagonal}` factorization with conforming empty `B` should return `B`
+  immediately without performing any out-of-bounds memory accesses.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Memory safety of `@inbounds` in `LinearAlgebra`: every `@inbounds` access must stay in
+  bounds for all valid conforming inputs. `lu(Tridiagonal(Float64[], Float64[], Float64[]))`
+  succeeds and produces a valid `0×0` `LU` factorization, and `ldiv!(lu(zeros(0, 0)), zeros(0, 3))`
+  succeeds safely.
+cause: |
+  `stdlib/LinearAlgebra/src/lu.jl:754-770`, `787-806`, `824-843`:
+  Each method checks `n != size(B, 1)` and then unconditionally executes `B[n, j] /= d[n]`
+  (line 762), `B[1, j] /= d[1]` (line 789), or `B[1, j] /= conj(d[1])` (line 826) inside
+  `@inbounds for j = 1:nrhs` without checking `iszero(n)`.
+possible_fix: |
+  Add `iszero(n) && return B` immediately after the dimension check in all three `ldiv!`
+  methods for `LU{T,Tridiagonal{T,V}}`, `TransposeFactorization`, and `AdjointFactorization`
+  in `stdlib/LinearAlgebra/src/lu.jl`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR Bidiagonal _rdiv"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR _rdiv!"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "generic_normInf OR sqrt UpperTriangular empty OR LU Tridiagonal ldiv OR Bidiagonal lmul empty"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLuTridiagonalLdivEmptyOob.LuTridiagLdivAlwaysInbounds
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLuTridiagonalLdivEmptyOob.luTridiagLdivAlwaysInbounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLuTridiagonalLdivEmptyOob.luTridiagLdivAlwaysInbounds_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLuTridiagonalLdivEmptyOob.luTridiagLdivAlwaysInbounds_reasonable_refuted
+    Witness theorems: lu_tridiag_plain_0x0_0x3_oob, lu_tridiag_transpose_0x0_0x3_oob, lu_tridiag_adjoint_0x0_0x3_oob in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

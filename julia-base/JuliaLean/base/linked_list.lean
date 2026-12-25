@@ -8,8 +8,8 @@ import JuliaLean.base.int
 List and node mutation is represented by threading an explicit heap through each call. Node
 identities are `Nat`; the heap stores each node's payload, `next` link, single-list `queue` owner,
 and owner-specific wait-entry slots. List handles carry an identity and detached head/tail snapshots; shared mutable list
-object aliasing is not yet represented. This proposal exposes loop equations and divergence,
-not a completed generic runtime binding. `ExceptT ListFailure Option` retains the frozen
+object aliasing is not yet represented. The model exposes loop equations and divergence,
+not a completed generic runtime binding. `ExceptT ListFailure Option` retains the
 coarse errors but still cannot return the heap/list state reached before an error. Native
 length counters now use the installed Int64 addition model, including wraparound.
 -/
@@ -211,7 +211,7 @@ function list_append!!(q::IntrusiveLinkedList{T}, q2::IntrusiveLinkedList{T}) wh
     return q
 end
 ```
-Queue-owner traversal only. The outer option exposes divergence; the frozen error-state limitation remains.
+Queue-owner traversal only. The outer option exposes divergence; the error-state limitation remains.
 -/
 private def setQueueAlong {α : Type} (h : Heap α) (head : Option NodeId)
     (owner : OwnerId) : ExceptT ListFailure Option (Heap α) := do
@@ -796,7 +796,7 @@ function list_deletefirst!(q::LinkedList{T}, val::T) where T
     return q
 end
 ```
-This is the source search traversal; selected isequal remains the frozen pure interface, not an assumed correctness law or a completed dynamic binding.
+This is the source search traversal; selected isequal remains the pure interface, not an assumed correctness law or a completed dynamic binding.
 -/
 private def findValueNode {α : Type} (h : Heap α) (same : α → α → Bool)
     (value : α) (head : Option NodeId) : ExceptT ListFailure Option (Option NodeId) := do

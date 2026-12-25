@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.OperatorKwCallReparses
   theorem: JuliaLean.Show.operatorKwCallReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.OperatorKwCallReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

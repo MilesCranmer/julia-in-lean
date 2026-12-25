@@ -1,0 +1,96 @@
+id: trig-complex-reciprocal-underflow
+title: "Complex sec, csc, sech, and csch underflow representable components to zero"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/special/trig.jl, base/complex.jl, base/special/hyperbolic.jl]
+functions: ["sec(::ComplexF64)", "csc(::ComplexF64)", "sech(::ComplexF64)", "csch(::ComplexF64)"]
+summary: |
+  sec(0.5 + 711im), csc of the same input, and sech/csch at 711 + 0.5im
+  return signed complex zeros. Their mathematical components are representable
+  Float64 subnormals between 1.58e-309 and 2.89e-309, as 256-bit BigFloat
+  evaluations show.
+likelihood: |
+  Inputs near 711 arise at the ordinary Float64 exponential boundary. Reciprocal
+  trigonometric and hyperbolic functions should retain values in the subnormal
+  range rather than dropping them to zero.
+maybe_intended: |
+  No. All four exact components are representable, nonzero Float64 values. The
+  same functions agree with BigFloat controls at 1 + 0.5im.
+reproducer: |
+  setprecision(BigFloat, 256) do
+      cases = (
+          (sec, complex(0.5, 711.0)),
+          (csc, complex(0.5, 711.0)),
+          (sech, complex(711.0, 0.5)),
+          (csch, complex(711.0, 0.5)),
+      )
+      for (f, z) in cases
+          got = f(z)
+          expected = ComplexF64(f(Complex{BigFloat}(z)))
+          control = f(complex(1.0, 0.5))
+          control_expected = ComplexF64(f(Complex{BigFloat}(complex(1.0, 0.5))))
+          println(f, "(", repr(z), ") = ", repr(got), "; expected = ", repr(expected))
+          println(f, " control = ", repr(control), "; expected = ", repr(control_expected))
+          @assert iszero(got)
+          @assert !iszero(real(expected)) && !iszero(imag(expected))
+          @assert max(abs(real(expected)), abs(imag(expected))) < floatmin(Float64)
+          @assert isapprox(control, control_expected; rtol=5eps(Float64))
+      end
+  end
+  println("REPRODUCED trig-complex-reciprocal-underflow")
+output:
+  release: |
+    sec(0.5 + 711.0im) = 0.0 + 0.0im; expected = 2.890289514909843e-309 + 1.578972358364647e-309im
+    sec control = 1.0812683231155507 + 0.7781940351180732im; expected = 1.0812683231155509 + 0.7781940351180733im
+    csc(0.5 + 711.0im) = 0.0 - 0.0im; expected = 1.578972358364647e-309 - 2.890289514909843e-309im
+    csc control = 0.968610889043279 - 0.2874081741407536im; expected = 0.968610889043279 - 0.2874081741407535im
+    sech(711.0 + 0.5im) = 0.0 - 0.0im; expected = 2.890289514909843e-309 - 1.578972358364647e-309im
+    sech control = 0.6294857813595696 - 0.26190434748843766im; expected = 0.6294857813595696 - 0.26190434748843766im
+    csch(711.0 + 0.5im) = 0.0 - 0.0im; expected = 2.890289514909843e-309 - 1.578972358364647e-309im
+    csch control = 0.6402049670464635 - 0.45922827108478875im; expected = 0.6402049670464635 - 0.4592282710847887im
+    REPRODUCED trig-complex-reciprocal-underflow
+  nightly: |
+    sec(0.5 + 711.0im) = 0.0 + 0.0im; expected = 2.890289514909843e-309 + 1.578972358364647e-309im
+    sec control = 1.0812683231155507 + 0.7781940351180732im; expected = 1.0812683231155509 + 0.7781940351180733im
+    csc(0.5 + 711.0im) = 0.0 - 0.0im; expected = 1.578972358364647e-309 - 2.890289514909843e-309im
+    csc control = 0.968610889043279 - 0.2874081741407536im; expected = 0.968610889043279 - 0.2874081741407535im
+    sech(711.0 + 0.5im) = 0.0 - 0.0im; expected = 2.890289514909843e-309 - 1.578972358364647e-309im
+    sech control = 0.6294857813595696 - 0.26190434748843766im; expected = 0.6294857813595696 - 0.26190434748843766im
+    csch(711.0 + 0.5im) = 0.0 - 0.0im; expected = 2.890289514909843e-309 - 1.578972358364647e-309im
+    csch control = 0.6402049670464635 - 0.45922827108478875im; expected = 0.6402049670464635 - 0.4592282710847887im
+    REPRODUCED trig-complex-reciprocal-underflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Each function should return the nonzero subnormal ComplexF64 components shown
+  by the 256-bit BigFloat reference.
+promised_by: |
+  base/special/trig.jl:1411-1424 documents sec, csc, sech, and csch as the
+  corresponding reciprocal trigonometric or hyperbolic functions on Number inputs.
+cause: |
+  base/special/trig.jl:1417 and 1424 implement the functions as inv(cos(z)),
+  inv(sin(z)), inv(cosh(z)), and inv(sinh(z)). base/complex.jl:905-938 computes
+  complex sin and cos by first materializing scalar sinh(711) and cosh(711),
+  which overflow to Inf. Inverting those infinite complex denominators then
+  returns zero and loses the representable subnormal reciprocal components.
+possible_fix: |
+  Add scaled complex reciprocal implementations that combine the reciprocal
+  exponential scale with the bounded trigonometric factors without first
+  materializing the overflowing denominator.
+duplicates:
+  issues:
+    - {number: 29840, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia "complex sec" underflow overflow zero'
+    - 'repo:JuliaLang/julia "complex sech" csch underflow'
+  notes: |
+    No exact duplicate was identified. Issue #29840 concerns NaNs from complex
+    reciprocal functions at infinite inputs. The reports
+    complex-trig-hyperbolic-intermediate-overflow and
+    trig-hyperbolic-reciprocal-integer-underflow cover related denominator
+    overflow in different functions or dispatch paths, not these Complex methods.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native result.

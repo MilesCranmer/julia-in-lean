@@ -77,4 +77,7 @@ duplicates:
     - "prs: NTuple"
 lean:
   property: JuliaLean.Proofs.base.sort.TupleSortExplicitAlgCorrect
-  theorem: JuliaLean.ChatGPT.Batch4.Group20.SorttuplescovSortNtupleAlg_refuted
+  theorem: JuliaLean.Derived.Topic4.Group20.SorttuplescovSortNtupleAlg_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.TupleSortExplicitAlgCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

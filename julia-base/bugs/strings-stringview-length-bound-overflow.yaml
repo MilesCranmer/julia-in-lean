@@ -57,4 +57,7 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.strings.string.CharacterLengthRange
   theorem: JuliaLean.Proofs.base.strings.string.characterLengthRange_refuted_maximum
+  notes: |
+    JuliaLean.Proofs.base.strings.string.CharacterLengthRangeReasonable_refuted
+    (`JuliaLean/Proofs/base/strings/string.lean`) compiles with the same witness.
 covers: [strings-character-length-range]

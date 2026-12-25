@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.LatexTextEscaped
   theorem: JuliaLean.Markdown.latexTextEscaped_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.LatexTextEscapedReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

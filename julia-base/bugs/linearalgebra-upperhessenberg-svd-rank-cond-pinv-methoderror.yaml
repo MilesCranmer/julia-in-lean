@@ -1,0 +1,110 @@
+id: linearalgebra-upperhessenberg-svd-rank-cond-pinv-methoderror
+title: "UpperHessenberg breaks svd, svdvals, hessenberg, cond, rank, pinv, nullspace, and opnorm(H, 2) with MethodError on all matrix sizes"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files:
+  - stdlib/LinearAlgebra/src/hessenberg.jl
+  - stdlib/LinearAlgebra/src/svd.jl
+functions:
+  - "LinearAlgebra.eigencopy_oftype(H::UpperHessenberg, S)"
+  - "svd(A::AbstractVecOrMat; ...)"
+  - "svdvals(A::AbstractMatrix)"
+  - "hessenberg(A::AbstractMatrix)"
+  - "cond(A::AbstractMatrix, p=2)"
+  - "rank(A::AbstractMatrix)"
+  - "pinv(A::AbstractMatrix)"
+  - "nullspace(A::AbstractMatrix)"
+  - "opnorm(A::AbstractMatrix, p=2)"
+summary: |
+  `stdlib/LinearAlgebra/src/hessenberg.jl:457` defines
+  `eigencopy_oftype(H::UpperHessenberg, S) = UpperHessenberg(eigencopy_oftype(H.data, S))`
+  to preserve the `UpperHessenberg` wrapper for eigensolvers. However, `svd` (`svd.jl:194`),
+  `svdvals` (`svd.jl:257`), and `hessenberg` (`hessenberg.jl:567`) also call
+  `eigencopy_oftype(A, eigtype(A))` before delegating to `svd!`, `svdvals!`, and
+  `hessenberg!`, none of which accept `UpperHessenberg` (they require `StridedMatrix`).
+  Consequently, calling any of `svd(H)`, `svdvals(H)`, `hessenberg(H)`, `cond(H)`,
+  `rank(H)`, `pinv(H)`, `nullspace(H)`, or `opnorm(H, 2)` on any `UpperHessenberg` matrix
+  (e.g. an ordinary 3×3 `UpperHessenberg{Float64}`) immediately crashes with `MethodError`,
+  whereas all eight operations succeed on `Matrix(H)`.
+likelihood: |
+  Very high in numerical linear algebra: `hessenberg(A).H` returns an `UpperHessenberg`
+  factor, and calling standard diagnostics (`cond`, `rank`, `opnorm`, `svd`, `svdvals`,
+  `pinv`, `nullspace`, or re-running `hessenberg`) on it crashes with an internal
+  `MethodError` on `svd!` / `svdvals!` / `hessenberg!` for every matrix size.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  H = UpperHessenberg([1.0 2.0 3.0; 4.0 5.0 6.0; 0.0 7.0 8.0])
+  svd(H)         # MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; ...)
+  svdvals(H)     # MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+  hessenberg(H)  # MethodError: no method matching hessenberg!(::UpperHessenberg{Float64, Matrix{Float64}})
+  cond(H)        # MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+  rank(H)        # MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+  pinv(H)        # MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; ...)
+  nullspace(H)   # MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; ...)
+  opnorm(H, 2)   # MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+output:
+  release: |
+    svd         UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    svdvals     UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    hessenberg  UpperHessenberg => MethodError: MethodError: no method matching hessenberg!(::UpperHessenberg{Float64, Matrix{Float64}})
+    cond        UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    rank        UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    pinv        UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    nullspace   UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    opnorm2     UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    dense Matrix(H) all 8 succeeded => true
+    REPRODUCED linearalgebra-upperhessenberg-svd-rank-cond-pinv-methoderror
+  nightly: |
+    svd         UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    svdvals     UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    hessenberg  UpperHessenberg => MethodError: MethodError: no method matching hessenberg!(::UpperHessenberg{Float64, Matrix{Float64}})
+    cond        UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    rank        UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    pinv        UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    nullspace   UpperHessenberg => MethodError: MethodError: no method matching svd!(::UpperHessenberg{Float64, Matrix{Float64}}; full::Bool, alg::LinearAlgebra.DivideAndConquer, atol::Int64, rtol::Int64)
+    opnorm2     UpperHessenberg => MethodError: MethodError: no method matching svdvals!(::UpperHessenberg{Float64, Matrix{Float64}})
+    dense Matrix(H) all 8 succeeded => true
+    REPRODUCED linearalgebra-upperhessenberg-svd-rank-cond-pinv-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  `svd(H)`, `svdvals(H)`, `hessenberg(H)`, `cond(H)`, `rank(H)`, `pinv(H)`, `nullspace(H)`,
+  and `opnorm(H, 2)` should all succeed on `UpperHessenberg` matrices and return results
+  consistent with `Matrix(H)` (just as they do for `UpperTriangular` and `LowerTriangular`).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `UpperHessenberg <: AbstractMatrix` and `svd(A::AbstractVecOrMat)`, `svdvals(A::AbstractMatrix)`,
+  `hessenberg(A::AbstractMatrix)`, `cond`, `rank`, `pinv`, `nullspace`, and `opnorm` all
+  document support for general `AbstractMatrix` inputs.
+cause: |
+  `stdlib/LinearAlgebra/src/hessenberg.jl:456-457` defines:
+      # preserve the wrapper for eigensolves with UpperHessenberg
+      eigencopy_oftype(H::UpperHessenberg, S) = UpperHessenberg(eigencopy_oftype(H.data, S))
+  Meanwhile `svd` (`svd.jl:194`), `svdvals` (`svd.jl:257`), and `hessenberg` (`hessenberg.jl:567`)
+  all pass `eigencopy_oftype(A, eigtype(A))` to `svd!`, `svdvals!`, and `hessenberg!`, which
+  only have methods for `StridedMatrix` (not `UpperHessenberg`), causing `MethodError`.
+possible_fix: |
+  Use a dense copy (`copy_similar(A, eigtype(A))` or `Matrix{eigtype(A)}(A)`) in `svd`,
+  `svdvals`, and `hessenberg` (or add `svd!(::UpperHessenberg)`, `svdvals!(::UpperHessenberg)`,
+  and `hessenberg!(::UpperHessenberg)` methods that materialize or reuse the upper-Hessenberg
+  structure; in particular, `hessenberg(H::UpperHessenberg)` is already in Hessenberg form).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "UpperHessenberg svd OR UpperHessenberg hessenberg OR UpperHessenberg svdvals"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "UpperHessenberg svd OR UpperHessenberg hessenberg"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "UpperHessenberg cond OR UpperHessenberg rank OR UpperHessenberg pinv OR eigencopy_oftype"'
+  notes: |
+    No matching upstream issue or PR found. LinearAlgebra.jl#253 marks `UpperHessenberg` as
+    done for `eigen`/`eigvals`/`qr` and does not report `eigencopy_oftype` breaking `svd`,
+    `svdvals`, `hessenberg`, `cond`, `rank`, `pinv`, `nullspace`, and `opnorm(H, 2)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraUpperHessenbergSvdMethodError.UpperHessenbergDecompsMatchDense
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraUpperHessenbergSvdMethodError.upperHessenbergDecompsMatchDense_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraUpperHessenbergSvdMethodError.upperHessenbergDecompsMatchDense_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraUpperHessenbergSvdMethodError.upperHessenbergDecompsMatchDense_reasonable_refuted
+    Witness theorem: upperhessenberg_3x3_methoderror in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

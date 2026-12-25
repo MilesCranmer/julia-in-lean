@@ -1,0 +1,100 @@
+id: serialization-reshape-loses-sharing
+title: "Serialization breaks shared storage between an Array and its reshape"
+priority: P2
+kind: wrong-result
+area: Serialization
+files: [base/reshapedarray.jl, stdlib/Serialization/src/Serialization.jl]
+functions:
+  - "reshape(::Array, ::Dims)"
+  - "Serialization.serialize(::AbstractSerializer, ::Array)"
+  - "Serialization.deserialize"
+summary: |
+  Serializing and deserializing `(source, reshape(source, 2, 3))` produces two
+  independent arrays. After the round trip, assigning through either result no
+  longer changes the other, even though reshape's documented contract says the
+  two arrays share underlying data.
+likelihood: |
+  Reshaping an Array is routine, and tuples or structs containing both a flat
+  buffer and a shaped view are ordinary serialized object graphs. The reproducer
+  uses six small integers and the public Serialization API.
+maybe_intended: |
+  Serialization preserves repeated references to the same Array, as the control
+  in the reproducer shows. The loss is specific to two distinct Array objects
+  that share the same backing storage. Open issue #14708 discusses the same
+  desired relationship preservation for SubArrays, but not reshape(::Array).
+reproducer: |
+  using Serialization
+
+  function roundtrip(x)
+      io = IOBuffer()
+      serialize(io, x)
+      seekstart(io)
+      deserialize(io)
+  end
+
+  source = collect(1:6)
+  matrix = reshape(source, 2, 3)
+  restored_source, restored_matrix = roundtrip((source, matrix))
+
+  restored_source[1] = 99
+  restored_matrix[2] = 88
+
+  control_a, control_b = roundtrip((source, source))
+  control_a[1] = 77
+
+  println("restored source = ", restored_source)
+  println("restored matrix = ", restored_matrix)
+  println("shared-object control = ", control_b, "; identical = ", control_a === control_b)
+
+  if restored_matrix[1] == 1 && restored_source[2] == 2 && control_b[1] == 77
+      println("REPRODUCED serialization-reshape-loses-sharing")
+  end
+output:
+  release: |
+    restored source = [99, 2, 3, 4, 5, 6]
+    restored matrix = [1 3 5; 88 4 6]
+    shared-object control = [77, 2, 3, 4, 5, 6]; identical = true
+    REPRODUCED serialization-reshape-loses-sharing
+  nightly: |
+    restored source = [99, 2, 3, 4, 5, 6]
+    restored matrix = [1 3 5; 88 4 6]
+    shared-object control = [77, 2, 3, 4, 5, 6]; identical = true
+    REPRODUCED serialization-reshape-loses-sharing
+reproduced: {release: true, nightly: true}
+expected: |
+  `restored_source[1] = 99` should change `restored_matrix[1]` to 99, and
+  `restored_matrix[2] = 88` should change `restored_source[2]` to 88. The round
+  trip should preserve the reshape relationship in the serialized object graph.
+promised_by: |
+  base/reshapedarray.jl:66-73 says reshape returns an array with the same data and
+  that setting elements of either array alters the other. Serialization's public
+  API writes and reads an arbitrary Julia value; its back-reference machinery
+  preserves repeated object identity, as demonstrated by the control.
+cause: |
+  base/reshapedarray.jl:41-50 constructs a second Array object with the same `ref`
+  backing storage. stdlib/Serialization/src/Serialization.jl:366-383 tracks the
+  Array object itself for cycles, then serializes its size and element bytes.
+  Because the reshaped Array is a distinct object, its identical backing storage
+  is serialized a second time and deserialized into a separate allocation.
+possible_fix: |
+  Represent an Array's backing storage as a back-referenced serialized object and
+  serialize each Array's dimensions and offset/layout against that storage. This
+  would let distinct reshaped Array headers deserialize over the same storage
+  while retaining the existing repeated-object behavior.
+duplicates:
+  issues:
+    - {number: 14708, state: open, relation: related}
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Serialization reshape alias sharing"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "serialize reshaped array shared memory"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "deserialize reshape parent alias"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "serialize reshape sharing"'
+  notes: |
+    Issue #14708 concerns trimming and relationship preservation for SubArray. It
+    notes that preserving a parent/view relationship is desirable, but does not
+    report that two Arrays produced by reshape lose their documented shared
+    storage. No exact issue or pull request was found.
+lean:
+  property: ""
+  theorem: ""

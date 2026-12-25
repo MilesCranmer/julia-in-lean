@@ -1,0 +1,91 @@
+id: abstractarray-mapslices-reuse-resized-slice
+title: "mapslices reuses a resized slice buffer with @inbounds, corrupting results and writing out of bounds"
+priority: P1
+kind: wrong-result
+area: AbstractArray
+files: [base/abstractarray.jl, base/multidimensional.jl]
+functions: ["mapslices(f, A::AbstractArray; dims)", "_inner_mapslices!(R, indices, f, A, dim_mask, Aslice, safe_for_reuse)", "_unsafe_getindex!"]
+summary: |
+  On strided arrays whose slice function returns a Number or numeric array,
+  mapslices reuses the first slice buffer Aslice for all remaining slices via
+  _unsafe_getindex!(Aslice, A, idx...). If f resizes the slice it receives
+  (for example via push!, pop!, or unique!), later iterations copy into the
+  wrong-sized buffer under @inbounds without bounds checking. Growing Aslice
+  leaves stale elements from earlier slices (mapslices(x -> (push!(x, 100);
+  sum(x)), [1 2; 3 4]; dims=1) returns [104 206] instead of [104 106]);
+  shrinking Aslice writes past length(Aslice) under @inbounds and returns
+  wrong results or crashes (mapslices(pop!, [1 2; 3 4]; dims=1) returns [3 2]
+  instead of [3 4], and throws ArgumentError on a 3-column matrix). The same
+  calls succeed on non-numeric arrays where safe_for_reuse is false.
+likelihood: |
+  Moderate: mapslices explicitly documents that f may mutate the slice passed
+  to it, and in-place vector operations such as unique!, filter!, pop!, or
+  push! on 1D slices are idiomatic Julia. Both silent data corruption and
+  out-of-bounds memory writes occur on ordinary 2x2 integer matrices.
+maybe_intended: ""
+reproducer: |
+  A = [1 2; 3 4]
+  mapslices(x -> (push!(x, 100); sum(x)), A; dims=1)  # [104 206], expected [104 106]
+  mapslices(pop!, A; dims=1)                          # [3 2], expected [3 4]
+  mapslices(pop!, ["a" "b"; "c" "d"]; dims=1)         # ["c" "d"] (correct)
+  mapslices(pop!, [1 2 3; 4 5 6]; dims=1)             # ArgumentError: array must be non-empty
+output:
+  release: |
+    push! numeric: actual = [104 206], expected = [104 106]
+    pop!  numeric: actual = [3 2], expected = [3 4]
+    pop!  string : actual = ["c" "d"], expected = ["c" "d"]
+    pop!  3-col  : ArgumentError: array must be non-empty
+    REPRODUCED abstractarray-mapslices-reuse-resized-slice
+  nightly: |
+    push! numeric: actual = [104 206], expected = [104 106]
+    pop!  numeric: actual = [3 2], expected = [3 4]
+    pop!  string : actual = ["c" "d"], expected = ["c" "d"]
+    pop!  3-col  : ArgumentError: array must be non-empty
+    REPRODUCED abstractarray-mapslices-reuse-resized-slice
+reproduced: {release: true, nightly: true}
+expected: |
+  Each slice call to f should observe an independent slice of A with the
+  original slice shape, returning [104 106] for the push!/sum call, [3 4] for
+  pop! on the 2x2 matrix, and [4 5 6] on the 2x3 matrix, matching the
+  non-reuse path and never writing past the end of Aslice.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/abstractarray.jl:3382-3383 explicitly states: "The function `f` may
+  mutate values in the slice without affecting `A`." The reuse optimization at
+  base/abstractarray.jl:3439-3466 is an internal performance optimization and
+  must remain observationally equivalent to allocating a fresh slice A[idx...].
+cause: |
+  In base/abstractarray.jl:3443-3444, mapslices sets safe_for_reuse = true
+  whenever Aslice is a StridedArray and r1 is a Number (or numeric array),
+  without checking whether f changed size(Aslice). In _inner_mapslices!
+  (base/abstractarray.jl:3455-3458), every subsequent slice calls
+  _unsafe_getindex!(Aslice, A, idx...), which iterates eachindex(Aslice) via
+  _prechecked_iterate under @inbounds (base/multidimensional.jl:1015-1027).
+  When f grows Aslice, trailing elements from previous slices survive; when f
+  shrinks Aslice, _unsafe_getindex! writes out of bounds past length(Aslice)
+  while leaving length(Aslice) truncated.
+possible_fix: |
+  Record the expected slice axes before calling f(Aslice). Before reusing
+  Aslice on subsequent iterations, check axes(Aslice) == expected_axes (or
+  resize/reallocate Aslice when its axes changed, or disable reuse once
+  axes(Aslice) != expected_axes).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "mapslices pop!"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "mapslices push!"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "mapslices safe_for_reuse"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "mapslices resize"'
+  notes: |
+    No matching upstream issue was found. The report
+    abstractarray-mapslices-scalar-after-array covers the separate operator-precedence
+    bug in must_extend (dim_mask .& size(R) .> 1) when f switches from array to scalar.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArrayAliasing.MapslicesReuseResized.MapslicesNumericMatchesFresh
+  theorem: JuliaLean.Proofs.Bugs.ArrayAliasing.MapslicesReuseResized.mapslicesNumericMatchesFresh_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.MapslicesReuseResized.mapslicesNumericMatchesFresh_refuted
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.MapslicesReuseResized.mapslicesNumericMatchesFresh_reasonable_refuted
+    Companion witness theorems: mapslices_pushSum_wrong, mapslices_pop_oob_and_wrong,
+    mapslices_pop_3cols_crashes in JuliaLean/Proofs/Bugs/ArrayAliasing.lean.

@@ -16,13 +16,13 @@ import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.shift
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -125,15 +125,15 @@ theorem scan_maskDelete_finish_from (B output : BitVector) (newL p s q : I64)
     have he : state = copied := congrArg Prod.snd hc
     rw [he]
     exact ht
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -242,7 +242,7 @@ theorem ctor_mask_blocks_suffix (xs : List Bool) (selected : List Nat) (start : 
       ctor_mask_keep_tail xs i (xs.length - (i + 1)) rest,
       ctor_mask_slice_range xs start (i - start) (by omega)]
 
-/-- The completed block specification is exactly the frozen index-based retained-value formula. -/
+/-- The completed block specification is exactly the index-based retained-value formula. -/
 theorem ctor_mask_blocks_filterMap (xs : List Bool) (selected : List Nat)
     (hordered : selected.Pairwise (· < ·)) (hvalid : ∀ i ∈ selected, i < xs.length) :
     scan_maskDelete_blocks xs selected 0 =
@@ -251,20 +251,20 @@ theorem ctor_mask_blocks_filterMap (xs : List Bool) (selected : List Nat)
   have h := ctor_mask_blocks_suffix xs selected 0 hordered (by omega)
     (by intro i hi; exact ⟨Nat.zero_le _, hvalid i hi⟩)
   simpa only [Nat.sub_zero, ← List.range_eq_range'] using h
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -329,7 +329,7 @@ theorem mtx_fillfold_get {α : Type} (indices : List Nat) (value fallback : α) 
           · exact he hmem.symm
           · exact hj hmem
         rw [if_neg he, if_neg hnot]
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -338,14 +338,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 10000
 set_option backward.isDefEq.respectTransparency false
@@ -397,7 +397,7 @@ theorem spc_makeBitVector_run (s : State) (xs : List Bool)
   unfold makeBitVector
   erw [spc_run_bind_ok ha, spc_run_bind_ok hindexed]
   rfl
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -696,12 +696,12 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Derived.Topic3.Group1
 
 theorem bh_predecessor_val (i : I64) :
     (i - int 1).val = Models1Group15.WrappedZeroBasedScalar i := by
@@ -729,7 +729,7 @@ theorem bh_address (i : I64) :
     rw [hr, bh_predecessor_val]
   · change (mod64 (i - int 1)).val = _
     rw [scalar_mod64_val, bh_predecessor_val]
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -738,7 +738,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group15
@@ -1027,7 +1027,7 @@ theorem rc_source_identity_lt {N : Nat} (state : ObjectState) (source : Ref N)
   change state.objects[source.identity]? = some (⟨N, original⟩ : Sigma BitArray) at hobj
   obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hobj
   exact hlt
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1036,7 +1036,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group15
@@ -1080,7 +1080,7 @@ theorem rc_undef_factor {N : Nat} (runtime : AllocationData) (dims : Dims N) (s 
       ((rc_nativeValidation dims.val (int 1) >>= fun _ => rc_undefBody runtime dims).run s) := by
   simp only [undef, rc_nativeValidation, rc_undefBody, rc_run_bind, rc_run_pure]
   split <;> rfl
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1089,7 +1089,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array
@@ -1366,7 +1366,7 @@ theorem sp_mutableGet_valid (s : MutableMemory U64) (a : Nat) (i : I64)
         show ¬ (1 ≤ i.val ∧ i.val ≤ n.val) by omega]
 
 theorem sp_bit_math (word : U64) (bit : Nat) :
-    JuliaLean.ChatGPT.Batch2.Group4.packedBit word bit =
+    JuliaLean.Derived.Topic2.Group4.packedBit word bit =
       decide ((word.val / (2 : Int) ^ bit) % 2 = 1) := by
   have hv : (word.val.toNat : Int) = word.val :=
     Int.toNat_of_nonneg word.property.1
@@ -1374,7 +1374,7 @@ theorem sp_bit_math (word : U64) (bit : Nat) :
       (word.val / (2 : Int) ^ bit) % 2 := by
     rw [Int.natCast_emod, Int.natCast_ediv, Int.natCast_pow, hv]
     rfl
-  unfold JuliaLean.ChatGPT.Batch2.Group4.packedBit
+  unfold JuliaLean.Derived.Topic2.Group4.packedBit
   rw [Nat.testBit_eq_decide_div_mod_eq]
   apply Bool.eq_iff_iff.mpr
   simp only [decide_eq_true_eq]
@@ -1382,7 +1382,7 @@ theorem sp_bit_math (word : U64) (bit : Nat) :
 
 theorem sp_bit_value (word : U64) (bit : Nat) :
     (word.val / (2 : Int) ^ bit) % 2 =
-      if JuliaLean.ChatGPT.Batch2.Group4.packedBit word bit then 1 else 0 := by
+      if JuliaLean.Derived.Topic2.Group4.packedBit word bit then 1 else 0 := by
   rw [sp_bit_math]
   have h0 := Int.emod_nonneg (word.val / (2 : Int) ^ bit) (by decide : (2 : Int) ≠ 0)
   have h1 := Int.emod_lt_of_pos (word.val / (2 : Int) ^ bit) (by decide : (0 : Int) < 2)
@@ -1414,7 +1414,7 @@ theorem sp_singleBitUpdate (s : MutableMemory U64) (m p : Nat)
     old, ?_, ?_⟩
   · simp only [StoredCell, hm, Option.bind_some, hold]
   · intro k hk
-    rw [sp_bit_value, JuliaLean.ChatGPT.Batch3.Group1.scalar_set_word_bits old bit k x hb hk,
+    rw [sp_bit_value, JuliaLean.Derived.Topic3.Group1.scalar_set_word_bits old bit k x hb hk,
       sp_bit_value]
     by_cases he : k = bit
     · subst k
@@ -1437,7 +1437,7 @@ theorem sp_publicWrite_run {N : Nat} (s : MutableMemory U64) (B : BitArray N)
   · simp only [ite_true, JuliaLean.base.number.convertSame, stateExcept_pure]
     cases hr : (unsafeBitSetIndex B.chunks x i).run s with
     | mk res after => cases res <;> rfl
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1446,15 +1446,15 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group15
 open JuliaLean.Proofs.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group15
-open JuliaLean.ChatGPT.Batch5.Group2
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Derived.Topic5.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 open JuliaLean.base.tuple
 
 set_option maxRecDepth 4096
@@ -1522,7 +1522,7 @@ theorem rt_undef_zero_run {N : Nat} (runtime : AllocationData) (dims : Dims N)
       dsimp only
       rw [if_neg hpos]
       rfl
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1531,7 +1531,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array
@@ -1542,7 +1542,7 @@ theorem bh_shape_trans {s middle after : MutableMemory U64}
     FixedHeapShape s after := by
   exact ⟨h₂.1.trans h₁.1, h₂.2.1.trans h₁.2.1,
     fun memory => (h₂.2.2 memory).trans (h₁.2.2 memory)⟩
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1551,13 +1551,13 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.base.bitarray.Models1Group15
 open JuliaLean.Proofs.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group15
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option backward.isDefEq.respectTransparency true
@@ -1740,7 +1740,7 @@ theorem Models1G15BitreshapeFreshAllocation_proven :
         rc_fresh_reshape_post runtime source original dims state hobj hm⟩
     · rw [if_neg hm, rc_bitreshape_mismatch runtime source original dims state hobj hc hm]
       exact ⟨⟨"new dimensions must be consistent with array length", rfl⟩, rfl⟩
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1840,7 +1840,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group10
+namespace JuliaLean.Derived.Topic9.Group10
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray.Models1Group16
@@ -1853,5 +1853,5 @@ def countAliasArray : BitArray 2 := ⟨0, int 1, [int 1, int 1]⟩
 theorem countAliasReadable : Readable countAliasHeap countAliasArray := by
   unfold Readable countAliasHeap countAliasArray
   decide
-end JuliaLean.ChatGPT.Batch9.Group10
+end JuliaLean.Derived.Topic9.Group10
 

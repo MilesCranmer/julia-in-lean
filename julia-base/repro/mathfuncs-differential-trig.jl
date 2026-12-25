@@ -1,4 +1,4 @@
-# Oracle for JuliaLean/MathFuncs/CheckTrig.lean: prints `<index> <op> <result>` for
+# Oracle for JuliaLean/Proofs/base/special/trig/Check.lean: prints `<index> <op> <result>` for
 # sinpi/cospi/sincospi/tanpi/kernels/cbrt on Float64 words and the Int64 methods.
 
 lcg(s::UInt64) = s * 0x5851f42d4c957f2d + 0x14057b7ef767814f

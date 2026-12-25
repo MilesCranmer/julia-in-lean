@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.IPv4FieldBare
   theorem: JuliaLean.Sockets.ipv4FieldBare_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.IPv4FieldBareReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

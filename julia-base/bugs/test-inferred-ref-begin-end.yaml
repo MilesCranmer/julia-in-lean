@@ -1,0 +1,91 @@
+id: test-inferred-ref-begin-end
+title: "@inferred crashes with UndefVarError(:end) / UndefVarError(:begin) on indexing expressions using `begin` or `end` (e.g. `@inferred v[end]`, `@inferred v[1:end]`)"
+priority: P2
+kind: crash
+area: Test
+files: [stdlib/Test/src/Test.jl]
+functions:
+  - "Test.@inferred"
+  - "Test._inferred"
+summary: |
+  `Test._inferred` (`stdlib/Test/src/Test.jl:2550-2553`) explicitly supports indexing expressions
+  (`Meta.isexpr(ex, :ref)`) by rewriting `Expr(:ref, arr, idx...)` directly into
+  `Expr(:call, :getindex, arr, idx...)`. However, it does NOT call `Base.replace_ref_begin_end!`
+  before changing the expression head from `:ref` to `:call`. Once the head is `:call`, Julia's
+  lowering no longer interprets `:begin` and `:end` inside index arguments as `firstindex` /
+  `lastindex` of the indexed container; instead, `@inferred` escapes them as bare variable names
+  and immediately crashes with `UndefVarError(:end)` or `UndefVarError(:begin)` on ordinary
+  indexing expressions such as `@inferred v[end]`, `@inferred v[begin]`, and `@inferred v[1:end]`.
+likelihood: |
+  Common in everyday Julia test suites that verify type stability of indexing or slicing
+  operations on arrays, views, strings, and custom `AbstractArray` types using `@inferred A[end]`,
+  `@inferred A[begin]`, or `@inferred A[1:end]`.
+maybe_intended: ""
+reproducer: |
+  using Test
+  v = [10, 20, 30]
+  v[end]              # => 30
+  @inferred v[end]    # => ERROR: UndefVarError: `end` not defined in `Main`
+  @inferred v[begin]  # => ERROR: UndefVarError: `begin` not defined in `Main`
+  @inferred v[1:end]  # => ERROR: UndefVarError: `end` not defined in `Main`
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    v[end] = 30, v[begin] = 10, v[1:end] = [10, 20, 30]
+    @inferred v[end] => UndefVarError: UndefVarError(:end, 0x0000000000009956, Main)
+    @inferred v[begin] => UndefVarError: UndefVarError(:begin, 0x0000000000009957, Main)
+    @inferred v[1:end] => UndefVarError: UndefVarError(:end, 0x0000000000009958, Main)
+    REPRODUCED test-inferred-ref-begin-end
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    v[end] = 30, v[begin] = 10, v[1:end] = [10, 20, 30]
+    @inferred v[end] => UndefVarError: UndefVarError(:end, 0x000000000000b228, Main)
+    @inferred v[begin] => UndefVarError: UndefVarError(:begin, 0x000000000000b229, Main)
+    @inferred v[1:end] => UndefVarError: UndefVarError(:end, 0x000000000000b22a, Main)
+    REPRODUCED test-inferred-ref-begin-end
+reproduced: {release: true, nightly: true}
+expected: |
+  `@inferred v[end]`, `@inferred v[begin]`, and `@inferred v[1:end]` should lower `begin`/`end`
+  using `firstindex`/`lastindex` of `v` (via `Base.replace_ref_begin_end!`), check type inference
+  of the resulting `getindex` call, and return `30`, `10`, and `[10, 20, 30]` respectively.
+promised_by: |
+  `Test.@inferred` docstring (`stdlib/Test/src/Test.jl:2505`) and `_inferred` (`stdlib/Test/src/Test.jl:2551-2553`),
+  which explicitly accepts `:ref` indexing expressions `A[...]` and rewrites them to `getindex`.
+  Base already provides `Base.replace_ref_begin_end!` (`base/views.jl:3-17`) specifically for
+  macros that rewrite `:ref` expressions into function calls (such as `@view` and `@views`).
+cause: |
+  In `stdlib/Test/src/Test.jl:2551-2553`:
+  ```julia
+  if Meta.isexpr(ex, :ref)
+      ex = Expr(:call, :getindex, ex.args...)
+  end
+  ```
+  rewrites `Expr(:ref, arr, idx...)` straight to `Expr(:call, :getindex, arr, idx...)` without
+  first expanding `:begin` / `:end` via `Base.replace_ref_begin_end!`. Downstream, line 2577
+  emits `args = ($([esc(ex.args[i]) for i = 2:length(ex.args)]...),)`, turning `:begin` and `:end`
+  into ordinary variable lookups that throw `UndefVarError`.
+possible_fix: |
+  When `Meta.isexpr(ex, :ref)` in `Test._inferred`, expand `begin`/`end` via
+  `Base.replace_ref_begin_end!(mod, ex)` (binding any generated temporary `S = arr` outside the
+  inference call so the container expression is evaluated only once) before rewriting the inner
+  `:ref` into `Expr(:call, :getindex, ...)`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "@inferred" "end" OR "begin" OR "replace_ref_begin_end"'
+    - 'JuliaLang/julia "@inferred" "getindex"'
+    - 'JuliaLang/julia PRs "@inferred" "ref" OR "end" OR "begin"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. Issue #59114 is about `@inferred` rejecting
+    `do`-blocks, and issue #31334 is about `remove_linenums!` stripping `LineNumberNode`s from
+    quoted arguments.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.TestInferredRefBeginEnd.InferredRefMatchesJulia
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.TestInferredRefBeginEnd.InferredRefMatchesJulia_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestInferredRefBeginEnd.InferredRefMatchesJulia_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestInferredRefBeginEnd.InferredRefMatchesJuliaReasonable_refuted
+    Also proved `witness_inferred_ref_end_undefvar`, `witness_inferred_ref_begin_undefvar`,
+    `witness_inferred_ref_slice_end_undefvar`, and positive control `control_inferred_ref_literal`
+    in JuliaLean/Proofs/Bugs/DatesTestShow.lean.

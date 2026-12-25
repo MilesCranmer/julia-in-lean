@@ -1,0 +1,81 @@
+id: logging-negative-maxlog-emits-once
+title: "ConsoleLogger and SimpleLogger emit a log message once when maxlog is negative (e.g. maxlog=-1) instead of suppressing it"
+priority: P1
+kind: wrong-result
+area: Logging
+files: [base/logging/ConsoleLogger.jl, base/logging/logging.jl]
+functions:
+  - "Base.CoreLogging.handle_message(::ConsoleLogger, ...)"
+  - "Base.CoreLogging.handle_message(::SimpleLogger, ...)"
+summary: |
+  Both built-in loggers (`ConsoleLogger` at `base/logging/ConsoleLogger.jl:116-122` and
+  `SimpleLogger` at `base/logging/logging.jl:704-710`) check `remaining == 0 && return` instead
+  of `remaining <= 0 && return`.
+  On the first event with a negative `maxlog` (e.g. `@warn "msg" maxlog=-1`), `shouldlog`
+  defaults an unseen `id` to `1 > 0`, `handle_message` initializes `remaining = -1`, the
+  `remaining == 0` guard is false, `message_limits[id]` is decremented to `-2`, and the message
+  is emitted once, violating both the documented bound ("displayed no more than `maxlog` times")
+  and monotonicity relative to `maxlog=0` (which emits 0 times).
+likelihood: |
+  Occurs whenever a computed log budget (e.g. `maxlog = limit - already_logged` or a config
+  flag set to `-1`) passes a negative integer to `maxlog`: instead of suppressing output as
+  `maxlog=0` does, both built-in loggers emit the warning/info record anyway.
+maybe_intended: ""
+reproducer: |
+  using Logging
+  io = IOBuffer()
+  with_logger(ConsoleLogger(io)) do
+      @warn "neg_console" maxlog=-1
+  end
+  println("emitted with maxlog=-1: ", !isempty(take!(io))) # => true (should be false)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    ConsoleLogger maxlog=0  emitted: false
+    SimpleLogger  maxlog=0  emitted: false
+    ConsoleLogger maxlog=-1 emitted: true (output: "┌ Warning: neg_console\n└ @ Main <julia>/repro/logging-negative-maxlog-emits-once.jl:24\n")
+    SimpleLogger  maxlog=-1 emitted: true (output: "┌ Warning: neg_simple\n└ @ Main <julia>/repro/logging-negative-maxlog-emits-once.jl:32\n")
+    REPRODUCED logging-negative-maxlog-emits-once
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    ConsoleLogger maxlog=0  emitted: false
+    SimpleLogger  maxlog=0  emitted: false
+    ConsoleLogger maxlog=-1 emitted: true (output: "┌ Warning: neg_console\n└ @ Main <julia>/repro/logging-negative-maxlog-emits-once.jl:24\n")
+    SimpleLogger  maxlog=-1 emitted: true (output: "┌ Warning: neg_simple\n└ @ Main <julia>/repro/logging-negative-maxlog-emits-once.jl:32\n")
+    REPRODUCED logging-negative-maxlog-emits-once
+reproduced: {release: true, nightly: true}
+expected: |
+  With any `maxlog <= 0` (such as `maxlog=-1`), both `ConsoleLogger` and `SimpleLogger` should
+  emit 0 messages, matching `maxlog=0`.
+promised_by: |
+  `@logmsg` docstring (`base/logging/logging.jl:235-236`), which specifies that `maxlog=integer`
+  means "the message should be displayed no more than `maxlog` times".
+cause: |
+  In both `base/logging/ConsoleLogger.jl:118-120` and `base/logging/logging.jl:706-708`:
+  ```julia
+  remaining = get!(logger.message_limits, id, Int(maxlog)::Int)
+  remaining == 0 && return
+  logger.message_limits[id] = remaining - 1
+  ```
+  The guard tests `remaining == 0` instead of `remaining <= 0`, allowing any negative `maxlog`
+  to pass through on the first call (and on every direct `handle_message` call).
+possible_fix: |
+  Change `remaining == 0 && return` to `remaining <= 0 && return` in both
+  `base/logging/ConsoleLogger.jl:119` and `base/logging/logging.jl:707`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia maxlog negative OR "maxlog=-1" OR "maxlog = -1" OR "remaining == 0"'
+    - 'JuliaLang/julia maxlog "<= 0" OR "maxlog = 0"'
+  notes: |
+    No duplicate issue found. Closed issues #28786 and #29227 concerned Julia 1.0 log record
+    `_id` generation, not negative `maxlog` handling. Distinct from `logging-maxlog-bigint.yaml`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.LoggingNegativeMaxlogEmitsOnce.MaxlogBoundRespected
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.LoggingNegativeMaxlogEmitsOnce.MaxlogBoundRespected_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.LoggingNegativeMaxlogEmitsOnce.MaxlogBoundRespected_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.LoggingNegativeMaxlogEmitsOnce.MaxlogBoundRespectedReasonable_refuted
+    Also proved `witness_maxlog_neg1_emits_once` and `control_nonnegative_maxlog` in
+    JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

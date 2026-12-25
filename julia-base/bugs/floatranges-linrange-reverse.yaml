@@ -57,6 +57,21 @@ duplicates:
   - LinRange reverse
   - range reverse
   - lerpi
+covers:
+  - gaps-lin-reverse-f64
+  - gaps-lin-reverse-f32
+  - gaps-lin-reverse-f16
+  - gaps-lin-slice-f64
+  - gaps-lin-slice-f32
+  - gaps-lin-slice-f16
 lean:
   property: JuliaLean.FloatRanges.LinReverse
   theorem: JuliaLean.FloatRanges.linReverse_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Reverse64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Reverse32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Reverse16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Slice64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Slice32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Slice16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)

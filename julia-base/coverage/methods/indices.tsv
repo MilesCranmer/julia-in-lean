@@ -88,10 +88,10 @@ base/indices.jl	485	486	LinearIndices	LinearIndices(inds::NTuple{N,Union{<:Integ
 base/indices.jl	487	487	LinearIndices	LinearIndices(A::Union{AbstractArray,SimpleVector})	modelled	indices-linear-constructors	MultidimCov source-faithful repair for the fixed-review HOLLOW reason
 base/indices.jl	489	489	_convert2ind	_convert2ind(i::Integer)	modelled	indices-linear-constructors	MultidimCov source-faithful repair for the fixed-review HOLLOW reason
 base/indices.jl	490	490	_convert2ind	_convert2ind(ind::AbstractUnitRange)	modelled	indices-linear-constructors	MultidimCov source-faithful repair for the fixed-review HOLLOW reason
-base/indices.jl	492	495	indices_promote_type	indices_promote_type(::Type{Tuple{R1,Vararg{R1,N}}}, ::Type{Tuple{R2,Vararg{R2,N}}}) where {R1,R2,N}	todo		trivial: restates the type-level promote_rule body
-base/indices.jl	497	498	promote_rule	promote_rule(::Type{LinearIndices{N,R1}}, ::Type{LinearIndices{N,R2}}) where {N,R1,R2}	todo		trivial: restates the type-level promote_rule body
-base/indices.jl	499	500	promote_rule	promote_rule(a::Type{Slice{T1}}, b::Type{Slice{T2}}) where {T1,T2}	todo		trivial: restates the type-level promote_rule body
-base/indices.jl	501	502	promote_rule	promote_rule(a::Type{IdentityUnitRange{T1}}, b::Type{IdentityUnitRange{T2}}) where {T1,T2}	todo		trivial: restates the type-level promote_rule body
+base/indices.jl	492	495	indices_promote_type	indices_promote_type(::Type{Tuple{R1,Vararg{R1,N}}}, ::Type{Tuple{R2,Vararg{R2,N}}}) where {R1,R2,N}	modelled	indices-homogeneous-tuple-arity	Promoting the field type preserves the nonempty homogeneous tuple's arity.
+base/indices.jl	497	498	promote_rule	promote_rule(::Type{LinearIndices{N,R1}}, ::Type{LinearIndices{N,R2}}) where {N,R1,R2}	modelled	indices-heterogeneous-linear-promotion	Lean and Julia reproduce MethodError for the 2×2 axes (1:2, OneTo(2)) and (1:2, 1:2); see JuliaLang/julia#64773.
+base/indices.jl	499	500	promote_rule	promote_rule(a::Type{Slice{T1}}, b::Type{Slice{T2}}) where {T1,T2}	modelled	indices-slice-promote-wrapper-join	Binds the wrapper's Int element type and the Base promote_typejoin fallback.
+base/indices.jl	501	502	promote_rule	promote_rule(a::Type{IdentityUnitRange{T1}}, b::Type{IdentityUnitRange{T2}}) where {T1,T2}	modelled	indices-identity-promote-wrapper-join	Binds the wrapper's Int element type and the Base promote_typejoin fallback.
 base/indices.jl	505	505	IndexStyle	IndexStyle(::Type{<:LinearIndices})	modelled	multidimcov-indices-repair-indexstyle	MultidimCov source-faithful repair for the fixed-review HOLLOW reason
 base/indices.jl	506	506	axes	axes(iter::LinearIndices)	modelled	indices-linear-values	MultidimCov source-faithful repair for the fixed-review HOLLOW reason
 base/indices.jl	507	507	size	size(iter::LinearIndices)	modelled	indices-linear-values	MultidimCov source-faithful repair for the fixed-review HOLLOW reason

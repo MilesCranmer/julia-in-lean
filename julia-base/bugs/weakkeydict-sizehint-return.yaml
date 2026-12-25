@@ -1,0 +1,66 @@
+id: weakkeydict-sizehint-return
+title: "sizehint!(::WeakKeyDict) returns its internal Dict instead of the WeakKeyDict"
+priority: P2
+kind: wrong-result
+area: WeakKeyDict
+files: [base/weakdict.jl, base/array.jl]
+functions: ["sizehint!(::WeakKeyDict, ::Integer)"]
+summary: |
+  sizehint!(dict, n) is documented to return dict. For a WeakKeyDict it instead
+  returns the private Dict{WeakRef,V} hash table. The dictionary contents remain
+  correct, but callers that chain a mutation or retain the documented return value
+  receive the wrong collection type and direct access to an internal table.
+likelihood: |
+  Calling sizehint! before populating a dictionary is ordinary code. Mutation
+  functions in Julia commonly return their input for chaining. Generic code that
+  relies on this contract fails specifically for WeakKeyDict.
+maybe_intended: |
+  Forwarding sizehint! to the internal Dict is appropriate for capacity management,
+  but returning that implementation detail is not. The public sizehint! signature
+  explicitly states that the return value is the input collection.
+reproducer: |
+  key = Ref(1)
+  dict = WeakKeyDict{Any,Int}(key => 7)
+  result = sizehint!(dict, 10)
+
+  println(typeof(result))
+  println(result === dict)
+  println(collect(dict))
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    result type = Dict{WeakRef, Int64}
+    returned WeakKeyDict = false
+    visible entries unchanged = Pair{Any, Int64}[Base.RefValue{Int64}(1) => 7]
+    REPRODUCED weakkeydict-sizehint-return
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    result type = Dict{WeakRef, Int64}
+    returned WeakKeyDict = false
+    visible entries unchanged = Pair{Any, Int64}[Base.RefValue{Int64}(1) => 7]
+    REPRODUCED weakkeydict-sizehint-return
+reproduced: {release: true, nightly: true}
+expected: |
+  sizehint!(dict, 10) should return dict itself, whose type is WeakKeyDict{Any,Int}.
+  It should not expose dict.ht.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/array.jl:1582 documents sizehint!(s, n; ...) -> s. Lines 1584-1587 describe
+  s as the collection whose capacity is reserved.
+cause: |
+  base/weakdict.jl:79 returns the result of @lock d sizehint!(d.ht, newsz; shrink).
+  The inner Dict sizehint! returns d.ht, and the WeakKeyDict method does not replace
+  that result with d.
+possible_fix: |
+  Perform the locked inner sizehint! call for its effect, then return the outer
+  WeakKeyDict d.
+duplicates:
+  issues:
+    - {number: 35782, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia WeakKeyDict sizehint return'
+    - 'repo:JuliaLang/julia sizehint WeakKeyDict internal Dict'
+    - 'repo:JuliaLang/julia WeakKeyDict missing sizehint'
+lean:
+  property: ""
+  theorem: ""

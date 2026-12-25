@@ -1,4 +1,6 @@
 import JuliaLean.base.array
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
 import JuliaLean.base.operators
@@ -250,7 +252,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -292,7 +294,7 @@ abbrev heapReverseDims {α : Type} {t : IntTy} (f : Nat → I → I → VectorM 
     (dims : VectorDims t) : VectorM α Nat :=
   reverseDims (heapReverseDim f) a dims
 end HeapRanges
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -304,7 +306,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -316,7 +318,7 @@ def reverseWindow (xs : List α) (start stop : Int) : List α :=
   xs.take (start - 1).toNat ++ ((xs.drop (start - 1).toNat).take (stop - start + 1).toNat).reverse ++
     xs.drop stop.toNat
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -328,7 +330,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -413,26 +415,50 @@ abbrev heapReverseBang {α : Type} (ops : BigIntegerOps) (start stop : IntegerVa
 of `reverse`") on a vector of the shared heap whose slots may be unassigned, with endpoints of any
 `Integer` type: an endpoint with no equal `Int` raises `InexactError`; when `stop ≤ start` it
 returns `v` unchanged; a window `start < stop` reaching outside `1:length(v)` raises `BoundsError`
-with `v` unchanged; otherwise, when the window `v[start:stop]` is fully assigned it is reversed in
-place and `v` returned, and when it holds an unassigned slot `UndefRefError` is raised. The
-midpoint is `midpoint` of array.jl:2283 with the wrapping arithmetic of int.jl. -/
+with `v` unchanged; otherwise, the window is reversed in place and `v` returned when each
+swapped slot is assigned. An unassigned swapped slot raises `UndefRefError`. The center of an
+odd-length window is left untouched. The midpoint uses the wrapping arithmetic of int.jl. -/
 def ReverseBangWindowSpec : Prop :=
   ∀ (α : Type) (ops : BigIntegerOps), ops.Lawful →
   ∀ (xs : List (Option α)) (start stop : IntegerValue),
     xs.length < 2 ^ 62 →
     let run := (heapReverseBang (α := α) ops start stop).run [xs]
     let window := (xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat
+    let accessed := window.take (window.length / 2) ++ window.drop ((window.length + 1) / 2)
     (¬ start.fits → run = .error .inexact) ∧
     (start.fits → ¬ stop.fits → run = .error .inexact) ∧
     (start.fits → stop.fits → stop.val ≤ start.val → run = .ok (0, [xs])) ∧
     (start.fits → stop.fits → start.val < stop.val → ¬(1 ≤ start.val ∧ stop.val ≤ xs.length) →
       run = .error .bounds) ∧
     (start.val < stop.val → 1 ≤ start.val → stop.val ≤ xs.length →
-      ((∀ x ∈ window, x.isSome) → run = .ok (0, [reverseWindow xs start.val stop.val])) ∧
-      (none ∈ window → run = .error .undefinedReference))
+      ((∀ x ∈ accessed, x.isSome) → run = .ok (0, [reverseWindow xs start.val stop.val])) ∧
+      (none ∈ accessed → run = .error .undefinedReference))
+
+open JuliaLean.Reasonable
+
+def ReverseBangWindowSpecReasonable : Prop :=
+  ∀ (α : Type) (ops : BigIntegerOps), ops.Lawful →
+  ∀ (xs : List (Option α)) (start stop : IntegerValue),
+    ReasonableInt (xs.length : Int) → ReasonableInt start.val → ReasonableInt stop.val →
+    xs.length < 2 ^ 62 →
+    let run := (heapReverseBang (α := α) ops start stop).run [xs]
+    let window := (xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat
+    let accessed := window.take (window.length / 2) ++ window.drop ((window.length + 1) / 2)
+    (¬ start.fits → run = .error .inexact) ∧
+    (start.fits → ¬ stop.fits → run = .error .inexact) ∧
+    (start.fits → stop.fits → stop.val ≤ start.val → run = .ok (0, [xs])) ∧
+    (start.fits → stop.fits → start.val < stop.val → ¬(1 ≤ start.val ∧ stop.val ≤ xs.length) →
+      run = .error .bounds) ∧
+    (start.val < stop.val → 1 ≤ start.val → stop.val ≤ xs.length →
+      ((∀ x ∈ accessed, x.isSome) → run = .ok (0, [reverseWindow xs start.val stop.val])) ∧
+      (none ∈ accessed → run = .error .undefinedReference))
+
+theorem ReverseBangWindowSpecReasonable_weaken :
+    ReverseBangWindowSpec → ReverseBangWindowSpecReasonable :=
+  fun h α ops hops xs start stop _ _ _ hlen => h α ops hops xs start stop hlen
 
 def ReverseCopyAgrees : Prop := ReverseWindowSpec ∧ ReverseBangWindowSpec
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -481,7 +507,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -496,7 +522,7 @@ theorem ArrayReverseindWideIndex_refuted :
     .i128 (JInt.wrap .i128 9223372036854775805) (by decide) (by decide)
   change (-9223372036854775810 : Int) = 9223372036854775806 at bad
   exact (by decide : (-9223372036854775810 : Int) ≠ 9223372036854775806) bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -505,38 +531,38 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
 
 /-- Partial target 45: conversion of the first endpoint fails before allocation or reads. -/
-theorem reverseStartInexact {α : Type} (ops : round4.BigIntegerOps) (hops : ops.Lawful)
-    (xs : List (Option α)) (start stop : round4.IntegerValue) (hs : ¬start.fits) :
-    (round4.heapReverse (α := α) ops start stop).run [xs] = .error .inexact := by
+theorem reverseStartInexact {α : Type} (ops : layer4.BigIntegerOps) (hops : ops.Lawful)
+    (xs : List (Option α)) (start stop : layer4.IntegerValue) (hs : ¬start.fits) :
+    (layer4.heapReverse (α := α) ops start stop).run [xs] = .error .inexact := by
   have hc : start.toInt ops = .error .inexact := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_neg hs
-  simp only [round4.heapReverse, JuliaLean.base.array.reverse, hc,
+  simp only [layer4.heapReverse, JuliaLean.base.array.reverse, hc,
     vector_bind_run]
   rfl
 
 /-- Partial target 45: the second endpoint is converted immediately after the first. -/
-theorem reverseStopInexact {α : Type} (ops : round4.BigIntegerOps) (hops : ops.Lawful)
-    (xs : List (Option α)) (start stop : round4.IntegerValue)
+theorem reverseStopInexact {α : Type} (ops : layer4.BigIntegerOps) (hops : ops.Lawful)
+    (xs : List (Option α)) (start stop : layer4.IntegerValue)
     (hs : start.fits) (ht : ¬stop.fits) :
-    (round4.heapReverse (α := α) ops start stop).run [xs] = .error .inexact := by
+    (layer4.heapReverse (α := α) ops start stop).run [xs] = .error .inexact := by
   have hc : start.toInt ops = .ok (JInt.wrap .i64 start.val) := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_pos hs
   have hd : stop.toInt ops = .error .inexact := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_neg ht
-  simp only [round4.heapReverse, JuliaLean.base.array.reverse, hc, hd,
+  simp only [layer4.heapReverse, JuliaLean.base.array.reverse, hc, hd,
     vector_bind_run]
   rfl
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -545,7 +571,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -707,7 +733,7 @@ theorem copyPairs_run {α : Type} (source : List (Option α)) (keys : List (I ×
         simp only [copyPairs_cons, vector_bind_run, copyPairRead_run, hr, Except.map]
         simp only [copyPairValues, List.mapM_cons, hr, Bind.bind, Except.bind, Except.map]
       | ok x =>
-        have hstore := ChatGPTBatch1.ArrayFilter.batch1_filterStore [source] pre old tail x hsmall
+        have hstore := DerivedTopic1.ArrayFilter.topic1_filterStore [source] pre old tail x hsmall
         change (heapSet 1 x (JInt.wrap .i64 ((pre.length : Int) + 1))).run
             [source, pre.map some ++ old :: tail] =
           .ok ((), [source, pre.map some ++ some x :: tail]) at hstore
@@ -752,7 +778,7 @@ theorem copyPairs_then_length {α β : Type} (source : List (Option α))
   | error e => simp only [h, Except.map]
   | ok values =>
     simp only [h, Except.map, heapLength_run, List.getElem?_cons_zero]
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -761,7 +787,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -966,14 +992,14 @@ theorem reverseWindow_decomposition (xs : List (Option α)) (s t : Int)
     let middle := (t - s + 1).toNat
     let after := ((xs.length : Int) - t).toNat
     xs.length = before + middle + after ∧
-    round4.reverseWindow xs s t =
+    layer4.reverseWindow xs s t =
       xs.take before ++ ((xs.drop before).take middle).reverse ++ xs.drop (before + middle) := by
   dsimp only
   have hsum : (s - 1).toNat + (t - s + 1).toNat = t.toNat := by omega
   constructor
   · omega
-  · rw [round4.reverseWindow, hsum]
-end JuliaLean.ChatGPT.Batch4.Group2
+  · rw [layer4.reverseWindow, hsum]
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -982,7 +1008,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -1058,8 +1084,8 @@ theorem reverseSlices_mem (xs : List α) (before middle : Nat) (x : α) :
 /-- The result has the original length when the selected window is valid. -/
 theorem reverseWindow_length (xs : List α) (s t : Int)
     (hs : 1 ≤ s) (hst : s ≤ t + 1) (ht : t ≤ (xs.length : Int)) :
-    (round4.reverseWindow xs s t).length = xs.length := by
-  simp only [round4.reverseWindow, List.length_append, List.length_take,
+    (layer4.reverseWindow xs s t).length = xs.length := by
+  simp only [layer4.reverseWindow, List.length_append, List.length_take,
     List.length_reverse, List.length_drop]
   omega
 
@@ -1133,7 +1159,7 @@ theorem reverseFixedPlanRun (xs : List (Option α)) (s t : I)
 
 /-- Out-of-place reversal reads every source slot and writes the exact reversed window. -/
 theorem MultidimcovArrayV2ReverseWindow_proven :
-    JuliaLean.Proofs.base.array.round4.ReverseWindowSpec := by
+    JuliaLean.Proofs.base.array.layer4.ReverseWindowSpec := by
   intro α ops hops xs start stop hn
   refine ⟨reverseStartInexact ops hops xs start stop, reverseStopInexact ops hops xs start stop, ?_⟩
   intro hs hst ht
@@ -1153,11 +1179,11 @@ theorem MultidimcovArrayV2ReverseWindow_proven :
   have he : stop.toInt ops = .ok t := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_pos htfit
-  have hfixed : (round4.heapReverse (α := α) ops start stop).run [xs] =
+  have hfixed : (layer4.heapReverse (α := α) ops start stop).run [xs] =
       (JuliaLean.base.array.reverse (m := VectorM α)
         (fun i : I => pure i) (fun i : I => pure i)
         heapSimilar (fun _ => pure one) heapLength heapGet heapSet 0 s t).run [xs] := by
-    simp only [round4.heapReverse, JuliaLean.base.array.reverse, vector_bind_run,
+    simp only [layer4.heapReverse, JuliaLean.base.array.reverse, vector_bind_run,
       vector_lift_run, hc, he, Except.map, vector_pure_run]
     rfl
   have hr := reverseFixedPlanRun xs s t hn (by rw [hsv]; exact hs)
@@ -1189,7 +1215,7 @@ theorem MultidimcovArrayV2ReverseWindow_proven :
       ((reverseSlices_mem xs before middle none).mpr hnone)
     rw [hread]
     rfl
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -1215,42 +1241,42 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxHeartbeats 600000
 set_option maxRecDepth 4096
 
 /-- The first endpoint is converted before all heap access. -/
-theorem reverseBangStartInexact {α : Type} (ops : round4.BigIntegerOps)
-    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : round4.IntegerValue)
+theorem reverseBangStartInexact {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : layer4.IntegerValue)
     (hs : ¬ start.fits) :
-    (round4.heapReverseBang (α := α) ops start stop).run heap = .error .inexact := by
+    (layer4.heapReverseBang (α := α) ops start stop).run heap = .error .inexact := by
   have hc : start.toInt ops = .error .inexact := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_neg hs
-  simp only [round4.heapReverseBang, reverseBang, hc, vector_bind_run]
+  simp only [layer4.heapReverseBang, reverseBang, hc, vector_bind_run]
   rfl
 
 /-- The second endpoint is converted before all heap access. -/
-theorem reverseBangStopInexact {α : Type} (ops : round4.BigIntegerOps)
-    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : round4.IntegerValue)
+theorem reverseBangStopInexact {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : layer4.IntegerValue)
     (hs : start.fits) (ht : ¬ stop.fits) :
-    (round4.heapReverseBang (α := α) ops start stop).run heap = .error .inexact := by
+    (layer4.heapReverseBang (α := α) ops start stop).run heap = .error .inexact := by
   have hc : start.toInt ops = .ok (JInt.wrap .i64 start.val) := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_pos hs
   have hd : stop.toInt ops = .error .inexact := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_neg ht
-  simp only [round4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
+  simp only [layer4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
   rfl
 
 /-- An empty or singleton reversal returns before bounds checks and heap reads. -/
-theorem reverseBangNoop {α : Type} (ops : round4.BigIntegerOps)
-    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : round4.IntegerValue)
+theorem reverseBangNoop {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (heap : VectorHeap α) (start stop : layer4.IntegerValue)
     (hs : start.fits) (ht : stop.fits) (hle : stop.val ≤ start.val) :
-    (round4.heapReverseBang (α := α) ops start stop).run heap = .ok (0, heap) := by
+    (layer4.heapReverseBang (α := α) ops start stop).run heap = .ok (0, heap) := by
   have hc : start.toInt ops = .ok (JInt.wrap .i64 start.val) := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_pos hs
@@ -1261,17 +1287,17 @@ theorem reverseBangNoop {α : Type} (ops : round4.BigIntegerOps)
     change ¬ (JInt.wrap .i64 start.val).val < (JInt.wrap .i64 stop.val).val
     rw [ival_wrap _ hs, ival_wrap _ ht]
     omega
-  simp only [round4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
+  simp only [layer4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
   change ((if JInt.wrap .i64 stop.val > JInt.wrap .i64 start.val then _ else pure 0) : VectorM α Nat).run heap = _
   rw [if_neg hnot]
   rfl
 
-/-- The complete bounds-error clause of the frozen contract, before swaps start. -/
-theorem reverseBangBounds {α : Type} (ops : round4.BigIntegerOps)
-    (hops : ops.Lawful) (xs : List (Option α)) (start stop : round4.IntegerValue)
+/-- The complete bounds-error clause of the contract, before swaps start. -/
+theorem reverseBangBounds {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (xs : List (Option α)) (start stop : layer4.IntegerValue)
     (hlen : xs.length < 2 ^ 62) (hs : start.fits) (ht : stop.fits)
     (hlt : start.val < stop.val) (hbad : ¬ (1 ≤ start.val ∧ stop.val ≤ xs.length)) :
-    (round4.heapReverseBang (α := α) ops start stop).run [xs] = .error .bounds := by
+    (layer4.heapReverseBang (α := α) ops start stop).run [xs] = .error .bounds := by
   have hc : start.toInt ops = .ok (JInt.wrap .i64 start.val) := by
     rw [opusGrowth.integerValue_toInt hops]
     exact if_pos hs
@@ -1286,7 +1312,7 @@ theorem reverseBangBounds {α : Type} (ops : round4.BigIntegerOps)
     change (JInt.wrap .i64 start.val).val < (JInt.wrap .i64 stop.val).val
     rw [hsv, htv]
     exact hlt
-  simp only [round4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
+  simp only [layer4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
   change ((if JInt.wrap .i64 stop.val > JInt.wrap .i64 start.val then _ else pure 0) :
     VectorM α Nat).run [xs] = _
   rw [if_pos hgt]
@@ -1356,12 +1382,12 @@ theorem reverseBangSwapLeftUndefined {α : Type} (xs : List (Option α)) (left r
   rw [if_pos hl, hu] at hreadL
   simp only [reverseBangSwapStep, vector_bind_run, hreadR, hreadL]
 
-/-- With valid endpoints, the frozen implementation is precisely its swap loop. -/
-theorem reverseBangValidLoop {α : Type} (ops : round4.BigIntegerOps)
-    (hops : ops.Lawful) (xs : List (Option α)) (start stop : round4.IntegerValue)
+/-- With valid endpoints, the implementation is precisely its swap loop. -/
+theorem reverseBangValidLoop {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (xs : List (Option α)) (start stop : layer4.IntegerValue)
     (hlen : xs.length < 2 ^ 62) (hs : start.fits) (ht : stop.fits)
     (hlt : start.val < stop.val) (hlo : 1 ≤ start.val) (hhi : stop.val ≤ xs.length) :
-    (round4.heapReverseBang (α := α) ops start stop).run [xs] =
+    (layer4.heapReverseBang (α := α) ops start stop).run [xs] =
       ((do
         let _ ← forIn
           (intRange (JInt.wrap .i64 start.val)
@@ -1386,7 +1412,7 @@ theorem reverseBangValidLoop {α : Type} (ops : round4.BigIntegerOps)
     exact hlt
   have hsl : start.val ≤ xs.length := by omega
   have htl : 1 ≤ stop.val := by omega
-  simp only [round4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
+  simp only [layer4.heapReverseBang, reverseBang, hc, hd, vector_bind_run]
   change ((if JInt.wrap .i64 stop.val > JInt.wrap .i64 start.val then _ else pure 0) :
     VectorM α Nat).run [xs] = _
   rw [if_pos hgt]
@@ -1581,7 +1607,7 @@ theorem reverseBangIntRangeIndices (before count middle : Nat)
   intro k _
   apply congrArg (JInt.wrap .i64)
   omega
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -1744,6 +1770,173 @@ theorem JuliaLean.Proofs.base.array.Completion3.ReverseBangStartFailures_proven 
   | (repeat' (apply And.intro)) <;> intros <;> (try simp_all [JuliaLean.base.array.Completion3.reverseBang, JuliaLean.base.array.reverseBang, JuliaLean.Proofs.base.array.Completion.call, JuliaLean.Proofs.base.array.Completion2.call, JuliaLean.Proofs.base.array.Completion3.call, ExceptT.run, ExceptT.mk, ExceptT.bind, ExceptT.bindCont, ExceptT.pure, ExceptT.lift, StateT.run, StateT.bind, StateT.pure, StateT.map, StateT.modifyGet, MonadStateOf.modifyGet, MonadState.modifyGet, MonadLiftT.monadLift, MonadLift.monadLift, MonadExceptOf.throw, Functor.map, throw, throwThe, modify, modifyGet, bind, pure, List.append_assoc]) <;> (try rfl)
 
 namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+
+private theorem reverseindBind {Exception W X Y : Type}
+    (action : ExceptT Exception (StateM W) X)
+    (next : X → ExceptT Exception (StateM W) Y) (before : W) :
+    (action >>= next).run before =
+      match action.run before with
+      | (.error e, after) => (.error e, after)
+      | (.ok x, after) => (next x).run after := by
+  simp only [ExceptT.run, ExceptT.bind, ExceptT.mk, StateT.bind, Bind.bind]
+  cases h : action before with
+  | mk r state => cases r <;> rfl
+
+private theorem openBatch_reverseindReply_run
+    {Exception A Linear Z W : Type} (event : Models1Group14.ReverseindEvent A Linear Z)
+    (answer : Except Exception W)
+    (initial : List (Models1Group14.ReverseindEvent A Linear Z)) :
+    (Models1Group14.reverseindReply event answer).run initial =
+      (answer, initial ++ [event]) := by
+  cases answer <;> rfl
+
+private theorem openBatch_reverseindNative_val
+    (v : Models1Group14.ReverseindVectorExtent) (i : I)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (v.length : Int)) :
+    (Models1Group14.reverseindNative v i).val = (v.length : Int) + 1 - i.val := by
+  have hn := v.allocatable
+  change v.length < 9223372036854775806 at hn
+  have hnval : (JInt.wrap .i64 (v.length : Int)).val = (v.length : Int) :=
+    ival_wrap _ (by omega)
+  have hadd : (one + JInt.wrap .i64 (v.length : Int)).val = 1 + (v.length : Int) := by
+    rw [ival_add _ _ (by rw [ival_one, hnval]; omega), ival_one, hnval]
+  change ((one + JInt.wrap .i64 (v.length : Int)) - i).val = _
+  rw [ival_sub _ _ (by rw [hadd]; omega), hadd]
+  omega
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+
+/-- The tier preserves the exact unconditional equality in the statement. -/
+def ReverseCopyAgreesReasonable : Prop :=
+  ∀ (α : Type) (s t : IntTy) (xs : List α) (start : JInt s) (stop : JInt t),
+    ReasonableInt (xs.length : Int) → ReasonableJInt start → ReasonableJInt stop →
+    xs.length < 2 ^ 62 →
+    ((JuliaLean.base.array.reverse (m := VectorM α)
+      (fun i => liftM (indexConvert i)) (fun i => liftM (indexConvert i))
+      heapSimilar (fun _ => pure one) heapLength heapGet heapSet 0 start stop).run
+        [xs.map some]).map (fun (handle, heap) => heap[handle]?) =
+    ((reverseBang (m := VectorM α)
+      (fun i => liftM (indexConvert i)) (fun i => liftM (indexConvert i))
+      pure (fun _ => pure one) heapLength
+      (fun lo hi => pure (midpoint (· + ·) (· - ·)
+        (fun x n => JInt.wrap .i64 ((x.val % 2 ^ 64) / 2 ^ n.val.toNat)) lo hi))
+      heapGet heapSet 0 start stop).run [xs.map some]).map
+        (fun (handle, heap) => heap[handle]?)
+
+theorem ReverseCopyAgreesReasonable_weaken :
+    ReverseCopyAgrees → ReverseCopyAgreesReasonable := by
+  intro h α s t xs start stop _ _ _ hlen
+  apply h α s t xs start stop hlen
+
+/-- Both endpoints are zero, and the vector has one assigned slot. -/
+theorem ReverseCopyAgreesReasonable_refuted : ¬ ReverseCopyAgreesReasonable := by
+  intro h
+  have bad := h Unit .i64 .i64 [()] (JInt.wrap .i64 0) (JInt.wrap .i64 0)
+    (by decide) (by decide) (by decide) (by decide)
+  change (Except.error Error.bounds : Except Error (Option (List (Option Unit)))) =
+    .ok (some [some ()]) at bad
+  cases bad
+
+theorem ReverseCopyAgrees_refuted : ¬ ReverseCopyAgrees := by
+  intro h
+  apply ReverseCopyAgreesReasonable_refuted
+  apply ReverseCopyAgreesReasonable_weaken
+  apply h
+
+end JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+namespace JuliaLean.Proofs.base.array.Models1Group14
+
+/-- Concrete native endpoint data is bounded; opaque values and outputs are unchanged. -/
+def ReverseindBoundaryProtocolReasonable : Prop :=
+  ∀ (Exception A Linear Z W : Type) (a : A) (i : Z)
+    (initial : List (ReverseindEvent A Linear Z))
+    (constructed : Except Exception Linear)
+    (firstReply lastReply : Except Exception I) (subtractReply : Except Exception W),
+    ReasonableInt (initial.length : Int) →
+    (∀ event ∈ initial, match event with
+      | .subtract left _ => ReasonableJInt left
+      | _ => True) →
+    (match firstReply with | .ok lower => ReasonableJInt lower | .error _ => True) →
+    (match lastReply with | .ok upper => ReasonableJInt upper | .error _ => True) →
+    let run := (JuliaLean.base.array.Models1Group14.reverseindEffectful
+      (fun a => reverseindReply (.construct a) constructed)
+      (fun li => reverseindReply (.first li) firstReply)
+      (fun li => reverseindReply (.last li) lastReply)
+      (fun left original => reverseindReply (.subtract left original) subtractReply)
+      a i).run initial
+    match constructed, firstReply, lastReply with
+    | .error e, _, _ =>
+      run = (.error e, initial ++ [.construct a])
+    | .ok li, .error e, _ =>
+      run = (.error e, initial ++ [.construct a, .first li])
+    | .ok li, .ok _, .error e =>
+      run = (.error e, initial ++ [.construct a, .first li, .last li])
+    | .ok li, .ok lower, .ok upper =>
+      run = (subtractReply, initial ++ [.construct a, .first li, .last li,
+        .subtract (JInt.wrap .i64 (lower.val + upper.val)) i])
+
+theorem ReverseindBoundaryProtocolReasonable_weaken :
+    ReverseindBoundaryProtocol → ReverseindBoundaryProtocolReasonable := by
+  intro h Exception A Linear Z W a i initial constructed firstReply lastReply subtractReply _ _ _ _
+  apply h Exception A Linear Z W a i initial constructed firstReply lastReply subtractReply
+
+theorem ReverseindBoundaryProtocolReasonable_proven : ReverseindBoundaryProtocolReasonable := by
+  intro Exception A Linear Z W a i initial constructed firstReply lastReply subtractReply _ _ _ _
+  unfold JuliaLean.base.array.Models1Group14.reverseindEffectful
+  cases constructed <;> cases firstReply <;> cases lastReply <;> cases subtractReply <;>
+    simp only [reverseindBind, openBatch_reverseindReply_run, List.append_assoc,
+      List.cons_append, List.nil_append] <;> rfl
+
+theorem ReverseindBoundaryProtocol_proven : ReverseindBoundaryProtocol := by
+  intro Exception A Linear Z W a i initial constructed firstReply lastReply subtractReply
+  unfold JuliaLean.base.array.Models1Group14.reverseindEffectful
+  cases constructed <;> cases firstReply <;> cases lastReply <;> cases subtractReply <;>
+    simp only [reverseindBind, openBatch_reverseindReply_run, List.append_assoc,
+      List.cons_append, List.nil_append] <;> rfl
+
+def ReverseindNativeReflectionReasonable : Prop :=
+  ∀ (v : ReverseindVectorExtent) (i : I),
+    ReasonableInt (v.length : Int) → ReasonableJInt i →
+    1 ≤ i.val → i.val ≤ (v.length : Int) →
+    let reflected := reverseindNative v i
+    reflected.val = (v.length : Int) + 1 - i.val ∧
+    1 ≤ reflected.val ∧ reflected.val ≤ (v.length : Int) ∧
+    reverseindNative v reflected = i
+
+theorem ReverseindNativeReflectionReasonable_weaken :
+    ReverseindNativeReflection → ReverseindNativeReflectionReasonable := by
+  intro h v i _ _ hlo hhi
+  apply h v i hlo hhi
+
+theorem ReverseindNativeReflectionReasonable_proven : ReverseindNativeReflectionReasonable := by
+  intro v i _ _ hlo hhi
+  have hv := openBatch_reverseindNative_val v i hlo hhi
+  refine ⟨hv, ?_, ?_, ?_⟩
+  · omega
+  · omega
+  · apply Subtype.ext
+    rw [openBatch_reverseindNative_val v (reverseindNative v i) (by omega) (by omega), hv]
+    omega
+
+theorem ReverseindNativeReflection_proven : ReverseindNativeReflection := by
+  intro v i hlo hhi
+  have hv := openBatch_reverseindNative_val v i hlo hhi
+  refine ⟨hv, ?_, ?_, ?_⟩
+  · omega
+  · omega
+  · apply Subtype.ext
+    rw [openBatch_reverseindNative_val v (reverseindNative v i) (by omega) (by omega), hv]
+    omega
+
+end JuliaLean.Proofs.base.array.Models1Group14
+
+namespace JuliaLean.Proofs.base.array
 def entriesReverse1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-reverse-dims", juliaFile := "base/array.jl",
     juliaFns := ["reverse(::AbstractVector; dims)", "reverse!(::AbstractVector; dims)",
@@ -1753,22 +1946,450 @@ def entriesReverse1 : List JuliaLean.Registry.Entry := [
     source := "base/array.jl:2263-2272",
     status := .proven, prop := ``ReverseDimsSpec, thm := some ``reverseDimsSpec}
 ]
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+
+def ReverseIndexReflectionSpecReasonable : Prop :=
+  ∀ (A : Type) (firstLinear lastLinear : A → I) (a : A)
+    (t : IntTy) (i : JInt t),
+    ReasonableAxis (firstLinear a).val (lastLinear a).val → ReasonableJInt i →
+    (firstLinear a).val ≤ i.val → i.val ≤ (lastLinear a).val →
+    (reverseind firstLinear lastLinear (JuliaLean.base.int.binop JuliaLean.base.int.sub)
+      a i).val = (firstLinear a).val + (lastLinear a).val - i.val
+
+theorem ReverseIndexReflectionSpecReasonable_weaken :
+    ReverseIndexReflectionSpec → ReverseIndexReflectionSpecReasonable :=
+  fun h A firstLinear lastLinear a t i _ _ hlo hhi => h A firstLinear lastLinear a t i hlo hhi
+
+theorem ReverseIndexReflectionSpecReasonable_proven :
+    ReverseIndexReflectionSpecReasonable := by
+  intro A firstLinear lastLinear a t i haxis _ hlo hhi
+  obtain ⟨hfirst, hlast_lo, hlast_hi⟩ := haxis
+  unfold reverseind
+  rw [JuliaLean.Proofs.base.int.binop_eq, JuliaLean.base.int.sub,
+    JuliaLean.Proofs.base.int.sub_int_val,
+    JuliaLean.Proofs.base.int.remT_val, JuliaLean.Proofs.base.int.remT_val]
+  have hsum : (firstLinear a + lastLinear a).val = (firstLinear a).val + (lastLinear a).val := by
+    change wrapInt .i64 ((firstLinear a).val + (lastLinear a).val) =
+      (firstLinear a).val + (lastLinear a).val
+    exact wrapInt_of_inRange .i64 _ (by
+      change -9223372036854775808 ≤ (firstLinear a).val + (lastLinear a).val ∧
+        (firstLinear a).val + (lastLinear a).val ≤ 9223372036854775807
+      omega)
+  rw [hsum]
+  have hp_min : IntTy.min (IntTy.i64.promote t) ≤ 0 := by cases t <;> decide
+  have hp_max : 2 ^ 31 + 1 ≤ IntTy.max (IntTy.i64.promote t) := by cases t <;> decide
+  have hw1 : wrapInt (IntTy.i64.promote t) ((firstLinear a).val + (lastLinear a).val) =
+      (firstLinear a).val + (lastLinear a).val :=
+    wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+  have hw2 : wrapInt (IntTy.i64.promote t) i.val = i.val :=
+    wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+  rw [hw1, hw2]
+  exact wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array.Part2Reverse
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.Derived.Topic5.Group3
+open JuliaLean.Derived.Topic4.Group2 (reverseWindow_decomposition)
+
+private theorem exposedSwap (before middle after : List (Option α))
+    (x y : Option α)
+    (hsmall : before.length + middle.length + after.length + 2 < 2 ^ 62) :
+    (reverseBangSwapStep 0 (JInt.wrap .i64 ((before.length : Int) + 1))
+      (JInt.wrap .i64 ((before.length : Int) + middle.length + 2))).run
+      [before ++ (x :: middle) ++ (y :: after)] =
+      match y, x with
+      | some y, some x =>
+          .ok (.yield (JInt.wrap .i64 ((before.length : Int) + middle.length + 2) - one),
+            [before ++ (some y :: middle) ++ (some x :: after)])
+      | _, _ => .error .undefinedReference := by
+  let left := JInt.wrap .i64 ((before.length : Int) + 1)
+  let right := JInt.wrap .i64 ((before.length : Int) + middle.length + 2)
+  have hlv : left.val = (before.length : Int) + 1 := ival_wrap _ (by omega)
+  have hrv : right.val = (before.length : Int) + middle.length + 2 := ival_wrap _ (by omega)
+  have hli : (left.val - 1).toNat = before.length := by rw [hlv]; omega
+  have hri : (right.val - 1).toNat = before.length + middle.length + 1 := by rw [hrv]; omega
+  have hleft : (before ++ (x :: middle) ++ (y :: after))[(left.val - 1).toNat]? = some x := by
+    rw [hli, List.append_assoc, List.getElem?_append_right (by omega)]
+    simp only [Nat.sub_self, List.cons_append, List.getElem?_cons_zero]
+  have hright : (before ++ (x :: middle) ++ (y :: after))[(right.val - 1).toNat]? = some y := by
+    rw [hri, List.getElem?_append_right (by simp only [List.length_append, List.length_cons]; omega)]
+    have hz : before.length + middle.length + 1 - (before ++ x :: middle).length = 0 := by
+      simp only [List.length_append, List.length_cons]
+      omega
+    rw [hz]
+    rfl
+  have hl : 1 ≤ left.val ∧ left.val ≤ (before ++ (x :: middle) ++ (y :: after)).length := by
+    rw [hlv]
+    simp only [List.length_append, List.length_cons]
+    omega
+  have hr : 1 ≤ right.val ∧ right.val ≤ (before ++ (x :: middle) ++ (y :: after)).length := by
+    rw [hrv]
+    simp only [List.length_append, List.length_cons]
+    omega
+  cases y with
+  | none =>
+    exact reverseBangSwapRightUndefined (before ++ (x :: middle) ++ (none :: after))
+      left right hr hright
+  | some y =>
+    cases x with
+    | none =>
+      exact reverseBangSwapLeftUndefined (before ++ (none :: middle) ++ (some y :: after))
+        left right hl hr y hleft hright
+    | some x =>
+      exact reverseBangSwapEndsRun before middle after x y hsmall
+
+private def HalvesLoop (left : List (Option α)) : Prop :=
+    ∀ (before center right after : List (Option α)),
+      right.length = left.length →
+      before.length + left.length + center.length + right.length + after.length < 2 ^ 62 →
+      (forIn (reverseBangIndices before.length left.length)
+        (JInt.wrap .i64 ((before.length + left.length + center.length + right.length : Nat) : Int))
+        (reverseBangSwapStep 0) : VectorM α I).run
+        [before ++ left ++ center ++ right.reverse ++ after] =
+        if (left ++ right).all Option.isSome then
+          .ok (JInt.wrap .i64 ((before.length + left.length + center.length : Nat) : Int),
+            [before ++ right ++ center ++ left.reverse ++ after])
+        else .error .undefinedReference
+
+private theorem halvesLoopNil : HalvesLoop ([] : List (Option α)) := by
+  intro before center right after hlen _
+  cases right with
+  | nil =>
+    simp only [List.length_nil, Nat.add_zero, List.nil_append, List.append_nil,
+      List.reverse_nil, List.all_nil, if_true, reverseBangIndicesNil]
+    rfl
+  | cons y ys => simp only [List.length_cons, List.length_nil] at hlen; omega
+
+private theorem halvesHead (before count : Nat) (cursor : I) (heap : VectorHeap α) :
+    (forIn (reverseBangIndices before (count + 1)) cursor
+      (reverseBangSwapStep 0) : VectorM α I).run heap =
+      match (reverseBangSwapStep 0 (JInt.wrap .i64 ((before : Int) + 1)) cursor).run heap with
+      | .ok (.yield cursor', heap') =>
+          (forIn (reverseBangIndices (before + 1) count) cursor'
+            (reverseBangSwapStep 0) : VectorM α I).run heap'
+      | .ok (.done cursor', heap') => .ok (cursor', heap')
+      | .error err => .error err := by
+  rw [reverseBangIndicesCons, List.forIn_cons, vector_bind_run]
+  cases (reverseBangSwapStep 0 (JInt.wrap .i64 ((before : Int) + 1)) cursor).run heap with
+  | error err => rfl
+  | ok result =>
+    rcases result with ⟨step, state⟩
+    cases step <;> rfl
+
+private theorem halvesLoopCons (x : Option α) (xs : List (Option α))
+    (ih : HalvesLoop xs) : HalvesLoop (x :: xs) := by
+  intro before center right after hlen hsmall
+  cases right with
+  | nil => simp only [List.length_cons, List.length_nil] at hlen; omega
+  | cons y ys =>
+    have heq : ys.length = xs.length := by
+      simp only [List.length_cons] at hlen
+      omega
+    have hmid : before.length + (xs ++ center ++ ys.reverse).length + after.length + 2 < 2 ^ 62 := by
+      as_aux_lemma =>
+        simp only [List.length_append, List.length_cons, List.length_reverse] at hsmall ⊢
+        omega
+    have hstate : before ++ (x :: xs) ++ center ++ (y :: ys).reverse ++ after =
+        before ++ (x :: (xs ++ center ++ ys.reverse)) ++ (y :: after) := by
+      simp only [List.reverse_cons, List.cons_append, List.append_assoc, List.singleton_append, List.nil_append]
+    have hcursor :
+        JInt.wrap .i64 ((before.length + (x :: xs).length + center.length + (y :: ys).length : Nat) : Int) =
+          JInt.wrap .i64 ((before.length : Int) + (xs ++ center ++ ys.reverse).length + 2) := by
+      as_aux_lemma =>
+        apply congrArg (JInt.wrap .i64)
+        simp only [List.length_cons, List.length_append, List.length_reverse,
+          Int.natCast_add, Int.natCast_one]
+        omega
+    have hstep := exposedSwap before (xs ++ center ++ ys.reverse) after x y hmid
+    rw [hstate, hcursor, List.length_cons, halvesHead, hstep]
+    cases y with
+    | none =>
+      as_aux_lemma =>
+        simp only [List.all_append, List.all_cons, Option.isSome,
+          Bool.false_and, Bool.and_false, Bool.false_eq_true, if_false]
+    | some y =>
+      cases x with
+      | none =>
+        as_aux_lemma =>
+          simp only [List.all_append, List.all_cons, Option.isSome,
+            Bool.false_and, Bool.and_false, Bool.false_eq_true, if_false]
+      | some x =>
+        dsimp only
+        have hnext :
+            JInt.wrap .i64 ((before.length : Int) + (xs ++ center ++ ys.reverse).length + 2) - one =
+              JInt.wrap .i64 ((((before ++ [some y]).length + xs.length + center.length + ys.length : Nat)) : Int) := by
+          as_aux_lemma =>
+            have htotal : before.length + (xs ++ center ++ ys.reverse).length + 2 < 2 ^ 62 := by omega
+            have hp := reverseBangWrapPred
+              (before.length + (xs ++ center ++ ys.reverse).length + 2) htotal
+            have hnat : ((before.length + (xs ++ center ++ ys.reverse).length + 2 : Nat) : Int) =
+                (before.length : Int) + (xs ++ center ++ ys.reverse).length + 2 := by omega
+            rw [hnat] at hp
+            rw [hp]
+            apply congrArg (JInt.wrap .i64)
+            simp only [List.length_append, List.length_reverse, List.length_singleton, List.length_nil,
+              Int.natCast_add, Int.natCast_one]
+            omega
+        have hsmall' :
+            (before ++ [some y]).length + xs.length + center.length + ys.length +
+              (some x :: after).length < 2 ^ 62 := by
+          as_aux_lemma =>
+            simp only [List.length_cons, List.length_append, List.length_singleton, List.length_nil] at hsmall ⊢
+            omega
+        have hrec := ih (before ++ [some y]) center ys (some x :: after) heq hsmall'
+        as_aux_lemma =>
+          rw [hnext]
+          simpa only [List.length_append, List.length_singleton, List.length_cons, List.length_nil,
+            List.reverse_cons, List.cons_append, List.singleton_append, List.nil_append, List.append_assoc,
+            List.all_append, List.all_cons, Option.isSome, Bool.true_and,
+            Nat.add_zero, Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using hrec
+
+private theorem halvesLoop (left : List (Option α)) : HalvesLoop left := by
+  induction left with
+  | nil => exact halvesLoopNil
+  | cons x xs ih => exact halvesLoopCons x xs ih
+
+private theorem allReverse (xs : List α) (p : α → Bool) :
+    xs.reverse.all p = xs.all p := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.all_eq_true, List.mem_reverse]
+
+private theorem short_reverse (xs : List α) (hlen : xs.length ≤ 1) : xs.reverse = xs := by
+  cases xs with
+  | nil => rfl
+  | cons x xs =>
+    cases xs with
+    | nil => rfl
+    | cons y ys => simp only [List.length_cons] at hlen; omega
+
+private theorem splitWindow (window : List α) :
+    let half := window.length / 2
+    let middle := (window.length + 1) / 2 - half
+    let left := window.take half
+    let center := (window.drop half).take middle
+    let right := window.drop ((window.length + 1) / 2)
+    left.length = half ∧ right.length = half ∧ center.length ≤ 1 ∧
+      window = left ++ center ++ right := by
+  dsimp only
+  have hhalf : window.length / 2 ≤ window.length := by omega
+  have hceil : (window.length + 1) / 2 ≤ window.length := by omega
+  have hmid : (window.length + 1) / 2 - window.length / 2 ≤ 1 := by omega
+  have hsplit : window.take (window.length / 2) ++
+      (window.drop (window.length / 2)).take ((window.length + 1) / 2 - window.length / 2) ++
+      window.drop ((window.length + 1) / 2) = window := by
+    rw [← List.take_add]
+    have hsum : window.length / 2 + ((window.length + 1) / 2 - window.length / 2) =
+        (window.length + 1) / 2 := by omega
+    rw [hsum, List.take_append_drop]
+  refine ⟨?_, ?_, ?_, hsplit.symm⟩
+  · simp only [List.length_take]
+    omega
+  · simp only [List.length_drop]
+    omega
+  · simp only [List.length_take, List.length_drop]
+    omega
+
+private theorem completeWindowRun {α : Type} (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (xs : List (Option α)) (start stop : layer4.IntegerValue)
+    (hn : xs.length < 2 ^ 62) (hlt : start.val < stop.val)
+    (hlo : 1 ≤ start.val) (hhi : stop.val ≤ xs.length) :
+    let window := (xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat
+    let accessed := window.take (window.length / 2) ++ window.drop ((window.length + 1) / 2)
+    (layer4.heapReverseBang (α := α) ops start stop).run [xs] =
+      if accessed.all Option.isSome then
+        .ok (0, [layer4.reverseWindow xs start.val stop.val])
+      else .error .undefinedReference := by
+  dsimp only
+  have hsfit : start.fits := by
+    change -9223372036854775808 ≤ start.val ∧ start.val ≤ 9223372036854775807
+    omega
+  have htfit : stop.fits := by
+    change -9223372036854775808 ≤ stop.val ∧ stop.val ≤ 9223372036854775807
+    omega
+  let before := xs.take (start.val - 1).toNat
+  let window := (xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat
+  let after := xs.drop stop.val.toNat
+  let half := window.length / 2
+  let left := window.take half
+  let center := (window.drop half).take ((window.length + 1) / 2 - half)
+  let right := window.drop ((window.length + 1) / 2)
+  have hb : before.length = (start.val - 1).toNat := by
+    dsimp [before]
+    simp only [List.length_take]
+    omega
+  have hw : window.length = (stop.val - start.val + 1).toNat := by
+    dsimp [window]
+    simp only [List.length_take, List.length_drop]
+    omega
+  have ha : after.length = xs.length - stop.val.toNat := by
+    simp only [after, List.length_drop]
+  have hparts := splitWindow window
+  have hll : left.length = half := hparts.1
+  have hrl : right.length = half := hparts.2.1
+  have hcenter : center.length ≤ 1 := hparts.2.2.1
+  have hsplit : window = left ++ center ++ right := hparts.2.2.2
+  have hwlen : window.length = left.length + center.length + right.length := by
+    rw [hsplit]
+    simp only [List.length_append]
+  have hsource : xs = before ++ window ++ after := by
+    dsimp [before, window, after]
+    rw [← List.take_add]
+    have hsum : (start.val - 1).toNat + (stop.val - start.val + 1).toNat = stop.val.toNat := by omega
+    rw [hsum, List.take_append_drop]
+  have hsmall : before.length + left.length + center.length + right.length + after.length < 2 ^ 62 := by
+    have hslen := congrArg List.length hsource
+    simp only [List.length_append] at hslen
+    omega
+  have hcount : 0 < left.length := by
+    rw [hll]
+    dsimp [half]
+    rw [hw]
+    omega
+  have hs : start.val = (before.length : Int) + 1 := by rw [hb]; omega
+  have ht : stop.val = ((before.length + left.length + center.length + left.length : Nat) : Int) := by
+    rw [hb]
+    omega
+  have hindices := reverseBangIntRangeIndices before.length left.length center.length
+    hcount hcenter (by omega)
+  have hloop := halvesLoop left before center right.reverse after
+    (by rw [List.length_reverse, hrl, hll])
+    (by simpa only [List.length_reverse] using hsmall)
+  have hall : (left ++ right.reverse).all Option.isSome = (left ++ right).all Option.isSome := by
+    simp only [List.all_append, allReverse]
+  have hresult : before ++ right.reverse ++ center ++ left.reverse ++ after =
+      layer4.reverseWindow xs start.val stop.val := by
+    change _ = before ++ window.reverse ++ after
+    rw [hsplit]
+    simp only [List.reverse_append, short_reverse center hcenter, List.append_assoc]
+  have hsource' : xs = before ++ left ++ center ++ right ++ after := by
+    rw [hsource, hsplit]
+    simp only [List.append_assoc]
+  have hcursor : before.length + left.length + center.length + right.length =
+      before.length + left.length + center.length + left.length := by
+    rw [hrl, hll]
+  have hloop' :
+      (forIn (reverseBangIndices before.length left.length)
+        (JInt.wrap .i64 ((before.length + left.length + center.length + left.length : Nat) : Int))
+        (reverseBangSwapStep 0) : VectorM α I).run [xs] =
+        if (left ++ right).all Option.isSome then
+          .ok (JInt.wrap .i64 ((before.length + left.length + center.length : Nat) : Int),
+            [layer4.reverseWindow xs start.val stop.val])
+        else .error .undefinedReference := by
+    simp only [List.length_reverse, List.reverse_reverse] at hloop
+    rw [hcursor, ← hsource', hall, hresult] at hloop
+    exact hloop
+  have hrun := reverseBangValidLoop ops hops xs start stop hn hsfit htfit hlt hlo hhi
+  rw [hs, ht, hindices] at hrun
+  have hfinish :
+      ((do
+        let _ ← forIn (reverseBangIndices before.length left.length)
+          (JInt.wrap .i64 ((before.length + left.length + center.length + left.length : Nat) : Int))
+          (reverseBangSwapStep 0)
+        pure 0) : VectorM α Nat).run [xs] =
+        if (left ++ right).all Option.isSome then
+          .ok (0, [layer4.reverseWindow xs start.val stop.val])
+        else .error .undefinedReference := by
+    rw [vector_bind_run, hloop']
+    cases hassign : (left ++ right).all Option.isSome <;>
+      simp only [hassign, Bool.false_eq_true, if_false, if_true, vector_pure_run]
+  change (layer4.heapReverseBang (α := α) ops start stop).run [xs] =
+    if (left ++ right).all Option.isSome then
+      .ok (0, [layer4.reverseWindow xs start.val stop.val])
+    else .error .undefinedReference
+  exact hrun.trans hfinish
+
+private theorem reverseBangFrozen (α : Type) (ops : layer4.BigIntegerOps)
+    (hops : ops.Lawful) (xs : List (Option α)) (start stop : layer4.IntegerValue)
+    (hn : xs.length < 2 ^ 62) :
+    let run := (layer4.heapReverseBang (α := α) ops start stop).run [xs]
+    let window := (xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat
+    let accessed := window.take (window.length / 2) ++ window.drop ((window.length + 1) / 2)
+    (¬ start.fits → run = .error .inexact) ∧
+    (start.fits → ¬ stop.fits → run = .error .inexact) ∧
+    (start.fits → stop.fits → stop.val ≤ start.val → run = .ok (0, [xs])) ∧
+    (start.fits → stop.fits → start.val < stop.val → ¬(1 ≤ start.val ∧ stop.val ≤ xs.length) →
+      run = .error .bounds) ∧
+    (start.val < stop.val → 1 ≤ start.val → stop.val ≤ xs.length →
+      ((∀ x ∈ accessed, x.isSome) → run = .ok (0, [layer4.reverseWindow xs start.val stop.val])) ∧
+      (none ∈ accessed → run = .error .undefinedReference)) := by
+  refine ⟨reverseBangStartInexact ops hops [xs] start stop,
+    reverseBangStopInexact ops hops [xs] start stop,
+    reverseBangNoop ops hops [xs] start stop,
+    reverseBangBounds ops hops xs start stop hn, ?_⟩
+  intro hlt hlo hhi
+  have hr := completeWindowRun ops hops xs start stop hn hlt hlo hhi
+  dsimp only at hr
+  constructor
+  · intro ha
+    have hall : (((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).take
+        (((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).length / 2) ++
+        ((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).drop
+          ((((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).length + 1) / 2)).all
+        Option.isSome = true := List.all_eq_true.mpr ha
+    simpa only [hall, if_true] using hr
+  · intro hu
+    have hnot : ¬ (((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).take
+        (((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).length / 2) ++
+        ((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).drop
+          ((((xs.drop (start.val - 1).toNat).take (stop.val - start.val + 1).toNat).length + 1) / 2)).all
+        Option.isSome = true := by
+      intro ha
+      have impossible := List.all_eq_true.mp ha none hu
+      cases impossible
+    rw [if_neg hnot] at hr
+    exact hr
+
+end JuliaLean.Proofs.base.array.Part2Reverse
+
+namespace JuliaLean.Proofs.base.array.Part2Reverse
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.Derived.Topic5.Group3
+open JuliaLean.Derived.Topic4.Group2 (reverseWindow_decomposition)
+
+theorem ReverseBangWindowSpecReasonable_proven : layer4.ReverseBangWindowSpecReasonable := by
+  intro α ops hops xs start stop _ _ _ hn
+  exact reverseBangFrozen α ops hops xs start stop hn
+
+theorem ReverseBangWindowSpec_proven : layer4.ReverseBangWindowSpec := by
+  intro α ops hops xs start stop hn
+  exact reverseBangFrozen α ops hops xs start stop hn
+
+end JuliaLean.Proofs.base.array.Part2Reverse
+
+namespace JuliaLean.Proofs.base.array
+
 def entriesReverse2 : List JuliaLean.Registry.Entry := [
   { id := "array-reverseind-wide-index", juliaFile := "base/array.jl",
     juliaFns := ["reverseind(v, i)"],
     statement := "`reverseind(v::AbstractVector, i)` (array.jl:2276; docstring at array.jl:2258-2275: \"Given an index `i` in `reverse(v)`, return the corresponding index in `v` so that `v[reverseind(v,i)] == reverse(v)[i]`\") for a vector of the shared heap with unassigned slots allowed and an index of any `Integer` type, with `LinearIndices(v)`'s `first` and `last`, the promoted `first(li) + last(li) - i`, and `reverse(v)` (array.jl:2267, `reverse(v, firstindex(v), lastindex(v))`): for every valid index `i` of `reverse(v)` (not a `Bool`, in `1:length(v)`), reading `v` at `reverseind(v, i)` gives exactly what reading `reverse(v)` at `i` gives (the same element, or the same error at an unassigned slot).",
     source := "base/array.jl:2258-2275, array.jl:2267, array.jl:2276", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #42366; see bugs/array-reverseind-wide-index.yaml",
-    prop := ``ReverseIndexReflectionSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayReverseindWideIndex_refuted,
-    notes := "" }
+    prop := ``ReverseIndexReflectionSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayReverseindWideIndex_refuted,
+    rprop := some ``ReverseIndexReflectionSpecReasonable,
+    rweaken := some ``ReverseIndexReflectionSpecReasonable_weaken, rstatus := .proven,
+    rthm := some ``ReverseIndexReflectionSpecReasonable_proven,
+    notes := "On the linear axis -2:1, UInt(1) reflects to UInt(2^64-2) instead of -2; the valid Int(1) control reflects correctly." }
 ]
 def entriesReverse3 : List JuliaLean.Registry.Entry := [
   { id := "arrayops-reverse-window-inconsistent", juliaFile := "base/array.jl",
     juliaFns := ["reverse(::AbstractVector, ::Integer, ::Integer)", "reverse!(::AbstractVector, ::Integer, ::Integer)"],
-    statement := "The documented reversal of a window, for both `reverse(v, start, stop)` and `reverse!(v, start, stop)` (array.jl:2248, 2312): the exact contents on every window, as stated by `ReverseWindowSpec` and `ReverseBangWindowSpec`.",
-    source := "base/array.jl:2248", status := .todo,
-    prop := ``ReverseCopyAgrees, thm := none,
-    notes := "Statement/prose mismatch: this ReverseCopyAgrees requires equal results or exceptions for all endpoints, whereas the registered prose refers to the separate window contracts. The returned [1], start = stop = 0 witness lies outside the copy contract's valid window and compares its BoundsError with reverse!'s specified unchanged return. It does not refute the documented target." }
+    statement := "Copying and in-place reversal of the same fully assigned vector window agree on the resulting values or exception, including empty and singleton windows.",
+    source := "base/array.jl:2248", status := .refuted,
+    issue := "none found (queries: reverse start stop, reverse! bounds, reverse!; see bugs/arrayops-reverse-window-inconsistent.yaml)",
+    prop := ``ReverseCopyAgrees, thm := some ``ReverseCopyAgrees_refuted,
+    rprop := some ``ReverseCopyAgreesReasonable, rweaken := some ``ReverseCopyAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ReverseCopyAgreesReasonable_refuted,
+    notes := "See bugs/arrayops-reverse-window-inconsistent.yaml. Copying checks the zero singleton index; in-place reversal returns unchanged." }
 ]
 def entriesReverse4 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-reverseind", juliaFile := "base/array.jl",
@@ -1781,14 +2402,16 @@ def entriesReverse5 : List JuliaLean.Registry.Entry := [
     juliaFns := ["reverse(A::AbstractVector, start::Integer, stop::Integer=lastindex(A))"],
     statement := "`reverse(v, start, stop)` (array.jl:2248; docstring at array.jl:2222-2247: \"Return a copy of `v` reversed from start to stop\") on a vector of the shared heap whose slots may be unassigned, with endpoints of any `Integer` type: an endpoint with no equal `Int` raises `InexactError`; for a window `1 ≤ start ≤ stop + 1 ≤ length(v) + 1` of a fully assigned vector it returns a fresh vector equal to `v` with `v[start:stop]` reversed, leaving `v` unchanged; a vector with an unassigned slot raises `UndefRefError` (every slot is read).",
     source := "base/array.jl:2222-2247, array.jl:2248", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.ReverseWindowSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2ReverseWindow_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.ReverseWindowSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2ReverseWindow_proven,
     notes := "" },
   { id := "multidimcov-array-v2-reverse-bang", juliaFile := "base/array.jl",
     juliaFns := ["reverse!(v::AbstractVector, start::Integer, stop::Integer=lastindex(v))"],
-    statement := "`reverse!(v, start, stop)` (array.jl:2312; docstring at array.jl:2291-2311: \"In-place version of `reverse`\") on a vector of the shared heap whose slots may be unassigned, with endpoints of any `Integer` type: an endpoint with no equal `Int` raises `InexactError`; when `stop ≤ start` it returns `v` unchanged; a window `start < stop` reaching outside `1:length(v)` raises `BoundsError` with `v` unchanged; otherwise, when the window `v[start:stop]` is fully assigned it is reversed in place and `v` returned, and when it holds an unassigned slot `UndefRefError` is raised. The midpoint is `midpoint` of array.jl:2283 with the wrapping arithmetic of int.jl.",
-    source := "base/array.jl:2283, array.jl:2291-2311, array.jl:2312", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.round4.ReverseBangWindowSpec, thm := none,
-    notes := "Statement defect: reverse! swaps endpoints without reading an untouched odd center, so an unassigned center does not force UndefRefError. Source base/array.jl:2312-2328 does not promise a read of every slot. The returned [some first, none, some last] witness for 1:3 refutes that unsupported error guarantee, already present in both Prop and registry prose, rather than a documented Julia promise." }
+    statement := "`reverse!(v, start, stop)` (array.jl:2312; docstring at array.jl:2291-2311: \"In-place version of `reverse`\") on a vector of the shared heap whose slots may be unassigned, with endpoints of any `Integer` type: an endpoint with no equal `Int` raises `InexactError`; when `stop ≤ start` it returns `v` unchanged; a window `start < stop` reaching outside `1:length(v)` raises `BoundsError` with `v` unchanged; otherwise, when all swapped slots are assigned the window is reversed in place and `v` returned; an unassigned swapped slot raises `UndefRefError`. An odd center is untouched. The midpoint is `midpoint` of array.jl:2283 with the wrapping arithmetic of int.jl.",
+    source := "base/array.jl:2283, array.jl:2291-2311, array.jl:2312", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.ReverseBangWindowSpec, thm := some ``JuliaLean.Proofs.base.array.Part2Reverse.ReverseBangWindowSpec_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.layer4.ReverseBangWindowSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.layer4.ReverseBangWindowSpecReasonable_weaken, rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Part2Reverse.ReverseBangWindowSpecReasonable_proven,
+    notes := "The odd center is untouched; the loop inspects only paired slots." }
 ]
 def entriesReverse6 : List JuliaLean.Registry.Entry := [
 { id := "array-reverse-start-errors", juliaFile := "base/array.jl",
@@ -1817,17 +2440,21 @@ def entriesReverse8 : List JuliaLean.Registry.Entry := [
     juliaFns := ["reverseind(a::AbstractVector, i::Integer)"],
     statement := "For arbitrary original/result index types and runtime responses, reverseind constructs LinearIndices once, observes first then last, and calls subtraction with the native-width endpoint sum and the unchanged original index. The first exception propagates, later calls do not occur, and effects preceding that exception are retained.",
     source := "base/array.jl:2276-2279 (evaluation-order and exception-propagation invariant)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindBoundaryProtocol,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindBoundaryProtocol_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindBoundaryProtocolReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindBoundaryProtocolReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindBoundaryProtocolReasonable_proven,
     notes := "Concrete instrumented responders cover all success/error combinations without assuming callee correctness. This is a protocol statement at the existing LinearIndices/endpoint/subtraction boundary, not a complete model of custom methods." },
 { id := "array-reverseind-native-reflection", juliaFile := "base/array.jl",
     juliaFns := ["reverseind(a::AbstractVector, i::Integer)"],
     statement := "For every constructible standard Vector extent and every valid native Int index i, reverseind returns the mathematical index length+1-i, remains in bounds, and applying it twice returns i.",
     source := "base/array.jl:2276-2279; base/strings/basic.jl:721-740 (reverseind docstring); src/genericmemory.c:55-73 (constructible element count)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindNativeReflection,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindNativeReflection_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindNativeReflectionReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindNativeReflectionReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.ReverseindNativeReflectionReasonable_proven,
     notes := "Uses actual Core JInt arithmetic through reverseindEffectful. The extent bound is the installed GenericMemory allocation limit. The separate protocol property retains the full typed boundary, including nonstandard indexing and errors." }
 ]
 end JuliaLean.Proofs.base.array

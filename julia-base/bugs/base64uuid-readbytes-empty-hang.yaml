@@ -46,3 +46,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.ReadbytesTerminates
   theorem: JuliaLean.Base64Uuid.readbytesTerminates_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.ReadbytesTerminatesReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

@@ -14,8 +14,8 @@ methods (`SliceParentOps`) and its `size`/`reshape` are typed inputs with no law
 
 The lookup and assignment statements (`SlicesElementsAreParentViews`,
 `SlicesAssignmentTargetsMappedParent`) keep the parent `view`/`setindex!`/read laws of the earlier
-statements: `view`, the parent `setindex!` and `checkbounds` have no installed binding yet
-(slicearray-bind3 gaps), so these entries stay blocked on the model.
+statements: `view`, the parent `setindex!` and `checkbounds` have no binding here.
+
 -/
 
 namespace JuliaLean.Proofs.base.slicearray
@@ -506,10 +506,10 @@ private def provenEntry (id : String) (juliaFns : List String)
 end JuliaLean.Proofs.base.slicearray
 
 section
-/-! Completed batch 4 group 10 slice-array proofs. All helper declarations are local to the group namespace. -/
+/-! Slice-array proofs. All helper declarations are local to this namespace. -/
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
@@ -630,10 +630,10 @@ theorem sa_ntuple_success {E α : Type} (f : I64 → SM E α) (n : I64) (ys : Li
   · rw [sa_ntuple_negative f n (by omega)] at h
     cases h
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
@@ -761,8 +761,8 @@ theorem sc_integerIn_native {Code : Type} {Payload : Code → Type}
   rw [sc_integerIn_any]
   simp only [nativeDims, List.any_map, Function.comp_def, integerEq, sc_int_eq_eq]
 
-end JuliaLean.ChatGPT.Batch4.Group10
-namespace JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 def sc_printDimensionError {E V Ty Code : Type} {Payload : Code → Type}
@@ -917,9 +917,9 @@ theorem MultidimcovSliceL52Check_proven : JuliaLean.Proofs.base.slicearray.Inval
 theorem MultidimcovSlicearrayFaithful52_proven : JuliaLean.Proofs.base.slicearray.InvalidDimensionsThrow :=
   MultidimcovSliceL52Check_proven
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sc_constructor_fields {E Parent Ax Code : Type} {Payload : Code → Type}
@@ -1038,10 +1038,10 @@ theorem MultidimcovSlicearrayFaithful41_proven : JuliaLean.Proofs.base.slicearra
   MultidimcovSliceL41Constructor_proven
 
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
@@ -1322,9 +1322,9 @@ theorem MultidimcovSlicearrayFaithful244_proven : JuliaLean.Proofs.base.slicearr
 theorem MemsafetySlicesConstructorAxes_proven : JuliaLean.Proofs.base.slicearray.SlicesAccessesInBounds :=
   ⟨sliceIndexBehavior, sliceViews, sliceAssignment⟩
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sa_ntuple_fields {E α : Type} (f : I64 → SM E α) (n : I64) (ys : List α)
@@ -1382,9 +1382,9 @@ theorem sa_native_fold {Code : Type} {Payload : Code → Type}
       simp only [List.map_cons, List.foldl_cons, integerMax]
       exact ih (sa_max n d)
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 /-- Callback constructing one entry of a dropped slice map. -/
@@ -1470,9 +1470,9 @@ theorem sa_tuple_false_success {E V Ty Parent Ax Code : Type} {Payload : Code �
                   simp only [ha, hm, bind, Except.bind] at h
                   exact ⟨n, sm, ax, rfl, ha, hm, h⟩
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sa_requested {Code : Type} {Payload : Code → Type}
@@ -1539,9 +1539,9 @@ theorem sa_axes (constructorLaw : SlicesConstructorPreservesInput) : TupleEachsl
               simpa only [hreq, Bool.false_eq_true, ite_false, pure, Except.pure, Except.ok.injEq] using hentry
             simpa only [hax] using he.symm
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sa_mapM_congr {α β ε : Type} (xs : List α) (f g : α → Except ε β)
@@ -1604,10 +1604,10 @@ theorem sa_size_from_axes (axesLaw : TupleEachsliceAxes) : TupleEachsliceSizeMat
             simp only [g, hreq, Bool.false_eq_true, ite_false, ha]
         _ = (List.range N).mapM g := by rw [s.axes_length]
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
@@ -1840,9 +1840,9 @@ theorem ss_tupleSelectionFromConstructor (hconstructor : SlicesConstructorPreser
       rw [hsmap, List.getElem?_eq_getElem hp']
       exact congrArg some (Except.ok.inj hentry).symm
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sc_empty_dimensions (constructorLaw : SlicesConstructorPreservesInput) :
@@ -1885,10 +1885,10 @@ theorem sc_empty_dimensions (constructorLaw : SlicesConstructorPreservesInput) :
 theorem MultidimcovSliceL51CheckEmpty_proven : JuliaLean.Proofs.base.slicearray.EmptyDimensionsProduceWholeParentSlice :=
   sc_empty_dimensions sc_constructor_preserves
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean JuliaLean.base.slicearray JuliaLean.Proofs.base.slicearray
 
 theorem sw_eachsliceTuple_parent (constructorLaw : SlicesConstructorPreservesInput)
@@ -2119,9 +2119,9 @@ theorem sw_cols_vector (constructorLaw : SlicesConstructorPreservesInput)
       arraySize arrayReshapeToMatrix ops methods printing v N s h
     exact sw_array_vector_reshape v (parent s) hg.2.1
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 
-namespace JuliaLean.ChatGPT.Batch4.Group10
+namespace JuliaLean.Derived.Topic4.Group10
 open JuliaLean.Proofs.base.slicearray
 
 /-- multidimcov-slice-l233-axes -/
@@ -2214,7 +2214,7 @@ theorem MultidimcovSlicesConstructFull_proven : JuliaLean.Proofs.base.slicearray
     MultidimcovSliceL78EachsliceDim_proven, MultidimcovSliceL132Eachslice_proven,
     MultidimcovSliceL249Parent_proven⟩
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 end
 
 namespace JuliaLean.Proofs.base.slicearray
@@ -2224,177 +2224,177 @@ def entries : List JuliaLean.Registry.Entry := [
     "Under the parent view, getindex, and setindex! laws, S[I][k] reads the parent at coordinates selected by I and k; S[I]=v updates those positions and leaves others unchanged."
     "Slices axes and the AbstractArray bounds invariant; base/slicearray.jl:41-49,236-247"
     ``SlicesAccessesInBounds
-    ``JuliaLean.ChatGPT.Batch4.Group10.MemsafetySlicesConstructorAxes_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MemsafetySlicesConstructorAxes_proven,
   provenEntry "multidimcov-slice-l39-unitaxis" ["unitaxis(::AbstractArray)"]
     "drop=false preserves selected axes and gives every unselected position a OneTo(1) axis."
     "base/slicearray.jl:39 and the eachslice drop=false docstring at 89-92"
     ``DropFalseKeepsSingletonAxes
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL39Unitaxis_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL39Unitaxis_proven,
   provenEntry "multidimcov-slice-l41-constructor" ["Slices(A,slicemap,axes)"]
     "A short slicemap throws ArgumentError; successful construction keeps its parent, map, axes, and promoted view type."
     "Slices constructor invariant; base/slicearray.jl:41-49"
     ``SlicesConstructorInvariant
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL41Constructor_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL41Constructor_proven,
   provenEntry "multidimcov-slice-l51-check-empty" ["_slice_check_dims()"]
     "The empty dimensions tuple yields one zero-dimensional slice that selects the whole parent."
     "base/slicearray.jl:51-52 and eachslice dimensions contract"
     ``EmptyDimensionsProduceWholeParentSlice
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL51CheckEmpty_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL51CheckEmpty_proven,
   provenEntry "multidimcov-slice-l52-check" ["_slice_check_dims(dim,dims...)"]
     "Nonpositive or repeated dimensions raise DimensionMismatch; positive, pairwise-distinct dimensions pass."
     "eachslice invalid-dimension contract; base/slicearray.jl:52-56,85-92"
     ``InvalidDimensionsThrow
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL52Check_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL52Check_proven,
   provenEntry "multidimcov-slice-l58-eachslice-tuple" ["_eachslice(::AbstractArray,::NTuple,::Bool)"]
     "For any dimension tuple, each slice fixes the requested parent coordinates and leaves other coordinates unsliced; output axes and size follow drop."
     "eachslice docstring; base/slicearray.jl:58-77,82-92"
     ``TupleEachsliceContract
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL58EachsliceTuple_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL58EachsliceTuple_proven,
   provenEntry "multidimcov-slice-l78-eachslice-dim" ["_eachslice(::AbstractArray,::Integer,::Bool)"]
     "For integer dims, each slice fixes that parent coordinate; drop=true keeps its axis, while drop=false preserves rank and singleton axes."
     "eachslice docstring; base/slicearray.jl:78-80,85-92"
     ``IntegerEachsliceUsesItsAxis
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL78EachsliceDim_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL78EachsliceDim_proven,
   provenEntry "multidimcov-slice-l132-eachslice" ["eachslice(A;dims,drop)"]
     "The public eachslice result retains its parent and returns the documented axes, size, and parent-coordinate selection for integer and tuple dims."
     "eachslice docstring; base/slicearray.jl:82-92,132-134"
     ``EachslicePublicContract
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL132Eachslice_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL132Eachslice_proven,
   provenEntry "multidimcov-slice-l171-eachrow-matrix" ["eachrow(::AbstractMatrix)"]
     "eachrow on a matrix returns one-dimensional row slices with the input parent, each fixing only dimension one."
     "eachrow docstring; base/slicearray.jl:136-169,171"
     ``EachrowMatrixUsesRows
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL171EachrowMatrix_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL171EachrowMatrix_proven,
   provenEntry "multidimcov-slice-l172-eachrow-vector" ["eachrow(::AbstractVector)"]
     "eachrow on a vector returns one-dimensional row slices of its two-dimensional reshape, each fixing only dimension one."
     "eachrow docstring; base/slicearray.jl:136-172"
     ``EachrowVectorUsesRows
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL172EachrowVector_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL172EachrowVector_proven,
   provenEntry "multidimcov-slice-l209-eachcol-matrix" ["eachcol(::AbstractMatrix)"]
     "eachcol on a matrix returns one-dimensional column slices with the input parent, each fixing only dimension two."
     "eachcol docstring; base/slicearray.jl:174-207,209"
     ``EachcolMatrixUsesColumns
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL209EachcolMatrix_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL209EachcolMatrix_proven,
   provenEntry "multidimcov-slice-l210-eachcol-vector" ["eachcol(::AbstractVector)"]
     "eachcol on a vector returns one-dimensional column slices of its reshape, each fixing only dimension two."
     "eachcol docstring; base/slicearray.jl:174-210"
     ``EachcolVectorUsesSingleColumn
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL210EachcolVector_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL210EachcolVector_proven,
   provenEntry "multidimcov-slice-l233-axes" ["axes(::Slices)"]
     "drop=true preserves requested parent axes in order; drop=false keeps rank max(ndims(A), greatest dims), using ndims(A) for empty dims, with OneTo(1) elsewhere."
     "eachslice docstring; base/slicearray.jl:82-92,233"
     ``TupleEachsliceAxes
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL233Axes_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL233Axes_proven,
   provenEntry "multidimcov-slice-l234-size" ["size(::Slices)"]
     "For any dimension count, size is the selected parent-axis lengths with drop=true and adds ones at unselected positions with drop=false."
     "eachslice docstring; base/slicearray.jl:82-92,234"
     ``TupleEachsliceSizeMatchesAxes
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL234Size_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL234Size_proven,
   provenEntry "multidimcov-slice-l236-index" ["_slice_index(::Slices,...)"]
     "Each non-colon map entry uses its matching outer coordinate, colon entries retain every parent coordinate, and missing coordinates throw BoundsError."
     "Slices indexing behavior; base/slicearray.jl:236-238"
     ``SliceIndexBehavior
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL236Index_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL236Index_proven,
   provenEntry "multidimcov-slice-l240-getindex" ["getindex(::Slices,::Vararg{Int})"]
     "For every in-bounds outer index I and inner index k, S[I][k] reads the parent coordinate formed by filling colon slots with k and fixed slots with I."
     "eachslice, eachrow, and eachcol docstrings; base/slicearray.jl:119-123,165-168,203-206,240-243"
     ``SlicesElementsAreParentViews
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL240Getindex_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL240Getindex_proven,
   provenEntry "multidimcov-slice-l244-setindex" ["setindex!(::Slices,val,::Vararg{Int})"]
     "After a successful S[I]=v, selected parent positions contain the corresponding elements of v; other positions remain unchanged under the parent setter law."
     "AbstractArray indexing invariant; base/slicearray.jl:244-247"
     ``SlicesAssignmentTargetsMappedParent
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL244Setindex_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL244Setindex_proven,
   provenEntry "multidimcov-slice-l249-parent" ["parent(::Slices)"]
     "eachslice, eachrow, and eachcol results retain their original array or reshape parent."
     "AbstractSlices and Slices docstrings; base/slicearray.jl:1-20,249"
     ``SlicesParentIdentity
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceL249Parent_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceL249Parent_proven,
   provenEntry "multidimcov-slices-construct-full" ["_eachslice/eachslice/eachrow/eachcol"]
     "Valid dimensions produce Slices with the documented parent, view type, axes, size, and selected coordinates."
     "eachslice, eachrow, and eachcol docstrings; base/slicearray.jl:41-210"
     ``SlicesConstructBehavior
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicesConstructFull_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicesConstructFull_proven,
   provenEntry "multidimcov-slice-index-checked" ["_slice_index(::Slices,c...)"]
     "A missing mapped outer coordinate throws BoundsError; successful mapping preserves colon coordinates and selects the corresponding parent values."
     "Sliced-array indexing invariant; base/slicearray.jl:236-238"
     ``SliceIndexBehavior
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSliceIndexChecked_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSliceIndexChecked_proven,
   provenEntry "multidimcov-slices-get-full" ["getindex(::Slices,I...)"]
     "A successful Slices lookup returns a view whose read at each inner index equals the parent read at the slicemap-selected coordinates."
     "AbstractArray indexing invariant; base/slicearray.jl:240-243"
     ``SlicesElementsAreParentViews
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicesGetFull_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicesGetFull_proven,
   provenEntry "multidimcov-slices-set-full" ["setindex!(::Slices,val,I...)"]
     "A successful Slices assignment updates each selected parent position from the corresponding value element and leaves other positions unchanged."
     "AbstractArray indexing invariant; base/slicearray.jl:244-247"
     ``SlicesAssignmentTargetsMappedParent
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicesSetFull_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicesSetFull_proven,
   provenEntry "multidimcov-slicearray-faithful-41" ["Slices"]
     "Construction rejects maps shorter than the parent rank and otherwise preserves the parent, slicemap, axes, and promoted view type."
     "Slices constructor invariant; base/slicearray.jl:41-49"
     ``SlicesConstructorInvariant
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful41_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful41_proven,
   provenEntry "multidimcov-slicearray-faithful-52" ["_slice_check_dims"]
     "Nonpositive or repeated dimensions raise DimensionMismatch; positive, pairwise-distinct dimensions pass."
     "eachslice invalid-dimension contract; base/slicearray.jl:52-60"
     ``InvalidDimensionsThrow
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful52_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful52_proven,
   provenEntry "multidimcov-slicearray-faithful-58" ["_eachslice"]
     "For every dimension tuple, slice coordinates, axes, and size match the requested dimensions and drop setting."
     "eachslice docstring; base/slicearray.jl:58-77,82-92"
     ``TupleEachsliceContract
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful58_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful58_proven,
   provenEntry "multidimcov-slicearray-faithful-78" ["_eachslice(single dim)"]
     "The integer overload fixes the selected coordinate and preserves its axis when dropping or singleton axes elsewhere when retaining rank."
     "eachslice docstring; base/slicearray.jl:78-80,85-92"
     ``IntegerEachsliceUsesItsAxis
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful78_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful78_proven,
   provenEntry "multidimcov-slicearray-faithful-132" ["eachslice"]
     "The public eachslice result retains its parent and maps each output index to the requested fixed parent coordinates."
     "eachslice docstring; base/slicearray.jl:82-92,132-134"
     ``EachslicePublicContract
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful132_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful132_proven,
   provenEntry "multidimcov-slicearray-faithful-171" ["eachrow(matrix)"]
     "Matrix rows have the input parent, one outer index per row, and only the first parent dimension selected."
     "eachrow docstring; base/slicearray.jl:136-171"
     ``EachrowMatrixUsesRows
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful171_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful171_proven,
   provenEntry "multidimcov-slicearray-faithful-172" ["eachrow(vector)"]
     "Vector rows are one-dimensional slices of the reshaped vector, selected only along dimension one."
     "eachrow docstring; base/slicearray.jl:136-172"
     ``EachrowVectorUsesRows
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful172_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful172_proven,
   provenEntry "multidimcov-slicearray-faithful-209" ["eachcol(matrix)"]
     "Matrix columns have the input parent, one outer index per column, and only the second parent dimension selected."
     "eachcol docstring; base/slicearray.jl:174-209"
     ``EachcolMatrixUsesColumns
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful209_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful209_proven,
   provenEntry "multidimcov-slicearray-faithful-210" ["eachcol(vector)"]
     "A vector's column slices select only dimension two of its two-dimensional reshape."
     "eachcol docstring; base/slicearray.jl:174-210"
     ``EachcolVectorUsesSingleColumn
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful210_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful210_proven,
   provenEntry "multidimcov-slicearray-faithful-236" ["_slice_index"]
     "Successful indexing maps selected coordinates to fixed parent positions, preserves colon dimensions, and rejects missing outer indices."
     "Slices indexing behavior; base/slicearray.jl:236-238"
     ``SliceIndexBehavior
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful236_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful236_proven,
   provenEntry "multidimcov-slicearray-faithful-240" ["getindex"]
     "For every valid outer index and inner view index, the read matches the parent at coordinates obtained by filling colons from the inner index."
     "eachslice, eachrow, and eachcol docstrings; base/slicearray.jl:119-123,165-168,203-206,240-243"
     ``SlicesElementsAreParentViews
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful240_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful240_proven,
   provenEntry "multidimcov-slicearray-faithful-244" ["setindex!"]
     "A successful assignment changes the mapped parent positions to the corresponding value elements and leaves all other positions unchanged."
     "AbstractArray indexing invariant; base/slicearray.jl:244-247"
     ``SlicesAssignmentTargetsMappedParent
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful244_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful244_proven,
   provenEntry "multidimcov-slicearray-faithful-249" ["parent"]
     "eachslice, eachrow, and eachcol results retain their array or reshape parent and preserve the documented selected axes."
     "AbstractSlices and Slices docstrings; base/slicearray.jl:1-20,249"
     ``SlicesParentIdentity
-    ``JuliaLean.ChatGPT.Batch4.Group10.MultidimcovSlicearrayFaithful249_proven,
+    ``JuliaLean.Derived.Topic4.Group10.MultidimcovSlicearrayFaithful249_proven,
 ]
 
 end JuliaLean.Proofs.base.slicearray

@@ -1,0 +1,112 @@
+id: intfuncs-digits-negative-base-typemax-axis
+title: "digits! with a negative base overflows after the last index of a high-offset vector"
+priority: P3
+kind: wrong-exception
+area: ParsePrint
+files: [base/intfuncs.jl]
+functions: ["digits!(::AbstractVector{T}, ::Integer; base)"]
+summary: |
+  digits! on a lawful one-element AbstractVector whose only index is typemax(Int)
+  stores the correct least-significant digit, then throws BoundsError at
+  typemin(Int) when base is -2. The equivalent base=2 call returns normally, and
+  allocating digits(1; base=-2) returns [1].
+likelihood: |
+  Very low. The failure needs a negative base and an AbstractVector axis ending
+  at typemax(Int). Offset axes are supported, but this extreme endpoint is rare.
+maybe_intended: |
+  The public method accepts AbstractVector and documents behavior in terms of
+  array length and indices without requiring one-based axes. The positive-base
+  branch already handles this same vector through eachindex, so the negative-base
+  failure is an internal loop-bound overflow rather than an unsupported input.
+reproducer: |
+  mutable struct LastDigitVector <: AbstractVector{Int}
+      value::Int
+  end
+
+  Base.size(::LastDigitVector) = (1,)
+  Base.axes(::LastDigitVector) = (typemax(Int):typemax(Int),)
+  Base.IndexStyle(::Type{LastDigitVector}) = IndexLinear()
+  Base.getindex(a::LastDigitVector, i::Int) =
+      i == typemax(Int) ? a.value : throw(BoundsError(a, i))
+  Base.setindex!(a::LastDigitVector, value, i::Int) =
+      i == typemax(Int) ? (a.value = Int(value)) : throw(BoundsError(a, i))
+
+  function attempt(base)
+      a = LastDigitVector(0)
+      result = try
+          digits!(a, 1; base)
+          "returned"
+      catch err
+          err isa BoundsError ? "BoundsError at index $(err.i)" : string(typeof(err))
+      end
+      println("digits!(a, 1; base=$base): ", result, "; stored value = ", a.value)
+      return result, a.value
+  end
+
+  negative = attempt(-2)
+  positive = attempt(2)
+  allocated = digits(1; base=-2)
+  println("digits(1; base=-2) = ", allocated)
+
+  if negative == ("BoundsError at index $(typemin(Int))", 1) &&
+          positive == ("returned", 1) && allocated == [1]
+      println("REPRODUCED intfuncs-digits-negative-base-typemax-axis")
+  end
+output:
+  release: |
+    digits!(a, 1; base=-2): BoundsError at index -9223372036854775808; stored value = 1
+    digits!(a, 1; base=2): returned; stored value = 1
+    digits(1; base=-2) = [1]
+    REPRODUCED intfuncs-digits-negative-base-typemax-axis
+  nightly: |
+    digits!(a, 1; base=-2): BoundsError at index -9223372036854775808; stored value = 1
+    digits!(a, 1; base=2): returned; stored value = 1
+    digits(1; base=-2) = [1]
+    REPRODUCED intfuncs-digits-negative-base-typemax-axis
+reproduced: {release: true, nightly: true}
+expected: |
+  digits! stores 1 at the vector's sole valid index and returns the input vector,
+  as the positive-base call does. There is no second element to visit.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  The digits! docstring at base/intfuncs.jl:1223-1228 accepts an array, says that
+  more significant digits occupy higher indices, and defines truncation or zero
+  filling from the array length. The method signature at line 1249 accepts every
+  AbstractVector{T} with integer elements and states no axis restriction.
+cause: |
+  The negative-base branch at base/intfuncs.jl:1269-1278 peels the first digit
+  and stores it at firstindex(a). It then constructs
+  firstindex(a)+1:lastindex(a) at line 1274. With both endpoints equal to
+  typemax(Int), the addition wraps to typemin(Int), making the supposedly empty
+  tail range begin at an invalid index. The first loop store at line 1276 throws
+  BoundsError. Positive bases use eachindex(a) at lines 1260 and 1264.
+possible_fix: |
+  Iterate the tail of eachindex(a) after peeling its first index, rather than
+  constructing a range from firstindex(a)+1. This avoids arithmetic past the
+  final representable index and preserves support for custom axes.
+duplicates:
+  issues: []
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "digits! negative base"'
+    - 'gh search prs --repo JuliaLang/julia "digits! negative base"'
+    - 'gh search issues --repo JuliaLang/julia "digits! offset axes"'
+    - 'gh search prs --repo JuliaLang/julia "digits! offset axes"'
+    - 'gh search issues --repo JuliaLang/julia "digits! OffsetArray"'
+    - 'gh search prs --repo JuliaLang/julia "digits! OffsetArray"'
+    - 'gh search issues --repo JuliaLang/julia "digits! firstindex overflow"'
+    - 'gh search prs --repo JuliaLang/julia "digits! firstindex overflow"'
+    - 'gh search issues --repo JuliaLang/julia "digits! typemax axis"'
+    - 'gh search prs --repo JuliaLang/julia "digits! typemax axis"'
+    - 'gh search issues --repo JuliaLang/julia "digits negative base BoundsError"'
+    - 'gh search prs --repo JuliaLang/julia "digits negative base BoundsError"'
+  notes: |
+    No direct issue or pull request was found. The reports
+    gmp-prod-offset-midpoint-overflow and
+    reinterpretarray-composite-offset-overflow concern the same general pattern
+    of valid extreme axes overflowing internal Int index arithmetic, but involve
+    different operations and expressions.
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    No Lean theorem covers this result.

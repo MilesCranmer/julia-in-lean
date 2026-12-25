@@ -1,0 +1,75 @@
+id: statistics-std-intermediate-overflow
+title: "std returns Inf when the finite Float64 standard deviation is representable"
+priority: P2
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions: ["std(::Vector{Float64})", "stdm(::Vector{Float64}, ::Float64)"]
+summary: |
+  std([-1e200, 1e200]) and stdm([-1e200, 1e200], 0.0) both return Inf.
+  The sample standard deviation is about 1.414213562373095e200, well within
+  Float64 range. Scaling the data before the computation and a BigFloat
+  reference both return that finite value.
+likelihood: |
+  Data with large units or magnitudes is ordinary in scientific computing.
+  The inputs are more than one hundred orders of magnitude below floatmax, and
+  the requested standard deviation is representable with ample range.
+maybe_intended: |
+  The variance exceeds Float64 range, but standard deviation has the units and
+  scale of the input and remains finite. The Statistics documentation compares
+  std to a square root of a sum of squares; numerically stable norm algorithms
+  avoid overflowing the squares when the final root is representable.
+reproducer: |
+  Run `julia repro/statistics-std-intermediate-overflow.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    x = [-1.0e200, 1.0e200]
+    std(x) = Inf
+    stdm(x, 0.0) = Inf
+    scaled control = 1.414213562373095e200
+    BigFloat reference rounded to Float64 = 1.414213562373095e200
+    REPRODUCED statistics-std-intermediate-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    x = [-1.0e200, 1.0e200]
+    std(x) = Inf
+    stdm(x, 0.0) = Inf
+    scaled control = 1.414213562373095e200
+    BigFloat reference rounded to Float64 = 1.414213562373095e200
+    REPRODUCED statistics-std-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  std and stdm return the representable Float64 value
+  1.414213562373095e200, matching the scaled and BigFloat controls.
+promised_by: |
+  Statistics master 59c5fece0f641364caf14f91e7d18afc3b33403d.
+  Statistics.jl:434-457 documents standard deviation as the square root of the
+  centered sum of squares divided by the correction count. The final value for
+  this input is finite.
+cause: |
+  Statistics.jl:460-471 implements std by first computing var and then taking
+  its square root. The variance accumulation squares 1e200 deviations, which
+  overflows to Inf before sqrt can return the representable 1e200-scale result.
+possible_fix: |
+  Compute floating-point standard deviation with a scaled sum-of-squares
+  algorithm, analogous to a stable Euclidean norm, and apply the correction
+  factor before restoring the scale. Keep var behavior unchanged when the
+  variance itself is outside the result type's range.
+duplicates:
+  issues:
+    - {number: 140, state: open, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaStats/Statistics.jl std large magnitude Inf'
+    - 'repo:JuliaStats/Statistics.jl std abs2 overflow'
+    - 'repo:JuliaLang/julia standard deviation intermediate overflow'
+  notes: |
+    No exact duplicate was identified. Statistics issue 140 concerns mean
+    overflow, primarily for large Float16 collections. It does not cover std,
+    stdm, or a finite standard deviation lost because the intermediate
+    variance exceeds Float64 range.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

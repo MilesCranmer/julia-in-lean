@@ -2429,14 +2429,13 @@ def reindexedViewAxes {P T : Type} : ReindexedView P T → List Axis
 end JuliaLean.base.subarray
 
 /-!
-## Models batch 1, group 17 additions
+## Partial models
 
-All earlier declarations are preserved verbatim. These additions close finite
+These definitions close finite
 pieces of the existing index representation without adding callee callbacks.
 The declarations labelled partial have an explicit `Option` result: `none`
-means that this proposal has no semantics for that input. It is not a Julia
-exception, successful default, or coverage claim. See NOTES.md for the precise
-method-level status and the unavailable compiler check.
+means that this model has no semantics for that input. It is not a Julia
+exception, successful default, or coverage claim.
 -/
 
 namespace JuliaLean.base.subarray.Models1Group17
@@ -3964,10 +3963,7 @@ def readUnitRange64 (range : Axis) (index : I64) : Jl I64 :=
   else .error .boundsError
 
 /-!
-The following fragment is intended inside the existing
-`JuliaLean.base.subarray.Models1Group17` namespace, with the existing imports
-and `open JuliaLean JuliaLean.base.int`. All declarations are UNCHECKED.
-These are concrete callee dependencies for assigned view methods, not claims
+These are concrete callee dependencies for the view methods, not claims
 that the full generic AbstractRange methods have been translated.
 -/
 
@@ -4727,10 +4723,6 @@ def viewOrdinalColon64 (range : OrdinalSelector64) : Jl OrdinalSelector64 :=
 
 
 /-!
-Standalone fragment for insertion inside
-`JuliaLean.base.subarray.Models1Group17`, after the concrete range-read
-dependencies. UNCHECKED: no Lean compiler was available for this fragment.
-
 These are partial models of ordinary checked execution. The Julia methods
 propagate a caller's inbounds context; no BoundsError claim below is made for
 an invalid access after that check has been elided. `none` means that source
@@ -4892,7 +4884,7 @@ def rangeStepInt : Index → Partial I64
 Source evaluation order is preserved: first stride, Int(step), multiplication,
 then tail recursion. Known invalid index tags raise the source ArgumentError;
 its LazyString type-name rendering is intentionally abstracted because no
-property in this proposal observes message text. A range with an unimplemented
+property here observes message text. A range with an unimplemented
 step instead returns meta-level `none`, never that fallback Julia error. -/
 def substrides : List I64 → List Index → Partial (List I64)
   | [], [] => some JuliaLean.base.subarray.substridesEmpty
@@ -5223,7 +5215,7 @@ end JuliaLean.base.subarray.Models1Group17
 
 namespace JuliaLean.base.subarray.Models2Group14
 open JuliaLean JuliaLean.base.subarray
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5260,7 +5252,7 @@ open JuliaLean JuliaLean.base.subarray
 inductive FieldInput (Expected Other : Type) where
   | typed (value : Expected)
   | needsConversion (value : Other)
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5300,7 +5292,7 @@ structure View (Tag Parent Indices : Type) where
   indices : Indices
   offset1 : I64
   stride1 : I64
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5337,7 +5329,7 @@ structure View (Tag Parent Indices : Type) where
 inductive NewField where
   | parent | indices | offset1 | stride1
   deriving DecidableEq, Repr
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5377,7 +5369,7 @@ inductive Error (External : Type) where
   | newTargetTypeError
   | newTypeError (field : NewField)
   | external (error : External)
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5416,7 +5408,7 @@ structure ConstructorTarget (Tag : Type) where
   parentFieldIsType : Bool
   indicesFieldIsType : Bool
   newEligible : Bool
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5458,7 +5450,7 @@ structure InnerOps (m : Type → Type)
   convertIndices : IndicesInput → m (FieldInput Indices Bad)
   convertOffset : OffsetInput → m (FieldInput I64 Bad)
   convertStride : StrideInput → m (FieldInput I64 Bad)
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5497,7 +5489,7 @@ def prepareField {m : Type → Type} [Monad m] {Expected Other Bad : Type}
     FieldInput Expected Other → m (FieldInput Expected Bad)
   | .typed value => pure (.typed value)
   | .needsConversion value => convert value
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5553,7 +5545,7 @@ def inner {m : Type → Type} [Monad m] {External : Type}
   | _, .needsConversion _, _, _ => throw (.newTypeError .indices)
   | _, _, .needsConversion _, _ => throw (.newTypeError .offset1)
   | _, _, _, .needsConversion _ => throw (.newTypeError .stride1)
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5590,7 +5582,7 @@ def inner {m : Type → Type} [Monad m] {External : Type}
 structure Tuple (Element : Type) where
   values : List Element
   nativeArity : values.length ≤ 2 ^ 32 - 1
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5628,7 +5620,7 @@ structure MismatchOps (m : Type → Type) (Parent Dim OtherMessage External : Ty
   ndims : Parent → m Dim
   string : String → I64 → String → Dim → String → m (FieldInput String OtherMessage)
   argumentErrorOther : OtherMessage → m (Error External)
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5674,7 +5666,7 @@ def checkParentIndexMismatch {m : Type → Type} [Monad m]
   | .needsConversion other =>
       let error ← ops.argumentErrorOther other
       throw error
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:19-49. -/
+/-- Source base/subarray.jl:19-49. -/
 -- Source: base/subarray.jl:19-49 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     function SubArray{T,N,P,I,L}(parent, indices, offset1, stride1) where {T,N,P,I,L}
 --         @inline
@@ -5717,7 +5709,7 @@ namespace JuliaLean.base.subarray.Models2Group14
 open JuliaLean JuliaLean.base.subarray
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:72-73. -/
+/-- Source base/subarray.jl:72-73. -/
 -- Source: base/subarray.jl:72-73 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- similar(V::SubArray, T::Type, dims::Dims) = similar(V.parent, T, dims)
 -- similar(::Type{TA}, dims::Dims) where {T,N,P,TA<:SubArray{T,N,P}} = similar(P, dims)
@@ -5726,7 +5718,7 @@ structure SimilarValueOps (m : Type → Type) (Parent ElementType Result : Type)
   similar : Parent → ElementType → Dims → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:72-73. -/
+/-- Source base/subarray.jl:72-73. -/
 -- Source: base/subarray.jl:72-73 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- similar(V::SubArray, T::Type, dims::Dims) = similar(V.parent, T, dims)
 -- similar(::Type{TA}, dims::Dims) where {T,N,P,TA<:SubArray{T,N,P}} = similar(P, dims)
@@ -5737,7 +5729,7 @@ def similarValue {m : Type → Type} {Tag Parent Indices ElementType Result : Ty
   ops.similar view.parent elementType dims
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:72-73. -/
+/-- Source base/subarray.jl:72-73. -/
 -- Source: base/subarray.jl:72-73 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- similar(V::SubArray, T::Type, dims::Dims) = similar(V.parent, T, dims)
 -- similar(::Type{TA}, dims::Dims) where {T,N,P,TA<:SubArray{T,N,P}} = similar(P, dims)
@@ -5747,7 +5739,7 @@ structure ViewType (ParentType OtherBindings : Type) where
   otherBindings : OtherBindings
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:72-73. -/
+/-- Source base/subarray.jl:72-73. -/
 -- Source: base/subarray.jl:72-73 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- similar(V::SubArray, T::Type, dims::Dims) = similar(V.parent, T, dims)
 -- similar(::Type{TA}, dims::Dims) where {T,N,P,TA<:SubArray{T,N,P}} = similar(P, dims)
@@ -5756,7 +5748,7 @@ structure SimilarTypeOps (m : Type → Type) (ParentType Result : Type) where
   similar : ParentType → Dims → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:72-73. -/
+/-- Source base/subarray.jl:72-73. -/
 -- Source: base/subarray.jl:72-73 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- similar(V::SubArray, T::Type, dims::Dims) = similar(V.parent, T, dims)
 -- similar(::Type{TA}, dims::Dims) where {T,N,P,TA<:SubArray{T,N,P}} = similar(P, dims)
@@ -5772,7 +5764,7 @@ namespace JuliaLean.base.subarray.Models2Group14
 open JuliaLean JuliaLean.base.subarray
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5798,7 +5790,7 @@ structure TrimScalarOps (m : Type → Type) (Scalar Result : Type) where
   oftype : Scalar → I64 → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5825,7 +5817,7 @@ def trimmedScalar {m : Type → Type} {Scalar Result : Type}
   ops.oftype index (int64 1)
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5854,7 +5846,7 @@ structure TrimScalarArrayOps (m : Type → Type) (A Indices Axes Shaped Result :
   oftype : A → Shaped → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5885,7 +5877,7 @@ def trimmedScalarArray {m : Type → Type} [Monad m]
   ops.oftype index shaped
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5912,7 +5904,7 @@ structure TrimCartesianZeroOps (m : Type → Type) (A Copied Result : Type) wher
   oftype : A → Copied → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5940,7 +5932,7 @@ def trimmedCartesianZero {m : Type → Type} [Monad m] {A Copied Result : Type}
   ops.oftype index copied
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5966,7 +5958,7 @@ structure ValRank where
   value : I64
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -5992,7 +5984,7 @@ structure ReshapeParentOps (m : Type → Type) (A Result : Type) where
   reshape : A → ValRank → m Result
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i
@@ -6019,7 +6011,7 @@ def reshapeParentOne {m : Type → Type} {A Result : Type}
   ops.reshape array ⟨int64 1⟩
 
 
-/-- Recovered additive declaration; UNCHECKED. Source base/subarray.jl:150-168. -/
+/-- Source base/subarray.jl:150-168. -/
 -- Source: base/subarray.jl:150-168 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _trimmedindex(i::ScalarIndex) = oftype(i, 1)
 -- _trimmedindex(i::AbstractRange) = i

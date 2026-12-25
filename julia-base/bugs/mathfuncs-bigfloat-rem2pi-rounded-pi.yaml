@@ -1,0 +1,83 @@
+id: mathfuncs-bigfloat-rem2pi-rounded-pi
+title: "BigFloat rem2pi loses argument-reduction accuracy by rounding pi at the input precision"
+priority: P1
+kind: wrong-result
+area: MathFuncs
+files: [base/math.jl, base/mpfr.jl]
+functions: ["rem2pi(::BigFloat, ::RoundingMode)"]
+summary: |
+  At the default 256-bit precision, rem2pi(BigFloat("1e100"), RoundNearest)
+  returns about -2.868129091724226. A 1024-bit reduction of the same exact
+  BigFloat input, rounded back to 256 bits, returns about -2.760024691654013;
+  the absolute error is 0.1081. A 2048-bit reference gives the same 256-bit
+  result as the 1024-bit reference.
+likelihood: |
+  BigFloat is commonly used for large-magnitude values, and 1e100 is modest
+  within its exponent range. The error grows with the quotient x/(2pi): at
+  1e20 it already exceeds the requested 256-bit rounding error by about 19
+  decimal orders of magnitude, and by 1e100 it changes the reduced angle by
+  more than 0.1 radians.
+maybe_intended: |
+  The source contains a TODO about using a higher-precision pi. The documented
+  contract explicitly promises reduction without intermediate rounding and a
+  high-precision approximation of 2pi, so reducing against pi rounded to the
+  input precision does not match that contract.
+reproducer: |
+  setprecision(BigFloat, 256) do
+      x = BigFloat("1e100")
+      rem2pi(x, RoundNearest)
+  end
+  Compare with the same exact x reduced using 1024-bit and 2048-bit pi, then
+  round each reference remainder back to 256 bits.
+output:
+  release: |
+    rem2pi(BigFloat(1e100), RoundNearest) = -2.868129091724226046705443110039598541271818397834825405625811417877417758536016
+    1024-bit pi reference = -2.760024691654013057333164170847321999901062152870729145331638965493461717143581
+    absolute error = 0.1081044000702129893722789391922765413707562449640962602941724523839560413924347
+    control rem2pi(BigFloat(1), RoundNearest) = 1.0
+    REPRODUCED mathfuncs-bigfloat-rem2pi-rounded-pi
+  nightly: |
+    rem2pi(BigFloat(1e100), RoundNearest) = -2.868129091724226046705443110039598541271818397834825405625811417877417758536016
+    1024-bit pi reference = -2.760024691654013057333164170847321999901062152870729145331638965493461717143581
+    absolute error = 0.1081044000702129893722789391922765413707562449640962602941724523839560413924347
+    control rem2pi(BigFloat(1), RoundNearest) = 1.0
+    REPRODUCED mathfuncs-bigfloat-rem2pi-rounded-pi
+reproduced: {release: true, nightly: true}
+expected: |
+  The result should be
+  -2.760024691654013057333164170847321999901062152870729145331638965493461717143581,
+  obtained independently with 1024-bit and 2048-bit pi and rounded to the
+  input's 256-bit precision.
+promised_by: |
+  base/math.jl:1187-1196 at f755f49a defines rem2pi as
+  x - 2pi*round(x/(2pi), r) "without any intermediate rounding" and says it
+  internally uses a high-precision approximation of 2pi for greater accuracy.
+cause: |
+  base/mpfr.jl:931-932 constructs BigFloat(pi) at the current input precision
+  and calls rem(x, 2*BigFloat(pi), r). The divisor's roughly 256-bit rounding
+  error is multiplied by a quotient near 1e99, shifting the remainder by about
+  0.108 radians. The adjacent TODO asks whether pi should use higher precision.
+possible_fix: |
+  Compute 2pi with enough guard bits for the magnitude of x and the requested
+  result precision, perform the MPFR remainder at that extended precision, and
+  round the remainder once to the input precision.
+duplicates:
+  issues:
+    - {number: 63574, state: open, relation: related}
+    - {number: 36232, state: closed, relation: related}
+  prs:
+    - {number: 43539, state: open, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "rem2pi" "BigFloat"'
+    - 'repo:JuliaLang/julia "rem2pi" "precision"'
+    - 'repo:JuliaLang/julia "rem2pi" "large" "BigFloat"'
+    - 'repo:JuliaLang/julia "BigFloat(pi)" "rem2pi"'
+  notes: |
+    No exact duplicate was identified. Issue 63574 concerns a faster Float64
+    Payne-Hanek reduction. Issue 36232 concerns RoundToZero for negative
+    Float64 values. PR 43539 adds input types and discusses conversion accuracy,
+    without addressing the rounded-pi BigFloat implementation.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

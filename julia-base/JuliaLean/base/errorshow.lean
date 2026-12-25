@@ -5611,3 +5611,51 @@ def incompleteTag : IncompleteInput → String
 def incompleteTagParseError (detail : IncompleteInput) := incompleteTag detail
 
 end JuliaLean.ErrorShow.ErrorshowFaithful
+
+namespace JuliaLean.base.errorshow
+
+open JuliaLean JuliaLean.base.show
+
+/-- The `AbstractRange`, `AbstractString`, and generic `enumerate(i)` branches of
+`showerror(::BoundsError)`. The generic branch performs iteration in the display
+monad, so a failing iterator can leave partial output. -/
+inductive BoundsIndexRoute (m : Type → Type) (R S X : Type) where
+  | range (value : R)
+  | string (value : S)
+  | enumerate (visit : (Clong → X → m Unit) → m Unit)
+
+def showBoundsErrorNative {m : Type → Type} [Monad m] [MonadExceptOf ShowError m]
+    {Io V A I R S X : Type} (p : IOPrims m Io V)
+    (route : I → BoundsIndexRoute m R S X) (summary : JIO Io V → A → m Unit)
+    (printRange : JIO Io V → R → m Unit) (showString : JIO Io V → S → m Unit)
+    (showIndex : JIO Io V → X → m Unit)
+    (hints : JIO Io V → BoundsError A I → m Unit) (io : JIO Io V) (ex : BoundsError A I) : m Unit := do
+  printStr p io "BoundsError"
+  if let some array := ex.array then
+    printStr p io ": attempt to access "
+    summary io array
+    if let some index := ex.indices then
+      printStr p io " at index ["
+      match route index with
+      | .range value => printRange io value
+      | .string value => showString io value
+      | .enumerate visit =>
+        visit (fun i value => do
+          if 1 < i.val then printStr p io ", "
+          showIndex io value)
+      printStr p io "]"
+  hints io ex
+
+/-- `size(s::ExceptionStack)` delegates to the vector's one-dimensional shape. -/
+def exceptionStackShape {E BT : Type} (stack : List (E × BT)) : Clong × Unit :=
+  (exceptionStackSize stack, ())
+
+/-- The two-argument `showerror` overload supplies an empty `Vector{Any}`. -/
+def showLoadErrorDefaultNative {m : Type → Type} [Monad m] [MonadExceptOf ShowError m]
+    {Io V E Frame : Type} (p : IOPrims m Io V) (isLoadError : E → Bool)
+    (render : JIO Io V → E → List Frame → Bool → m Unit)
+    (stringLine : Clong → m Bytes) (io : JIO Io V) (error : E) (file : Bytes) (line : Clong) :
+    m Unit :=
+  showLoadError p isLoadError render stringLine io error file line [] true
+
+end JuliaLean.base.errorshow

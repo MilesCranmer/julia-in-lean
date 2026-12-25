@@ -6,6 +6,7 @@ import JuliaLean.base.indices
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.pointer
 import JuliaLean.Proofs.base.int
+import JuliaLean.Reasonable
 
 /-!
 # Specifications of `base/reinterpretarray.jl`
@@ -4528,6 +4529,27 @@ def viewOffset {T S A : Type} (axes : A → List Axis)
   (denseCoordinate (viewAxes a.reshaped a.target a.source (axes a.parent)) inds).map
     (fun k => k * a.target.alignedSize.val.toNat)
 
+/-- Base's integer bounds semantics: omitted dimensions must be singleton and extra
+coordinates must equal one. -/
+def BaseCoordinates : List Axis → List I64 → Prop
+  | axs, [] => ∀ ax ∈ axs, ax.length.val = 1
+  | [], i :: inds => i.val = 1 ∧ BaseCoordinates [] inds
+  | ax :: axs, i :: inds => ax.first.val ≤ i.val ∧
+      i.val < ax.first.val + ax.length.val ∧ BaseCoordinates axs inds
+
+def baseLinearBounds (axs : List Axis) : Int × Int :=
+  match axs with
+  | [ax] => (ax.first.val, ax.first.val + ax.length.val - 1)
+  | _ => (1, ((axs.map (fun ax => ax.length.val.toNat)).prod : Nat))
+
+def BaseIntegerCoordinates (axs : List Axis) (inds : List I64) : Prop :=
+  match inds with
+  | [i] => (baseLinearBounds axs).1 ≤ i.val ∧ i.val ≤ (baseLinearBounds axs).2
+  | _ => BaseCoordinates axs inds
+
+def baseLinearOffset (axs : List Axis) (i : I64) : Nat :=
+  (i.val - (baseLinearBounds axs).1).toNat
+
 /-- Array interface coherence: these are the parent's coordinate, conversion and storage laws,
 not assumptions about the result of a reinterpretation method. -/
 def AccessLaws {T S A V : Type} (c : AccessInterface T S A V)
@@ -4547,12 +4569,17 @@ def AccessLaws {T S A V : Type} (c : AccessInterface T S A V)
       ((viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)).headD ⟨one, zero⟩).first
     else one) ∧
   (∀ v bytes, c.convert a.target v = .ok bytes → ValidElement a.target bytes) ∧
-  (∀ inds,
-    c.bounds a (inds.headD (c.first a)) (inds.drop 1) =
-      (if (viewOffset c.parent.axes a inds).isSome then .ok () else .error .bounds)) ∧
+  (∀ i tail, c.bounds a i tail =
+    (if BaseIntegerCoordinates
+      (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)) (i :: tail)
+      then .ok () else .error .bounds)) ∧
   (∀ i, denseCoordinate (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent))
       (c.subscripts a i) =
-    denseCoordinate (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)) [i]) ∧
+    if BaseIntegerCoordinates
+      (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)) [i]
+    then some (baseLinearOffset
+      (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)) i)
+    else none) ∧
   (c.parent.pointerCapable a.parent = true →
     c.read.codec.elementSize = a.target.alignedSize ∧
     c.write.codec.elementSize = a.target.alignedSize ∧
@@ -4637,6 +4664,98 @@ def AllReads : Prop :=
       (a.reshaped = true → ReadResult c.parent a []
         (m430_getindexZeroReshaped c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a)))
 
+/-- Reject storage reads of parent elements disjoint from the requested byte window.
+   An invalid parent coordinate may still be passed to the parent's checked accessor. -/
+private def guardParentRead {T S A : Type} (parent : ParentInterface A)
+    (a : ReinterpretArray T S A) (window : Option Nat) (p : A) (inds : List I64) :
+    RResult Bytes :=
+  match denseCoordinate (parent.axes p) inds with
+  | none => parent.ops.get p inds
+  | some k =>
+    let s := a.source.alignedSize.val.toNat
+    let t := a.target.alignedSize.val.toNat
+    if s = 0 ∨ (PaddingCompatible a.target a.source ∧
+        ∃ off, window = some off ∧ t ≠ 0 ∧ k * s < off + t ∧ off < (k + 1) * s) then
+      parent.ops.get p inds
+    else .error .assertion
+
+private def staticReadOffset {T S A : Type} (p : ParentInterface A)
+    (a : ReinterpretArray T S A) (ind : SCartesianIndex2) : Option Nat := do
+  let k ← denseCoordinate (p.axes a.parent) [ind.j]
+  let s := a.source.alignedSize.val.toNat
+  let t := a.target.alignedSize.val.toNat
+  let off := (ind.i.val - 1).toNat * t
+  if 1 ≤ ind.i.val ∧ off + t ≤ s then some (k * s + off) else none
+
+/-- Checked reads obey the value and error contract, use only intersecting parent elements,
+   and use a pointer load only at the addressed, live target-sized heap slot. -/
+def CheckedReadsMemorySafe : Prop :=
+  ReinterpretGetMemorySafe ∧ AllReads ∧
+  ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+    AccessLaws c a →
+    let guard := guardParentRead c.parent a
+    let addr := viewOffset c.parent.axes a
+    let get := c.parent.ops.get
+    let coord := m436_getindex c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+    let linear := m442_getindexLinear c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+    let zeroPlain := m413_getindexZero c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+    let zeroReshaped := m430_getindexZeroReshaped c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+    (∀ i tail, (i :: tail).length = a.rank →
+      coord (guard (addr (i :: tail))) a i tail = coord get a i tail) ∧
+    (∀ i, linear (guard (addr [i])) c.subscripts a i = linear get c.subscripts a i) ∧
+    (a.rank = 0 →
+      (a.reshaped = false →
+        zeroPlain (guard (addr [])) c.subscripts a = zeroPlain get c.subscripts a) ∧
+      (a.reshaped = true →
+        zeroReshaped (guard (addr [])) c.subscripts a = zeroReshaped get c.subscripts a)) ∧
+    (a.reshaped = true → ∀ ind,
+      0 < a.target.alignedSize.val →
+      a.target.alignedSize.val < a.source.alignedSize.val →
+      1 ≤ ind.i.val →
+      ind.i.val * a.target.alignedSize.val ≤ a.source.alignedSize.val →
+      let offset := staticReadOffset c.parent a ind
+      let result := m454_getindexCartesian get a ind
+      m454_getindexCartesian (guard offset) a ind = result ∧
+      (if PaddingCompatible a.target a.source then
+        match offset with
+        | none => result = .error .bounds
+        | some off => ∃ value, result = .ok value ∧ ValidElement a.target value ∧
+            ∀ b < value.length, ValueByte a.target b →
+              value[b]? = (c.parent.bytes a.parent)[off + b]?
+      else result = .error .padding)) ∧
+    (∀ inds, m421_checkPtrIndexable c.parent.pointerCapable a = true →
+      PaddingCompatible a.target a.source →
+      c.read.checkbounds a inds = .ok () →
+      let base := c.read.unsafeConvert a.target (c.read.parentCconvert a.source a.parent)
+      let address := c.read.addPointer base
+        (m403_elsize c.read.parentElsize a * (c.read.linearIndex a inds - c.read.firstindex a))
+      ∃ off, addr inds = some off ∧ address = (JInt.wrap .u64 (base + off)).val.toNat ∧
+        (c.read.heap a.parent).validRange address a.target.alignedSize.val.toNat)
+
+theorem accessLaws_pointerReadAddress {T S A V : Type}
+    (c : AccessInterface T S A V) (a : ReinterpretArray T S A) (laws : AccessLaws c a)
+    (inds : List I64) (route : m421_checkPtrIndexable c.parent.pointerCapable a = true)
+    (bounds : c.read.checkbounds a inds = .ok ()) :
+    let base := c.read.unsafeConvert a.target (c.read.parentCconvert a.source a.parent)
+    let address := c.read.addPointer base
+      (m403_elsize c.read.parentElsize a * (c.read.linearIndex a inds - c.read.firstindex a))
+    ∃ off, viewOffset c.parent.axes a inds = some off ∧
+      address = (JInt.wrap .u64 (base + off)).val.toNat ∧
+      (c.read.heap a.parent).validRange address a.target.alignedSize.val.toNat := by
+  have hc : c.parent.pointerCapable a.parent = true := by
+    unfold m421_checkPtrIndexable at route
+    split at route
+    · cases route
+    · exact route
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hp⟩ := laws
+  obtain ⟨_, _, _, _, _, hb, _, _, ha⟩ := hp hc
+  cases ho : viewOffset c.parent.axes a inds with
+  | none =>
+    rw [hb inds, ho] at bounds
+    cases bounds
+  | some off =>
+    exact ⟨off, rfl, (ha inds off ho).1, (ha inds off ho).2.1⟩
+
 /-- Every public setindex! overload preserves the parent outside the assigned target value,
 for arbitrary ranks, storage types, padding layouts, integer coordinates and pointer dispatch. -/
 def AllWrites : Prop :=
@@ -4674,8 +4793,12 @@ def AllWrites : Prop :=
                 else (c.parent.bytes a.parent)[b]?
       else result = .error .padding)
 
+/-- Equal-width composite reinterpretation must preserve valid offset-axis reads and writes,
+including native endpoint-adjacent axes. -/
+def CompositeOffsetAccess : Prop := AllReads ∧ AllWrites
 /-- The internal byte implementations satisfy the same byte-storage specification as the
 public methods, including the target-larger, target-smaller, equal-width and singleton cases. -/
+
 def InternalByteAccess : Prop :=
   ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
     AccessLaws c a →
@@ -5107,6 +5230,375 @@ def FullCartesianRouting : Prop :=
         a.target.alignedSize.val.toNat))
 
 
+theorem accessLaws_bounds {T S A V : Type}
+    (c : AccessInterface T S A V) (a : ReinterpretArray T S A) (laws : AccessLaws c a)
+    (i : I64) (tail : List I64) : c.bounds a i tail =
+      (if BaseIntegerCoordinates
+        (viewAxes a.reshaped a.target a.source (c.parent.axes a.parent)) (i :: tail)
+        then .ok () else .error .bounds) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hb, _, _⟩ := laws
+  exact hb i tail
+
+private theorem coordinateOffset_length {axs : List Axis} {inds : List I64} {n : Nat}
+    (h : coordinateOffset axs inds = some n) : inds.length = axs.length := by
+  induction axs generalizing inds n with
+  | nil => cases inds <;> simp_all [coordinateOffset]
+  | cons ax axs ih =>
+    cases inds with
+    | nil => simp [coordinateOffset] at h
+    | cons i inds =>
+      simp only [coordinateOffset] at h
+      split at h
+      · cases ht : coordinateOffset axs inds with
+        | none => simp [ht] at h
+        | some k => simp only [List.length_cons, ih ht]
+      · cases h
+
+private theorem denseCoordinate_of_coordinateOffset {axs : List Axis} {inds : List I64} {n : Nat}
+    (h : coordinateOffset axs inds = some n) : denseCoordinate axs inds = some n := by
+  have hlen := coordinateOffset_length h
+  cases inds with
+  | nil => exact h
+  | cons i inds =>
+    cases inds with
+    | nil =>
+      have h1 : axs.length = 1 := hlen.symm
+      simpa [denseCoordinate, h1] using h
+    | cons j inds => exact h
+
+private theorem cartesianRouting_proven : CartesianRouting := by
+  intro A k each p s cartesian a ind laws hcart hrank hi hhi
+  dsimp only
+  intro hj hj' hcount
+  obtain ⟨hAxes, _, hget, hset⟩ := laws a
+  cases hax : p.axes a with
+  | nil => simp [hax] at hrank
+  | cons ax axs =>
+    let outer := (each (.staticCartesian k) a).indices2
+    let j := ind.j.val - outer.first.val
+    change outer.first.val ≤ ind.j.val at hj
+    change ind.j.val < outer.first.val + outer.length.val at hj'
+    have hj0 : 0 ≤ j := by dsimp [j]; omega
+    have hjo : j + 1 ≤ outer.length.val := by dsimp [j]; omega
+    have hjmax : j + 1 ≤ IntTy.max .i64 := Int.le_trans hjo outer.length.property.2
+    have hd : (ind.j - outer.first).val = j := by
+      rw [val_sub]
+      exact wrapInt_of_inRange .i64 _ ⟨by have := i64_min_nonpos; omega, by omega⟩
+    have hd1 : (ind.j - outer.first + one).val = j + 1 := by
+      rw [val_add, hd, one_val]
+      exact wrapInt_of_inRange .i64 _ ⟨by have := i64_min_nonpos; omega, hjmax⟩
+    have hcount' : outer.length.val.toNat = (axs.map (fun a => a.length.val.toNat)).prod := by
+      simpa [outer, hax] using hcount
+    have hjcount : (ind.j - outer.first + one).val ≤
+        (((axs.map (fun a => a.length.val.toNat)).prod : Nat) : Int) := by
+      rw [hd1, ← hcount']
+      omega
+    have hcart' := hcart axs (ind.j - outer.first + one) (by rw [hd1]; omega) hjcount
+    rw [hd1, show j + 1 - 1 = j by omega] at hcart'
+    let trailing := m359_scartesian2Trailing each p.axes cartesian (.staticCartesian k) a ind
+    have htrail : coordinateOffset axs trailing = some j.toNat := by
+      change coordinateOffset axs (m359_scartesian2Trailing each p.axes cartesian
+        (.staticCartesian k) a ind) = _
+      unfold m359_scartesian2Trailing
+      rw [show (p.axes a).drop 1 = axs by simp [hax]]
+      cases axs with
+      | nil => exact hcart'
+      | cons last rest =>
+        cases rest with
+        | cons next rest => exact hcart'
+        | nil =>
+          have hlen : outer.length.val.toNat = last.length.val.toNat := by simpa using hcount'
+          have hjlast : j < last.length.val := by omega
+          have hlast := (hAxes last (by simp [hax])).2
+          have hval : (last.first + (ind.j - outer.first)).val = last.first.val + j := by
+            rw [val_add, hd]
+            have hmin := last.first.property.1
+            exact wrapInt_of_inRange .i64 _ ⟨by omega, by omega⟩
+          simp only [coordinateOffset, hval]
+          change (if last.first.val ≤ (last.first + (ind.j - outer.first)).val ∧
+              (last.first + (ind.j - outer.first)).val < last.first.val + last.length.val then
+            Option.map
+              (fun n => ((last.first + (ind.j - outer.first)).val - last.first.val).toNat +
+                last.length.val.toNat * n)
+              (some 0)
+            else none) = some j.toNat
+          rw [hval, if_pos (show last.first.val ≤ last.first.val + j ∧
+            last.first.val + j < last.first.val + last.length.val from ⟨by omega, by omega⟩)]
+          simp [show last.first.val + j - last.first.val = j by omega]
+    have hi' : ind.i.val ≤ ax.length.val := by simpa [hax] using hhi
+    have hlast := (hAxes ax (by simp [hax])).2
+    have hiVal : (ax.first + ind.i - one).val = ax.first.val + ind.i.val - 1 := by
+      rw [val_sub, val_add, one_val, wrapInt_sub_left]
+      have hmin := ax.first.property.1
+      exact wrapInt_of_inRange .i64 _ ⟨by omega, by omega⟩
+    let inds := (ax.first + ind.i - one) :: trailing
+    have hoff : denseCoordinate (p.axes a) inds =
+        some ((ind.i.val - 1).toNat + ax.length.val.toNat * j.toNat) := by
+      apply denseCoordinate_of_coordinateOffset
+      rw [hax]
+      change (if ax.first.val ≤ (ax.first + ind.i - one).val ∧
+        (ax.first + ind.i - one).val < ax.first.val + ax.length.val then
+        (coordinateOffset axs trailing).map
+          (fun n => ((ax.first + ind.i - one).val - ax.first.val).toNat +
+            ax.length.val.toNat * n)
+        else none) = _
+      rw [hiVal, if_pos ⟨by omega, by omega⟩, htrail]
+      simp [show ax.first.val + ind.i.val - 1 - ax.first.val = ind.i.val - 1 by omega]
+    refine ⟨?_, ?_, ?_⟩
+    · simpa [hax, trailing, j, outer] using htrail
+    · unfold m347_getindexCartesian
+      rw [hax]
+      change p.ops.get a inds = _
+      rw [hget, hoff]
+      rfl
+    · intro value hv
+      unfold m352_setindexCartesian
+      rw [hax]
+      change ∃ a', p.ops.set a inds value = .ok a' ∧ p.bytes a' = _
+      have hs := hset inds value hv
+      rw [hoff] at hs
+      obtain ⟨a', ha', _, hbytes⟩ := hs
+      exact ⟨a', ha', hbytes⟩
+
+theorem fullCartesianRouting_proven : FullCartesianRouting := by
+  refine ⟨cartesianRouting_proven, cartesianParentLens, ?_⟩
+  intro T S A parent a i j old hr hget hT hi hbound hmax
+  let k := (i.val - 1).toNat
+  let n := a.target.alignedSize.val.toNat
+  have hk : i.val - 1 = k := by dsimp [k]; omega
+  have ht : a.target.alignedSize.val = n := by dsimp [n]; omega
+  have hmul : ((i - one) * a.target.alignedSize).val.toNat = k * n := by
+    rw [val_mul, val_sub, one_val, hk,
+      wrapInt_nat k (by have h := i.property.2; dsimp [k]; omega), ht,
+      ← Int.natCast_mul, wrapInt_nat _ (by
+        have h := Nat.le_trans (Nat.le_add_right (k*n) n) hbound
+        omega), Int.toNat_natCast]
+  simp only [m454_getindexCartesian, m237_checkReadable, hr, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, resultPure, resultBindOk, hget, hmul]
+  simp [k, n]
+
+
+private def offsetFirst : I64 := JInt.lit .i64 (IntTy.min .i64 + 1)
+
+private def offsetAxes : List Axis := [⟨offsetFirst, one⟩]
+
+private abbrev OffsetParent := { bytes : Bytes // bytes.length = 3 }
+
+private def offsetParent : ParentInterface OffsetParent where
+  axes := fun _ => offsetAxes
+  bytes := Subtype.val
+  ops := {
+    get := fun p inds =>
+      if (denseCoordinate offsetAxes inds).isSome then .ok p.val else .error .bounds
+    set := fun _ inds bytes =>
+      if (denseCoordinate offsetAxes inds).isSome then
+        if h : bytes.length = 3 then .ok ⟨bytes, h⟩ else .error .argument
+      else .error .bounds }
+  style := fun _ => .linear
+  pointerRoute := .abstract
+
+private theorem offsetCoordinate_zero (inds : List I64) (k : Nat)
+    (h : denseCoordinate offsetAxes inds = some k) : k = 0 := by
+  have h' : coordinateOffset offsetAxes inds = some k := by
+    cases inds with
+    | nil => exact h
+    | cons i tail => cases tail <;> exact h
+  cases inds with
+  | nil => cases h'
+  | cons i tail =>
+    simp only [offsetAxes, coordinateOffset] at h'
+    split at h'
+    next hi =>
+      cases tail with
+      | cons j tail => cases h'
+      | nil =>
+        have hd : (i.val - offsetFirst.val).toNat = 0 := by
+          change offsetFirst.val ≤ i.val ∧ i.val < offsetFirst.val + one.val at hi
+          have := one_val
+          omega
+        simpa [coordinateOffset, hd] using h'.symm
+    next => cases h'
+
+private theorem offsetParent_laws : ParentLaws offsetParent tripleBytes := by
+  intro p
+  refine ⟨?_, p.property, ?_, ?_⟩
+  · intro ax hax
+    have he : ax = ⟨offsetFirst, one⟩ := by simpa [offsetParent, offsetAxes] using hax
+    subst ax
+    decide
+  · intro inds
+    change (if (denseCoordinate offsetAxes inds).isSome then
+      (Except.ok p.val : RResult Bytes) else .error .bounds) = _
+    cases h : denseCoordinate offsetAxes inds with
+    | none => simp [offsetParent, h]
+    | some k =>
+      have hk := offsetCoordinate_zero inds k h
+      subst k
+      have h3 : (JInt.lit .i64 (3 : Int)).val.toNat = 3 := by decide
+      simpa [offsetParent, h, byteWindow, tripleBytes, TypeLayout.alignedSize, TypeLayout.info,
+        h3, List.take_of_length_le (show p.val.length ≤ 3 from Nat.le_of_eq p.property)]
+  · intro inds bytes hv
+    have hv' : bytes.length = 3 := hv
+    change match denseCoordinate offsetAxes inds with
+      | none => offsetParent.ops.set p inds bytes = .error .bounds
+      | some k => ∃ a', offsetParent.ops.set p inds bytes = .ok a' ∧
+          offsetParent.axes a' = offsetParent.axes p ∧
+          offsetParent.bytes a' =
+            overwriteBytes (offsetParent.bytes p) (k * tripleBytes.alignedSize.val.toNat) bytes
+    cases h : denseCoordinate offsetAxes inds with
+    | none => simp [offsetParent, h]
+    | some k =>
+      have hk := offsetCoordinate_zero inds k h
+      subst k
+      refine ⟨⟨bytes, hv'⟩, ?_, rfl, ?_⟩
+      · simp [offsetParent, h, hv']
+      · change bytes = overwriteBytes p.val 0 bytes
+        symm
+        exact overwriteBytes_full p.val bytes (hv'.trans p.property.symm)
+
+private def offsetView : ReinterpretArray Unit Bool OffsetParent :=
+  ⟨⟨[11, 22, 33], rfl⟩, 1, tripleBytes, tripleBytes, true, true, false⟩
+
+private def offsetCodec : JuliaLean.base.pointer.ByteCodec Unit :=
+  ⟨zero, by decide, fun _ => [], fun _ => (), fun _ => rfl, fun _ => rfl⟩
+
+private def offsetHeap : JuliaLean.base.pointer.ByteHeap :=
+  ⟨fun _ => JInt.lit .u8 0, fun _ => false⟩
+
+private def offsetAccess : AccessInterface Unit Bool OffsetParent OffsetParent where
+  parent := offsetParent
+  read := ⟨fun _ _ => .error .bounds, fun _ _ => zero, fun _ _ => 0, fun _ _ => 0,
+    fun _ => zero, fun _ => offsetFirst, fun p _ => p, Unit, offsetCodec, fun _ => offsetHeap⟩
+  write := ⟨fun _ _ => .error .bounds, fun _ _ => zero, fun _ _ => 0, fun _ _ => 0,
+    fun _ => zero, fun _ => offsetFirst, fun p _ => p, Unit, offsetCodec,
+    fun _ => .ok (), fun _ => offsetHeap, fun p _ => p⟩
+  first := fun _ => offsetFirst
+  bounds := fun _ i tail =>
+    if BaseIntegerCoordinates offsetAxes (i :: tail) then .ok () else .error .bounds
+  subscripts := fun _ i => [i]
+  convert := fun _ value => .ok value.val
+
+private theorem offsetAxes_view :
+    viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes = offsetAxes := by
+  decide
+
+private theorem tripleBytes_notBitPadded : ¬ BitPadded tripleBytes := by
+  rintro ⟨off, leaf, hl, hbits⟩
+  cases hl with
+  | primitive _ hp => cases hp
+  | member _ _ _ _ _ hu _ _ => cases hu
+  | field _ child leaf off inner _ _ hm hc =>
+    have hchild : child = byteElement := by
+      have hm' : (off = 0 ∧ child = byteElement) ∨ (off = 1 ∧ child = byteElement) ∨
+          (off = 2 ∧ child = byteElement) := by simpa [tripleBytes, TypeLayout.fields] using hm
+      rcases hm' with ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ <;> exact h
+    subst child
+    cases hc with
+    | primitive _ _ => exact hbits rfl
+    | field _ _ _ _ _ hp _ _ _ => cases hp
+    | member _ _ _ _ _ hu _ _ => cases hu
+
+private theorem offsetPadding : PaddingCompatible offsetView.target offsetView.source :=
+  Or.inl (tripleBytes_valid.paddingMetadata.mp rfl)
+
+private theorem offsetAccess_laws : AccessLaws offsetAccess offsetView := by
+  refine ⟨offsetParent_laws, tripleBytes_valid, tripleBytes_valid, rfl, rfl,
+    tripleBytes_notBitPadded, tripleBytes_notBitPadded, ?_, ?_,
+    ⟨fun _ => offsetPadding, fun _ => rfl⟩, ⟨fun _ => offsetPadding, fun _ => rfl⟩,
+    ?_, ?_, ?_, ?_, ?_⟩
+  · change 1 = (viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes).length
+    rw [offsetAxes_view]
+    rfl
+  · exact ⟨rfl, rfl, tripleBytes_notBitPadded, tripleBytes_notBitPadded,
+      fun _ => rfl, fun _ he => False.elim (he rfl)⟩
+  · change offsetFirst =
+      ((viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes).headD ⟨one, zero⟩).first
+    rw [offsetAxes_view]
+    rfl
+  · intro value bytes he
+    have hv : value.val = bytes := Except.ok.inj he
+    exact hv ▸ value.property
+  · intro i tail
+    rfl
+  · intro i
+    change denseCoordinate
+        (viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes) [i] =
+      if BaseIntegerCoordinates
+          (viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes) [i]
+      then some (baseLinearOffset
+        (viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes) i)
+      else none
+    rw [offsetAxes_view]
+    unfold denseCoordinate
+    simp only [offsetAxes]
+    unfold coordinateOffset BaseIntegerCoordinates baseLinearOffset baseLinearBounds
+    simp only [List.length_cons, List.length_nil, Nat.zero_add, if_true]
+    rw [show coordinateOffset [] [] = some 0 from rfl]
+    simp only [Option.map_some, Nat.mul_zero, Nat.add_zero]
+    have hiff :
+        (offsetFirst.val ≤ i.val ∧ i.val < offsetFirst.val + one.val) ↔
+        (offsetFirst.val ≤ i.val ∧ i.val ≤ offsetFirst.val + one.val - 1) := by
+      have := one_val
+      omega
+    by_cases hi : offsetFirst.val ≤ i.val ∧ i.val < offsetFirst.val + one.val
+    · simp [hi, hiff.mp hi]
+    · have hn : ¬ (offsetFirst.val ≤ i.val ∧
+          i.val ≤ offsetFirst.val + one.val - 1) := fun h => hi (hiff.mpr h)
+      simp [hi, hn]
+  · intro h
+    cases h
+
+private theorem offsetView_first : viewOffset offsetParent.axes offsetView [offsetFirst] = some 0 := by
+  unfold viewOffset
+  change (denseCoordinate
+    (viewAxes offsetView.reshaped offsetView.target offsetView.source offsetAxes)
+    [offsetFirst]).map _ = _
+  rw [offsetAxes_view]
+  rfl
+
+theorem allReads_offset_refuted : ¬ AllReads := by
+  intro all
+  have h := (all offsetAccess offsetView offsetAccess_laws).1 offsetFirst [] rfl
+  have herr : m436_getindex offsetAccess.read offsetParent.pointerCapable offsetParent.style
+      offsetAccess.first offsetAccess.bounds offsetParent.ops.get offsetView offsetFirst [] =
+      .error .bounds := by
+    unfold m436_getindex m473_getindexNonReshaped
+    simp [offsetAccess, offsetParent, offsetAxes, offsetView, offsetFirst,
+      BaseIntegerCoordinates, baseLinearBounds, m421_checkPtrIndexable,
+      m469_scalarApplicable, tripleBytes, byteElement, sizedLayout, primitiveLayout,
+      resultBindOk, resultBindError] <;> rfl
+  change ReadResult offsetParent offsetView [offsetFirst] _ at h
+  simp only [show offsetAccess.parent = offsetParent from rfl] at h
+  rw [herr] at h
+  simp [ReadResult, offsetPadding, offsetView_first] at h
+
+theorem allWrites_offset_refuted : ¬ AllWrites := by
+  intro all
+  let value : OffsetParent := ⟨[44, 55, 66], rfl⟩
+  have h := (all offsetAccess offsetView offsetAccess_laws).1 value offsetFirst [] rfl
+  have herr : m582_setindex offsetAccess.write offsetParent.pointerCapable offsetParent.style
+      offsetAccess.first offsetAccess.bounds offsetAccess.convert offsetParent.ops offsetView
+      value offsetFirst [] = .error .bounds := by
+    unfold m582_setindex m619_setindexNonReshaped
+    simp [offsetAccess, offsetParent, offsetAxes, offsetView, offsetFirst,
+      BaseIntegerCoordinates, baseLinearBounds, m421_checkPtrIndexable,
+      m469_scalarApplicable, tripleBytes, byteElement, sizedLayout, primitiveLayout,
+      resultBindOk, resultBindError] <;> rfl
+  have hpad : PaddingCompatible offsetView.source offsetView.target := offsetPadding
+  have hconv : offsetAccess.convert offsetView.target value = .ok value.val := rfl
+  change WriteResult offsetAccess offsetView value [offsetFirst] _ at h
+  simp only [show offsetAccess.parent = offsetParent from rfl] at h
+  rw [herr] at h
+  simp [WriteResult, hpad, hconv, show offsetAccess.parent = offsetParent from rfl, offsetView_first] at h
+
+theorem checkedReadsMemorySafe_offset_refuted : ¬ CheckedReadsMemorySafe :=
+  fun h => allReads_offset_refuted h.2.1
+theorem compositeOffsetAccess_refuted : ¬ CompositeOffsetAccess := by
+  intro h
+  exact allReads_offset_refuted h.1
+
+
+
 /-- Runtime fields appear in storage order, do not overlap, and have valid layouts at every depth. -/
 def OrderedLayout (t : TypeLayout) : Prop :=
   ∀ node, LayoutNode t node →
@@ -5314,7 +5806,7 @@ def property_memsafety_reinterpretarray_mapreduce : Prop :=
 def property_multidimcov_reinterpretarray_packed_copy : Prop :=
   PackedTransfersR4 ∧ PaddingConversionR4
 
-namespace Round10
+namespace Layer10
 inductive LayoutNode : TypeLayout → TypeLayout → Prop where
   | root (t : TypeLayout) : LayoutNode t t
   | field (root parent child : TypeLayout) (off : Nat) :
@@ -5345,7 +5837,7 @@ def ConstructorPaddingFlags : Prop :=
 /-- Registry id: reinterpretarray-padding-flags. Successful plain and reshaped reinterpret constructors on recursive isbits layouts without unions cache read and write flags exactly when periodic value-byte inclusion holds, for aligned sizes within Julia's UInt32 datatype-size limit. -/
 def property_reinterpretarray_padding_flags : Prop :=
   ConstructorPaddingFlags
-end Round10
+end Layer10
 
 
 /-- Registry id: reinterpretarray-nested-dispatch. Every successful nested reshaped reinterpretation preserves the root parent, target element metadata and unnecessary-layer elimination. -/
@@ -7540,19 +8032,19 @@ theorem r9_paddingLayout_proven : property_reinterpretarray_padding_layout :=
   r9_paddingHelpers
 
 private theorem r10_layoutNodeFromRoot {root node : TypeLayout}
-    (h : LayoutNode root node) : Round10.LayoutNode root node := by
+    (h : LayoutNode root node) : Layer10.LayoutNode root node := by
   exact LayoutNode.rec
-    (motive := fun n (_ : LayoutNode root n) => Round10.LayoutNode root n)
-    (Round10.LayoutNode.root root)
+    (motive := fun n (_ : LayoutNode root n) => Layer10.LayoutNode root n)
+    (Layer10.LayoutNode.root root)
     (fun parent child off hnode hfield ih =>
-      Round10.LayoutNode.field root parent child off ih hfield)
+      Layer10.LayoutNode.field root parent child off ih hfield)
     (fun parent child hnode hmember ih =>
-      Round10.LayoutNode.member root parent child ih hmember)
+      Layer10.LayoutNode.member root parent child ih hmember)
     h
 
 
 theorem r10_constructorPaddingFlags_proven :
-    Round10.property_reinterpretarray_padding_flags := by
+    Layer10.property_reinterpretarray_padding_flags := by
   classical
   intro T S A t s p htv hsv htbound hsbound htb hsb htr hsr _hshape
   have htr' : RecursiveIsbitsLayout t := by
@@ -7607,7 +8099,7 @@ end JuliaLean.Proofs.base.reinterpretarray
 noncomputable section
 local instance (p : Prop) : Decidable p := Classical.propDecidable p
 
-namespace JuliaLean.Statements.reinterpretarray.round7
+namespace JuliaLean.Statements.reinterpretarray.layer7
 open JuliaLean JuliaLean.base.reinterpretarray
 open JuliaLean.Proofs.base.reinterpretarray
 open JuliaLean.Proofs.base.reinterpretarray.Strict
@@ -8083,7 +8575,7 @@ theorem cart_shared : SharedIteration := by
 theorem cart_iteration : property_reinterpretarray_cartesian_iteration :=
   ⟨cart_nextPrevious,cart_fullTransitions,cart_eachindex,cart_shared⟩
 
-end JuliaLean.Statements.reinterpretarray.round7
+end JuliaLean.Statements.reinterpretarray.layer7
 end
 
 namespace JuliaLean.Proofs.base.reinterpretarray
@@ -8307,7 +8799,7 @@ theorem fullNestedStorage : FullNestedStorage := by
               rcases heq with heq | heq | heq
               all_goals simp [heq] at hwidthVal
 theorem ordinaryConstructorValidation_refuted :
-    ¬ JuliaLean.Statements.reinterpretarray.round7.OrdinaryConstructorValidation := by
+    ¬ JuliaLean.Statements.reinterpretarray.layer7.OrdinaryConstructorValidation := by
   intro h
   have hmin : IntTy.min .i64 ≤ (2^61 : Int) := by
     have hnonneg : (0 : Int) ≤ 2^61 := Int.pow_nonneg (by decide)
@@ -8319,8 +8811,8 @@ theorem ordinaryConstructorValidation_refuted :
     rw [val_lit]
     exact wrapInt_of_inRange .i64 _ ⟨hmin, hmax⟩
   have hdoc :
-      JuliaLean.Statements.reinterpretarray.round7.DocumentedArrayInput overflowInput := by
-    unfold JuliaLean.Statements.reinterpretarray.round7.DocumentedArrayInput
+      JuliaLean.Statements.reinterpretarray.layer7.DocumentedArrayInput overflowInput := by
+    unfold JuliaLean.Statements.reinterpretarray.layer7.DocumentedArrayInput
     refine ⟨?_, ?_⟩
     · unfold ShapeValid overflowInput
       refine ⟨rfl, rfl, ?_⟩
@@ -8329,7 +8821,7 @@ theorem ordinaryConstructorValidation_refuted :
       rcases hax with rfl
       rw [hlenval]
       omega
-    · unfold JuliaLean.Statements.reinterpretarray.round7.ConstructorArrayAxes overflowInput
+    · unfold JuliaLean.Statements.reinterpretarray.layer7.ConstructorArrayAxes overflowInput
       intro ax hax
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hax
       rcases hax with rfl
@@ -8356,7 +8848,7 @@ theorem ordinaryConstructorValidation_refuted :
     exact hlenval
   have hnotdiv : ¬ (((2^61 : Int) * 8) % 3 = 0) := by omega
   have hn :
-      ¬ JuliaLean.Statements.reinterpretarray.round7.PlainSourceAdmissible
+      ¬ JuliaLean.Statements.reinterpretarray.layer7.PlainSourceAdmissible
         tripleBytes (primitiveLayout 64 8) overflowInput := by
     rintro ⟨_, _, _, _, _, hsize⟩
     have hbad := (hsize (by decide) (by decide)).2
@@ -8875,7 +9367,7 @@ theorem approved_ordinary_size_conservation :
 
 end JuliaLean.Proofs.base.reinterpretarray
 
-namespace JuliaLean.ChatGPT.Batch4.Group18
+namespace JuliaLean.Derived.Topic4.Group18
 open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Proofs.base.reinterpretarray
 
 set_option maxRecDepth 4096
@@ -9108,9 +9600,9 @@ theorem ReinterpretarrayParentMetadata_proven :
     JuliaLean.Proofs.base.reinterpretarray.Strict.FullParentMetadata :=
   ⟨Strict.constructorParentPreservation, ReinterpretarrayUnaliasCopy_proven⟩
 
-end JuliaLean.ChatGPT.Batch4.Group18
+end JuliaLean.Derived.Topic4.Group18
 
-namespace JuliaLean.ChatGPT.Batch4.Group18
+namespace JuliaLean.Derived.Topic4.Group18
 open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Proofs.base.reinterpretarray
 
 set_option maxRecDepth 4096
@@ -9160,222 +9652,8 @@ theorem ReinterpretarrayCartesianRouting_proven : JuliaLean.Proofs.base.reinterp
 theorem ReinterpretarrayIsassignedBounds_proven : JuliaLean.Proofs.base.reinterpretarray.ReinterpretIsAssignedBounds :=
   JuliaLean.Proofs.base.reinterpretarray.reinterpretIsAssignedBounds
 
-end JuliaLean.ChatGPT.Batch4.Group18
+end JuliaLean.Derived.Topic4.Group18
 
-namespace JuliaLean.Proofs.base.reinterpretarray
-
-open JuliaLean.Registry
-def entries : List JuliaLean.Registry.Entry := [
-  { id := "reinterpretarrays-ra-getindex-bytes", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["getindex(::ReinterpretArray, i1, tailinds...)", "_getindex_ra(::NonReshapedReinterpretArray)", "getindex(::NonReshapedReinterpretArray{T,0,S})", "getindex(::ReshapedReinterpretArray{T,0})", "getindex(::ReinterpretArray, i::Int)"],
-    statement := "Every integer-coordinate, linear and zero-dimensional read returns the parent value bytes in its target-sized window across scalar, multi-parent, sub-element and partial-copy branches, including pointer dispatch; incompatible padding and out-of-bounds accesses raise their respective errors.",
-    source := "base/reinterpretarray.jl:35-72, 413-570", status := .todo,
-    prop := ``Statements.AllReads, thm := none },
-  { id := "reinterpretarrays-ra-setindex-bytes", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["setindex!(::ReinterpretArray, v, i1, tailinds...)", "_setindex_ra!(::NonReshapedReinterpretArray)", "setindex!(::NonReshapedReinterpretArray{T,0,S}, v)", "setindex!(::ReshapedReinterpretArray{T,0}, v)", "setindex!(::ReinterpretArray, v, i::Int)"],
-    statement := "Every integer-coordinate, linear and zero-dimensional assignment updates the selected parent value bytes and preserves all other value bytes across scalar, multi-parent, sub-element and partial-copy branches, including pointer dispatch; conversion, padding and bounds failures propagate.",
-    source := "base/reinterpretarray.jl:35-72, 572-734", status := .todo,
-    prop := ``Statements.AllWrites, thm := none },
-  { id := "reinterpretarrays-size-overflow", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(T, ::AbstractArray)", "size(::NonReshapedReinterpretArray)", "axes(::NonReshapedReinterpretArray)"],
-    statement := "reinterpret(T, A) either throws or has size(R, 1) * sizeof(T) == size(A, 1) * sizeof(eltype(A)).",
-    source := "base/reinterpretarray.jl:3-7, 76-78, 374-392", status := .refuted,
-    refutationEvidence := .runtime,
-    prop := ``ReinterpretSizeOverflow, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarraysSizeOverflow_refuted,
-    issue := "bugs/reinterpretarrays-size-overflow.yaml",
-    notes := "psize[1] * aligned_sizeof(S) wraps in Int before div: reinterpret(NTuple{3,UInt8}, 1:2^61) has size (0,) and reinterpret(Int32, 1:2^62) has negative size." },
-  { id := "memsafety-reinterpretarray-getindex", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["getindex(::ReinterpretArray)", "_getindex_ptr", "_getindex_ra", "check_readable", "check_ptr_indexable", "elsize", "cconvert"],
-    statement := "Checked ReinterpretArray reads require readable storage, restrict pointer reads to distinct element sizes on pointer-indexable parents, propagate bounds errors, and read only the addressed parent elements.",
-    source := "base/reinterpretarray.jl:237-242, 403-570", status := .todo,
-    prop := ``ReinterpretGetMemorySafe, thm := none,
-    notes := "Prop proves nonpointer byte bounds only for a one-dimensional column and gives a callback pointer route; prose promises addressed-parent-element safety for all checked reads." },
-  { id := "memsafety-reinterpretarray-setindex", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["setindex!(::ReinterpretArray)", "_setindex_ptr!", "_setindex_ra!", "check_writable", "check_ptr_indexable", "setindex!(::ReshapedReinterpretArray,::SCartesianIndex2)"],
-    statement := "Every checked integer-coordinate, linear, zero-dimensional and valid static Cartesian write enforces padding compatibility, preserves the parent byte-image length and all value bytes outside the target window, and propagates conversion and bounds failures in the selected dispatch order.",
-    source := "base/reinterpretarray.jl:244-254, 572-734", status := .todo,
-    prop := ``Statements.AllWrites, thm := none },
-  { id := "memsafety-reinterpretarray-mapreduce", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_mapreduce", "mapreduce_impl(::SCartesianIndex2)"],
-    statement := "Every valid static Cartesian box is reduced without out-of-box reads, including native-integer endpoint axes and every positive block size.",
-    source := "base/reinterpretarray.jl:946-985", status := .refuted,
-    prop := ``Statements.property_memsafety_reinterpretarray_mapreduce,
-      thm := some ``approved_memsafety_mapreduce_refuted,
-    issue := "related #38627 (closed; similar offset-axis reduce/mapreduce overflow), fixed by merged PR #38643. Searches: JuliaLang/julia issues `reinterpretarray mapreduce` found #38627; PRs `38627 mapreduce` found #38643; exact issue query `reinterpret mapreduce BoundsError offset` found none; exact PR query found 2 unrelated results (#43334, #27386). The current one-element ReinterpretArray endpoint repro remains." },
-  { id := "reinterpretarray-rank-shape", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(::Type,::AbstractArray)", "reinterpret(reshape,::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)"],
-    statement := "Successful constructors keep the non-reshape rank and adjust reshape rank only by the element-size ratio.",
-    source := "base/reinterpretarray.jl:73-144; constructor invariant", status := .proven,
-    prop := ``ReinterpretConstructorRank, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.reinterpretConstructorRank_proven },
-  { id := "reinterpretarray-constructor-validation", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)", "reinterpret(::typeof(reshape),::Type,::AbstractArray)", "throwbits", "throwsize0", "throwsingleton", "throwbitpadding", "thrownonint", "throwaxes1", "throwintmult", "throwsize1", "throwfromsingleton"],
-    statement := "Both constructors accept exactly the documented isbits, bit-padding, singleton, size-divisibility and axis conditions; successful views preserve the parent and have the documented rank and byte-padding access permissions.",
-    source := "base/reinterpretarray.jl:14-31, 73-144, 188", status := .refuted,
-    issue := "none found (queries: reinterpret size overflow; ReinterpretArray overflow; reinterpret negative size; reinterpret large range)",
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullConstructorValidation, thm := some ``Strict.fullConstructorValidation_refuted},
-  { id := "reinterpretarray-padding-flags", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["array_subpadding", "check_readable", "check_writable", "reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)"],
-    statement := "Successful plain and reshaped reinterpret constructors on recursive isbits layouts without unions cache read and write flags exactly when periodic value-byte inclusion holds, for aligned sizes within Julia's UInt32 datatype-size limit.",
-    source := "base/reinterpretarray.jl:73-144, 237-254, 775-813", status := .proven,
-    prop := ``Statements.Round10.property_reinterpretarray_padding_flags, thm := some ``Statements.r10_constructorPaddingFlags_proven },
-  { id := "reinterpretarray-stride-behavior", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["strides(::Union{DenseArray,StridedReshapedArray,StridedReinterpretArray})", "stride", "strides(::ReinterpretArray)", "_checked_strides", "_checkcontiguous"],
-    statement := "Contiguous parents use size_to_strides(1, size(a)...), equal-size elements keep parent strides, noncontiguous first dimensions throw ArgumentError, exact byte strides divide by sizeof(T), and stride(A, k) returns strides(A)[k] or length(A).",
-    source := "base/reinterpretarray.jl:207-232", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullStrideContract, thm := some ``Strict.fullStrideContract},
-  { id := "reinterpretarray-index-style", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["IndexStyle(::Type{ReinterpretArray{T,N,S,A,false}})", "IndexStyle(::Type{ReinterpretArray{T,N,S,A,true}})", "IndexStyle(::IndexSCartesian2{K},::IndexSCartesian2{K})"],
-    statement := "All parent indexing styles are handled; a static channel count conserves exactly one source element byte width, and non-linear parent styles become ordinary Cartesian indexing.",
-    source := "base/reinterpretarray.jl:263-273, 333-344", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullIndexStyles, thm := some ``Strict.fullIndexStyles},
-  { id := "reinterpretarray-cartesian-iteration", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["SCartesianIndices2{K}", "eachindex(::IndexSCartesian2{K},::ReshapedReinterpretArray)", "eachindex(::IndexSCartesian2{K},::AbstractArray,::AbstractArray...)", "size(::SCartesianIndices2{K})", "first(::SCartesianIndices2{K})", "last(::SCartesianIndices2{K})", "iterate(::SCartesianIndices2{K})", "nextind(::AbstractArray,::SCartesianIndex2{K})", "prevind(::AbstractArray,::SCartesianIndex2{K})"],
-    statement := "Cartesian iteration advances and reverses indices across the full representable outer axis, including nonempty axes beginning at typemin(Int); multi-array eachindex requires matching outer axes.",
-    source := "base/reinterpretarray.jl:280-325; base/abstractarray.jl:396-404", status := .proven,
-    prop := ``JuliaLean.Statements.reinterpretarray.round7.property_reinterpretarray_cartesian_iteration,
-    thm := some ``JuliaLean.Statements.reinterpretarray.round7.cart_iteration,
-    notes := "The axis domain allows first == typemin(Int) and requires representable endpoints. The eachindex range is supplied by the parent's linear-index model." },
-  { id := "reinterpretarray-nested-dispatch", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(::Type{T},::AbstractArray{T})", "reinterpret(::typeof(reshape),::Type{T},::AbstractArray{T})", "reinterpret(::Type{T},::NonReshapedReinterpretArray)", "reinterpret(::typeof(reshape),::Type{T},::ReshapedReinterpretArray)", "parent(::ReinterpretArray)", "dataids(::ReinterpretArray)", "unaliascopy(::NonReshapedReinterpretArray)", "unaliascopy(::ReshapedReinterpretArray)", "has_offset_axes(::ReinterpretArray)"],
-    statement := "Every successful nested reshaped reinterpretation preserves the root parent, target element metadata and unnecessary-layer elimination.",
-    source := "base/reinterpretarray.jl:104, 145, 190-194, 369-372, 401", status := .proven,
-    prop := ``Statements.property_reinterpretarray_nested_dispatch,
-      thm := some ``approved_nested_dispatch },
-  { id := "reinterpretarray-shape-dimensions", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["size(::NonReshapedReinterpretArray)", "size(::ReshapedReinterpretArray)", "size(::NonReshapedReinterpretArray{T,0})", "axes(::NonReshapedReinterpretArray)", "axes(::ReshapedReinterpretArray)", "axes(::NonReshapedReinterpretArray{T,0})"],
-    statement := "Non-reshaped size and axes scale only the first dimension while preserving trailing dimensions and first-axis offset; reshaped size and axes prepend S÷T, drop the first dimension, or preserve dimensions; 0D size and axes are empty.",
-    source := "base/reinterpretarray.jl:374-399", status := .proven,
-    prop := ``ReinterpretShapeDimensions, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayShapeDimensions_proven },
-  { id := "reinterpretarray-parent-metadata", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["parent", "dataids", "has_offset_axes", "unaliascopy"],
-    statement := "Parent identity, alias metadata, offset-axis queries, and unaliascopy come from the underlying parent array.",
-    source := "base/reinterpretarray.jl:73-144, 369-372, 401", status := .proven,
-    prop := ``Strict.FullParentMetadata, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayParentMetadata_proven },
-  { id := "reinterpretarray-pointer-metadata", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["cconvert", "elsize", "check_ptr_indexable"],
-    statement := "Pointer conversion and element-size metadata follow the parent conversion and specialized parent-indexability rules.",
-    source := "base/reinterpretarray.jl:403-428", status := .proven,
-    prop := ``ReinterpretGetMemorySafe, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayPointerMetadata_proven },
-  { id := "reinterpretarray-cartesian-routing", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_getindex(::IndexSCartesian2,::AbstractArray,::SCartesianIndex2)", "_setindex!(::IndexSCartesian2,::AbstractArray,v,::SCartesianIndex2)", "_scartesian2_trailing", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)", "setindex!(::ReshapedReinterpretArray,v,::SCartesianIndex2)"],
-    statement := "SCartesianIndex2 routing maps (i, j) to (first(axes(A,1))+i-1, trailing...), and SCartesianIndex2 getindex and setindex! on a ReshapedReinterpretArray read and write the exact i-th target slice of parent element j without altering other slices.",
-    source := "base/reinterpretarray.jl:347-363, 454-459, 598-608", status := .todo,
-    prop := ``Statements.FullCartesianRouting, thm := none },
-  { id := "reinterpretarray-isassigned-bounds", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["isassigned(::ReinterpretArray,::Integer...)", "isassigned(::ReinterpretArray,::SCartesianIndex2)", "_isassigned_ra"],
-    statement := "Ordinary isassigned returns false out of bounds and delegates to _isassigned_ra in bounds, while SCartesianIndex2 isassigned checks the parent at ind.j.",
-    source := "base/reinterpretarray.jl:432-434", status := .proven,
-    prop := ``ReinterpretIsAssignedBounds, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayIsassignedBounds_proven },
-  { id := "reinterpretarray-empty-string", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["String(::ReinterpretArray{UInt8,1})"],
-    statement := "String(v) preserves every byte of nonempty readable views, including invalid UTF-8 bytes, rejects incompatible padding, and returns the empty string on empty views without reading storage.",
-    source := "base/reinterpretarray.jl:937-942", status := .proven,
-    prop := ``Strict.FullStringBytes, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayEmptyString_proven },
-  { id := "reinterpretarray-stride-components", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["strides", "stride", "_checked_strides", "_checkcontiguous"],
-    statement := "Stride construction follows parent size-to-strides, retains contiguous parent strides, and rejects remainders in byte-to-element stride conversion.",
-    source := "base/reinterpretarray.jl:207-232", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullStrideContract, thm := some ``Strict.fullStrideContract},
-  { id := "reinterpretarray-padding-checks", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["check_readable", "check_writable", "showerror(::PaddingError)"],
-    statement := "For accepted recursive isbits layouts without unions whose aligned sizes fit Julia's UInt32 datatype-size limit, read and write checks accept exactly the periodic value-byte compatibility relation and throw an error on incompatible layouts.",
-    source := "base/reinterpretarray.jl:73-144,237-254,750-813; src/datatype.c:191,718-729,850-851,872,1048; src/builtins.c:2593-2594; src/julia.h:723,1686; base/runtime_internals.jl:668-688", status := .proven,
-    prop := ``Statements.property_reinterpretarray_padding_checks, thm := some ``Statements.r9_paddingChecks_proven },
-  { id := "reinterpretarray-index-combination", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["IndexStyle(::Type{ReinterpretArray{T,N,S,A,false}})", "IndexStyle(::Type{ReinterpretArray{T,N,S,A,true}})", "IndexStyle(::IndexSCartesian2{K},::IndexSCartesian2{K})"],
-    statement := "Static Cartesian style combination retains the channel count, whose product with target byte width equals source byte width; linear and non-linear parents are both included.",
-    source := "base/reinterpretarray.jl:263-273", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullIndexStyles, thm := some ``Strict.fullIndexStyles},
-  { id := "reinterpretarray-cartesian-operations", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["SCartesianIndices2{K}", "size(::SCartesianIndices2{K})", "axes(::SCartesianIndices2{K})", "first(::SCartesianIndices2{K})", "last(::SCartesianIndices2{K})", "getindex(::SCartesianIndices2{K},::Int,::Int)"],
-    statement := "Cartesian index size, axes and endpoints match the channel and outer range. Direct getindex uses UnitRange positional indexing, while IdentityUnitRange returns its label; OneTo starts at 1, so both forms agree there.",
-    source := "base/reinterpretarray.jl:298-307; base/range.jl:959-964; base/indices.jl:369-378", status := .proven,
-    prop := ``JuliaLean.Statements.reinterpretarray.round7.property_reinterpretarray_cartesian_operations,
-    thm := some ``JuliaLean.Statements.reinterpretarray.round7.cart_operations,
-    notes := "The statement instantiates m304_indicesGet with the installed UnitRange and IdentityUnitRange access models. IdentityUnitRange checks the label with the installed checkindexReal model before returning it; Axis stores only first and length." },
-  { id := "reinterpretarray-unalias-copy", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["unaliascopy(::NonReshapedReinterpretArray)", "unaliascopy(::ReshapedReinterpretArray)"],
-    statement := "Unaliasing a valid view preserves all parent values and separates alias identities, for matching and differing element types and both reshape variants.",
-    source := "base/reinterpretarray.jl:371-372", status := .proven,
-    prop := ``Strict.FullUnaliasCopy, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayUnaliasCopy_proven },
-  { id := "reinterpretarray-parent-dimensions", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["size", "axes"],
-    statement := "Non-reshape size and axes keep parent trailing dimensions, while reshape axes consume or add the channel dimension.",
-    source := "base/reinterpretarray.jl:374-399", status := .proven,
-    prop := ``ReinterpretShapeDimensions, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayParentDimensions_proven },
-  { id := "reinterpretarray-elsize", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["elsize"],
-    statement := "For every index, pointer addressing uses the parent's physical element spacing for equal-sized types and the target storage width otherwise, with native address wrapping.",
-    source := "base/reinterpretarray.jl:403-409", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.PhysicalElementSpacing, thm := some ``Strict.physicalElementSpacing},
-  { id := "reinterpretarray-reshaped-get", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_getindex_ra(::ReshapedReinterpretArray)", "getindex(::ReinterpretArray)"],
-    statement := "Reshaped reads return the target-sized parent value-byte window for arbitrary ranks, layouts and indices across singleton, scalar, equal-size, both multi-parent routes and sub-element branches; public reads enforce padding and bounds checks.",
-    source := "base/reinterpretarray.jl:35-72, 413-570", status := .todo,
-    prop := ``Statements.ReshapedReads, thm := none },
-  { id := "reinterpretarray-cartesian-set", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["setindex!(::ReshapedReinterpretArray,::SCartesianIndex2)", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)"],
-    statement := "For every parent array satisfying its read/write interface laws, Cartesian assignment reads back the written target bytes and preserves every disjoint byte in the source value and all other parent elements.",
-    source := "base/reinterpretarray.jl:454-459, 598-608", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.CartesianParentLens, thm := some ``Strict.cartesianParentLens},
-  { id := "reinterpretarray-reshaped-set", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_setindex_ra!(::ReshapedReinterpretArray)", "setindex!(::ReinterpretArray)"],
-    statement := "Reshaped assignment updates the exact selected parent value bytes and preserves all other value bytes and the parent shape across singleton, scalar, equal-size, both multi-parent routes and sub-element branches; conversion, padding and bounds failures propagate.",
-    source := "base/reinterpretarray.jl:35-72, 572-734", status := .todo,
-    prop := ``Statements.ReshapedWrites, thm := none },
-  { id := "reinterpretarray-mapreduce-routing", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_mapreduce", "mapreduce_impl"],
-    statement := "Static Cartesian mapreduce terminates and computes the complete element sum for every channel count, column count, valid offset axis and positive pairwise block size.",
-    source := "base/reinterpretarray.jl:946-985", status := .refuted,
-    prop := ``Statements.property_reinterpretarray_mapreduce_routing,
-      thm := some ``Strict.approved_mapreduce_routing_refuted,
-    issue := "none found (queries: reinterpret mapreduce typemax; reinterpret mapreduce overflow)" },
-  { id := "reinterpretarray-zero-set", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["setindex!(::NonReshapedReinterpretArray{T,0,S}, v)", "setindex!(::ReshapedReinterpretArray{T,0}, v)"],
-    statement := "Zero-dimensional setindex! reinterprets the converted value directly into a.parent[] when scalar reinterpret is applicable, and otherwise delegates to linear setindex! at firstindex(a).",
-    source := "base/reinterpretarray.jl:572-580", status := .proven,
-    prop := ``RaSetCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarrayZeroSet_proven },
-  { id := "reinterpretarray-reshaped-get-set", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_getindex_ra(::ReshapedReinterpretArray)", "_setindex_ra!(::ReshapedReinterpretArray)", "getindex(::ReinterpretArray)", "setindex!(::ReinterpretArray)"],
-    statement := "Reshaped reads and writes preserve the selected target value bytes and every disjoint parent value byte for arbitrary ranks, layouts and indices across singleton, scalar, equal-size, both target-larger-than-source multi-parent routes and target-smaller-than-source slices, with public padding, conversion and bounds errors.",
-    source := "base/reinterpretarray.jl:35-72, 413-570, 572-734", status := .todo,
-    prop := ``Statements.ReshapedReadsWrites, thm := none },
-  { id := "reinterpretarray-inexact-stride-rejected", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_checked_strides", "strides(::ReinterpretArray)"],
-    statement := "For arbitrary-length byte-stride tuples, exact divisions return every mathematical quotient; any non-integral stride is rejected, and divide-by-zero or signed division overflow is propagated before integrality checks.",
-    source := "base/reinterpretarray.jl:225-230", status := .proven,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullCheckedStrides, thm := some ``Strict.fullCheckedStrides},
-  { id := "reinterpretarray-mapreduce-offset-overflow", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_mapreduce", "mapreduce_impl", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)"],
-    statement := "Public reductions terminate without reading outside the parent axis, including offset endpoints.",
-    source := "base/reinterpretarray.jl:454-459, 946-985", status := .refuted,
-    prop := ``Statements.property_reinterpretarray_mapreduce_offset_overflow,
-      thm := some ``approved_mapreduce_offset_overflow_refuted,
-    issue := "none found (queries: reinterpret mapreduce typemax; reinterpret mapreduce overflow)" },
-  { id := "reinterpretarray-constructor-validation-ordinary", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)", "reinterpret(::typeof(reshape),::Type{T},::AbstractArray)"],
-    statement := "For every shape-valid parent with representable axes, plain and reshaped reinterpret follow the documented layout checks. For a non-singleton plain reinterpret with changed element size, the first axis must start at 1 and its exact mathematical length-times-source-size product must divide by target size; otherwise construction throws an error.",
-    source := "base/reinterpretarray.jl:3-8, 35-103, 107-144, 151-188", status := .refuted,
-    prop := ``JuliaLean.Statements.reinterpretarray.round7.property_reinterpretarray_constructor_validation_ordinary,
-    thm := some ``Strict.ordinaryConstructorValidation_refuted,
-    issue := "none found (queries: reinterpret size overflow; ReinterpretArray overflow; reinterpret negative size; reinterpret large range)",
-    notes := "All parent types, including lazy and offset parents, remain in scope; dimensions have no typemax(Int) cap. The exact product avoids restating the model's wrapped Int64 multiplication, so reinterpretarrays-size-overflow can refute the statement." },
-  { id := "reinterpretarray-totuple", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["_totuple(::Type{All32{E,N}}, ::Union{Array,Memory})"],
-    statement := "Tuple conversion consumes the requested first N+32 iterated elements of an array independently of its rank and shape.",
-    source := "Tuple conversion iterable contract; base/reinterpretarray.jl:990-1000",
-    status := .refuted, prop := ``Strict.FullTuplePrefix,
-    thm := some ``Strict.fullTuplePrefix_refuted,
-    issue := "bugs/reinterpretarray-totuple.yaml",
-    notes := "The source model rejects a 4×8 UInt8 matrix when constructing NTuple{32,UInt8}, despite 32 available elements; the concrete counterexample uses zero bytes because rejection precedes reading." },
-  { id := "reinterpretarrays-size-ordinary", juliaFile := "base/reinterpretarray.jl",
-    juliaFns := ["reinterpret(::Type,::AbstractArray)", "size(::NonReshapedReinterpretArray)"],
-    statement := "Successful reinterpretations of ordinary small one-based dense arrays preserve total storage byte count.",
-    source := "base/reinterpretarray.jl:73-103, 374-385", status := .proven,
-    prop := ``Statements.OrdinarySizeConservation,
-    thm := some ``approved_ordinary_size_conservation }
-]
-end JuliaLean.Proofs.base.reinterpretarray
 
 
 
@@ -13363,14 +13641,14 @@ private theorem paddingLowBit (layout : JuliaLean.base.runtime_internals.DataTyp
   omega
 
 private theorem nativeNotBool (value : Bool) :
-    JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool value = !value := by
+    JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool value = !value := by
   cases value <;> decide
 
 theorem packedLayoutLowBit_proven : PackedLayoutLowBit := by
   intro World V D N Mod P Sym Input Other ops layout initial
   have hh := paddingLowBit layout
   change some (Except.ok (PackedValue.boolean
-    (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool
+    (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool
       (JuliaLean.base.runtime_internals.datatypeHaspaddingLayout layout)), initial)) = _
   rw [nativeNotBool, hh]
   simp [bne]
@@ -14264,6 +14542,183 @@ def DefaultMapreduceForwarding : Prop :=
 
 open JuliaLean JuliaLean.base.reinterpretarray
 
+theorem nativeScalarPairArithmetic_proven : NativeScalarPairArithmetic := by
+  intro World E O ops x y initial
+  dsimp only
+  refine ⟨⟨x + y, rfl, ?_⟩, ⟨x - y, rfl, ?_⟩, ⟨x * y, rfl, ?_⟩, ?_, ?_,
+    ?_, ?_, ?_, ?_⟩
+  · exact wrapInt_emod_self .i64 (x.val + y.val)
+  · exact wrapInt_emod_self .i64 (x.val - y.val)
+  · exact wrapInt_emod_self .i64 (x.val * y.val)
+  · by_cases hy : y.val = 0
+    · have hr : remInt x y = .error .divide := by
+        unfold remInt
+        rw [JInt.remInt, if_pos hy]
+        rfl
+      rw [if_pos hy]
+      simp [scalarRemainder, hr, liftReinterpret, liftResult, dynamicDiagnosticExceptions,
+        bind, EStateM.bind, pure, EStateM.pure, throw, throwThe, MonadExceptOf.throw]
+    · have hr : remInt x y = .ok (JInt.wrap .i64 (x.val.tmod y.val)) := by
+        unfold remInt
+        rw [JInt.remInt, if_neg hy]
+        rfl
+      rw [if_neg hy]
+      refine ⟨JInt.wrap .i64 (x.val.tmod y.val), ?_, ?_⟩
+      · simp [scalarRemainder, hr, liftReinterpret, liftResult, dynamicDiagnosticExceptions,
+          bind, EStateM.bind, pure, EStateM.pure]
+      · exact wrapInt_of_inRange .i64 _ (JuliaLean.Proofs.base.int.tmod_fits x y)
+  · by_cases hy : y.val = 0
+    · have hd : divInt x y = .error .divide := by
+        unfold divInt
+        rw [JInt.div, if_pos hy]
+        rfl
+      rw [if_pos (Or.inl hy)]
+      simp [scalarDivide, hd, liftReinterpret, liftResult, dynamicDiagnosticExceptions,
+        bind, EStateM.bind, pure, EStateM.pure, throw, throwThe, MonadExceptOf.throw]
+    · by_cases hoverflow : x.val = -(2 ^ 63) ∧ y.val = -1
+      · have hx : x.val = IntTy.i64.min := by
+          rw [hoverflow.1]
+          decide
+        have hov : IntTy.i64.signed = true ∧ x.val = IntTy.i64.min ∧ y.val = -1 :=
+          ⟨rfl, hx, hoverflow.2⟩
+        have hd : divInt x y = .error .divide := by
+          unfold divInt
+          rw [JInt.div, if_neg hy, if_pos hov]
+          rfl
+        rw [if_pos (Or.inr hoverflow)]
+        simp [scalarDivide, hd, liftReinterpret, liftResult, dynamicDiagnosticExceptions,
+          bind, EStateM.bind, pure, EStateM.pure, throw, throwThe, MonadExceptOf.throw]
+      · have hfit : ¬(IntTy.i64.signed = true ∧
+            x.val = IntTy.i64.min ∧ y.val = -1) := by
+          rintro ⟨_, hx, hyneg⟩
+          apply hoverflow
+          refine ⟨?_, hyneg⟩
+
+          rw [hx]
+          decide
+        have hd : divInt x y = .ok (JInt.wrap .i64 (x.val.tdiv y.val)) := by
+          unfold divInt
+          rw [JInt.div, if_neg hy, if_neg hfit]
+          rfl
+        have hcond : ¬(y.val = 0 ∨ x.val = -(2 ^ 63) ∧ y.val = -1) := by
+          rintro (hy' | hoverflow')
+          · exact hy hy'
+          · exact hoverflow hoverflow'
+        rw [if_neg hcond]
+        refine ⟨JInt.wrap .i64 (x.val.tdiv y.val), ?_, ?_⟩
+        · simp [scalarDivide, hd, liftReinterpret, liftResult, dynamicDiagnosticExceptions,
+            bind, EStateM.bind, pure, EStateM.pure]
+        · exact wrapInt_of_inRange .i64 _
+            (JuliaLean.Proofs.base.int.tdiv_fits x y hy hfit)
+  · by_cases h : x.val = y.val
+    · have hxy : x = y := jint_eq_of_val h
+      simp [scalarEqual, dynamicDiagnosticExceptions, pure, EStateM.pure, h, hxy]
+    · have hxy : x ≠ y := fun e => h (congrArg (fun z : I64 => z.val) e)
+      simp [scalarEqual, dynamicDiagnosticExceptions, pure, EStateM.pure, h, hxy]
+  · by_cases h : x.val = y.val
+    · have hxy : x = y := jint_eq_of_val h
+      simp [scalarNotEqual, dynamicDiagnosticExceptions, pure, EStateM.pure, h, hxy]
+    · have hxy : x ≠ y := fun e => h (congrArg (fun z : I64 => z.val) e)
+      simp [scalarNotEqual, dynamicDiagnosticExceptions, pure, EStateM.pure, h, hxy]
+  · simp only [scalarGreater, pure, EStateM.pure]
+    rfl
+  · simp only [scalarLess, pure, EStateM.pure]
+    rfl
+theorem staticStyleParameterPreservation_proven : StaticStyleParameterPreservation := by
+  intro W UserError O ops parameter left right initial
+  dsimp only
+  cases parameter with
+  | native k =>
+      by_cases hs : ops.selectCustom (.native k)
+      · cases h : ops.custom (.native k) initial <;>
+          simp [combineStaticStyle, constructRuntimeStyle, checkRuntimeParameter,
+            tracedStyleConstructorOps, observeStyleRoute, styleRouteTrace, eraseStyleRoute,
+            embedStyleTerminal, styleParameterValid, strideModelExceptions, hs, h,
+            bind, pure, EStateM.bind, EStateM.pure]
+      · simp [combineStaticStyle, constructRuntimeStyle, checkRuntimeParameter,
+          tracedStyleConstructorOps, styleRouteTrace, eraseStyleRoute,
+          styleParameterValid, strideModelExceptions, hs, bind, pure,
+          EStateM.bind, EStateM.pure]
+  | other value admitted =>
+      cases admitted with
+      | false =>
+          simp [combineStaticStyle, constructRuntimeStyle, checkRuntimeParameter,
+            tracedStyleConstructorOps, styleRouteTrace, eraseStyleRoute,
+            styleParameterValid, strideModelExceptions, bind, pure, throw, throwThe,
+            MonadExceptOf.throw, EStateM.bind, EStateM.pure]
+      | true =>
+          by_cases hs : ops.selectCustom (.other value true)
+          · cases h : ops.custom (.other value true) initial <;>
+              simp [combineStaticStyle, constructRuntimeStyle, checkRuntimeParameter,
+                tracedStyleConstructorOps, observeStyleRoute, styleRouteTrace,
+                eraseStyleRoute, embedStyleTerminal, styleParameterValid,
+                strideModelExceptions, hs, h, bind, pure, EStateM.bind, EStateM.pure]
+          · simp [combineStaticStyle, constructRuntimeStyle, checkRuntimeParameter,
+              tracedStyleConstructorOps, styleRouteTrace, eraseStyleRoute,
+              styleParameterValid, strideModelExceptions, hs, bind, pure,
+              EStateM.bind, EStateM.pure]
+
+
+theorem arrayPaddingCounterAdvance_proven : ArrayPaddingCounterAdvance := by
+  intro W T C O ops index length initial
+  dsimp only
+  have hw : (index + one).val % (2 : Int)^64 = (index.val + 1) % (2 : Int)^64 := by
+    change wrapInt .i64 (index.val + one.val) % (2 : Int)^64 =
+      (index.val + 1) % (2 : Int)^64
+    rw [one_val]
+    simpa [IntTy.bits] using (wrapInt_emod_self .i64 (index.val + 1))
+  cases length with
+  | native bound =>
+      by_cases h : index + one > bound
+      · simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+          observePadding95, PaddingWorldChain95, PaddingAdvanceTrace95,
+          h, hw, bind, pure, Option.bind]
+        exact ⟨(index + one).val, hw, (index + one).property, Or.inl h⟩
+      · simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+          observePadding95, PaddingWorldChain95, PaddingAdvanceTrace95,
+          h, hw, bind, pure, Option.bind]
+        have h' : ¬ bound.val < (index + one).val := h
+        have hle : (index + one).val ≤ bound.val := by omega
+        exact ⟨(index + one).val, hw, (index + one).property,
+          Or.inr ⟨hle, rfl⟩⟩
+  | other bound parameter =>
+      cases h : ops.greaterOther (index + one) bound initial with
+      | none =>
+          simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+            observePadding95, PaddingWorldChain95, PaddingAdvanceTrace95,
+            h, hw, bind, pure, Option.bind]
+          exact ⟨(index + one).val, hw, (index + one).property, h⟩
+      | some result =>
+          cases result with
+          | error result =>
+              rcases result with ⟨error, final⟩
+              simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                observePadding95, PaddingWorldChain95, PaddingAdvanceTrace95,
+                h, hw, bind, pure, Option.bind]
+              exact hw
+          | ok result =>
+              rcases result with ⟨answer, final⟩
+              cases answer with
+              | boolean answer =>
+                  cases answer with
+                  | false =>
+                      simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                        observePadding95, arrayPaddingCondition, PaddingWorldChain95,
+                        PaddingAdvanceTrace95, h, bind, pure, Option.bind]
+                      exact hw
+                  | true =>
+                      simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                        observePadding95, arrayPaddingCondition, PaddingWorldChain95,
+                        PaddingAdvanceTrace95, h, bind, pure, Option.bind]
+                      exact hw
+              | other value =>
+                  simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                    observePadding95, arrayPaddingCondition, PaddingWorldChain95,
+                    PaddingAdvanceTrace95, h, bind, pure, Option.bind,
+                    paddingTypeError95, throw, throwThe, MonadExceptOf.throw,
+                    JuliaLean.base.io.instMonadExceptOfErrorM]
+                  exact hw
+
 theorem identityObservations_proven : IdentityObservations := by
   intro A Observation observe a
   exact ⟨rfl, rfl⟩
@@ -14463,9 +14918,8730 @@ theorem nativeAxesLookup_proven : NativeAxesLookup := by
     simp [axesGet, JuliaLean.base.abstractarray.tupleGet, hn, hp, hsplit,
       List.getElem?_append, liftResult, pure, EStateM.pure]
 
+theorem intMultipleDiagnosticEffects_proven : IntMultipleDiagnosticEffects := by
+  intro O E World R types source target initial
+  cases ht : types.alignedSize target initial with
+  | error error final =>
+    simp [throwIntMultiple, dynamicDiagnosticTypes, observeDynamicDiagnostic,
+      bind, EStateM.bind, ht]
+  | ok targetSize middle =>
+    cases hs : types.alignedSize source middle with
+    | error error final =>
+      simp [throwIntMultiple, dynamicDiagnosticTypes, observeDynamicDiagnostic,
+        bind, EStateM.bind, ht, hs] <;> exact ⟨targetSize, middle, by simp⟩
+    | ok sourceSize final =>
+      simp [throwIntMultiple, dynamicDiagnosticTypes, observeDynamicDiagnostic,
+        bind, EStateM.bind, ht, hs, throw, MonadExceptOf.throw,
+        dynamicDiagnosticExceptions]
+      exact ⟨rfl, targetSize, sourceSize, middle, rfl⟩
+
+theorem packedCustomFlow_proven : PackedCustomFlow := by
+  intro World V D N Mod P Sym Input Other runtime haspadding negate argument initial
+  cases hp : haspadding argument initial with
+  | none =>
+    simpa [isPackedDispatched, observePacked98, bind, Option.bind, hp]
+  | some outcome =>
+    cases outcome with
+    | error outcome =>
+      rcases outcome with ⟨error, final⟩
+      simp [isPackedDispatched, observePacked98, bind, pure, Option.bind, hp]
+      exact Or.inl rfl
+    | ok outcome =>
+      rcases outcome with ⟨padding, middle⟩
+      cases padding with
+      | boolean padding =>
+        cases padding with
+        | false =>
+          simp [isPackedDispatched, observePacked98, bind, pure, Option.bind, hp, nativeNotBool]
+          exact Or.inl ⟨false, rfl, Or.inr ⟨rfl, rfl⟩⟩
+        | true =>
+          simp [isPackedDispatched, observePacked98, bind, pure, Option.bind, hp, nativeNotBool]
+          exact Or.inl ⟨true, rfl, Or.inl ⟨rfl, rfl⟩⟩
+      | other value =>
+        cases hn : negate value middle with
+        | none =>
+          have hdiv :
+              haspadding argument initial = none ∨
+              ∃ (intermediate : Other) (after : World),
+                haspadding argument initial = some (.ok (.other intermediate, after)) ∧
+                negate intermediate after = none :=
+            Or.inr ⟨value, middle, hp, hn⟩
+          simpa [isPackedDispatched, observePacked98, bind, Option.bind, hp, hn] using hdiv
+        | some outcome =>
+          cases outcome with
+          | error outcome =>
+            rcases outcome with ⟨error, final⟩
+            simp [isPackedDispatched, observePacked98, bind, pure, Option.bind, hp, hn]
+            exact Or.inr ⟨value, middle, rfl⟩
+          | ok outcome =>
+            rcases outcome with ⟨result, final⟩
+            simp [isPackedDispatched, observePacked98, bind, pure, Option.bind, hp, hn]
+            exact Or.inr ⟨value, middle, rfl⟩
+
+theorem arrayPaddingEntryTransparency_proven : ArrayPaddingEntryTransparency := by
+  intro W T C O ops source target initial
+  cases ht : ops.isPacked target initial with
+  | none => simp [arraySubpaddingDispatched, bind, Option.bind, ht]
+  | some outcome =>
+    cases outcome with
+    | error outcome =>
+      rcases outcome with ⟨error, final⟩
+      simp [arraySubpaddingDispatched, bind, pure, Option.bind, ht]
+    | ok outcome =>
+      rcases outcome with ⟨packed, middle⟩
+      cases packed with
+      | other value =>
+        simp [arraySubpaddingDispatched, arrayPaddingCondition, paddingTypeError95,
+          bind, pure, Option.bind, ht] <;> rfl
+      | boolean packed =>
+        cases packed with
+        | true =>
+          simp [arraySubpaddingDispatched, arrayPaddingCondition, bind, pure, Option.bind, ht]
+        | false =>
+          cases hs : ops.isPacked source middle with
+          | none =>
+            simp [arraySubpaddingDispatched, arrayPaddingCondition, bind, pure, Option.bind, ht, hs]
+          | some outcome =>
+            cases outcome with
+            | error outcome =>
+              rcases outcome with ⟨error, final⟩
+              simp [arraySubpaddingDispatched, arrayPaddingCondition, bind, pure, Option.bind, ht, hs]
+            | ok outcome =>
+              rcases outcome with ⟨packed, final⟩
+              cases packed with
+              | boolean packed =>
+                cases packed <;> simp [arraySubpaddingDispatched, arrayPaddingCondition,
+                  bind, pure, Option.bind, ht, hs]
+              | other value =>
+                simp [arraySubpaddingDispatched, arrayPaddingCondition, paddingTypeError95,
+                  bind, pure, Option.bind, ht, hs] <;> rfl
+private theorem observedStaticConstructorTrace {W E O : Type}
+    (ops : StaticConstructorOps (EStateM (Error ⊕ E) W) O)
+    (k i j : Value O) (initial : W) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    staticSelectedConstructorTrace (ops.selectCustom k i j) (k, i, j)
+      (callStaticIndexConstructor (observeStaticConstructor ops) k i j ([], initial)) := by
+  letI := staticModelExceptions
+    (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+  cases hs : ops.selectCustom k i j with
+  | true =>
+      cases hc : ops.custom k i j initial <;>
+        simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+          observeStaticConstructor, observeStaticIO, hs, hc, bind, EStateM.bind]
+  | false =>
+      cases i with
+      | native ni =>
+          cases j with
+          | native nj =>
+              simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                observeStaticConstructor, constructStaticIndex, staticCoordinate, hs,
+                bind, pure, EStateM.bind, EStateM.pure]
+          | other value tag =>
+              cases hj : ops.coordinates.convertInt value initial with
+              | error error final =>
+                  simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                    observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                    liftStaticWorld, hs, hj, bind, pure, EStateM.bind, EStateM.pure]
+              | ok second final =>
+                  cases second <;>
+                    simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                      observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                      liftStaticWorld, hs, hj, bind, pure, throw, throwThe,
+                      MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+      | other value tag =>
+          cases hi : ops.coordinates.convertInt value initial with
+          | error error final =>
+              simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                liftStaticWorld, hs, hi, bind, EStateM.bind]
+          | ok first middle =>
+              cases j with
+              | native nj =>
+                  cases first <;>
+                    simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                      observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                      liftStaticWorld, hs, hi, bind, pure, throw, throwThe,
+                      MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+              | other value tag =>
+                  cases hj : ops.coordinates.convertInt value middle with
+                  | error error final =>
+                      cases first <;>
+                        simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                          observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                          liftStaticWorld, hs, hi, hj, bind, pure, EStateM.bind, EStateM.pure]
+                  | ok second final =>
+                      cases first <;> cases second <;>
+                        simp [staticSelectedConstructorTrace, callStaticIndexConstructor,
+                          observeStaticConstructor, constructStaticIndex, staticCoordinate,
+                          liftStaticWorld, hs, hi, hj, bind, pure, throw, throwThe,
+                          MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+
+theorem staticEndpointCustomConstructorContract_proven :
+    StaticEndpointCustomConstructorContract := by
+  intro W E R O ops iter initial
+  constructor
+  · cases h : ops.first iter.indices2 initial with
+    | error error final =>
+        simp [staticIndicesFirst, observeStaticRangeConstructor, liftStaticWorld, h,
+          bind, EStateM.bind]
+    | ok endpoint middle =>
+        simpa [staticIndicesFirst, observeStaticRangeConstructor, liftStaticWorld, h,
+          bind, EStateM.bind] using
+          observedStaticConstructorTrace ops.constructors iter.parameter (.native one) endpoint middle
+  · cases h : ops.last iter.indices2 initial with
+    | error error final =>
+        simp [staticIndicesLast, observeStaticRangeConstructor, liftStaticWorld, h,
+          bind, EStateM.bind]
+    | ok endpoint middle =>
+        simpa [staticIndicesLast, observeStaticRangeConstructor, liftStaticWorld, h,
+          bind, EStateM.bind] using
+          observedStaticConstructorTrace ops.constructors iter.parameter iter.parameter endpoint middle
+
+theorem staticReshapedEachindexContract_proven :
+    StaticReshapedEachindexContract := by
+  intro W E A R C Out O ops parameter view initial
+  constructor
+  · cases h : ops.eachindex .linear view.parent initial with
+    | error error final =>
+        simp [staticEachindexReshaped, h, bind, EStateM.bind]
+    | ok argument middle =>
+        cases argument with
+        | custom value => trivial
+        | known range =>
+            intro hs
+            cases parameter with
+            | other value tag =>
+                simp [staticEachindexReshaped, staticIndicesConstructor, h, bind, throw, throwThe,
+                  MonadExceptOf.throw, staticModelExceptions, EStateM.bind]
+            | native k =>
+                by_cases hk : k.val > 1
+                · simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, hs,
+                    bind, pure, EStateM.bind, EStateM.pure]
+                · simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, bind, throw, throwThe,
+                    MonadExceptOf.throw, staticModelExceptions, EStateM.bind]
+  · cases h : ops.eachindex .linear view.parent initial with
+    | error error final =>
+        simp [staticEachindexReshaped, h, bind, EStateM.bind]
+    | ok argument middle =>
+        cases argument with
+        | custom value =>
+            cases hc : ops.customConstructor parameter value middle <;>
+              simp [staticEachindexReshaped, h, hc, bind, pure, EStateM.bind, EStateM.pure]
+        | known range =>
+            cases parameter with
+            | other value tag =>
+                simp [staticEachindexReshaped, staticIndicesConstructor, h, bind, throw,
+                  MonadExceptOf.throw, staticModelExceptions, EStateM.bind]
+            | native k =>
+                by_cases hk : k.val > 1
+                · cases hs : ops.constructors.selectCustom (.native k) range with
+                  | false =>
+                      simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, hs,
+                        bind, pure, EStateM.bind, EStateM.pure]
+                  | true =>
+                      cases hc : ops.constructors.custom (.native k) range middle with
+                      | error error final =>
+                          simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, hs, hc,
+                            bind, EStateM.bind]
+                      | ok result final =>
+                          cases result <;>
+                            simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, hs, hc,
+                              bind, EStateM.bind]
+                · simp [staticEachindexReshaped, staticIndicesConstructor, h, hk, bind, throw,
+                    MonadExceptOf.throw, staticModelExceptions, EStateM.bind]
+
+theorem staticCoordinateConstructionContract_proven :
+    StaticCoordinateConstructionContract := by
+  intro W E O ops parameter i j initial
+  constructor
+  · intro native
+    rfl
+  · cases i with
+    | native ni =>
+        cases j with
+        | native nj =>
+            simp [constructStaticIndex, staticCoordinate, bind, pure,
+              EStateM.bind, EStateM.pure]
+        | other value tag =>
+            cases h : ops.convertInt value initial with
+            | error error final =>
+                simp [constructStaticIndex, staticCoordinate, h, bind, pure,
+                  EStateM.bind, EStateM.pure]
+            | ok converted final =>
+                cases converted <;>
+                  simp [constructStaticIndex, staticCoordinate, h, bind, pure, throw, throwThe,
+                    MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+    | other value tag =>
+        cases hi : ops.convertInt value initial with
+        | error error final =>
+            simp [constructStaticIndex, staticCoordinate, hi, bind, pure,
+              EStateM.bind, EStateM.pure]
+        | ok first middle =>
+            cases j with
+            | native nj =>
+                cases first <;>
+                  simp [constructStaticIndex, staticCoordinate, hi, bind, pure, throw, throwThe,
+                    MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+            | other value tag =>
+                cases hj : ops.convertInt value middle with
+                | error error final =>
+                    cases first <;>
+                      simp [constructStaticIndex, staticCoordinate, hi, hj, bind, pure,
+                        EStateM.bind, EStateM.pure]
+                | ok second final =>
+                    cases first <;> cases second <;>
+                      simp [constructStaticIndex, staticCoordinate, hi, hj, bind, pure, throw, throwThe,
+                        MonadExceptOf.throw, staticModelExceptions, EStateM.bind, EStateM.pure]
+
+private theorem observedGeneratedStaticConstructor {W E O : Type}
+    (ops : StaticConstructorOps (EStateM (Error ⊕ E) W) O)
+    (k i j : Value O) (initial : W)
+    (hs : ops.selectCustom k i j = false) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    match callStaticIndexConstructor (observeStaticConstructor ops) k i j ([], initial) with
+    | .error _ after => after.1 = []
+    | .ok (.other _) _ => False
+    | .ok (.index index) after => index.parameter = k ∧ after.1 = [] := by
+  letI := staticModelExceptions
+    (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+  cases i with
+  | native first =>
+      cases j with
+      | native second =>
+          simp [callStaticIndexConstructor, observeStaticConstructor, constructStaticIndex,
+            staticCoordinate, hs, bind, pure, EStateM.bind, EStateM.pure]
+      | other value tag =>
+          cases hj : ops.coordinates.convertInt value initial with
+          | error error final =>
+              simp [callStaticIndexConstructor, observeStaticConstructor,
+                constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hj,
+                bind, pure, EStateM.bind, EStateM.pure]
+          | ok second final =>
+              cases second <;>
+                simp [callStaticIndexConstructor, observeStaticConstructor,
+                  constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hj,
+                  bind, pure, throw, throwThe, MonadExceptOf.throw,
+                  staticModelExceptions, EStateM.bind, EStateM.pure]
+  | other value tag =>
+      cases hi : ops.coordinates.convertInt value initial with
+      | error error final =>
+          simp [callStaticIndexConstructor, observeStaticConstructor,
+            constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hi,
+            bind, EStateM.bind]
+      | ok first middle =>
+          cases j with
+          | native second =>
+              cases first <;>
+                simp [callStaticIndexConstructor, observeStaticConstructor,
+                  constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hi,
+                  bind, pure, throw, throwThe, MonadExceptOf.throw,
+                  staticModelExceptions, EStateM.bind, EStateM.pure]
+          | other value tag =>
+              cases hj : ops.coordinates.convertInt value middle with
+              | error error final =>
+                  cases first <;>
+                    simp [callStaticIndexConstructor, observeStaticConstructor,
+                      constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hi, hj,
+                      bind, pure, EStateM.bind, EStateM.pure]
+              | ok second final =>
+                  cases first <;> cases second <;>
+                    simp [callStaticIndexConstructor, observeStaticConstructor,
+                      constructStaticIndex, staticCoordinate, liftStaticWorld, hs, hi, hj,
+                      bind, pure, throw, throwThe, MonadExceptOf.throw,
+                      staticModelExceptions, EStateM.bind, EStateM.pure]
+
+theorem staticConstructorDispatchContract_proven :
+    StaticConstructorDispatchContract := by
+  intro W E O ops k i j initial
+  dsimp only
+  by_cases hs : ops.selectCustom k i j
+  · rw [if_pos hs]
+    cases hc : ops.custom k i j initial <;>
+      simp [callStaticIndexConstructor, observeStaticConstructor, observeStaticIO,
+        hs, hc, bind, EStateM.bind]
+  · rw [if_neg hs]
+    cases i with
+    | native first =>
+        cases j with
+        | native second =>
+            simp [callStaticIndexConstructor, observeStaticConstructor,
+              constructStaticIndex, staticCoordinate, hs, bind, pure,
+              EStateM.bind, EStateM.pure]
+        | other value tag =>
+            exact observedGeneratedStaticConstructor ops k (.native first)
+              (.other value tag) initial (Bool.eq_false_iff.mpr hs)
+    | other value tag =>
+        exact observedGeneratedStaticConstructor ops k (.other value tag) j initial
+          (Bool.eq_false_iff.mpr hs)
+theorem staticIndicesFirstContract_proven : StaticIndicesFirstContract := by
+  intro W E R O ops iter initial
+  dsimp only
+  cases h : ops.first iter.indices2 initial with
+  | error error final =>
+      simp_all [staticIndicesFirst, bind, EStateM.bind]
+  | ok endpoint middle =>
+      cases hs : ops.constructors.selectCustom iter.parameter (.native one) endpoint with
+      | true =>
+          simp_all [staticIndicesFirst, callStaticIndexConstructor, bind, EStateM.bind]
+      | false =>
+          intro _
+          cases endpoint with
+          | native n =>
+              simp_all [staticIndicesFirst, callStaticIndexConstructor, constructStaticIndex,
+                staticCoordinate, bind, pure, EStateM.bind, EStateM.pure, one_val]
+          | other value tag =>
+              cases hc : ops.constructors.coordinates.convertInt value middle with
+              | error error final =>
+                  simp_all [staticIndicesFirst, callStaticIndexConstructor, constructStaticIndex,
+                    staticCoordinate, bind, pure, EStateM.bind, EStateM.pure]
+              | ok converted final =>
+                  cases converted <;>
+                    simp_all [staticIndicesFirst, callStaticIndexConstructor, constructStaticIndex,
+                      staticCoordinate, bind, pure, throw, throwThe, MonadExceptOf.throw,
+                      staticModelExceptions, EStateM.bind, EStateM.pure, one_val]
+
+theorem staticIndicesLastContract_proven : StaticIndicesLastContract := by
+  intro W E R O ops iter initial
+  dsimp only
+  cases h : ops.last iter.indices2 initial with
+  | error error final =>
+      simp [staticIndicesLast, h, bind, EStateM.bind]
+  | ok endpoint middle =>
+      cases hs : ops.constructors.selectCustom iter.parameter iter.parameter endpoint with
+      | true =>
+          simp [hs]
+      | false =>
+          intro _
+          letI := staticModelExceptions W E
+          have hc := (staticCoordinateConstructionContract_proven W E O
+            ops.constructors.coordinates iter.parameter iter.parameter endpoint middle).2
+          cases hx : constructStaticIndex ops.constructors.coordinates iter.parameter
+              iter.parameter endpoint middle with
+          | error error final =>
+              simp [staticIndicesLast, callStaticIndexConstructor, h, hs, hx,
+                bind, EStateM.bind]
+          | ok index final =>
+              rw [hx] at hc
+              simpa [staticIndicesLast, callStaticIndexConstructor, h, hs, hx,
+                bind, pure, EStateM.bind, EStateM.pure] using hc
+
+
+end JuliaLean.Proofs.base.reinterpretarray.Models2Group12
+namespace JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.base.reinterpretarray.Models2Group12
+open JuliaLean.Proofs.base.reinterpretarray.Models2Group12
+
+private theorem pointerSignedAddress (value : I64) :
+    (JuliaLean.BootCov.IntConv.ptrOfInt value).addr.val = value.val % (2 ^ 64) := by
+  change wrapInt .u64 value.val = value.val % (2 ^ 64)
+  rfl
+
+private theorem pointerUnsignedAddress (value : JInt .u64) :
+    (JuliaLean.BootCov.IntConv.ptrOfUInt value).addr.val = value.val := by
+  first
+  | rfl
+  | change wrapInt .u64 value.val = value.val
+    exact wrapInt_of_inRange .u64 value.val value.property
+
+private theorem pointerPointerAddress (value : JuliaLean.BootCov.IntConv.Ptr) :
+    (JuliaLean.BootCov.IntConv.ptrOfPtr value).addr.val = value.addr.val := by
+  first
+  | rfl
+  | change wrapInt .u64 value.addr.val = value.addr.val
+    exact wrapInt_of_inRange .u64 value.addr.val value.addr.property
+
+
+private theorem batchArrayPaddingNot (value : Bool) :
+    JuliaLean.base.bool.notBool value = !value := by
+  cases value <;> decide
+
+
+theorem unsafeConvertView_proven :
+    JuliaLean.Proofs.base.reinterpretarray.Models2Group12.UnsafeConvertViewObservations := by
+  intro A Custom Other O E W ops view initial
+  dsimp only
+  cases hp : ops.parentUnsafe view.source view.parent initial with
+  | error error final =>
+      simp [unsafeConvertView, observe49, hp, bind, EStateM.bind]
+      exact Or.inl rfl
+  | ok input middle =>
+      cases hs : ops.selectCustom view.target input with
+      | true =>
+          cases hc : ops.customConstruct view.target input middle with
+          | error error final =>
+              simp [unsafeConvertView, observe49, hp, hs, hc, bind, EStateM.bind]
+              exact Or.inr ⟨input, middle, Or.inl hs, rfl⟩
+          | ok result final =>
+              simp [unsafeConvertView, observe49, hp, hs, hc, bind, EStateM.bind]
+              exact Or.inr (Or.inr (Or.inr ⟨input, middle, Or.inl hs, rfl⟩))
+      | false =>
+          cases input with
+          | signed value =>
+              simp [unsafeConvertView, observe49, hp, hs, bind, pure,
+                EStateM.bind, EStateM.pure]
+              exact Or.inl ⟨value, JuliaLean.BootCov.IntConv.ptrOfInt value,
+                hs, rfl, rfl, pointerSignedAddress value⟩
+          | unsigned value =>
+              simp [unsafeConvertView, observe49, hp, hs, bind, pure,
+                EStateM.bind, EStateM.pure]
+              exact Or.inr (Or.inl ⟨value, JuliaLean.BootCov.IntConv.ptrOfUInt value,
+                hs, rfl, rfl, pointerUnsignedAddress value⟩)
+          | pointer element value =>
+              simp [unsafeConvertView, observe49, hp, hs, bind, pure,
+                EStateM.bind, EStateM.pure]
+              exact Or.inr (Or.inr (Or.inl ⟨element, value,
+                JuliaLean.BootCov.IntConv.ptrOfPtr value,
+                hs, rfl, rfl, pointerPointerAddress value⟩))
+          | custom value =>
+              cases hc : ops.customConstruct view.target (.custom value) middle with
+              | error error final =>
+                  simp [unsafeConvertView, observe49, hp, hs, hc, bind, EStateM.bind]
+                  exact Or.inr ⟨.custom value, middle, Or.inr ⟨value, rfl⟩, rfl⟩
+              | ok result final =>
+                  simp [unsafeConvertView, observe49, hp, hs, hc, bind, EStateM.bind]
+                  exact Or.inr (Or.inr (Or.inr
+                    ⟨.custom value, middle, Or.inr ⟨value, rfl⟩, rfl⟩))
+
+
+theorem arrayPaddingFirstReadTransparency_proven :
+    JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingFirstReadTransparency := by
+  intro W T C O ops source target sourceLength targetLength si ti initial
+  cases hs : ops.getindex source si initial with
+  | none =>
+    simp only [hs]
+    unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+    simp [hs, arrayPaddingCondition, bind, pure, Option.bind]
+  | some result =>
+    cases result with
+    | error result =>
+      rcases result with ⟨error, after⟩
+      simp only [hs]
+      unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+      simp [hs, arrayPaddingCondition, bind, pure, Option.bind]
+    | ok result =>
+      rcases result with ⟨value, after⟩
+      cases value with
+      | other value =>
+        simp only [hs]
+        unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+        simp [hs, arrayPaddingCondition, paddingTypeError95,
+          bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw,
+          JuliaLean.base.io.instMonadExceptOfErrorM]
+      | boolean value =>
+        cases value with
+        | false => simp [hs]
+        | true =>
+          cases ht : ops.getindex target ti after with
+          | none =>
+            simp only [hs, ht]
+            unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+            simp [hs, ht, arrayPaddingCondition, bind, pure, Option.bind]
+          | some result =>
+            cases result with
+            | error result =>
+              rcases result with ⟨error, final⟩
+              simp only [hs, ht]
+              unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+              simp [hs, ht, arrayPaddingCondition, bind, pure, Option.bind]
+            | ok result =>
+              rcases result with ⟨value, final⟩
+              cases value with
+              | boolean value =>
+                cases value with
+                | true => simp [hs, ht]
+                | false =>
+                  simp only [hs, ht]
+                  unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+                  simp [hs, ht, arrayPaddingCondition, batchArrayPaddingNot,
+                    bind, pure, Option.bind]
+              | other value =>
+                cases hn : ops.negate value final with
+                | none =>
+                  simp only [hs, ht, hn]
+                  unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+                  simp [hs, ht, hn, arrayPaddingCondition,
+                    bind, pure, Option.bind]
+                | some result =>
+                  cases result with
+                  | error result =>
+                    rcases result with ⟨error, final'⟩
+                    simp only [hs, ht, hn]
+                    unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+                    simp [hs, ht, hn, arrayPaddingCondition,
+                      bind, pure, Option.bind]
+                  | ok result =>
+                    rcases result with ⟨value, final'⟩
+                    cases value with
+                    | other value =>
+                      simp only [hs, ht, hn]
+                      unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+                      simp [hs, ht, hn, arrayPaddingCondition, paddingTypeError95,
+                        bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw,
+                        JuliaLean.base.io.instMonadExceptOfErrorM]
+                    | boolean value =>
+                      cases value with
+                      | false => simp [hs, ht, hn]
+                      | true =>
+                        simp only [hs, ht, hn]
+                        unfold arrayPaddingLoop JuliaLean.base.io.whileLoop
+                        simp [hs, ht, hn, arrayPaddingCondition,
+                          bind, pure, Option.bind]
+
+private theorem staticNativeCall {W E O : Type}
+    (ops : StaticConstructorOps (EStateM (Error ⊕ E) W) O)
+    (parameter : Value O) (i j : I64) (initial : W)
+    (selected : ops.selectCustom parameter (.native i) (.native j) = false) :
+    letI := staticModelExceptions W E
+    callStaticIndexConstructor ops parameter (.native i) (.native j) initial =
+      .ok (.index ⟨parameter, ⟨i, j⟩⟩) initial := by
+  letI := staticModelExceptions W E
+  simp [callStaticIndexConstructor, constructStaticIndex, staticCoordinate, selected,
+    bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem staticIterationBodyShape {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (parameter : Value O) (action : EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W (Value O × Value O))
+    (initial : W) :
+    letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+    let result := (do
+      let (item, state) ← action
+      let index ← callStaticIndexConstructor ops.constructors parameter (.native one) item
+      pure (some (index, (⟨.native one, item, state⟩ : StaticIterationState O)))) initial
+    match result with
+    | .ok (some (item, state)) _ =>
+        state.state1 = .native one ∧
+        (match state.item2 with
+          | .native value =>
+              ops.constructors.selectCustom parameter (.native one) (.native value) = false →
+                match item with
+                | .index index => index.parameter = parameter ∧
+                    index.coordinates.i.val = 1 ∧ index.coordinates.j = value
+                | .other _ => False
+          | .other _ _ => True)
+    | _ => True := by
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  cases ha : action initial with
+  | error error final => simp [ha, bind, EStateM.bind]
+  | ok pair middle =>
+      rcases pair with ⟨outer, state⟩
+      cases outer with
+      | other value tag =>
+          cases hc : callStaticIndexConstructor ops.constructors parameter (.native one)
+              (.other value tag) middle <;>
+            simp [ha, hc, bind, pure, EStateM.bind, EStateM.pure]
+      | native value =>
+          cases hs : ops.constructors.selectCustom parameter (.native one) (.native value) with
+          | false =>
+              simp [ha, staticNativeCall ops.constructors parameter one value middle hs,
+                bind, pure, EStateM.bind, EStateM.pure, one_val]
+          | true =>
+              cases hc : callStaticIndexConstructor ops.constructors parameter (.native one)
+                  (.native value) middle <;>
+                simp [ha, hc, hs, bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem staticIterationResultShape {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (parameter : Value O) (reply : StaticIterationReply O C) (initial : W) :
+    letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions W E
+    match staticIterationResult ops parameter reply initial with
+    | .ok (some (item, state)) _ =>
+        state.state1 = .native one ∧
+        (match state.item2 with
+          | .native value =>
+              ops.constructors.selectCustom parameter (.native one) (.native value) = false →
+                match item with
+                | .index index => index.parameter = parameter ∧
+                    index.coordinates.i.val = 1 ∧ index.coordinates.j = value
+                | .other _ => False
+          | .other _ _ => True)
+    | _ => True := by
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  letI := staticFieldExceptions W E
+  cases reply with
+  | nothing => trivial
+  | tuple values => exact staticIterationBodyShape ops parameter (staticUnpackTwo ops (.tuple values)) initial
+  | custom value => exact staticIterationBodyShape ops parameter (staticUnpackTwo ops (.custom value)) initial
+
+theorem staticInitialIteration_proven :
+    JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticInitialIterationContract := by
+  intro W E R O C DS ops iter initial
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  letI := staticFieldExceptions W E
+  constructor
+  · cases hs : ops.start iter.indices2 initial with
+    | error error final => simp [staticIndicesIterate, hs, bind, EStateM.bind]
+    | ok reply final =>
+        cases reply <;>
+          simp [staticIndicesIterate, staticIterationResult, hs, bind, pure,
+            EStateM.bind, EStateM.pure]
+  · cases hs : ops.start iter.indices2 initial with
+    | error error final => simp [staticIndicesIterate, hs, bind, EStateM.bind]
+    | ok reply middle =>
+        simpa [staticIndicesIterate, hs, bind, EStateM.bind] using
+          staticIterationResultShape ops iter.parameter reply middle
+
+private theorem staticCallAgreement {W E O : Type}
+    (ops : StaticConstructorOps (EStateM (Error ⊕ E) W) O)
+    (parameter i j : Value O) (initial : W) :
+    letI := staticModelExceptions W E
+    match callStaticIndexConstructor ops parameter i j initial with
+    | .error _ _ => True
+    | .ok item _ =>
+        match i, j with
+        | .native first, .native second =>
+            ops.selectCustom parameter (.native first) (.native second) = false →
+              match item with
+              | .index index => index.parameter = parameter ∧
+                  index.coordinates.i = first ∧ index.coordinates.j = second
+              | .other _ => False
+        | _, _ => True := by
+  letI := staticModelExceptions W E
+  cases i with
+  | other value tag =>
+      cases callStaticIndexConstructor ops parameter (.other value tag) j initial <;> trivial
+  | native first =>
+      cases j with
+      | other value tag =>
+          cases callStaticIndexConstructor ops parameter (.native first) (.other value tag) initial <;>
+            trivial
+      | native second =>
+          cases hs : ops.selectCustom parameter (.native first) (.native second) with
+          | false => rw [staticNativeCall ops parameter first second initial hs]; exact fun _ => ⟨rfl, rfl, rfl⟩
+          | true =>
+              cases callStaticIndexConstructor ops parameter (.native first) (.native second) initial <;>
+                simp [hs]
+
+private theorem staticIterationResultAgreement {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (parameter : Value O) (reply : StaticIterationReply O C) (initial : W) :
+    letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions W E
+    match staticIterationResult ops parameter reply initial with
+    | .ok (some (item, state)) _ =>
+        match state.state1, state.item2 with
+        | .native i, .native j =>
+            ops.constructors.selectCustom parameter (.native i) (.native j) = false →
+              match item with
+              | .index index => index.parameter = parameter ∧
+                  index.coordinates.i = i ∧ index.coordinates.j = j
+              | .other _ => False
+        | _, _ => True
+    | _ => True := by
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  letI := staticFieldExceptions W E
+  have h := staticIterationResultShape ops parameter reply initial
+  cases hr : staticIterationResult ops parameter reply initial with
+  | error error final => trivial
+  | ok result final =>
+      cases result with
+      | none => trivial
+      | some pair =>
+          rcases pair with ⟨item, state⟩
+          rw [hr] at h
+          dsimp only at h
+          simp only [hr]
+          rw [h.1]
+          cases hj : state.item2 with
+          | other value tag => trivial
+          | native value =>
+              intro hs
+              have hn := h.2
+              rw [hj] at hn
+              have hh := hn hs
+              cases item with
+              | other value => exact hh
+              | index index =>
+                  exact ⟨hh.1, jint_eq_of_val (hh.2.1.trans one_val.symm), hh.2.2⟩
+
+private theorem staticNativeIncrement (channel bound : I64)
+    (inside : channel.val < bound.val) : (channel + one).val = channel.val + 1 := by
+  rw [val_add, one_val]
+  apply wrapInt_of_inRange
+  have hc := channel.property
+  have hb := bound.property
+  change IntTy.min .i64 ≤ channel.val ∧ channel.val ≤ IntTy.max .i64 at hc
+  change IntTy.min .i64 ≤ bound.val ∧ bound.val ≤ IntTy.max .i64 at hb
+  constructor <;> omega
+
+private theorem staticUnpackThreePrefix {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (values : NativeTuple (Value O)) (first second third : Value O) (rest : List (Value O))
+    (hvalues : values.values = first :: second :: third :: rest) (initial : W) :
+    letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions W E
+    staticUnpackThree ops (.tuple values) initial = .ok ⟨first, second, third⟩ initial := by
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  letI := staticFieldExceptions W E
+  have hc := (staticTupleDestructuringContract_proven W E R O C DS ops values initial).2
+  cases hr : staticUnpackThree ops (.tuple values) initial with
+  | error error final =>
+      rw [hr] at hc
+      simp [hvalues] at hc
+      omega
+  | ok state final =>
+      rw [hr] at hc
+      simp [hvalues] at hc
+      rcases hc with ⟨hfirst, hsecond, hthird, hworld⟩
+      have hstate : state = ⟨first, second, third⟩ := by
+        cases state
+        simp_all
+      simp [hstate, hworld]
+
+theorem staticStatefulIteration_proven :
+    JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticStatefulIterationContract := by
+  intro W E R O C DS ops iter argument initial
+  letI := staticModelExceptions W (StaticFieldFault ⊕ E)
+  letI := staticFieldExceptions W E
+  constructor
+  · cases hu : staticUnpackThree ops argument initial with
+    | error error final => simp [staticIndicesIterateState, hu, bind, EStateM.bind]
+    | ok state unpacked =>
+        cases hl : staticStateLess ops state.state1 iter.parameter unpacked with
+        | error error final => simp [staticIndicesIterateState, hu, hl, bind, EStateM.bind]
+        | ok interior compared =>
+            cases interior with
+            | false =>
+                cases hs : ops.step iter.indices2 state.state2 compared with
+                | error error final =>
+                    simp [staticIndicesIterateState, hu, hl, hs, bind, EStateM.bind]
+                | ok reply middle =>
+                    simpa [staticIndicesIterateState, hu, hl, hs, bind, EStateM.bind] using
+                      staticIterationResultAgreement ops iter.parameter reply middle
+            | true =>
+                cases ha : addInt ops.values state.state1 one compared with
+                | error error final =>
+                    simp [staticIndicesIterateState, hu, hl, ha, bind, EStateM.bind]
+                | ok channel middle =>
+                    have hc := staticCallAgreement ops.constructors iter.parameter channel state.item2 middle
+                    cases hr : callStaticIndexConstructor ops.constructors iter.parameter channel state.item2 middle with
+                    | error error final =>
+                        simp [staticIndicesIterateState, hu, hl, ha, hr, bind, EStateM.bind]
+                    | ok item final =>
+                        rw [hr] at hc
+                        simpa [staticIndicesIterateState, hu, hl, ha, hr, bind, pure,
+                          EStateM.bind, EStateM.pure] using hc
+  · cases argument with
+    | custom value => trivial
+    | tuple values =>
+        cases hk : iter.parameter with
+        | other value tag => simp [hk]
+        | native k =>
+            cases hxs : values.values with
+            | nil => simp [hxs, hk]
+            | cons first tail =>
+                cases first with
+                | other value tag => simp [hxs, hk]
+                | native channel =>
+                    cases ht : tail with
+                    | nil => simp [hxs, ht, hk]
+                    | cons second tail2 =>
+                        cases second with
+                        | other value tag => simp [hxs, ht, hk]
+                        | native item =>
+                            cases ht2 : tail2 with
+                            | nil => simp [hxs, ht, ht2, hk]
+                            | cons state2 rest =>
+                                have hprefix : values.values =
+                                    .native channel :: .native item :: state2 :: rest := by
+                                  simp [hxs, ht, ht2]
+                                have hu := staticUnpackThreePrefix ops values
+                                  (.native channel) (.native item) state2 rest hprefix initial
+                                by_cases hi : channel.val < k.val
+                                · have hj := staticNativeIncrement channel k hi
+                                  simp only [hprefix, hk, hi, ↓reduceIte]
+                                  intro hs
+                                  simp [staticIndicesIterateState, hu, staticStateLess, hk,
+                                    lt_iff_val, hi, addInt, staticNativeCall ops.constructors
+                                      (.native k) (channel + one) item initial hs,
+                                    hj, bind, pure, EStateM.bind, EStateM.pure]
+                                · simp only [hprefix, hk, hi, ↓reduceIte]
+                                  cases hs : ops.step iter.indices2 state2 initial with
+                                  | error error final =>
+                                      simp [staticIndicesIterateState, hu, staticStateLess, hk,
+                                        lt_iff_val, hi, hs, bind, pure, EStateM.bind, EStateM.pure]
+                                  | ok reply final => trivial
+
+private theorem constructorBindPost {W E X Y : Type}
+    {action : EStateM E W X} {next : X → EStateM E W Y} {post : Y → Prop}
+    (hnext : ∀ value initial,
+      match next value initial with
+      | .error _ _ => True
+      | .ok result _ => post result) :
+    ∀ initial, match (action >>= next) initial with
+      | .error _ _ => True
+      | .ok result _ => post result := by
+  intro initial
+  cases h : action initial with
+  | ok value middle =>
+      simpa only [bind, EStateM.bind, h] using hnext value middle
+  | error error middle =>
+      simp only [bind, EStateM.bind, h]
+
+private theorem constructorNewSuccess {W E A Ax O : Type}
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O)
+    (readable writable : ConstructorBoolValue O) (reshaped : Bool)
+    (initial final : W) (view : View O A)
+    (h : @newDynamicView (EStateM (Error ⊕ E) W) _
+      (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+      readable writable reshaped initial = .ok view final) :
+    view.parent = array ∧ view.target = target ∧ view.source = source ∧
+      view.rank = rank ∧ view.reshaped = reshaped ∧ ConstructorRankAdmitted view.rank := by
+  cases rank with
+  | native rank =>
+      simp only [newDynamicView, checkRuntimeParameter, bind, pure,
+        EStateM.bind, EStateM.pure] at h
+      repeat' split at h
+      all_goals cases h
+      all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, True.intro⟩
+  | other rank allowed =>
+      cases allowed with
+      | false =>
+          simp [newDynamicView, checkRuntimeParameter, constructorExceptionsDynamic,
+            bind, pure, throw, throwThe, MonadExceptOf.throw,
+            EStateM.bind, EStateM.pure] at h
+      | true =>
+          simp only [newDynamicView, checkRuntimeParameter, bind, pure,
+            EStateM.bind, EStateM.pure] at h
+          repeat' split at h
+          all_goals cases h
+          all_goals exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def constructorPost {W E Y : Type} (action : EStateM E W Y)
+    (post : Y → Prop) : Prop :=
+  ∀ initial, match action initial with
+    | .error _ _ => True
+    | .ok result _ => post result
+
+private theorem constructorNewPlainPost {W E A Ax O : Type}
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O)
+    (readable writable : ConstructorBoolValue O) :
+    constructorPost
+      (@newDynamicView (EStateM (Error ⊕ E) W) _
+        (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+        readable writable false)
+      (fun view => view.parent = array ∧ view.target = target ∧ view.source = source ∧
+        view.rank = rank ∧ view.reshaped = false ∧ ConstructorRankAdmitted view.rank) := by
+  unfold constructorPost
+  intro initial
+  cases h : @newDynamicView (EStateM (Error ⊕ E) W) _
+      (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+      readable writable false initial with
+  | error error final => trivial
+  | ok view final =>
+      exact constructorNewSuccess ops target source array rank readable writable false
+        initial final view h
+
+private theorem constructorNewReshapePost {W E A Ax O : Type}
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O)
+    (readable writable : ConstructorBoolValue O) :
+    letI := constructorExceptionsDynamic W E
+    ∀ initial, match newDynamicView ops target source array rank
+        readable writable true initial with
+      | .error _ _ => True
+      | .ok view _ => view.parent = array ∧ view.target = target ∧
+          view.source = source ∧ view.reshaped = true ∧
+          ConstructorRankAdmitted view.rank := by
+  intro initial
+  cases h : @newDynamicView (EStateM (Error ⊕ E) W) _
+      (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+      readable writable true initial with
+  | error error final => trivial
+  | ok view final =>
+      have hf := constructorNewSuccess ops target source array rank readable writable true
+        initial final view h
+      exact ⟨hf.1, hf.2.1, hf.2.2.1, hf.2.2.2.2.1, hf.2.2.2.2.2⟩
+
+private theorem constructorPostBind {W E X Y : Type}
+    {action : EStateM E W X} {next : X → EStateM E W Y} {post : Y → Prop}
+    (hnext : ∀ value, constructorPost (next value) post) :
+    constructorPost (action >>= next) post := by
+  unfold constructorPost at hnext ⊢
+  intro initial
+  cases h : action initial with
+  | ok value middle =>
+      simpa only [bind, EStateM.bind, h] using hnext value middle
+  | error error middle =>
+      simp only [bind, EStateM.bind, h]
+
+private def reshapeConstructorPost {A O : Type} (target source : TypeLayout)
+    (array : A) (view : View O A) : Prop :=
+  view.parent = array ∧ view.target = target ∧ view.source = source ∧
+    view.reshaped = true ∧ ConstructorRankAdmitted view.rank
+
+private theorem constructorPostNewReshape {W E A Ax O : Type}
+    {ops : DynamicConstructorOps (EStateM (Error ⊕ E) W) A Ax O}
+    {target source : TypeLayout} {array : A} {rank : Value O}
+    {readable writable : ConstructorBoolValue O} :
+    constructorPost
+      (@newDynamicView (EStateM (Error ⊕ E) W) _
+        (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+        readable writable true)
+      (reshapeConstructorPost target source array) := by
+  unfold constructorPost reshapeConstructorPost
+  intro initial
+  cases h : @newDynamicView (EStateM (Error ⊕ E) W) _
+      (constructorExceptionsDynamic W E) A Ax O ops target source array rank
+      readable writable true initial with
+  | error error final => trivial
+  | ok view final =>
+      have hf := constructorNewSuccess ops target source array rank readable writable true
+        initial final view h
+      exact ⟨hf.1, hf.2.1, hf.2.2.1, hf.2.2.2.2.1, hf.2.2.2.2.2⟩
+
+end JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE
+
+
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Models2Group12
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.base.reinterpretarray.Models2Group12
+open JuliaLean.Reasonable
+open JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE
+
+
+private theorem constructorPostIf {W E Y : Type}
+    {p : Prop} [Decidable p] {yes no : EStateM E W Y} {post : Y → Prop}
+    (hy : constructorPost yes post) (hn : constructorPost no post) :
+    constructorPost (if p then yes else no) post := by
+  by_cases h : p
+  · simpa only [if_pos h] using hy
+  · simpa only [if_neg h] using hn
+
+private theorem constructorPostThrow {W E Y : Type} (error : Error)
+    (post : Y → Prop) :
+    letI := constructorExceptionsDynamic W E
+    constructorPost (throw error : EStateM (Error ⊕ E) W Y) post :=
+  fun _ => True.intro
+
+private theorem rp_plain_constructor : PlainConstructorContract := by
+  intro World E A Ax O ops target source rank array
+  letI := constructorExceptionsDynamic World E
+  suffices h : constructorPost
+    (@reinterpret (EStateM (Error ⊕ E) World) _
+      (constructorExceptionsDynamic World E) A Ax O ops target source rank array)
+    (fun view => view.parent = array ∧ view.target = target ∧
+      view.source = source ∧ view.rank = rank ∧ view.reshaped = false ∧
+      ConstructorRankAdmitted view.rank) by
+    intro initial
+    have hpost := h initial
+    cases hrun : reinterpret ops target source rank array initial <;>
+      simpa only [constructorPost, hrun] using hpost
+  simp only [reinterpret, m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+    throwSize0, throwNonIntegral, throwFirstAxis, liftReinterpret, liftResult]
+  repeat' (first
+    | exact constructorNewPlainPost ops target source array rank _ _
+    | apply constructorPostThrow
+    | (apply constructorPostBind; intro)
+    | apply constructorPostIf)
+
+private theorem rp_reshape_constructor : ReshapeConstructorContract := by
+  intro World E A Ax O ops target source array
+  letI := constructorExceptionsDynamic World E
+  suffices h : constructorPost
+    (@reinterpretReshape (EStateM (Error ⊕ E) World) _
+      (constructorExceptionsDynamic World E) A Ax O ops target source array)
+    (reshapeConstructorPost target source array) by
+    intro initial
+    have hpost := h initial
+    cases hrun : reinterpretReshape ops target source array initial <;>
+      simpa only [constructorPost, reshapeConstructorPost, hrun] using hpost
+  simp only [reinterpretReshape, m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+    throwSize0, throwFromSingleton, throwIntMultiple, throwSize1Dispatched,
+    liftReinterpret, liftResult]
+  repeat' (first
+    | apply constructorPostNewReshape
+    | apply constructorPostThrow
+    | (apply constructorPostBind; intro)
+    | apply constructorPostIf
+    | (split))
+
+private theorem rp_reshape_wrapper_generic : ReshapeWrapperGenericContract := by
+  intro World E A Ax O Custom R ops dispatch target source array initial
+  letI := constructorExceptionsDynamic World E
+  cases h : reinterpretReshape ops target source array initial with
+  | error error final =>
+      simp [reinterpretReshapeArray, reinterpretReshapeDefault, h,
+        bind, pure, EStateM.bind, EStateM.pure]
+  | ok view final =>
+      have hv := rp_reshape_constructor World E A Ax O ops target source array initial
+      rw [h] at hv
+      simpa [reinterpretReshapeArray, reinterpretReshapeDefault, h,
+        bind, pure, EStateM.bind, EStateM.pure] using hv
+private theorem rp_packed_size_protocol : PackedSizeProtocol := by
+  intro W UserError Ty O Mask R ops type initial
+  cases hp : ops.hasPadding type initial with
+  | error error final =>
+      simp [packedSize, tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+        erasePackedSizeTrace, embedPackedTerminal, packedSizePhase, hp,
+        bind, pure, EStateM.bind, EStateM.pure]
+  | ok padding middle =>
+      cases padding with
+      | boolean padding =>
+          cases padding with
+          | false =>
+              cases hs : ops.sizeOf type middle <;>
+                simp [packedSize, packedNegate, requirePackedBool, nativeNotBool,
+                  tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                  erasePackedSizeTrace, embedPackedTerminal, packedSizePhase, hp, hs,
+                  bind, pure, EStateM.bind, EStateM.pure]
+          | true =>
+              cases hm : ops.nonPadding type middle with
+              | error error final =>
+                  simp [packedSize, packedNegate, requirePackedBool, nativeNotBool,
+                    tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                    erasePackedSizeTrace, embedPackedTerminal, packedSizePhase, hp, hm,
+                    bind, pure, EStateM.bind, EStateM.pure]
+              | ok mask afterMask =>
+                  cases hc : ops.count mask afterMask <;>
+                    simp [packedSize, packedNegate, requirePackedBool, nativeNotBool,
+                      tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                      erasePackedSizeTrace, embedPackedTerminal, packedSizePhase, hp, hm, hc,
+                      bind, pure, EStateM.bind, EStateM.pure]
+      | other value =>
+          cases hn : ops.negate value middle with
+          | error error final =>
+              simp [packedSize, packedNegate, requirePackedBool,
+                tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                erasePackedSizeTrace, embedPackedTerminal, packedSizePhase, hp, hn,
+                bind, pure, EStateM.bind, EStateM.pure]
+          | ok negated afterNegation =>
+              cases negated with
+              | other rejected =>
+                  simp [packedSize, packedNegate, requirePackedBool,
+                    tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                    erasePackedSizeTrace, embedPackedTerminal, packedSizePhase,
+                    paddingModelExceptions, hp, hn, bind, pure, throw, throwThe,
+                    MonadExceptOf.throw, EStateM.bind, EStateM.pure]
+              | boolean negated =>
+                  cases negated with
+                  | true =>
+                      cases hs : ops.sizeOf type afterNegation <;>
+                        simp [packedSize, packedNegate, requirePackedBool,
+                          tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                          erasePackedSizeTrace, embedPackedTerminal, packedSizePhase,
+                          hp, hn, hs, bind, pure, EStateM.bind, EStateM.pure]
+                  | false =>
+                      cases hm : ops.nonPadding type afterNegation with
+                      | error error final =>
+                          simp [packedSize, packedNegate, requirePackedBool,
+                            tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                            erasePackedSizeTrace, embedPackedTerminal, packedSizePhase,
+                            hp, hn, hm, bind, pure, EStateM.bind, EStateM.pure]
+                      | ok mask afterMask =>
+                          cases hc : ops.count mask afterMask <;>
+                            simp [packedSize, packedNegate, requirePackedBool,
+                              tracedPackedSizeOps, observePackedSize, packedSizeTrace,
+                              erasePackedSizeTrace, embedPackedTerminal, packedSizePhase,
+                              hp, hn, hm, hc, bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_packed_size_initial : PackedSizeInitialFailure := by
+  intro W UserError Ty O Mask R ops type initial
+  cases hp : ops.hasPadding type initial <;>
+    simp [packedSize, hp, bind, EStateM.bind]
+
+private theorem rp_increment_residue (i : I64) :
+    ((i + one).val - i.val - 1) % (2 ^ 64) = 0 := by
+  have h : (i + one).val % (2 ^ 64) = (i.val + 1) % (2 ^ 64) := by
+    simpa only [val_add, one_val, IntTy.bits] using
+      (wrapInt_emod_self .i64 (i.val + 1))
+  omega
+
+private theorem rp_decrement_residue (i : I64) :
+    ((i - one).val - i.val + 1) % (2 ^ 64) = 0 := by
+  have h : (i - one).val % (2 ^ 64) = (i.val - 1) % (2 ^ 64) := by
+    simpa only [val_sub, one_val, IntTy.bits] using
+      (wrapInt_emod_self .i64 (i.val - 1))
+  omega
+
+private theorem rp_forward_inner (i j : I64) :
+    ForwardAdjacent ⟨i, j⟩ ⟨i + one, j⟩ :=
+  Or.inl ⟨rfl, rp_increment_residue i⟩
+
+private theorem rp_forward_outer (i j : I64) :
+    ForwardAdjacent ⟨i, j⟩ ⟨one, j + one⟩ :=
+  Or.inr ⟨one_val, rp_increment_residue j⟩
+
+private theorem rp_backward_inner (i j : I64) :
+    BackwardAdjacent ⟨i, j⟩ ⟨i - one, j⟩ :=
+  Or.inl ⟨rfl, rp_decrement_residue i⟩
+
+private theorem rp_backward_outer (i j k : I64) :
+    BackwardAdjacent ⟨i, j⟩ ⟨k, j - one⟩ :=
+  Or.inr (rp_decrement_residue j)
+
+private theorem rp_static_adjacency : StaticIndexAdjacency := by
+  intro W UserError A O ops array index initial
+  rcases index with ⟨parameter, i, j⟩
+  cases parameter with
+  | native k =>
+      constructor
+      · intro hs
+        by_cases hi : i < k
+        · have hc : ops.selectCustom (.native k)
+              (.native (i + JInt.lit IntTy.i64 1)) (.native j) = false := by
+            simpa [one] using hs.1
+          simpa [nextStaticIndex, m280_nextIndex, hi,
+            callStaticIndexConstructor, constructStaticIndex, staticCoordinate, one, hc,
+            bind, pure, EStateM.bind, EStateM.pure] using
+              (rp_forward_inner i j)
+        · have hc : ops.selectCustom (.native k) (.native (JInt.lit IntTy.i64 1))
+              (.native (j + JInt.lit IntTy.i64 1)) = false := by
+            simpa [one] using hs.2
+          simpa [nextStaticIndex, m280_nextIndex, hi,
+            callStaticIndexConstructor, constructStaticIndex, staticCoordinate, one, hc,
+            bind, pure, EStateM.bind, EStateM.pure] using
+              (rp_forward_outer i j)
+      · intro hs
+        by_cases hi : one < i
+        · have hi' : JInt.lit IntTy.i64 1 < i := by simpa [one] using hi
+          have hc : ops.selectCustom (.native k)
+              (.native (i - JInt.lit IntTy.i64 1)) (.native j) = false := by
+            simpa [one] using hs.1
+          simpa [previousStaticIndex, m282_prevIndex, hi, hi',
+            callStaticIndexConstructor, constructStaticIndex, staticCoordinate, one, hc,
+            bind, pure, EStateM.bind, EStateM.pure] using
+              (rp_backward_inner i j)
+        · have hi' : ¬ JInt.lit IntTy.i64 1 < i := by simpa [one] using hi
+          have hc : ops.selectCustom (.native k) (.native k)
+              (.native (j - JInt.lit IntTy.i64 1)) = false := by
+            simpa [one] using hs.2
+          simpa [previousStaticIndex, m282_prevIndex, hi, hi',
+            callStaticIndexConstructor, constructStaticIndex, staticCoordinate, one, hc,
+            bind, pure, EStateM.bind, EStateM.pure] using
+              (rp_backward_outer i j k)
+  | other other tag =>
+      constructor
+      · intro hs
+        cases hc : ops.coordinates.intLessOther i other initial with
+        | error error final =>
+            simp [nextStaticIndex, hc, bind, EStateM.bind]
+        | ok condition middle =>
+            cases condition with
+            | rejected rejected =>
+                simp [nextStaticIndex, requireBool, hc, strideModelExceptions,
+                  bind, pure, throw, throwThe, MonadExceptOf.throw,
+                  EStateM.bind, EStateM.pure]
+            | accepted condition =>
+                cases condition with
+                | false =>
+                    simpa [nextStaticIndex, requireBool, hc,
+                      callStaticIndexConstructor, constructStaticIndex, staticCoordinate,
+                      hs.2, bind, pure, EStateM.bind, EStateM.pure] using
+                        (rp_forward_outer i j)
+                | true =>
+                    simpa [nextStaticIndex, requireBool, hc,
+                      callStaticIndexConstructor, constructStaticIndex, staticCoordinate,
+                      hs.1, bind, pure, EStateM.bind, EStateM.pure] using
+                        (rp_forward_inner i j)
+      · intro hs
+        by_cases hi : one < i
+        · simpa [previousStaticIndex, hi, callStaticIndexConstructor,
+            constructStaticIndex, staticCoordinate, hs.1,
+            bind, pure, EStateM.bind, EStateM.pure] using
+              (rp_backward_inner i j)
+        · cases hc : ops.coordinates.convertInt other initial with
+          | error error final =>
+              simp [previousStaticIndex, hi, callStaticIndexConstructor,
+                constructStaticIndex, staticCoordinate, hs.2, hc,
+                bind, pure, EStateM.bind, EStateM.pure]
+          | ok converted middle =>
+              cases converted with
+              | rejected rejected =>
+                  simp [previousStaticIndex, hi, callStaticIndexConstructor,
+                    constructStaticIndex, staticCoordinate, hs.2, hc, strideModelExceptions,
+                    bind, pure, throw, throwThe, MonadExceptOf.throw,
+                    EStateM.bind, EStateM.pure]
+              | accepted k =>
+                  simpa [previousStaticIndex, hi, callStaticIndexConstructor,
+                    constructStaticIndex, staticCoordinate, hs.2, hc,
+                    bind, pure, EStateM.bind, EStateM.pure] using
+                      (rp_backward_outer i j k)
+
+private theorem rp_static_roundtrip : StaticIndexNativeRoundtrip := by
+  intro channel coordinates hk hi hle
+  have h := JuliaLean.Statements.reinterpretarray.layer7.cart_nextPrevious
+    channel coordinates hk hi hle
+  simpa [nextStaticIndex, previousStaticIndex, nativeStaticConstructorOps,
+    callStaticIndexConstructor, constructStaticIndex, staticCoordinate,
+    bind, pure, Except.bind, Except.pure, h.1, h.2]
+
+private theorem rp_static_independence : StaticIndexArrayIndependence := by
+  intro W UserError A B O ops first second index
+  exact ⟨rfl, rfl⟩
+
+private theorem rp_element_outcome_contract {Parent O UserError World : Type}
+    (target source : TypeLayout) (parentType : Parent) (initial : World)
+    (first second : Value O) (firstWorld secondWorld : World)
+    (condition : Bool) (comparisonWorld : World)
+    (comparisonEvents : List (Observation49 World
+      (ElementSizeEvent Parent O (Error ⊕ UserError))))
+    (final : World) (outcome : Except (Error ⊕ UserError) (Value O))
+    (hcomparison : ElementComparisonTrace first second secondWorld
+      comparisonWorld condition comparisonEvents) :
+    ElementSizeTraceContract target source parentType initial
+      (match outcome with
+       | .ok value => .ok value final
+       | .error error => .error error final)
+      ([⟨initial, .size target (.ok first), firstWorld⟩,
+        ⟨firstWorld, .size source (.ok second), secondWorld⟩] ++
+        comparisonEvents ++
+        [⟨comparisonWorld,
+          (if condition then .parent parentType outcome else .size target outcome),
+          final⟩]) := by
+  apply Or.inr
+  apply Or.inr
+  refine ⟨first, second, firstWorld, secondWorld,
+    comparisonEvents ++
+      [⟨comparisonWorld,
+        (if condition then .parent parentType outcome else .size target outcome),
+        final⟩], ?_, ?_⟩
+  · simp [List.append_assoc]
+  · apply Or.inl
+    refine ⟨condition, comparisonWorld, comparisonEvents, final, outcome,
+      hcomparison, rfl, ?_⟩
+    cases outcome <;> rfl
+
+private theorem rp_element_comparison_error {Parent O UserError World : Type}
+    (target source : TypeLayout) (parentType : Parent) (initial : World)
+    (first second : Value O) (firstWorld secondWorld : World)
+    (error : Error ⊕ UserError) (final : World)
+    (hnonnative :
+      match first, second with
+      | .native _, .native _ => False
+      | _, _ => True) :
+    ElementSizeTraceContract target source parentType initial (.error error final)
+      [⟨initial, .size target (.ok first), firstWorld⟩,
+       ⟨firstWorld, .size source (.ok second), secondWorld⟩,
+       ⟨secondWorld, .equal first second (.error error), final⟩] := by
+  apply Or.inr
+  apply Or.inr
+  refine ⟨first, second, firstWorld, secondWorld,
+    [⟨secondWorld, .equal first second (.error error), final⟩], by simp, ?_⟩
+  apply Or.inr
+  constructor
+  · cases first <;> cases second <;> simp_all
+  · exact Or.inl ⟨error, final, rfl, rfl⟩
+
+private theorem rp_element_comparison_rejected {Parent O UserError World : Type}
+    (target source : TypeLayout) (parentType : Parent) (initial : World)
+    (first second rejected : Value O) (firstWorld secondWorld final : World)
+    (hnonnative :
+      match first, second with
+      | .native _, .native _ => False
+      | _, _ => True) :
+    ElementSizeTraceContract target source parentType initial
+      (.error (Sum.inl .typeError : Error ⊕ UserError) final)
+      [⟨initial, .size target (.ok first), firstWorld⟩,
+       ⟨firstWorld, .size source (.ok second), secondWorld⟩,
+       ⟨secondWorld, .equal first second (.ok (.rejected rejected)), final⟩] := by
+  apply Or.inr
+  apply Or.inr
+  refine ⟨first, second, firstWorld, secondWorld,
+    [⟨secondWorld, .equal first second (.ok (.rejected rejected)), final⟩],
+    by simp, ?_⟩
+  apply Or.inr
+  constructor
+  · cases first <;> cases second <;> simp_all
+  · exact Or.inr ⟨rejected, final, rfl, rfl⟩
+
+private theorem rp_element_nonnative {Parent O UserError World : Type}
+    (ops : DynamicElementSizeOps (EStateM (Error ⊕ UserError) World) Parent O)
+    (target source : TypeLayout) (parentType : Parent) (initial : World)
+    (first second : Value O) (firstWorld secondWorld : World)
+    (hnonnative :
+      match first, second with
+      | .native _, .native _ => False
+      | _, _ => True)
+    (ht : ops.types.alignedSize target initial = .ok first firstWorld)
+    (hs : ops.types.alignedSize source firstWorld = .ok second secondWorld) :
+    letI := modelExceptions
+      (List (Observation49 World (ElementSizeEvent Parent O (Error ⊕ UserError))) × World)
+      UserError
+    match elementSizeOfType (observeElementSizeOps ops) target source parentType ([], initial) with
+    | .ok value after =>
+        ElementSizeTraceContract target source parentType initial (.ok value after.2) after.1
+    | .error error after =>
+        ElementSizeTraceContract target source parentType initial (.error error after.2) after.1 := by
+  letI hexceptions := modelExceptions
+    (List (Observation49 World (ElementSizeEvent Parent O (Error ⊕ UserError))) × World)
+    UserError
+  have hscalar :
+      scalarEqual (observeElementSizeOps ops).scalars first second =
+        (do
+          let compared ← observe49 (.equal first second) (ops.scalars.equal first second)
+          requireBool compared) := by
+    cases first <;> cases second <;> simp_all [scalarEqual, observeElementSizeOps]
+  have htypes :
+      (observeElementSizeOps ops).types.alignedSize =
+        fun value => observe49 (.size value) (ops.types.alignedSize value) := rfl
+  unfold elementSizeOfType
+  rw [htypes]
+  simp only [bind, EStateM.bind, observe49, ht, hs]
+  rw [hscalar]
+  cases he : ops.scalars.equal first second secondWorld with
+  | error error final =>
+      simpa [elementSizeOfType, observeElementSizeOps, observe49, hscalar,
+        requireBool, modelExceptions, bind, pure, EStateM.bind, EStateM.pure,
+        ht, hs, he] using
+        (rp_element_comparison_error target source parentType initial first second
+          firstWorld secondWorld error final hnonnative)
+  | ok compared comparisonWorld =>
+      cases compared with
+      | rejected rejected =>
+          simp only [observe49, bind, EStateM.bind, he, requireBool,
+            throw, throwThe, MonadExceptOf.throw, hexceptions, modelExceptions]
+          simpa using
+            (rp_element_comparison_rejected target source parentType initial first second
+              rejected firstWorld secondWorld comparisonWorld hnonnative)
+      | accepted condition =>
+          cases condition with
+          | false =>
+              cases hr : ops.types.alignedSize target comparisonWorld with
+              | error error final =>
+                  simpa [elementSizeOfType, observeElementSizeOps, observe49, hscalar,
+                    requireBool, modelExceptions, bind, pure, EStateM.bind, EStateM.pure,
+                    ht, hs, he, hr] using
+                    (rp_element_outcome_contract target source parentType initial first second
+                      firstWorld secondWorld false comparisonWorld
+                      [⟨secondWorld, .equal first second (.ok (.accepted false)),
+                        comparisonWorld⟩]
+                      final (.error error) (by simpa [ElementComparisonTrace] using hnonnative))
+              | ok value final =>
+                  simpa [elementSizeOfType, observeElementSizeOps, observe49, hscalar,
+                    requireBool, modelExceptions, bind, pure, EStateM.bind, EStateM.pure,
+                    ht, hs, he, hr] using
+                    (rp_element_outcome_contract target source parentType initial first second
+                      firstWorld secondWorld false comparisonWorld
+                      [⟨secondWorld, .equal first second (.ok (.accepted false)),
+                        comparisonWorld⟩]
+                      final (.ok value) (by simpa [ElementComparisonTrace] using hnonnative))
+          | true =>
+              cases hr : ops.elsize parentType comparisonWorld with
+              | error error final =>
+                  simpa [elementSizeOfType, observeElementSizeOps, observe49, hscalar,
+                    requireBool, modelExceptions, bind, pure, EStateM.bind, EStateM.pure,
+                    ht, hs, he, hr] using
+                    (rp_element_outcome_contract target source parentType initial first second
+                      firstWorld secondWorld true comparisonWorld
+                      [⟨secondWorld, .equal first second (.ok (.accepted true)),
+                        comparisonWorld⟩]
+                      final (.error error) (by simpa [ElementComparisonTrace] using hnonnative))
+              | ok value final =>
+                  simpa [elementSizeOfType, observeElementSizeOps, observe49, hscalar,
+                    requireBool, modelExceptions, bind, pure, EStateM.bind, EStateM.pure,
+                    ht, hs, he, hr] using
+                    (rp_element_outcome_contract target source parentType initial first second
+                      firstWorld secondWorld true comparisonWorld
+                      [⟨secondWorld, .equal first second (.ok (.accepted true)),
+                        comparisonWorld⟩]
+                      final (.ok value) (by simpa [ElementComparisonTrace] using hnonnative))
+
+private theorem rp_element_size : DynamicElementSizeProtocol := by
+  intro Parent O UserError World ops target source parentType initial
+  cases ht : ops.types.alignedSize target initial with
+  | error error final =>
+      simp [elementSizeOfType, observeElementSizeOps, observe49,
+        ElementSizeTraceContract, modelExceptions, bind, EStateM.bind, ht]
+  | ok first firstWorld =>
+      cases hs : ops.types.alignedSize source firstWorld with
+      | error error final =>
+          simp [elementSizeOfType, observeElementSizeOps, observe49,
+            ElementSizeTraceContract, modelExceptions, bind, EStateM.bind, ht, hs]
+      | ok second secondWorld =>
+          cases first with
+          | native x =>
+              cases second with
+              | native y =>
+                  by_cases hxy : x.val = y.val
+                  · have heq : x = y := jint_eq_of_val hxy
+                    subst y
+                    cases he : ops.elsize parentType secondWorld with
+                    | error error final =>
+                        simpa [elementSizeOfType, observeElementSizeOps, observe49,
+                          scalarEqual, requireBool, modelExceptions, bind, pure,
+                          EStateM.bind, EStateM.pure, ht, hs, he] using
+                          (rp_element_outcome_contract target source parentType initial
+                            (.native x) (.native x) firstWorld secondWorld true
+                            secondWorld [] final (.error error)
+                            (by simp [ElementComparisonTrace]))
+                    | ok value final =>
+                        simpa [elementSizeOfType, observeElementSizeOps, observe49,
+                          scalarEqual, requireBool, modelExceptions, bind, pure,
+                          EStateM.bind, EStateM.pure, ht, hs, he] using
+                          (rp_element_outcome_contract target source parentType initial
+                            (.native x) (.native x) firstWorld secondWorld true
+                            secondWorld [] final (.ok value)
+                            (by simp [ElementComparisonTrace]))
+                  · have hne : x ≠ y :=
+                      fun h => hxy (congrArg (fun z : I64 => z.val) h)
+                    cases hr : ops.types.alignedSize target secondWorld with
+                    | error error final =>
+                        simpa [elementSizeOfType, observeElementSizeOps, observe49,
+                          scalarEqual, requireBool, modelExceptions, bind, pure,
+                          EStateM.bind, EStateM.pure, ht, hs, hr, hne, hxy] using
+                          (rp_element_outcome_contract target source parentType initial
+                            (.native x) (.native y) firstWorld secondWorld false
+                            secondWorld [] final (.error error)
+                            (by simp [ElementComparisonTrace, hxy]))
+                    | ok value final =>
+                        simpa [elementSizeOfType, observeElementSizeOps, observe49,
+                          scalarEqual, requireBool, modelExceptions, bind, pure,
+                          EStateM.bind, EStateM.pure, ht, hs, hr, hne, hxy] using
+                          (rp_element_outcome_contract target source parentType initial
+                            (.native x) (.native y) firstWorld secondWorld false
+                            secondWorld [] final (.ok value)
+                            (by simp [ElementComparisonTrace, hxy]))
+              | other y ytag =>
+                  exact rp_element_nonnative ops target source parentType initial
+                    (.native x) (.other y ytag) firstWorld secondWorld (by trivial) ht hs
+          | other x xtag =>
+              cases second with
+              | native y =>
+                  exact rp_element_nonnative ops target source parentType initial
+                    (.other x xtag) (.native y) firstWorld secondWorld (by trivial) ht hs
+              | other y ytag =>
+                  exact rp_element_nonnative ops target source parentType initial
+                    (.other x xtag) (.other y ytag) firstWorld secondWorld (by trivial) ht hs
+
+private theorem rp_aligned_observation {A Ax O E W : Type}
+    (types : TypeQueryOps (EStateM E W) O) (value : TypeValue O) :
+    alignedSizeValue (dynamicDiagnosticTypes (A := A) (Ax := Ax) types) value =
+      observeDynamicDiagnostic (.alignedSize value) (alignedSizeValue types value) := by
+  cases value <;> rfl
+
+private theorem rp_native_divide (x y : I64) :
+    divInt x y =
+      if y.val = 0 ∨ (x.val = -(2 ^ 63 : Int) ∧ y.val = -1) then
+        .error .divide
+      else .ok (JInt.wrap .i64 (x.val.tdiv y.val)) := by
+  by_cases hy : y.val = 0
+  · simp [divInt, JInt.div, hy, Except.mapError]
+  · by_cases ho : x.val = -(2 ^ 63 : Int) ∧ y.val = -1
+    · have hover : IntTy.i64.signed = true ∧
+          x.val = IntTy.i64.min ∧ y.val = -1 :=
+        ⟨rfl, by simpa [IntTy.signed, IntTy.min, IntTy.bits] using ho.1, ho.2⟩
+      simp [divInt, JInt.div, hy, ho, hover, Except.mapError,
+        IntTy.signed, IntTy.min, IntTy.bits]
+    · have hover : ¬ (IntTy.i64.signed = true ∧
+          x.val = IntTy.i64.min ∧ y.val = -1) := by
+        intro h
+        apply ho
+        exact ⟨by simpa [IntTy.signed, IntTy.min, IntTy.bits] using h.2.1, h.2.2⟩
+      have hnot : x.val = IntTy.i64.min → ¬ y.val = -1 := by
+        intro hx hyneg
+        apply ho
+        exact ⟨by simpa [IntTy.signed, IntTy.min, IntTy.bits] using hx, hyneg⟩
+      have ho' : ¬ (x.val = (-9223372036854775808 : Int) ∧ y.val = -1) := by
+        simpa using ho
+      simp [divInt, JInt.div, hy, ho, ho', hover, hnot, Except.mapError,
+        IntTy.signed, IntTy.min, IntTy.bits]
+
+
+private theorem rp_observe_aligned_size {A Ax O E World : Type}
+    (types : TypeQueryOps (EStateM E World) O) (argument : TypeValue O)
+    (events : List (DynamicDiagnosticObservation World
+      (DynamicDiagnosticEvent A Ax O E))) (initial : World) :
+    alignedSizeValue (dynamicDiagnosticTypes (A := A) (Ax := Ax) types) argument
+        (events, initial) =
+      match alignedSizeValue types argument initial with
+      | .ok value after => .ok value
+          (events ++ [⟨initial, .alignedSize argument (.ok value), after⟩], after)
+      | .error error after => .error (.inr error)
+          (events ++ [⟨initial, .alignedSize argument (.error error), after⟩], after) := by
+  cases argument <;>
+    simp only [alignedSizeValue, dynamicDiagnosticTypes, observeDynamicDiagnostic] <;>
+    split <;> simp_all
+
+private theorem rp_size_diagnostic : DispatchedSize1DiagnosticEffects := by
+  intro A Ax O E World R arrays types scalars array target initial
+  cases h1 : arrays.eltype array initial with
+  | error error final =>
+      simp [throwSize1Dispatched, rp_aligned_observation, dynamicDiagnosticArrays, dynamicDiagnosticTypes, dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide, DynamicSize1NativeTrace, DynamicSize1UserTrace, DynamicSize1Prefix, DiagnosticNonNativePair, DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions, liftReinterpret, liftResult, bind, pure, EStateM.bind, EStateM.pure, throw, throwThe, MonadExceptOf.throw, h1]
+  | ok first w1 =>
+      cases h2 : arrays.axis array one w1 with
+      | error error final =>
+          simp [throwSize1Dispatched, rp_aligned_observation, dynamicDiagnosticArrays, dynamicDiagnosticTypes, dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide, DynamicSize1NativeTrace, DynamicSize1UserTrace, DynamicSize1Prefix, DiagnosticNonNativePair, DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions, liftReinterpret, liftResult, bind, pure, EStateM.bind, EStateM.pure, throw, throwThe, MonadExceptOf.throw, h1, h2]
+      | ok axis w2 =>
+          cases h3 : types.alignedSize target w2 with
+          | error error final =>
+              simp [throwSize1Dispatched, rp_aligned_observation,
+                dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                DynamicSize1NativeTrace, DynamicSize1UserTrace, DynamicSize1Prefix,
+                DiagnosticNonNativePair, DynamicDiagnosticNativeFailure,
+                dynamicDiagnosticExceptions, liftReinterpret, liftResult,
+                bind, pure, EStateM.bind, EStateM.pure, throw, throwThe,
+                MonadExceptOf.throw, h1, h2, h3]
+              exact ⟨first, axis, w1, ⟨rfl, rfl⟩, rfl, rfl⟩
+          | ok numerator w3 =>
+              cases h4 : arrays.eltype array w3 with
+              | error error final =>
+                  simp [throwSize1Dispatched, rp_aligned_observation,
+                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                    DynamicSize1NativeTrace, DynamicSize1UserTrace, DynamicSize1Prefix,
+                    DiagnosticNonNativePair, DynamicDiagnosticNativeFailure,
+                    dynamicDiagnosticExceptions, liftReinterpret, liftResult,
+                    bind, pure, EStateM.bind, EStateM.pure, throw, throwThe,
+                    MonadExceptOf.throw, h1, h2, h3, h4]
+                  exact ⟨first, axis, numerator, w1, ⟨rfl, rfl⟩,
+                    w2, ⟨rfl, rfl, rfl⟩, rfl, rfl⟩
+              | ok second w4 =>
+                  let eventsBefore : List (DynamicDiagnosticObservation World
+                      (DynamicDiagnosticEvent A Ax O E)) := [
+                    ⟨initial, .elementType array (.ok first), w1⟩,
+                    ⟨w1, .firstAxis array one (.ok axis), w2⟩,
+                    ⟨w2, .alignedSize (.type target) (.ok numerator), w3⟩,
+                    ⟨w3, .elementType array (.ok second), w4⟩]
+                  have hobserve := rp_observe_aligned_size types second eventsBefore w4
+                  simp only [dynamicDiagnosticTypes] at hobserve
+                  simp only [throwSize1Dispatched, rp_aligned_observation,
+                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                    eventsBefore, h1, h2, h3, h4]
+                  rw [show
+                    [] ++ [⟨initial, .elementType array (.ok first), w1⟩] ++
+                      [⟨w1, .firstAxis array one (.ok axis), w2⟩] ++
+                      [⟨w2, .alignedSize (.type target) (.ok numerator), w3⟩] ++
+                      [⟨w3, .elementType array (.ok second), w4⟩] =
+                        eventsBefore by rfl]
+                  cases h5 : alignedSizeValue types second w4 with
+                  | error error final =>
+                      rw [hobserve]
+                      simp [throwSize1Dispatched, rp_aligned_observation,
+                        dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                        dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                        DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                        DynamicSize1Prefix, DiagnosticNonNativePair,
+                        DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                        liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                        EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                        eventsBefore, hobserve, h1, h2, h3, h4, h5]
+                      exact ⟨first, second, axis, numerator, w1, ⟨rfl, rfl⟩,
+                        w2, ⟨rfl, rfl, rfl⟩, w3, ⟨rfl, rfl, rfl⟩,
+                        w4, ⟨rfl, rfl, rfl⟩, rfl, rfl⟩
+                  | ok denominator w5 =>
+                      rw [hobserve]
+                      cases numerator with
+                      | native x =>
+                          cases denominator with
+                          | native y =>
+                              have hmin : -(2 ^ 63 : Int) = -9223372036854775808 := by
+                                decide
+                              by_cases hbad : y.val = 0 ∨
+                                  (x.val = -(2 ^ 63 : Int) ∧ y.val = -1)
+                              all_goals rw [hmin] at hbad
+                              all_goals simp [throwSize1Dispatched, rp_aligned_observation,
+                                dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                DynamicSize1Prefix, DiagnosticNonNativePair,
+                                DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                rp_native_divide, eventsBefore, hobserve, h1, h2, h3, h4, h5, hbad]
+                              all_goals
+                                refine ⟨first, second, axis, x.val, x.property, y.val, ?_, ?_⟩
+                                · exact ⟨y.property, w1, ⟨rfl, rfl⟩,
+                                    w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩,
+                                    w4, ⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+                                · omega
+                          | other y ytag =>
+                              cases h6 : scalars.divide (.native x) (.other y ytag) w5 with
+                              | error error final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .native x, .other y ytag, trivial,
+                                    w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl⟩
+                              | ok result final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .native x, .other y ytag, trivial,
+                                    result, w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl, rfl⟩
+                      | other x xtag =>
+                          cases denominator with
+                          | native y =>
+                              cases h6 : scalars.divide (.other x xtag) (.native y) w5 with
+                              | error error final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .other x xtag, .native y, trivial,
+                                    w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl⟩
+                              | ok result final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .other x xtag, .native y, trivial,
+                                    result, w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl, rfl⟩
+                          | other y ytag =>
+                              cases h6 : scalars.divide (.other x xtag) (.other y ytag) w5 with
+                              | error error final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .other x xtag, .other y ytag, trivial,
+                                    w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl⟩
+                              | ok result final =>
+                                  simp [throwSize1Dispatched, rp_aligned_observation,
+                                    dynamicDiagnosticArrays, dynamicDiagnosticTypes,
+                                    dynamicDiagnosticScalars, observeDynamicDiagnostic, scalarDivide,
+                                    DynamicSize1NativeTrace, DynamicSize1UserTrace,
+                                    DynamicSize1Prefix, DiagnosticNonNativePair,
+                                    DynamicDiagnosticNativeFailure, dynamicDiagnosticExceptions,
+                                    liftReinterpret, liftResult, bind, pure, EStateM.bind,
+                                    EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                                    eventsBefore, hobserve, h1, h2, h3, h4, h5, h6]
+                                  exact ⟨first, second, axis, .other x xtag, .other y ytag, trivial,
+                                    result, w1, ⟨rfl, rfl⟩, w2, ⟨rfl, rfl, rfl⟩,
+                                    w3, ⟨rfl, rfl, rfl⟩, w4, ⟨rfl, rfl, rfl⟩,
+                                    w5, ⟨rfl, ⟨rfl, rfl⟩, rfl⟩, rfl, rfl, rfl, rfl⟩
+  all_goals repeat' first
+    | apply Exists.intro
+    | apply And.intro
+    | rfl
+    | assumption
+    | omega
+
+private theorem rp_permission_cache : PermissionCacheBypass := by
+  intro W UserError A O V ops view initial
+  constructor <;> intro h <;>
+    simp [checkReadable, checkWritable, nativeNotBool, h,
+      bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_permission_initial : PermissionInitialFailure := by
+  intro W UserError A O V ops view write initial
+  cases write with
+  | false =>
+      intro h
+      simp at h
+      cases hp : ops.subpadding view.target view.source initial <;>
+        simp [permissionRun, checkReadable, nativeNotBool, h, hp,
+          bind, pure, EStateM.bind, EStateM.pure]
+  | true =>
+      intro h
+      simp at h
+      cases hp : ops.subpadding view.source view.target initial <;>
+        simp [permissionRun, checkWritable, nativeNotBool, h, hp,
+          bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_permission_fields_standard
+    {W UserError O : Type}
+    (ops : PermissionOps (EStateM UserError W) O UserError)
+    (first second : TypeLayout) (initial : W) :
+    letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+    let result := constructPaddingFailure (tracedPermissionOps ops) first second (initial, {})
+    let log := packedSizeTrace result
+    ops.selectCustomError first second = false →
+      ops.isType first = true → ops.isType second = true →
+      erasePackedSizeTrace result = .ok (.standard first second) initial ∧
+      log.calls = [] := by
+  simp only
+  intro hs hf hsecond
+  simp [constructPaddingFailure, tracedPermissionOps, packedSizeTrace,
+    erasePackedSizeTrace, hs, hf, hsecond,
+    bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_permission_fields_conversions
+    {W UserError O : Type}
+    (ops : PermissionOps (EStateM UserError W) O UserError)
+    (first second : TypeLayout) (initial : W) :
+    letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+    let result := constructPaddingFailure (tracedPermissionOps ops) first second (initial, {})
+    let log := packedSizeTrace result
+    ops.selectCustomError first second = false →
+      ops.isType first = false → ops.isType second = false →
+      match ops.convertType first initial with
+      | .ok (.rejected _) _ => log.conversionArguments = [first, second]
+      | _ => True := by
+  simp only
+  intro hs hf hsecond
+  cases hc : ops.convertType first initial with
+  | error error final => simp
+  | ok converted middle =>
+      cases converted with
+      | accepted converted => simp
+      | rejected rejected =>
+          cases hc2 : ops.convertType second middle with
+          | error error final =>
+              simp [constructPaddingFailure, tracedPermissionOps, observePackedSize,
+                packedSizeTrace, hs, hf, hsecond, hc, hc2,
+                bind, pure, EStateM.bind, EStateM.pure]
+          | ok converted final =>
+              cases converted <;>
+                simp [constructPaddingFailure, tracedPermissionOps, observePackedSize,
+                  packedSizeTrace, paddingModelExceptions, hs, hf, hsecond, hc, hc2,
+                  bind, pure, throw, throwThe, MonadExceptOf.throw,
+                  EStateM.bind, EStateM.pure]
+
+private theorem rp_permission_fields : PaddingErrorFieldConversion := by
+  intro W UserError O ops first second initial
+  exact ⟨rp_permission_fields_standard ops first second initial,
+    rp_permission_fields_conversions ops first second initial⟩
+private def rpPermissionEvaluationResult {W UserError A O V : Type}
+    (ops : PermissionOps (EStateM UserError W) O UserError)
+    (view : View V A)
+    (result : EStateM.Result (Error ⊕ UserError)
+      (W × PermissionTrace W UserError O) Unit)
+    (cached : Bool) (first second : TypeLayout) : Prop :=
+  let log := packedSizeTrace result
+  log.paddingArguments = (if cached then [] else [(first, second)]) ∧
+  log.calls.count .subpadding ≤ 1 ∧ log.calls.count .negation ≤ 1 ∧
+  log.calls.count .constructor ≤ 1 ∧ log.calls.count .conversion ≤ 2 ∧
+  log.calls.Pairwise (fun before after => permissionPhase before ≤ permissionPhase after) ∧
+  (∀ args ∈ log.constructorArguments, args = (view.target, view.source)) ∧
+  (log.constructorArguments ≠ [] → log.conversionArguments = []) ∧
+  (∃ rest, log.conversionArguments ++ rest =
+    ([view.target, view.source].filter (fun value => !(ops.isType value)))) ∧
+  (∀ world, log.paddingResults = [(.boolean true, world)] →
+    erasePackedSizeTrace result = .ok () world ∧ log.negationArguments = [] ∧
+    log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+  (∀ value world, log.paddingResults = [(.other value, world)] →
+    log.negationArguments = [value]) ∧
+  (∀ world, log.negationResults = [(.boolean false, world)] →
+    erasePackedSizeTrace result = .ok () world ∧
+    log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+  (∀ value world, log.negationResults = [(.other value, world)] →
+    erasePackedSizeTrace result = .error (.inl Error.typeError) world ∧
+    log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+  (∀ value world, .ok value world ∈ log.constructorResults →
+    erasePackedSizeTrace result = .error (.inr value) world) ∧
+  (∀ error world, .error error world ∈ log.constructorResults →
+    erasePackedSizeTrace result = .error (.inr error) world) ∧
+  (∀ world,
+    (log.paddingResults = [(.boolean false, world)] ∨
+      log.negationResults = [(.boolean true, world)]) →
+    ops.selectCustomError view.target view.source = false →
+    ops.isType view.target = true → ops.isType view.source = true →
+    erasePackedSizeTrace result = .error (.inl (.reinterpret .padding)) world)
+
+private def rpPermissionEvaluationReadAt {W UserError A O V : Type}
+    (ops : PermissionOps (EStateM UserError W) O UserError)
+    (view : View V A) (initial : W) : Prop :=
+  letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+  letI := permissionUserExceptions (W × PermissionTrace W UserError O) UserError
+  rpPermissionEvaluationResult ops view
+    (permissionRun false (tracedPermissionOps ops) view (initial, {}))
+    view.readable view.target view.source
+
+private def rpPermissionEvaluationWriteAt {W UserError A O V : Type}
+    (ops : PermissionOps (EStateM UserError W) O UserError)
+    (view : View V A) (initial : W) : Prop :=
+  letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+  letI := permissionUserExceptions (W × PermissionTrace W UserError O) UserError
+  rpPermissionEvaluationResult ops view
+    (permissionRun true (tracedPermissionOps ops) view (initial, {}))
+    view.writable view.source view.target
+
+local macro "rp_permission_leaf" : tactic =>
+  `(tactic|
+    (simp [permissionRun, checkReadable, checkWritable, nativeNotBool,
+        tracedPermissionOps, observePackedSize, packedNegate, requirePackedBool,
+        constructPaddingFailure, throwPaddingFailure,
+        paddingModelExceptions, permissionUserExceptions,
+        packedSizeTrace, erasePackedSizeTrace, permissionPhase,
+        bind, pure, throw, throwThe, MonadExceptOf.throw,
+        EStateM.bind, EStateM.pure, *] <;>
+      intros <;> simp_all))
+
+local macro "rp_permission_failure" ops:ident view:ident world:ident : tactic =>
+  `(tactic|
+    (cases hs : ($ops).selectCustomError ($view).target ($view).source with
+    | true =>
+        cases hk : ($ops).constructCustomError ($view).target ($view).source $world <;>
+          rp_permission_leaf
+    | false =>
+        cases ht : ($ops).isType ($view).target <;>
+          cases hsrc : ($ops).isType ($view).source
+        · cases hc1 : ($ops).convertType ($view).target $world with
+          | error e final => rp_permission_leaf
+          | ok c1 middle =>
+              cases hc2 : ($ops).convertType ($view).source middle with
+              | error e final => rp_permission_leaf
+              | ok c2 final => cases c1 <;> cases c2 <;> rp_permission_leaf
+        · cases hc1 : ($ops).convertType ($view).target $world with
+          | error e final => rp_permission_leaf
+          | ok c1 middle => cases c1 <;> rp_permission_leaf
+        · cases hc2 : ($ops).convertType ($view).source $world with
+          | error e final => rp_permission_leaf
+          | ok c2 final => cases c2 <;> rp_permission_leaf
+        · rp_permission_leaf))
+
+local macro "rp_permission_after" ops:ident view:ident padding:ident world:ident : tactic =>
+  `(tactic|
+    (cases ($padding) with
+    | boolean b =>
+        cases b with
+        | false => rp_permission_failure $ops $view $world
+        | true => rp_permission_leaf
+    | other value =>
+        cases hn : ($ops).negate value $world with
+        | error e final => rp_permission_leaf
+        | ok negated afterNegation =>
+            cases negated with
+            | other value => rp_permission_leaf
+            | boolean b =>
+                cases b with
+                | false => rp_permission_leaf
+                | true => rp_permission_failure $ops $view afterNegation))
+
+private theorem rp_permission_evaluation : PermissionEvaluation := by
+  intro W UserError A O V ops view write initial
+  cases write with
+  | false =>
+      change rpPermissionEvaluationReadAt ops view initial
+      unfold rpPermissionEvaluationReadAt rpPermissionEvaluationResult
+      cases hc : view.readable with
+      | true => rp_permission_leaf
+      | false =>
+          cases hp : ops.subpadding view.target view.source initial with
+          | error e final => rp_permission_leaf
+          | ok padding afterPadding => rp_permission_after ops view padding afterPadding
+  | true =>
+      change rpPermissionEvaluationWriteAt ops view initial
+      unfold rpPermissionEvaluationWriteAt rpPermissionEvaluationResult
+      cases hc : view.writable with
+      | true => rp_permission_leaf
+      | false =>
+          cases hp : ops.subpadding view.source view.target initial with
+          | error e final => rp_permission_leaf
+          | ok padding afterPadding => rp_permission_after ops view padding afterPadding
+
+private theorem rp_plain_style_range : PlainIndexStyleRange := by
+  intro W UserError P O ops parentType initial
+  cases hp : ops.parentStyle parentType initial with
+  | error error final => simp [plainIndexStyle, hp, bind, EStateM.bind]
+  | ok style final =>
+      cases style <;>
+        simp [plainIndexStyle, hp, bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_plain_style_observation : PlainIndexStyleSingleObservation := by
+  intro W UserError P O ops parentType initial
+  cases hp : ops.parentStyle parentType initial with
+  | error error final =>
+      simp [plainIndexStyle, tracedIndexStyleOps, traceStrideCall, strideCalls,
+        hp, bind, EStateM.bind]
+  | ok style final =>
+      cases style <;>
+        simp [plainIndexStyle, tracedIndexStyleOps, traceStrideCall, strideCalls,
+          hp, bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem rp_style_initial : ReshapedStyleInitialFailure := by
+  intro W UserError P O ops parent target source initial
+  cases ht : ops.types.alignedSize target initial <;>
+    simp [reshapedIndexStyle, ht, bind, EStateM.bind]
+
+local macro "rp_style_leaf" : tactic =>
+  `(tactic|
+    (simp [reshapedIndexStyle, tracedReshapedStyleOps, tracedStyleConstructorOps,
+        observeStyleRoute, scalarLess, scalarDivide, requireBool, constructRuntimeStyle,
+        checkRuntimeParameter, liftReinterpret, liftResult,
+        strideModelExceptions, styleRouteTrace, eraseStyleRoute, embedStyleTerminal,
+        IntTy.min, IntTy.bits, IntTy.signed, bind, pure, throw, throwThe, MonadExceptOf.throw,
+        EStateM.bind, EStateM.pure, *] <;>
+      repeat' (first
+        | (solve | simp_all [IntTy.min, IntTy.bits, IntTy.signed])
+        | (intro)
+        | (apply And.intro))))
+
+local macro "rp_style_constructor" ops:ident "(" ratio:term ")" world:ident : tactic =>
+  `(tactic|
+    (cases hc : ($ops).constructors.selectCustom $ratio with
+    | false => rp_style_leaf
+    | true =>
+        cases hr : ($ops).constructors.custom $ratio $world <;> rp_style_leaf))
+
+local macro "rp_style_custom_divide" ops:ident "(" l:term ")" "(" r:term ")" world:ident : tactic =>
+  `(tactic|
+    (cases hd : ($ops).scalars.divide $l $r $world with
+    | error e final => rp_style_leaf
+    | ok v final =>
+        cases v with
+        | native q => rp_style_constructor $ops (Value.native q) final
+        | other q valid =>
+            cases valid with
+            | false => rp_style_leaf
+            | true => rp_style_constructor $ops (Value.other q true) final))
+
+local macro "rp_style_second_sizes" ops:ident target:ident source:ident world:ident : tactic =>
+  `(tactic|
+    (cases hs₂ : ($ops).types.alignedSize $source $world with
+    | error e final => rp_style_leaf
+    | ok left afterSource =>
+        cases ht₂ : ($ops).types.alignedSize $target afterSource with
+        | error e final => rp_style_leaf
+        | ok right afterTarget =>
+            cases left with
+            | native x =>
+                cases right with
+                | native y =>
+                    by_cases hd : y.val = 0 ∨ (x.val = -(2 ^ 63 : Int) ∧ y.val = -1)
+                    · have hdivision : divInt x y = .error .divide := by
+                        rw [rp_native_divide, ite_eq_left hd]
+                      rp_style_leaf
+                    · have hdivision : divInt x y =
+                          .ok (JInt.wrap .i64 (x.val.tdiv y.val)) := by
+                        rw [rp_native_divide, ite_eq_right hd]
+                      rp_style_constructor $ops (Value.native (JInt.wrap .i64 (x.val.tdiv y.val))) afterTarget
+                | other y tag =>
+                    rp_style_custom_divide $ops (Value.native x) (Value.other y tag) afterTarget
+            | other x tag =>
+                cases right with
+                | native y =>
+                    rp_style_custom_divide $ops (Value.other x tag) (Value.native y) afterTarget
+                | other y tag' =>
+                    rp_style_custom_divide $ops (Value.other x tag) (Value.other y tag') afterTarget))
+
+local macro "rp_style_shrink" ops:ident parent:ident target:ident source:ident world:ident : tactic =>
+  `(tactic|
+    (cases hp : ($ops).parentStyle $parent $world with
+    | error e final => rp_style_leaf
+    | ok style final =>
+        cases style with
+        | linear => rp_style_second_sizes $ops $target $source final
+        | cartesian => rp_style_leaf
+        | static v => rp_style_leaf
+        | other v => rp_style_leaf))
+
+local macro "rp_style_no_shrink" ops:ident parent:ident world:ident : tactic =>
+  `(tactic|
+    (cases hp : ($ops).parentStyle $parent $world with
+    | error e final => rp_style_leaf
+    | ok style final => cases style <;> rp_style_leaf))
+
+local macro "rp_style_custom_less" ops:ident parent:ident target:ident source:ident
+    "(" l:term ")" "(" r:term ")" world:ident : tactic =>
+  `(tactic|
+    (cases hl : ($ops).scalars.less $l $r $world with
+    | error e final => rp_style_leaf
+    | ok cmp final =>
+        cases cmp with
+        | rejected value => rp_style_leaf
+        | accepted b =>
+            cases b with
+            | false => rp_style_no_shrink $ops $parent final
+            | true => rp_style_shrink $ops $parent $target $source final))
+
+local macro "rp_style_cases" ops:ident parent:ident target:ident source:ident initial:ident : tactic =>
+  `(tactic|
+    (cases ht : ($ops).types.alignedSize $target $initial with
+    | error e final => rp_style_leaf
+    | ok left afterTarget =>
+        cases hs : ($ops).types.alignedSize $source afterTarget with
+        | error e final => rp_style_leaf
+        | ok right afterSource =>
+            cases left with
+            | native x =>
+                cases right with
+                | native y =>
+                    by_cases hl : x < y
+                    · rp_style_shrink $ops $parent $target $source afterSource
+                    · rp_style_no_shrink $ops $parent afterSource
+                | other y tag =>
+                    rp_style_custom_less $ops $parent $target $source
+                      (Value.native x) (Value.other y tag) afterSource
+            | other x tag =>
+                cases right with
+                | native y =>
+                    rp_style_custom_less $ops $parent $target $source
+                      (Value.other x tag) (Value.native y) afterSource
+                | other y tag' =>
+                    rp_style_custom_less $ops $parent $target $source
+                      (Value.other x tag) (Value.other y tag') afterSource))
+
+section
+set_option maxHeartbeats 1600000
+
+private theorem rp_style_evaluation : ReshapedStyleEvaluation := by
+  intro W UserError P O ops parent target source initial
+  rp_style_cases ops parent target source initial
+
+private theorem rp_style_zero_division : IndexStyleZeroWidthDivision := by
+  intro W UserError P O ops parent target source initial
+    firstTarget firstSource secondSource secondTarget lastWorld
+  rp_style_cases ops parent target source initial
+
+private theorem rp_style_quotient : IndexStyleChannelQuotient := by
+  intro W UserError P O ops parent target source initial
+    firstTarget firstSource secondSource secondTarget lastWorld
+  rp_style_cases ops parent target source initial
+
+end
+
+/-! Callback results remain unrestricted, including returned numeric metadata.
+Concrete TypeLayout inputs are bounded recursively in the tier declarations. -/
+
+private theorem rp_while_partial_correctness {W S R : Type}
+    (step : S → JuliaLean.base.io.M W (Sum R S))
+    (invariant : S → W → Prop)
+    (post : Except (JuliaLean.base.io.Error × W) (R × W) → Prop)
+    (hstep : ∀ state world, invariant state world →
+      match step state world with
+      | none => True
+      | some (.error error) => post (.error error)
+      | some (.ok (.inl result, final)) => post (.ok (result, final))
+      | some (.ok (.inr next, final)) => invariant next final) :
+    ∀ state world, invariant state world → ∀ outcome,
+      JuliaLean.base.io.whileLoop step state world = some outcome → post outcome := by
+  refine JuliaLean.base.io.whileLoop.fixpoint_induct step
+    (fun recur => ∀ state world, invariant state world → ∀ outcome,
+      recur state world = some outcome → post outcome) ?_ ?_
+  · exact Lean.Order.admissible_pi_apply
+      (P := fun (state : S) (action : JuliaLean.base.io.M W R) =>
+        ∀ world, invariant state world → ∀ outcome,
+          action world = some outcome → post outcome)
+      (fun state => Lean.Order.admissible_pi_apply
+        (P := fun (world : W)
+          (result : Option (Except (JuliaLean.base.io.Error × W) (R × W))) =>
+          invariant state world → ∀ outcome, result = some outcome → post outcome)
+        (fun world => Lean.Order.admissible_pi
+          (P := fun result (_ : invariant state world) =>
+            ∀ outcome, result = some outcome → post outcome)
+          (fun _ => Lean.Order.admissible_pi
+            (P := fun result outcome => result = some outcome → post outcome)
+            (fun outcome => Lean.Order.Option.admissible_eq_some (post outcome) outcome))))
+  · intro recur ih state world hinvariant outcome hrun
+    have hbody := hstep state world hinvariant
+    cases hraw : step state world with
+    | none => simp [bind, pure, Option.bind, hraw] at hrun
+    | some reply =>
+        cases reply with
+        | error error =>
+            simp [bind, pure, Option.bind, hraw] at hrun
+            simpa [hraw, hrun] using hbody
+        | ok pair =>
+            rcases pair with ⟨next, final⟩
+            cases next with
+            | inl result =>
+                simp [bind, pure, Option.bind, hraw] at hrun
+                simpa [hraw, hrun] using hbody
+            | inr next =>
+                apply ih next final
+                · simpa [hraw] using hbody
+                · simpa [bind, pure, Option.bind, hraw] using hrun
+
+private theorem rp_padding_chain_append {W T C O : Type}
+    (first middle last : W) (left right : List (PaddingObservation95 W T C O))
+    (hl : PaddingWorldChain95 first left middle)
+    (hr : PaddingWorldChain95 middle right last) :
+    PaddingWorldChain95 first (left ++ right) last := by
+  induction left generalizing first with
+  | nil =>
+      simp only [PaddingWorldChain95] at hl
+      simpa [hl] using hr
+  | cons head tail ih =>
+      exact ⟨hl.1, ih head.after hl.2⟩
+
+private theorem rp_padding_failures_append {T C O : Type}
+    (left right : List (PaddingEvent95 T C O))
+    (hl : ∀ event ∈ left, paddingFailure95 event = none)
+    (hr : ∀ event ∈ right, paddingFailure95 event = none) :
+    ∀ event ∈ left ++ right, paddingFailure95 event = none := by
+  intro event h
+  rcases List.mem_append.mp h with h | h
+  · exact hl event h
+  · exact hr event h
+
+private theorem rp_padding_terminal_prefix {T C O : Type}
+    (source target : C) (sl tl : Value O)
+    (outcome : Except JuliaLean.base.io.Error Bool)
+    («prefix» events : List (PaddingEvent95 T C O))
+    (hp : ∀ event ∈ «prefix», paddingFailure95 event = none)
+    (he : PaddingLoopTerminal95 source target sl tl outcome events) :
+    PaddingLoopTerminal95 source target sl tl outcome («prefix» ++ events) := by
+  cases outcome with
+  | ok answer =>
+      cases answer with
+      | false =>
+          rcases he with he | he
+          · rcases he with ⟨pre, si, ti, h⟩
+            exact Or.inl ⟨«prefix» ++ pre, si, ti, by simp [h, List.append_assoc]⟩
+          · rcases he with ⟨pre, si, ti, other, h⟩
+            exact Or.inr ⟨«prefix» ++ pre, si, ti, other, by simp [h, List.append_assoc]⟩
+      | true =>
+          rcases he with ⟨pre, si, ti, reads, sa, ta, h, hread, hs, ht⟩
+          exact ⟨«prefix» ++ pre, si, ti, reads, sa, ta,
+            by simp [h, List.append_assoc], hread, hs, ht⟩
+  | error error =>
+      rcases he with he | he
+      · rcases he with ⟨pre, last, h, hpre, hlast⟩
+        exact Or.inl ⟨«prefix» ++ pre, last, by simp [h, List.append_assoc],
+          rp_padding_failures_append «prefix» pre hp hpre, hlast⟩
+      · rcases he with ⟨herror, hnone, hbad⟩
+        apply Or.inr
+        refine ⟨herror, rp_padding_failures_append «prefix» events hp hnone, ?_⟩
+        rcases hbad with hbad | hbad | hbad
+        · rcases hbad with ⟨pre, index, other, h⟩
+          exact Or.inl ⟨«prefix» ++ pre, index, other, by simp [h, List.append_assoc]⟩
+        · rcases hbad with ⟨pre, argument, other, h⟩
+          exact Or.inr (Or.inl
+            ⟨«prefix» ++ pre, argument, other, by simp [h, List.append_assoc]⟩)
+        · rcases hbad with ⟨pre, index, length, other, h⟩
+          exact Or.inr (Or.inr
+            ⟨«prefix» ++ pre, index, length, other, by simp [h, List.append_assoc]⟩)
+
+private def rp_padding_prefix {W T C O A : Type}
+    («prefix» : List (PaddingObservation95 W T C O)) :
+    Option (Except (JuliaLean.base.io.Error × (List (PaddingObservation95 W T C O) × W))
+      (A × (List (PaddingObservation95 W T C O) × W))) →
+    Option (Except (JuliaLean.base.io.Error × (List (PaddingObservation95 W T C O) × W))
+      (A × (List (PaddingObservation95 W T C O) × W)))
+  | none => none
+  | some (.error (error, (events, world))) => some (.error (error, («prefix» ++ events, world)))
+  | some (.ok (value, (events, world))) => some (.ok (value, («prefix» ++ events, world)))
+
+private theorem rp_padding_advance_prefix {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (index : I64) (length : Value O)
+    («prefix» : List (PaddingObservation95 W T C O)) (initial : W) :
+    arrayPaddingAdvance (watchedPadding95 ops) index length («prefix», initial) =
+      rp_padding_prefix «prefix»
+        (arrayPaddingAdvance (watchedPadding95 ops) index length ([], initial)) := by
+  cases length with
+  | native bound =>
+      by_cases h : index + one > bound <;>
+        simp [arrayPaddingAdvance, arrayPaddingGreater, h, rp_padding_prefix,
+          bind, pure, Option.bind]
+  | other bound tag =>
+      cases h : ops.greaterOther (index + one) bound initial with
+      | none =>
+          simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+            observePadding95, h, rp_padding_prefix, bind, pure, Option.bind]
+      | some reply =>
+          cases reply with
+          | error pair =>
+              rcases pair with ⟨error, final⟩
+              simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                observePadding95, h, rp_padding_prefix, bind, pure, Option.bind]
+          | ok pair =>
+              rcases pair with ⟨value, final⟩
+              cases value with
+              | boolean value =>
+                  cases value <;>
+                    simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                      observePadding95, arrayPaddingCondition, h, rp_padding_prefix,
+                      bind, pure, Option.bind]
+              | other value =>
+                  simp [arrayPaddingAdvance, arrayPaddingGreater, watchedPadding95,
+                    observePadding95, arrayPaddingCondition, h, rp_padding_prefix,
+                    bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw,
+                    JuliaLean.base.io.instMonadExceptOfErrorM]
+
+private theorem rp_padding_advance_success {T C O : Type}
+    (index : I64) (length : Value O) (next : I64)
+    (events : List (PaddingEvent95 T C O))
+    (h : PaddingAdvanceTrace95 index length (.ok next) events) :
+    ∀ event ∈ events, paddingFailure95 event = none := by
+  rcases h with ⟨incremented, hinc, h⟩
+  cases length with
+  | native bound => simp [h.1]
+  | other bound tag =>
+      rcases h with h | h | h | h
+      · rcases h with ⟨error, _, impossible⟩
+        cases impossible
+      · simp [h.1, paddingFailure95]
+      · simp [h.1, paddingFailure95]
+      · rcases h with ⟨other, _, impossible⟩
+        cases impossible
+
+private theorem rp_padding_advance_error {T C O : Type}
+    (source target : C) (sl tl length : Value O) (index : I64)
+    (error : JuliaLean.base.io.Error) (events : List (PaddingEvent95 T C O))
+    (h : PaddingAdvanceTrace95 index length (.error error) events) :
+    PaddingLoopTerminal95 source target sl tl (.error error) events := by
+  rcases h with ⟨incremented, hinc, h⟩
+  cases length with
+  | native bound =>
+      rcases h.2 with h | h <;> cases h.2
+  | other bound tag =>
+      rcases h with h | h | h | h
+      · rcases h with ⟨failure, hevents, hout⟩
+        cases hout
+        apply Or.inl
+        exact ⟨[], .greater incremented bound (.error error), hevents,
+          by simp, by simp [paddingFailure95]⟩
+      · cases h.2
+      · cases h.2
+      · rcases h with ⟨other, hevents, hout⟩
+        cases hout
+        apply Or.inr
+        refine ⟨rfl, ?_, Or.inr (Or.inr ⟨[], incremented, bound, other, hevents⟩)⟩
+        simp [hevents, paddingFailure95]
+
+private theorem rp_padding_isone {W : Type} (index : I64) (initial : W) :
+    arrayPaddingIsOne index initial = some (.ok (index == one, initial)) := by
+  rfl
+
+private def rp_padding_clean {W T C O : Type}
+    (events : List (PaddingObservation95 W T C O)) : Prop :=
+  ∀ event ∈ events, paddingFailure95 event.event = none
+
+private theorem rp_padding_clean_append {W T C O : Type}
+    (left right : List (PaddingObservation95 W T C O))
+    (hl : rp_padding_clean left) (hr : rp_padding_clean right) :
+    rp_padding_clean (left ++ right) := by
+  intro event h
+  rcases List.mem_append.mp h with h | h
+  · exact hl event h
+  · exact hr event h
+
+private theorem rp_padding_clean_map {W T C O : Type}
+    (events : List (PaddingObservation95 W T C O)) :
+    rp_padding_clean events ↔
+      ∀ event ∈ events.map (·.event), paddingFailure95 event = none := by
+  constructor
+  · intro h event he
+    rcases List.mem_map.mp he with ⟨observation, ho, rfl⟩
+    exact h observation ho
+  · intro h observation ho
+    apply h observation.event
+    exact List.mem_map.mpr ⟨observation, ho, rfl⟩
+
+private def rp_padding_frame_spec {W T C O : Type}
+    (source target : C) (sl tl : Value O)
+    («prefix» : List (PaddingObservation95 W T C O)) (initial : W) :
+    Option (Except (JuliaLean.base.io.Error × (List (PaddingObservation95 W T C O) × W))
+      ((Sum Bool (I64 × I64)) × (List (PaddingObservation95 W T C O) × W))) → Prop
+  | none => True
+  | some (.error (error, after)) =>
+      ∃ events, after.1 = «prefix» ++ events ∧
+        PaddingWorldChain95 initial events after.2 ∧
+        PaddingLoopTerminal95 source target sl tl (.error error) (events.map (·.event))
+  | some (.ok (.inl answer, after)) =>
+      ∃ events, after.1 = «prefix» ++ events ∧
+        PaddingWorldChain95 initial events after.2 ∧ rp_padding_clean events ∧
+        PaddingLoopTerminal95 source target sl tl (.ok answer) (events.map (·.event))
+  | some (.ok (.inr _, after)) =>
+      ∃ events, after.1 = «prefix» ++ events ∧
+        PaddingWorldChain95 initial events after.2 ∧ rp_padding_clean events
+
+private theorem rp_padding_after_reads {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (source target : C) (sl tl : Value O)
+    (si ti : I64) («prefix» reads : List (PaddingObservation95 W T C O))
+    (initial ready : W)
+    (hchain : PaddingWorldChain95 initial reads ready)
+    (hclean : rp_padding_clean reads)
+    (hreads : PaddingReadPass95 source target si ti (reads.map (·.event))) :
+    rp_padding_frame_spec source target sl tl «prefix» initial
+      ((do
+        let ns ← arrayPaddingAdvance (watchedPadding95 ops) si sl
+        let nt ← arrayPaddingAdvance (watchedPadding95 ops) ti tl
+        if ← arrayPaddingIsOne ns then
+          if ← arrayPaddingIsOne nt then
+            return (Sum.inl true : Sum Bool (I64 × I64))
+        return (Sum.inr (ns, nt) : Sum Bool (I64 × I64))) («prefix» ++ reads, ready)) := by
+  have hsfull := rp_padding_advance_prefix ops si sl («prefix» ++ reads) ready
+  cases hs : arrayPaddingAdvance (watchedPadding95 ops) si sl ([], ready) with
+  | none =>
+      simp only [hs, rp_padding_prefix] at hsfull
+      simp [hsfull, hs, rp_padding_prefix, rp_padding_frame_spec,
+        bind, pure, Option.bind]
+  | some reply =>
+      simp only [hs, rp_padding_prefix] at hsfull
+      have hsource := arrayPaddingCounterAdvance_proven W T C O ops si sl ready
+      rw [hs] at hsource
+      cases reply with
+      | error pair =>
+          rcases pair with ⟨error, sourceEvents, final⟩
+          simp only [hsfull, hs, rp_padding_prefix,
+            bind, Option.bind, rp_padding_frame_spec]
+          refine ⟨reads ++ sourceEvents, by simp [List.append_assoc],
+            rp_padding_chain_append initial ready final reads sourceEvents hchain hsource.1, ?_⟩
+          simpa only [List.map_append] using
+            rp_padding_terminal_prefix source target sl tl (.error error)
+              (reads.map (·.event)) (sourceEvents.map (·.event))
+              ((rp_padding_clean_map reads).mp hclean)
+              (rp_padding_advance_error source target sl tl sl si error
+                (sourceEvents.map (·.event)) hsource.2)
+      | ok pair =>
+          rcases pair with ⟨ns, sourceEvents, sourceWorld⟩
+          have hsourceClean : rp_padding_clean sourceEvents :=
+            (rp_padding_clean_map sourceEvents).mpr
+              (rp_padding_advance_success si sl ns (sourceEvents.map (·.event)) hsource.2)
+          have htfull := rp_padding_advance_prefix ops ti tl
+            ((«prefix» ++ reads) ++ sourceEvents) sourceWorld
+          cases ht : arrayPaddingAdvance (watchedPadding95 ops) ti tl ([], sourceWorld) with
+          | none =>
+              simp only [ht, rp_padding_prefix] at htfull
+              have htfull' : arrayPaddingAdvance (watchedPadding95 ops) ti tl
+                  («prefix» ++ (reads ++ sourceEvents), sourceWorld) = none := by
+                simpa only [List.append_assoc] using htfull
+              simp [hsfull, htfull', hs, ht, rp_padding_prefix, List.append_assoc,
+                rp_padding_frame_spec, bind, pure, Option.bind]
+          | some reply =>
+              simp only [ht, rp_padding_prefix] at htfull
+              have htarget := arrayPaddingCounterAdvance_proven W T C O ops ti tl sourceWorld
+              rw [ht] at htarget
+              cases reply with
+              | error pair =>
+                  rcases pair with ⟨error, targetEvents, final⟩
+                  simp only [hsfull, htfull, hs, ht, rp_padding_prefix,
+                    bind, Option.bind, rp_padding_frame_spec]
+                  refine ⟨reads ++ sourceEvents ++ targetEvents,
+                    by simp [List.append_assoc], ?_, ?_⟩
+                  · exact rp_padding_chain_append initial sourceWorld final
+                      (reads ++ sourceEvents) targetEvents
+                      (rp_padding_chain_append initial ready sourceWorld reads sourceEvents
+                        hchain hsource.1) htarget.1
+                  · simpa only [List.map_append] using
+                      rp_padding_terminal_prefix source target sl tl (.error error)
+                        ((reads ++ sourceEvents).map (·.event)) (targetEvents.map (·.event))
+                        ((rp_padding_clean_map (reads ++ sourceEvents)).mp
+                          (rp_padding_clean_append reads sourceEvents hclean hsourceClean))
+                        (rp_padding_advance_error source target sl tl tl ti error
+                          (targetEvents.map (·.event)) htarget.2)
+              | ok pair =>
+                  rcases pair with ⟨nt, targetEvents, final⟩
+                  have htargetClean : rp_padding_clean targetEvents :=
+                    (rp_padding_clean_map targetEvents).mpr
+                      (rp_padding_advance_success ti tl nt (targetEvents.map (·.event)) htarget.2)
+                  have hallChain : PaddingWorldChain95 initial
+                      (reads ++ sourceEvents ++ targetEvents) final :=
+                    rp_padding_chain_append initial sourceWorld final
+                      (reads ++ sourceEvents) targetEvents
+                      (rp_padding_chain_append initial ready sourceWorld reads sourceEvents
+                        hchain hsource.1) htarget.1
+                  have hallClean : rp_padding_clean (reads ++ sourceEvents ++ targetEvents) :=
+                    rp_padding_clean_append (reads ++ sourceEvents) targetEvents
+                      (rp_padding_clean_append reads sourceEvents hclean hsourceClean) htargetClean
+                  cases hns : (ns == one) with
+                  | false =>
+                      simp only [hsfull, htfull, hs, ht, rp_padding_prefix,
+                        rp_padding_isone, hns, bind, pure, Option.bind, rp_padding_frame_spec]
+                      exact ⟨reads ++ sourceEvents ++ targetEvents,
+                        by simp [List.append_assoc], hallChain, hallClean⟩
+                  | true =>
+                      cases hnt : (nt == one) with
+                      | false =>
+                          simp only [hsfull, htfull, hs, ht, rp_padding_prefix,
+                            rp_padding_isone, hns, hnt, bind, pure, Option.bind, rp_padding_frame_spec]
+                          exact ⟨reads ++ sourceEvents ++ targetEvents,
+                            by simp [List.append_assoc], hallChain, hallClean⟩
+                      | true =>
+                          have hns' : ns = one := by simpa only [beq_iff_eq] using hns
+                          have hnt' : nt = one := by simpa only [beq_iff_eq] using hnt
+                          simp only [hsfull, htfull, hs, ht, rp_padding_prefix,
+                            rp_padding_isone, hns, hnt, bind, pure, Option.bind, rp_padding_frame_spec]
+                          refine ⟨reads ++ sourceEvents ++ targetEvents,
+                            by simp [List.append_assoc], hallChain, hallClean, ?_⟩
+                          refine ⟨[], si, ti, reads.map (·.event),
+                            sourceEvents.map (·.event), targetEvents.map (·.event), ?_, hreads, ?_, ?_⟩
+                          · simp [List.map_append]
+                          · simpa only [hns'] using hsource.2
+                          · simpa only [hnt'] using htarget.2
+
+private def rp_padding_step {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (source target : C) (sl tl : Value O)
+    (indices : I64 × I64) :
+    JuliaLean.base.io.M (List (PaddingObservation95 W T C O) × W)
+      (Sum Bool (I64 × I64)) := do
+  let readable ← arrayPaddingCondition
+    (← (watchedPadding95 ops).getindex source indices.1)
+  if readable then
+    let targetReadable ← (watchedPadding95 ops).getindex target indices.2
+    let padding ← match targetReadable with
+      | .boolean value => pure (PackedValue.boolean (JuliaLean.base.bool.notBool value))
+      | .other value => (watchedPadding95 ops).negate value
+    if ← arrayPaddingCondition padding then return .inl false
+  let ns ← arrayPaddingAdvance (watchedPadding95 ops) indices.1 sl
+  let nt ← arrayPaddingAdvance (watchedPadding95 ops) indices.2 tl
+  if ← arrayPaddingIsOne ns then
+    if ← arrayPaddingIsOne nt then return .inl true
+  return .inr (ns, nt)
+
+private theorem rp_padding_step_contract {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (source target : C) (sl tl : Value O)
+    (si ti : I64) («prefix» : List (PaddingObservation95 W T C O)) (initial : W) :
+    rp_padding_frame_spec source target sl tl «prefix» initial
+      (rp_padding_step ops source target sl tl (si, ti) («prefix», initial)) := by
+  cases hs : ops.getindex source si initial with
+  | none =>
+      simp [rp_padding_step, watchedPadding95, observePadding95, hs,
+        rp_padding_frame_spec, bind, pure, Option.bind]
+  | some reply =>
+      cases reply with
+      | error pair =>
+          rcases pair with ⟨error, final⟩
+          simp only [rp_padding_step, watchedPadding95, observePadding95, hs,
+            rp_padding_frame_spec, bind, Option.bind]
+          refine ⟨[⟨initial, .read source si (.error error), final⟩], rfl,
+            by simp [PaddingWorldChain95], ?_⟩
+          exact Or.inl ⟨[], .read source si (.error error), rfl,
+            by simp, by simp [paddingFailure95]⟩
+      | ok pair =>
+          rcases pair with ⟨sourceValue, sourceWorld⟩
+          cases sourceValue with
+          | other other =>
+              simp only [rp_padding_step, watchedPadding95, observePadding95, hs,
+                arrayPaddingCondition, rp_padding_frame_spec, bind, Option.bind,
+                throw, throwThe, MonadExceptOf.throw,
+                JuliaLean.base.io.instMonadExceptOfErrorM]
+              refine ⟨[⟨initial, .read source si (.ok (.other other)), sourceWorld⟩],
+                rfl, by simp [PaddingWorldChain95], ?_⟩
+              exact Or.inr ⟨rfl, by simp [paddingFailure95],
+                Or.inl ⟨[], si, other, rfl⟩⟩
+          | boolean sourceValue =>
+              cases sourceValue with
+              | false =>
+                  have h := rp_padding_after_reads ops source target sl tl si ti «prefix»
+                    [⟨initial, .read source si (.ok (.boolean false)), sourceWorld⟩]
+                    initial sourceWorld
+                    (by simp [PaddingWorldChain95])
+                    (by simp [rp_padding_clean, paddingFailure95]) (Or.inl rfl)
+                  simpa [rp_padding_step, watchedPadding95, observePadding95, hs,
+                    arrayPaddingCondition, bind, pure, Option.bind] using h
+              | true =>
+                  cases ht : ops.getindex target ti sourceWorld with
+                  | none =>
+                      simp [rp_padding_step, watchedPadding95, observePadding95, hs, ht,
+                        arrayPaddingCondition, rp_padding_frame_spec, bind, pure, Option.bind]
+                  | some reply =>
+                      cases reply with
+                      | error pair =>
+                          rcases pair with ⟨error, final⟩
+                          simp only [rp_padding_step, watchedPadding95, observePadding95, hs, ht,
+                            arrayPaddingCondition, if_true, rp_padding_frame_spec, bind, pure, Option.bind]
+                          refine ⟨[
+                            ⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                            ⟨sourceWorld, .read target ti (.error error), final⟩],
+                            by simp [List.append_assoc], by simp [PaddingWorldChain95], ?_⟩
+                          exact Or.inl ⟨[.read source si (.ok (.boolean true))],
+                            .read target ti (.error error), rfl,
+                            by simp [paddingFailure95], by simp [paddingFailure95]⟩
+                      | ok pair =>
+                          rcases pair with ⟨targetValue, targetWorld⟩
+                          cases targetValue with
+                          | boolean targetValue =>
+                              cases targetValue with
+                              | false =>
+                                  simp only [rp_padding_step, watchedPadding95, observePadding95,
+                                    hs, ht, arrayPaddingCondition,
+                                    JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE.batchArrayPaddingNot,
+                                    Bool.true_eq, if_true, rp_padding_frame_spec, bind, pure, Option.bind]
+                                  refine ⟨[
+                                    ⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                    ⟨sourceWorld, .read target ti (.ok (.boolean false)), targetWorld⟩],
+                                    by simp [List.append_assoc], by simp [PaddingWorldChain95],
+                                    by simp [rp_padding_clean, paddingFailure95], ?_⟩
+                                  exact Or.inl ⟨[], si, ti, rfl⟩
+                              | true =>
+                                  have h := rp_padding_after_reads ops source target sl tl si ti «prefix»
+                                    [⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                      ⟨sourceWorld, .read target ti (.ok (.boolean true)), targetWorld⟩]
+                                    initial targetWorld
+                                    (by simp [PaddingWorldChain95])
+                                    (by simp [rp_padding_clean, paddingFailure95]) (Or.inr (Or.inl rfl))
+                                  simpa [rp_padding_step, watchedPadding95, observePadding95, hs, ht,
+                                    arrayPaddingCondition,
+                                    JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE.batchArrayPaddingNot,
+                                    bind, pure, Option.bind, List.append_assoc] using h
+                          | other other =>
+                              cases hn : ops.negate other targetWorld with
+                              | none =>
+                                  simp [rp_padding_step, watchedPadding95, observePadding95,
+                                    hs, ht, hn, arrayPaddingCondition, rp_padding_frame_spec,
+                                    bind, pure, Option.bind]
+                              | some reply =>
+                                  cases reply with
+                                  | error pair =>
+                                      rcases pair with ⟨error, final⟩
+                                      simp only [rp_padding_step, watchedPadding95, observePadding95,
+                                        hs, ht, hn, arrayPaddingCondition, if_true, rp_padding_frame_spec,
+                                        bind, pure, Option.bind]
+                                      refine ⟨[
+                                        ⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                        ⟨sourceWorld, .read target ti (.ok (.other other)), targetWorld⟩,
+                                        ⟨targetWorld, .negation other (.error error), final⟩],
+                                        by simp [List.append_assoc], by simp [PaddingWorldChain95], ?_⟩
+                                      exact Or.inl ⟨[.read source si (.ok (.boolean true)),
+                                        .read target ti (.ok (.other other))],
+                                        .negation other (.error error), rfl,
+                                        by simp [paddingFailure95], by simp [paddingFailure95]⟩
+                                  | ok pair =>
+                                      rcases pair with ⟨negated, final⟩
+                                      cases negated with
+                                      | other rejected =>
+                                          simp only [rp_padding_step, watchedPadding95, observePadding95,
+                                            hs, ht, hn, arrayPaddingCondition, if_true, rp_padding_frame_spec,
+                                            bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw,
+                                            JuliaLean.base.io.instMonadExceptOfErrorM]
+                                          refine ⟨[
+                                            ⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                            ⟨sourceWorld, .read target ti (.ok (.other other)), targetWorld⟩,
+                                            ⟨targetWorld, .negation other (.ok (.other rejected)), final⟩],
+                                            by simp [List.append_assoc], by simp [PaddingWorldChain95], ?_⟩
+                                          exact Or.inr ⟨rfl, by simp [paddingFailure95],
+                                            Or.inr (Or.inl ⟨[.read source si (.ok (.boolean true)),
+                                              .read target ti (.ok (.other other))], other, rejected, rfl⟩)⟩
+                                      | boolean negated =>
+                                          cases negated with
+                                          | true =>
+                                              simp only [rp_padding_step, watchedPadding95, observePadding95,
+                                                hs, ht, hn, arrayPaddingCondition, if_true, rp_padding_frame_spec,
+                                                bind, pure, Option.bind]
+                                              refine ⟨[
+                                                ⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                                ⟨sourceWorld, .read target ti (.ok (.other other)), targetWorld⟩,
+                                                ⟨targetWorld, .negation other (.ok (.boolean true)), final⟩],
+                                                by simp [List.append_assoc], by simp [PaddingWorldChain95],
+                                                by simp [rp_padding_clean, paddingFailure95], ?_⟩
+                                              exact Or.inr ⟨[], si, ti, other, rfl⟩
+                                          | false =>
+                                              have h := rp_padding_after_reads ops source target sl tl si ti «prefix»
+                                                [⟨initial, .read source si (.ok (.boolean true)), sourceWorld⟩,
+                                                  ⟨sourceWorld, .read target ti (.ok (.other other)), targetWorld⟩,
+                                                  ⟨targetWorld, .negation other (.ok (.boolean false)), final⟩]
+                                                initial final
+                                                (by simp [PaddingWorldChain95])
+                                                (by simp [rp_padding_clean, paddingFailure95])
+                                                (Or.inr (Or.inr ⟨other, rfl⟩))
+                                              simpa [rp_padding_step, watchedPadding95, observePadding95,
+                                                hs, ht, hn, arrayPaddingCondition,
+                                                bind, pure, Option.bind, List.append_assoc] using h
+
+private def rp_padding_loop_invariant {W T C O : Type}
+    («prefix» : List (PaddingObservation95 W T C O)) (initial : W)
+    (_indices : I64 × I64) (state : List (PaddingObservation95 W T C O) × W) : Prop :=
+  ∃ events, state.1 = «prefix» ++ events ∧
+    PaddingWorldChain95 initial events state.2 ∧ rp_padding_clean events
+
+private def rp_padding_loop_post {W T C O : Type}
+    (source target : C) (sl tl : Value O)
+    («prefix» : List (PaddingObservation95 W T C O)) (initial : W) :
+    Except (JuliaLean.base.io.Error × (List (PaddingObservation95 W T C O) × W))
+      (Bool × (List (PaddingObservation95 W T C O) × W)) → Prop
+  | .error (error, after) =>
+      ∃ events, after.1 = «prefix» ++ events ∧
+        PaddingWorldChain95 initial events after.2 ∧
+        PaddingLoopTerminal95 source target sl tl (.error error) (events.map (·.event))
+  | .ok (answer, after) =>
+      ∃ events, after.1 = «prefix» ++ events ∧
+        PaddingWorldChain95 initial events after.2 ∧ rp_padding_clean events ∧
+        PaddingLoopTerminal95 source target sl tl (.ok answer) (events.map (·.event))
+
+private theorem rp_padding_invariant_step {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (source target : C) (sl tl : Value O)
+    («prefix» : List (PaddingObservation95 W T C O)) (initial : W)
+    (indices : I64 × I64) (state : List (PaddingObservation95 W T C O) × W)
+    (hinvariant : rp_padding_loop_invariant «prefix» initial indices state) :
+    match rp_padding_step ops source target sl tl indices state with
+    | none => True
+    | some (.error error) => rp_padding_loop_post source target sl tl «prefix» initial (.error error)
+    | some (.ok (.inl answer, final)) =>
+        rp_padding_loop_post source target sl tl «prefix» initial (.ok (answer, final))
+    | some (.ok (.inr next, final)) => rp_padding_loop_invariant «prefix» initial next final := by
+  rcases indices with ⟨si, ti⟩
+  rcases state with ⟨log, world⟩
+  rcases hinvariant with ⟨seen, hseen, hchain, hclean⟩
+  change log = «prefix» ++ seen at hseen
+  have hframe := rp_padding_step_contract ops source target sl tl si ti log world
+  cases hrun : rp_padding_step ops source target sl tl (si, ti) (log, world) with
+  | none => trivial
+  | some reply =>
+      rw [hrun] at hframe
+      cases reply with
+      | error pair =>
+          rcases pair with ⟨error, after⟩
+          rcases hframe with ⟨more, hmore, hmoreChain, hterminal⟩
+          refine ⟨seen ++ more, ?_,
+            rp_padding_chain_append initial world after.2 seen more hchain hmoreChain, ?_⟩
+          · simp [hmore, hseen, List.append_assoc]
+          · simpa only [List.map_append] using
+              rp_padding_terminal_prefix source target sl tl (.error error)
+                (seen.map (·.event)) (more.map (·.event))
+                ((rp_padding_clean_map seen).mp hclean) hterminal
+      | ok pair =>
+          rcases pair with ⟨next, after⟩
+          cases next with
+          | inl answer =>
+              rcases hframe with ⟨more, hmore, hmoreChain, hmoreClean, hterminal⟩
+              refine ⟨seen ++ more, ?_,
+                rp_padding_chain_append initial world after.2 seen more hchain hmoreChain,
+                rp_padding_clean_append seen more hclean hmoreClean, ?_⟩
+              · simp [hmore, hseen, List.append_assoc]
+              · simpa only [List.map_append] using
+                  rp_padding_terminal_prefix source target sl tl (.ok answer)
+                    (seen.map (·.event)) (more.map (·.event))
+                    ((rp_padding_clean_map seen).mp hclean) hterminal
+          | inr next =>
+              rcases hframe with ⟨more, hmore, hmoreChain, hmoreClean⟩
+              refine ⟨seen ++ more, ?_,
+                rp_padding_chain_append initial world after.2 seen more hchain hmoreChain,
+                rp_padding_clean_append seen more hclean hmoreClean⟩
+              simp [hmore, hseen, List.append_assoc]
+@[simp] private theorem rp_padding_entry_target_empty_error {T C O : Type}
+    (source target : T) (sm tm : C) (error : JuliaLean.base.io.Error) :
+    @PaddingEntryProtocol95 T C O source target (.error error)
+      [.packed target (.ok (.boolean false)), .packed source (.ok (.boolean false)),
+       .mask source (.ok sm), .mask target (.ok tm), .empty tm (.error error)] := by
+  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+    ⟨sm, tm, .error error, rfl, Or.inl ⟨error, rfl, rfl⟩⟩))))
+
+@[simp] private theorem rp_padding_entry_target_empty_other {T C O : Type}
+    (source target : T) (sm tm : C) (other : O) :
+    @PaddingEntryProtocol95 T C O source target (.error paddingTypeError95)
+      [.packed target (.ok (.boolean false)), .packed source (.ok (.boolean false)),
+       .mask source (.ok sm), .mask target (.ok tm), .empty tm (.ok (.other other))] := by
+  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+    ⟨sm, tm, .ok (.other other), rfl, Or.inr (Or.inl ⟨other, rfl, rfl⟩)⟩))))
+
+@[simp] private theorem rp_padding_entry_source_empty_error {T C O : Type}
+    (source target : T) (sm tm : C) (error : JuliaLean.base.io.Error) :
+    @PaddingEntryProtocol95 T C O source target (.error error)
+      [.packed target (.ok (.boolean false)), .packed source (.ok (.boolean false)),
+       .mask source (.ok sm), .mask target (.ok tm), .empty tm (.ok (.boolean false)),
+       .empty sm (.error error)] := by
+  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+    ⟨sm, tm, .error error, rfl, Or.inl ⟨error, rfl, rfl⟩⟩)))))
+
+@[simp] private theorem rp_padding_entry_source_empty_other {T C O : Type}
+    (source target : T) (sm tm : C) (other : O) :
+    @PaddingEntryProtocol95 T C O source target (.error paddingTypeError95)
+      [.packed target (.ok (.boolean false)), .packed source (.ok (.boolean false)),
+       .mask source (.ok sm), .mask target (.ok tm), .empty tm (.ok (.boolean false)),
+       .empty sm (.ok (.other other))] := by
+  exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+    ⟨sm, tm, .ok (.other other), rfl, Or.inr (Or.inl ⟨other, rfl, rfl⟩)⟩)))))
+
+
+private theorem rp_padding_loop_contract {W T C O : Type}
+    (ops : ArrayPaddingOps W T C O) (source target : C) (sl tl : Value O)
+    (si ti : I64) («prefix» : List (PaddingObservation95 W T C O)) (initial : W) :
+    match arrayPaddingLoop (watchedPadding95 ops) source target sl tl si ti («prefix», initial) with
+    | none => True
+    | some outcome => rp_padding_loop_post source target sl tl «prefix» initial outcome := by
+  have hstep : ∀ state world,
+      rp_padding_loop_invariant «prefix» initial state world →
+        match rp_padding_step ops source target sl tl state world with
+        | none => True
+        | some (.error error) =>
+            rp_padding_loop_post source target sl tl «prefix» initial (.error error)
+        | some (.ok (.inl result, final)) =>
+            rp_padding_loop_post source target sl tl «prefix» initial (.ok (result, final))
+        | some (.ok (.inr next, final)) =>
+            rp_padding_loop_invariant «prefix» initial next final := by
+    intro state world hinvariant
+    exact rp_padding_invariant_step ops source target sl tl «prefix» initial
+      state world hinvariant
+  have hrun : ∀ state world,
+      rp_padding_loop_invariant «prefix» initial state world →
+      ∀ outcome,
+        JuliaLean.base.io.whileLoop (rp_padding_step ops source target sl tl)
+            state world = some outcome →
+          rp_padding_loop_post source target sl tl «prefix» initial outcome := by
+    refine JuliaLean.base.io.whileLoop.fixpoint_induct
+      (rp_padding_step ops source target sl tl)
+      (fun recur => ∀ state world,
+        rp_padding_loop_invariant «prefix» initial state world →
+        ∀ outcome, recur state world = some outcome →
+          rp_padding_loop_post source target sl tl «prefix» initial outcome) ?_ ?_
+    · exact Lean.Order.admissible_pi_apply
+        (P := fun state
+          (action : JuliaLean.base.io.M
+            (List (PaddingObservation95 W T C O) × W) Bool) =>
+          ∀ world, rp_padding_loop_invariant «prefix» initial state world →
+          ∀ outcome, action world = some outcome →
+            rp_padding_loop_post source target sl tl «prefix» initial outcome)
+        (fun state => Lean.Order.admissible_pi_apply
+          (P := fun world
+            (result : Option (Except
+              (JuliaLean.base.io.Error ×
+                (List (PaddingObservation95 W T C O) × W))
+              (Bool × (List (PaddingObservation95 W T C O) × W)))) =>
+            rp_padding_loop_invariant «prefix» initial state world →
+            ∀ outcome, result = some outcome →
+              rp_padding_loop_post source target sl tl «prefix» initial outcome)
+          (fun world => Lean.Order.admissible_pi
+            (P := fun result
+              (_ : rp_padding_loop_invariant «prefix» initial state world) =>
+              ∀ outcome, result = some outcome →
+                rp_padding_loop_post source target sl tl «prefix» initial outcome)
+            (fun _ => Lean.Order.admissible_pi
+              (P := fun result outcome => result = some outcome →
+                rp_padding_loop_post source target sl tl «prefix» initial outcome)
+              (fun outcome => Lean.Order.Option.admissible_eq_some
+                (rp_padding_loop_post source target sl tl «prefix» initial outcome)
+                outcome))))
+    · intro recur ih state world hinvariant outcome hrun
+      have hbody := hstep state world hinvariant
+      cases hraw : rp_padding_step ops source target sl tl state world with
+      | none => simp [bind, pure, Option.bind, hraw] at hrun
+      | some reply =>
+          cases reply with
+          | error error =>
+              simp [bind, pure, Option.bind, hraw] at hrun
+              simpa [hraw, hrun] using hbody
+          | ok pair =>
+              rcases pair with ⟨next, final⟩
+              cases next with
+              | inl result =>
+                  simp [bind, pure, Option.bind, hraw] at hrun
+                  simpa [hraw, hrun] using hbody
+              | inr next =>
+                  apply ih next final
+                  · simpa [hraw] using hbody
+                  · simpa [bind, pure, Option.bind, hraw] using hrun
+  have hinit : rp_padding_loop_invariant «prefix» initial (si, ti) («prefix», initial) :=
+    ⟨[], by simp, rfl, by simp [rp_padding_clean]⟩
+  change match JuliaLean.base.io.whileLoop (rp_padding_step ops source target sl tl)
+      (si, ti) («prefix», initial) with
+    | none => True
+    | some outcome => rp_padding_loop_post source target sl tl «prefix» initial outcome
+  cases h : JuliaLean.base.io.whileLoop (rp_padding_step ops source target sl tl)
+      (si, ti) («prefix», initial) with
+  | none => trivial
+  | some outcome => exact hrun (si, ti) («prefix», initial) hinit outcome h
+
+private theorem rp_padding_finite_protocol : ArrayPaddingFiniteProtocol := by
+  intro W T C O ops source target initial
+  cases h1 : ops.isPacked target initial with
+  | none =>
+      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1]
+  | some reply =>
+      cases reply with
+      | error pair =>
+          rcases pair with ⟨error, final⟩
+          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1]
+      | ok pair =>
+          rcases pair with ⟨packedTarget, w1⟩
+          cases packedTarget with
+          | other other =>
+              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1]
+          | boolean boolean =>
+              cases boolean with
+              | true =>
+                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1]
+              | false =>
+                  cases h2 : ops.isPacked source w1 with
+                  | none =>
+                      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2]
+                  | some reply =>
+                      cases reply with
+                      | error pair =>
+                          rcases pair with ⟨error, final⟩
+                          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2]
+                      | ok pair =>
+                          rcases pair with ⟨packedSource, w2⟩
+                          cases packedSource with
+                          | other other =>
+                              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2]
+                          | boolean boolean =>
+                              cases boolean with
+                              | true =>
+                                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2]
+                              | false =>
+                                  cases h3 : ops.nonPadding source w2 with
+                                  | none =>
+                                      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3]
+                                  | some reply =>
+                                      cases reply with
+                                      | error pair =>
+                                          rcases pair with ⟨error, final⟩
+                                          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3]
+                                      | ok pair =>
+                                          rcases pair with ⟨sm, w3⟩
+                                          cases h4 : ops.nonPadding target w3 with
+                                          | none =>
+                                              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4]
+                                          | some reply =>
+                                              cases reply with
+                                              | error pair =>
+                                                  rcases pair with ⟨error, final⟩
+                                                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4]
+                                              | ok pair =>
+                                                  rcases pair with ⟨tm, w4⟩
+                                                  cases h5 : ops.isEmpty tm w4 with
+                                                  | none =>
+                                                      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5]
+                                                  | some reply =>
+                                                      cases reply with
+                                                      | error pair =>
+                                                          rcases pair with ⟨error, final⟩
+                                                          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, rp_padding_entry_target_empty_error, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5]
+                                                      | ok pair =>
+                                                          rcases pair with ⟨emptyTarget, w5⟩
+                                                          cases emptyTarget with
+                                                          | other other =>
+                                                              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, rp_padding_entry_target_empty_other, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5]
+                                                              exact rp_padding_entry_target_empty_other
+                                                                source target sm tm other
+                                                          | boolean boolean =>
+                                                              cases boolean with
+                                                              | true =>
+                                                                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5]
+                                                              | false =>
+                                                                  cases h6 : ops.isEmpty sm w5 with
+                                                                  | none =>
+                                                                      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6]
+                                                                  | some reply =>
+                                                                      cases reply with
+                                                                      | error pair =>
+                                                                          rcases pair with ⟨error, final⟩
+                                                                          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, rp_padding_entry_source_empty_error, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6]
+                                                                      | ok pair =>
+                                                                          rcases pair with ⟨emptySource, w6⟩
+                                                                          cases emptySource with
+                                                                          | other other =>
+                                                                              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, rp_padding_entry_source_empty_other, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6]
+                                                                              exact rp_padding_entry_source_empty_other
+                                                                                source target sm tm other
+                                                                          | boolean boolean =>
+                                                                              cases boolean with
+                                                                              | true =>
+                                                                                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6]
+                                                                              | false =>
+                                                                                  cases h7 : ops.length sm w6 with
+                                                                                  | none =>
+                                                                                      simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6, h7]
+                                                                                  | some reply =>
+                                                                                      cases reply with
+                                                                                      | error pair =>
+                                                                                          rcases pair with ⟨error, final⟩
+                                                                                          simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6, h7]
+                                                                                      | ok pair =>
+                                                                                          rcases pair with ⟨sl, w7⟩
+                                                                                          cases h8 : ops.length tm w7 with
+                                                                                          | none =>
+                                                                                              simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6, h7, h8]
+                                                                                          | some reply =>
+                                                                                              cases reply with
+                                                                                              | error pair =>
+                                                                                                  rcases pair with ⟨error, final⟩
+                                                                                                  simp [arraySubpaddingDispatched, watchedPadding95, observePadding95, arrayPaddingCondition, rp_padding_clean, PaddingWorldChain95, paddingFailure95, PaddingEntryProtocol95, PaddingGuardStop95, paddingTypeError95, bind, pure, Option.bind, throw, throwThe, MonadExceptOf.throw, JuliaLean.base.io.instMonadExceptOfErrorM, List.append_assoc, h1, h2, h3, h4, h5, h6, h7, h8]
+                                                                                              | ok pair =>
+                                                                                                  rcases pair with ⟨tl, w8⟩
+                                                                                                  let «prefix» : List (PaddingObservation95 W T C O) := [
+                                                                                                    ⟨initial, .packed target (.ok (.boolean false)), w1⟩,
+                                                                                                    ⟨w1, .packed source (.ok (.boolean false)), w2⟩,
+                                                                                                    ⟨w2, .mask source (.ok sm), w3⟩,
+                                                                                                    ⟨w3, .mask target (.ok tm), w4⟩,
+                                                                                                    ⟨w4, .empty tm (.ok (.boolean false)), w5⟩,
+                                                                                                    ⟨w5, .empty sm (.ok (.boolean false)), w6⟩,
+                                                                                                    ⟨w6, .length sm (.ok sl), w7⟩,
+                                                                                                    ⟨w7, .length tm (.ok tl), w8⟩]
+                                                                                                  have hprefix : PaddingWorldChain95 initial «prefix» w8 := by
+                                                                                                    simp [«prefix», PaddingWorldChain95]
+                                                                                                  have hclean : rp_padding_clean «prefix» := by
+                                                                                                    simp [«prefix», rp_padding_clean, paddingFailure95]
+                                                                                                  have hpublic : arraySubpaddingDispatched (watchedPadding95 ops) source target ([], initial) =
+                                                                                                      arrayPaddingLoop (watchedPadding95 ops) sm tm sl tl one one («prefix», w8) := by
+                                                                                                    simp [arraySubpaddingDispatched, watchedPadding95, observePadding95,
+                                                                                                      arrayPaddingCondition, h1, h2, h3, h4, h5, h6, h7, h8,
+                                                                                                      «prefix», bind, pure, Option.bind]
+                                                                                                  have hloop := rp_padding_loop_contract ops sm tm sl tl one one «prefix» w8
+                                                                                                  rw [hpublic]
+                                                                                                  cases hl : arrayPaddingLoop (watchedPadding95 ops) sm tm sl tl one one («prefix», w8) with
+                                                                                                  | none => trivial
+                                                                                                  | some reply =>
+                                                                                                      rw [hl] at hloop
+                                                                                                      cases reply with
+                                                                                                      | error pair =>
+                                                                                                          rcases pair with ⟨error, after⟩
+                                                                                                          rcases hloop with ⟨events, hevents, hchain, hterminal⟩
+                                                                                                          apply And.intro
+                                                                                                          · rw [hevents]
+                                                                                                            exact rp_padding_chain_append initial w8 after.2 «prefix» events hprefix hchain
+                                                                                                          · repeat' apply Or.inr
+                                                                                                            refine ⟨sm, tm, sl, tl, events.map (·.event), ?_, hterminal⟩
+                                                                                                            simpa [«prefix», List.map_append] using congrArg (List.map (·.event)) hevents
+                                                                                                      | ok pair =>
+                                                                                                          rcases pair with ⟨answer, after⟩
+                                                                                                          rcases hloop with ⟨events, hevents, hchain, hloopClean, hterminal⟩
+                                                                                                          refine ⟨?_, ?_, ?_⟩
+                                                                                                          · rw [hevents]
+                                                                                                            exact rp_padding_chain_append initial w8 after.2 «prefix» events hprefix hchain
+                                                                                                          · rw [hevents]
+                                                                                                            exact rp_padding_clean_append «prefix» events hclean hloopClean
+                                                                                                          · repeat' apply Or.inr
+                                                                                                            refine ⟨sm, tm, sl, tl, events.map (·.event), ?_, hterminal⟩
+                                                                                                            simpa [«prefix», List.map_append] using congrArg (List.map (·.event)) hevents
+
+private theorem rp_flag_primitive_bit (flags : JInt .u16) :
+    JuliaLean.base.runtime_internals.has16 flags 128 =
+      (flags.val / 128 % 2 == 1) := by
+  have hf := flags.property
+  change 0 ≤ flags.val ∧ flags.val ≤ 65535 at hf
+  have hmod : flags.val % 65536 = flags.val :=
+    Int.emod_eq_of_lt hf.1 (by omega)
+  have hquot : (flags.val.toNat &&& 128) / 128 = flags.val.toNat / 128 % 2 := by
+    simpa using (Nat.and_div_two_pow (a := flags.val.toNat) (b := 128) (n := 7))
+  have hrem : (flags.val.toNat &&& 128) % 128 = 0 := by
+    simpa using (Nat.and_mod_two_pow (a := flags.val.toNat) (b := 128) (n := 7))
+  unfold JuliaLean.base.runtime_internals.has16
+  rw [BitVec.toNat_and, BitVec.toNat_ofInt]
+  change (((flags.val % 65536).toNat &&& 128) != 0) = _
+  rw [hmod]
+  by_cases hbit : flags.val / 128 % 2 = 1
+  · have hnonzero : flags.val.toNat &&& 128 ≠ 0 := by omega
+    simp [hbit, hnonzero]
+  · have hzero : flags.val.toNat &&& 128 = 0 := by omega
+    simp [hbit, hzero]
+
+private theorem rp_unsigned16_shift8 (value : JInt .u16) :
+    (JuliaLean.base.int.lshr_int value (JInt.lit .u16 8)).val = value.val / 256 := by
+  have hv := value.property
+  change 0 ≤ value.val ∧ value.val ≤ 65535 at hv
+  have hmod : value.val % 65536 = value.val :=
+    Int.emod_eq_of_lt hv.1 (by omega)
+  have hsmall : 0 ≤ value.val / 256 ∧ value.val / 256 < 65536 := by omega
+  have hsmallmod : (value.val / 256) % 65536 = value.val / 256 :=
+    Int.emod_eq_of_lt hsmall.1 hsmall.2
+  change wrapInt .u16
+    (((BitVec.ofNat 16 ((BitVec.ofInt 16 value.val).toNat / 256)).toNat : Int)) = _
+  simp [wrapInt, IntTy.signed, IntTy.bits, BitVec.toNat_ofNat,
+    BitVec.toNat_ofInt, hmod] <;> omega
+
+private theorem rp_unsigned16_mask127 (value : JInt .u16) :
+    (JuliaLean.base.int.and_int value (JInt.lit .u16 127)).val = value.val % 128 := by
+  have hv := value.property
+  change 0 ≤ value.val ∧ value.val ≤ 65535 at hv
+  have hmod : value.val % 65536 = value.val :=
+    Int.emod_eq_of_lt hv.1 (by omega)
+  have hmask : value.val.toNat &&& 127 = value.val.toNat % 128 := by
+    simpa using Nat.and_two_pow_sub_one_eq_mod value.val.toNat 7
+  change wrapInt .u16
+    (((BitVec.ofInt 16 value.val &&& BitVec.ofInt 16 127).toNat : Int)) = _
+  rw [BitVec.toNat_and, BitVec.toNat_ofInt]
+  change (((((value.val % 65536).toNat &&& 127 : Nat) : Int)) % 65536) = _
+  rw [hmod, hmask]
+  omega
+
+private theorem rp_primitive_width : PrimitiveWidthArithmetic81 := by
+  intro layout
+  have hu := rp_unsigned16_mask127
+    (JuliaLean.base.int.lshr_int layout.flags (JInt.lit .u16 8))
+  rw [rp_unsigned16_shift8] at hu
+  change wrapInt .u32
+    (wrapInt .u32 (layout.size.val * 8) -
+      wrapInt .u32
+        (JuliaLean.base.int.and_int
+          (JuliaLean.base.int.lshr_int layout.flags (JInt.lit .u16 8))
+          (JInt.lit .u16 127)).val) = _
+  rw [hu, wrapInt_sub]
+  change (layout.size.val * 8 - (layout.flags.val / 256) % 128) % (2 ^ 32) = _
+  omega
+
+private theorem rp_declared_i64_value
+    (layout : JuliaLean.base.runtime_internals.DataTypeLayout) :
+    (JInt.wrap .i64 (declaredBitCount layout).val).val =
+      (8 * layout.size.val - ((layout.flags.val / 256) % 128)) % (2 ^ 32) := by
+  have hfit := (declaredBitCount layout).property
+  change 0 ≤ (declaredBitCount layout).val ∧
+    (declaredBitCount layout).val ≤ 2 ^ 32 - 1 at hfit
+  change wrapInt .i64 (declaredBitCount layout).val = _
+  rw [wrapInt_of_inRange .i64 (declaredBitCount layout).val (by
+    change -(2 ^ 63) ≤ (declaredBitCount layout).val ∧
+      (declaredBitCount layout).val ≤ 2 ^ 63 - 1
+    omega)]
+  apply rp_primitive_width
+
+private def rp_primitive_resolved {m : Type → Type} {MW V D N Mod P Sym O : Type}
+    (ops : ScalarPrimitiveOps m MW V D N Mod P Sym O) (value : V) : Option D :=
+  if ops.runtime.isAType value then ops.runtime.asDatatype value
+  else some (ops.runtime.typeof value)
+
+private theorem rp_primitive_meaning_resolved {m : Type → Type}
+    {MW V D N Mod P Sym O : Type}
+    (ops : ScalarPrimitiveOps m MW V D N Mod P Sym O) (value : V) (width : Int) :
+    PrimitiveWidthMeaning81 ops value width ↔
+      ∃ datatype, rp_primitive_resolved ops value = some datatype ∧
+        (ops.runtime.dataFlags datatype).val / 128 % 2 = 1 ∧
+        width = (8 * (ops.primitiveLayout datatype).size.val -
+          ((ops.primitiveLayout datatype).flags.val / 256 % 128)) % (2 ^ 32) := by
+  cases h : ops.runtime.isAType value <;>
+    simp [PrimitiveWidthMeaning81, ResolvedDataType81, rp_primitive_resolved, h]
+
+private theorem rp_core_bitsize_formula {m : Type → Type}
+    {MW V D N Mod P Sym O : Type}
+    (ops : ScalarPrimitiveOps m MW V D N Mod P Sym O) (value : V) :
+    coreBitSizeOf ops value =
+      match rp_primitive_resolved ops value with
+      | none => Except.error ScalarPredicateError.errorException
+      | some datatype =>
+          if (ops.runtime.dataFlags datatype).val / 128 % 2 == 1 then
+            Except.ok (JInt.wrap .i64 (declaredBitCount (ops.primitiveLayout datatype)).val)
+          else Except.error ScalarPredicateError.errorException := by
+  unfold coreBitSizeOf rp_primitive_resolved
+  by_cases ht : ops.runtime.isAType value
+  · cases hd : ops.runtime.asDatatype value with
+    | none =>
+        simp [ht, hd, throw, throwThe, MonadExceptOf.throw]
+    | some datatype =>
+        simp [ht, hd, rp_flag_primitive_bit, throw, throwThe, MonadExceptOf.throw,
+          bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+  · simp [ht, rp_flag_primitive_bit, throw, throwThe, MonadExceptOf.throw,
+      bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+
+private theorem rp_core_bitsize : CoreBitSizeContract81 := by
+  intro m MW V D N Mod P Sym O ops value
+  cases hr : rp_primitive_resolved ops value with
+  | none =>
+      simp [rp_core_bitsize_formula, rp_primitive_meaning_resolved, hr]
+  | some datatype =>
+      by_cases hp : (ops.runtime.dataFlags datatype).val / 128 % 2 = 1
+      · have hvalue := rp_declared_i64_value (ops.primitiveLayout datatype)
+        have heq : ∀ result : I64,
+            JInt.wrap .i64 (declaredBitCount (ops.primitiveLayout datatype)).val = result ↔
+              result.val = (8 * (ops.primitiveLayout datatype).size.val -
+                ((ops.primitiveLayout datatype).flags.val / 256 % 128)) % (2 ^ 32) := by
+          intro result
+          constructor
+          · intro h
+            rw [← h]
+            apply hvalue
+          · intro h
+            apply jint_eq_of_val
+            exact hvalue.trans h.symm
+        simp [rp_core_bitsize_formula, rp_primitive_meaning_resolved, hr, hp, heq]
+      · simp [rp_core_bitsize_formula, rp_primitive_meaning_resolved, hr, hp]
+
+
+private theorem rp_default_primitive {m : Type → Type}
+    {MW V D N Mod P Sym O : Type}
+    (ops : ScalarPrimitiveOps m MW V D N Mod P Sym O) (value : V) :
+    JuliaLean.base.runtime_internals.isprimitivetype ops.runtime value =
+      DefaultPrimitiveMeaning81 ops value := by
+  unfold JuliaLean.base.runtime_internals.isprimitivetype DefaultPrimitiveMeaning81
+  cases h : ops.runtime.asDatatype (ops.runtime.unwrap value) with
+  | none => rfl
+  | some datatype => simp [h, rp_flag_primitive_bit]
+
+private def rp_scalar_watched {MW V D N Mod P Sym O E World : Type}
+    (ops : ScalarPrimitiveOps (EStateM E World) MW V D N Mod P Sym O) :
+    ScalarPrimitiveOps
+      (EStateM (ScalarPredicateError ⊕ E)
+        (List (PrimitiveObservation81 V O E World) × World))
+      MW V D N Mod P Sym O where
+  runtime := ops.runtime
+  primitiveLayout := ops.primitiveLayout
+  selectedPrimitive := observePrimitive81 ops.selectedPrimitive
+
+private def rp_scalar_post {MW V D N Mod P Sym O E World : Type}
+    (ops : ScalarPrimitiveOps (EStateM E World) MW V D N Mod P Sym O)
+    (target source : PrimitiveQueryArgument V) (initial : World) :
+    EStateM.Result (ScalarPredicateError ⊕ E)
+      (List (PrimitiveObservation81 V O E World) × World) Bool → Prop
+  | .ok result after =>
+      (result = false ∧ PrimitiveQueryEvidence81 ops source
+        (.ok (.accepted false)) initial after.2 after.1) ∨
+      (result = false ∧ PrimitivePairEvidence81 ops target source
+        (.ok (.accepted false)) initial after.2 after.1) ∨
+      (PrimitivePairEvidence81 ops target source (.ok (.accepted true))
+        initial after.2 after.1 ∧
+        ∃ (targetWidth sourceWidth : Int),
+          PrimitiveWidthMeaning81 ops target.value targetWidth ∧
+          PrimitiveWidthMeaning81 ops source.value sourceWidth ∧
+          result = decide (targetWidth = sourceWidth))
+  | .error (.inr error) after =>
+      PrimitiveQueryEvidence81 ops source (.error error) initial after.2 after.1 ∨
+      PrimitivePairEvidence81 ops target source (.error error) initial after.2 after.1
+  | .error (.inl .typeError) after =>
+      (∃ value : O, PrimitiveQueryEvidence81 ops source (.ok (.rejected value))
+        initial after.2 after.1) ∨
+      (∃ value : O, PrimitivePairEvidence81 ops target source (.ok (.rejected value))
+        initial after.2 after.1)
+  | .error (.inl .errorException) after =>
+      PrimitivePairEvidence81 ops target source (.ok (.accepted true))
+        initial after.2 after.1 ∧
+        ((¬ ∃ width : Int, PrimitiveWidthMeaning81 ops target.value width) ∨
+          ((∃ width : Int, PrimitiveWidthMeaning81 ops target.value width) ∧
+            ¬ ∃ width : Int, PrimitiveWidthMeaning81 ops source.value width))
+
+private def rp_scalar_tail {MW V D N Mod P Sym O E World : Type}
+    (ops : ScalarPrimitiveOps (EStateM E World) MW V D N Mod P Sym O)
+    (target source : PrimitiveQueryArgument V) :
+    EStateM (ScalarPredicateError ⊕ E)
+      (List (PrimitiveObservation81 V O E World) × World) Bool :=
+  letI := scalarExceptions81 (List (PrimitiveObservation81 V O E World) × World) E
+  do
+    let targetBits ← match coreBitSizeOf ops target.value with
+      | .ok value => pure value
+      | .error error => throw error
+    let sourceBits ← match coreBitSizeOf ops source.value with
+      | .ok value => pure value
+      | .error error => throw error
+    pure (targetBits == sourceBits)
+
+private theorem rp_scalar_tail_correct {MW V D N Mod P Sym O E World : Type}
+    (ops : ScalarPrimitiveOps (EStateM E World) MW V D N Mod P Sym O)
+    (target source : PrimitiveQueryArgument V) (initial final : World)
+    (events : List (PrimitiveObservation81 V O E World))
+    (hpair : PrimitivePairEvidence81 ops target source (.ok (.accepted true))
+      initial final events) :
+    rp_scalar_post ops target source initial
+      (rp_scalar_tail ops target source (events, final)) := by
+  have htarget := rp_core_bitsize (EStateM E World) MW V D N Mod P Sym O ops target.value
+  have hsource := rp_core_bitsize (EStateM E World) MW V D N Mod P Sym O ops source.value
+  cases ht : coreBitSizeOf ops target.value with
+  | error error =>
+      cases error with
+      | typeError => exact False.elim (htarget.2.2 ht)
+      | errorException =>
+          have hnone := htarget.2.1.mp ht
+          simp only [rp_scalar_tail, rp_scalar_post, ht,
+            scalarExceptions81, bind, pure, throw, throwThe, MonadExceptOf.throw,
+            EStateM.bind, EStateM.pure]
+          exact ⟨hpair, Or.inl hnone⟩
+  | ok targetBits =>
+      have htmeaning := (htarget.1 targetBits).mp ht
+      cases hs : coreBitSizeOf ops source.value with
+      | error error =>
+          cases error with
+          | typeError => exact False.elim (hsource.2.2 hs)
+          | errorException =>
+              have hnone := hsource.2.1.mp hs
+              simp only [rp_scalar_tail, rp_scalar_post, ht, hs,
+                scalarExceptions81, bind, pure, throw, throwThe, MonadExceptOf.throw,
+                EStateM.bind, EStateM.pure]
+              exact ⟨hpair, Or.inr ⟨⟨targetBits.val, htmeaning⟩, hnone⟩⟩
+      | ok sourceBits =>
+          have hsmeaning := (hsource.1 sourceBits).mp hs
+          simp only [rp_scalar_tail, rp_scalar_post, ht, hs,
+            scalarExceptions81, bind, pure, EStateM.bind, EStateM.pure]
+          apply Or.inr
+          apply Or.inr
+          exact ⟨hpair, targetBits.val, sourceBits.val, htmeaning, hsmeaning,
+            beq_iff_val⟩
+
+private theorem rp_scalar_target_stage {MW V D N Mod P Sym O E World : Type}
+    (ops : ScalarPrimitiveOps (EStateM E World) MW V D N Mod P Sym O)
+    (target source : PrimitiveQueryArgument V) (initial middle : World)
+    (sourceEvents : List (PrimitiveObservation81 V O E World))
+    (hsource : PrimitiveQueryEvidence81 ops source (.ok (.accepted true))
+      initial middle sourceEvents) :
+    letI := scalarExceptions81 (List (PrimitiveObservation81 V O E World) × World) E
+    rp_scalar_post ops target source initial
+      ((do
+        unless (← primitiveQuery (rp_scalar_watched ops) target) do return false
+        rp_scalar_tail ops target source) (sourceEvents, middle)) := by
+  letI := scalarExceptions81 (List (PrimitiveObservation81 V O E World) × World) E
+  cases target with
+  | default value =>
+      cases hd : DefaultPrimitiveMeaning81 ops value with
+      | false =>
+          simp only [primitiveQuery, rp_scalar_watched, rp_default_primitive,
+            show DefaultPrimitiveMeaning81 (rp_scalar_watched ops) value =
+              DefaultPrimitiveMeaning81 ops value from rfl,
+            hd, bind, pure, EStateM.bind, EStateM.pure, rp_scalar_post]
+          apply Or.inr
+          apply Or.inl
+          refine ⟨rfl, middle, sourceEvents, [], hsource, ?_, by simp⟩
+          simp [PrimitiveQueryEvidence81, hd]
+      | true =>
+          have hp : PrimitivePairEvidence81 ops (.default value) source
+              (.ok (.accepted true)) initial middle sourceEvents := by
+            refine ⟨middle, sourceEvents, [], hsource, ?_, by simp⟩
+            simp [PrimitiveQueryEvidence81, hd]
+          have htail := rp_scalar_tail_correct ops (.default value) source
+            initial middle sourceEvents hp
+          simpa [primitiveQuery, rp_scalar_watched, rp_default_primitive,
+            hd, bind, pure, EStateM.bind, EStateM.pure] using htail
+  | selected value =>
+      cases hraw : ops.selectedPrimitive value middle with
+      | error error final =>
+          simp only [primitiveQuery, rp_scalar_watched, observePrimitive81, hraw,
+            rp_scalar_post, bind, EStateM.bind]
+          apply Or.inr
+          exact ⟨middle, sourceEvents, [⟨middle, value, .error error, final⟩],
+            hsource, rfl, rfl⟩
+      | ok returned final =>
+          cases returned with
+          | rejected rejected =>
+              simp only [primitiveQuery, rp_scalar_watched, observePrimitive81, hraw,
+                rp_scalar_post, scalarExceptions81,
+                bind, pure, throw, throwThe, MonadExceptOf.throw,
+                EStateM.bind, EStateM.pure]
+              apply Or.inr
+              exact ⟨rejected, middle, sourceEvents,
+                [⟨middle, value, .ok (.rejected rejected), final⟩], hsource, rfl, rfl⟩
+          | accepted boolean =>
+              cases boolean with
+              | false =>
+                  simp only [primitiveQuery, rp_scalar_watched, observePrimitive81, hraw,
+                    rp_scalar_post, bind, pure, EStateM.bind, EStateM.pure]
+                  apply Or.inr
+                  apply Or.inl
+                  exact ⟨rfl, middle, sourceEvents,
+                    [⟨middle, value, .ok (.accepted false), final⟩], hsource, rfl, rfl⟩
+              | true =>
+                  have hp : PrimitivePairEvidence81 ops (.selected value) source
+                      (.ok (.accepted true)) initial final
+                      (sourceEvents ++ [⟨middle, value, .ok (.accepted true), final⟩]) :=
+                    ⟨middle, sourceEvents,
+                      [⟨middle, value, .ok (.accepted true), final⟩], hsource, rfl, rfl⟩
+                  have htail := rp_scalar_tail_correct ops (.selected value) source
+                    initial final
+                    (sourceEvents ++ [⟨middle, value, .ok (.accepted true), final⟩]) hp
+                  simpa [primitiveQuery, rp_scalar_watched, observePrimitive81, hraw,
+                    bind, pure, EStateM.bind, EStateM.pure] using htail
+
+private theorem rp_scalar_flow : ScalarApplicabilityFlow81 := by
+  intro MW V D N Mod P Sym O E World ops target source initial
+  letI := scalarExceptions81 (List (PrimitiveObservation81 V O E World) × World) E
+  have hcore : ∀ argument, coreBitSizeOf (rp_scalar_watched ops) argument =
+      coreBitSizeOf ops argument := by
+    intro argument
+    rfl
+  unfold rp_scalar_watched at hcore
+  change rp_scalar_post ops target source initial
+    (scalarReinterpretApplicable (rp_scalar_watched ops) target source ([], initial))
+  cases source with
+  | default value =>
+      cases hd : DefaultPrimitiveMeaning81 ops value with
+      | false =>
+          simp only [scalarReinterpretApplicable, primitiveQuery, rp_scalar_watched,
+            rp_default_primitive,
+            show DefaultPrimitiveMeaning81 (rp_scalar_watched ops) value =
+              DefaultPrimitiveMeaning81 ops value from rfl,
+            hd, bind, pure, EStateM.bind, EStateM.pure, rp_scalar_post]
+          apply Or.inl
+          exact ⟨rfl, by simp [PrimitiveQueryEvidence81, hd]⟩
+      | true =>
+          have hs : PrimitiveQueryEvidence81 (E := E) (World := World) ops
+              (.default value) (.ok (.accepted true)) initial initial [] := by
+            simp [PrimitiveQueryEvidence81, hd]
+          have hnext := rp_scalar_target_stage ops target (.default value)
+            initial initial [] hs
+          simp only [rp_scalar_tail, scalarReinterpretApplicable, primitiveQuery,
+            rp_scalar_watched, rp_default_primitive, hd, hcore, ite_true,
+            bind, pure, EStateM.bind, EStateM.pure] at hnext ⊢
+          exact hnext
+  | selected value =>
+      cases hraw : ops.selectedPrimitive value initial with
+      | error error final =>
+          simp only [scalarReinterpretApplicable, primitiveQuery, rp_scalar_watched,
+            observePrimitive81, hraw, rp_scalar_post, bind, EStateM.bind]
+          exact Or.inl rfl
+      | ok returned final =>
+          cases returned with
+          | rejected rejected =>
+              simp only [scalarReinterpretApplicable, primitiveQuery, rp_scalar_watched,
+                observePrimitive81, hraw, rp_scalar_post, scalarExceptions81,
+                bind, pure, throw, throwThe, MonadExceptOf.throw,
+                EStateM.bind, EStateM.pure]
+              exact Or.inl ⟨rejected, rfl⟩
+          | accepted boolean =>
+              cases boolean with
+              | false =>
+                  simp only [scalarReinterpretApplicable, primitiveQuery, rp_scalar_watched,
+                    observePrimitive81, hraw, rp_scalar_post,
+                    bind, pure, EStateM.bind, EStateM.pure]
+                  exact Or.inl ⟨rfl, rfl⟩
+              | true =>
+                  have hs : PrimitiveQueryEvidence81 (E := E) (World := World) ops
+                      (.selected value) (.ok (.accepted true)) initial final
+                      [⟨initial, value, .ok (.accepted true), final⟩] := rfl
+                  have hnext := rp_scalar_target_stage ops target (.selected value)
+                    initial final [⟨initial, value, .ok (.accepted true), final⟩] hs
+                  simp only [rp_scalar_tail, scalarReinterpretApplicable, primitiveQuery,
+                    rp_scalar_watched, observePrimitive81, hraw, hcore, ite_true,
+                    List.nil_append, bind, pure, EStateM.bind, EStateM.pure] at hnext ⊢
+                  exact hnext
+
+private theorem rp_native_one_to (value : I64) :
+    JuliaLean.base.range.Models1Group7.oneToStopBits .i64 .i64 value =
+      .ok (⟨if value.val < 0 then zero else value⟩ : JuliaLean.base.range.OneTo I64) := by
+  change (do
+    let stored ← JuliaLean.base.range.liftJl
+      (JuliaLean.base.int.convert .i64
+        (JuliaLean.base.int.jmax (JuliaLean.base.int.lit .i64 0) value))
+    pure ({ stop := stored } : JuliaLean.base.range.OneTo I64)) =
+      .ok (⟨if value.val < 0 then zero else value⟩ :
+        JuliaLean.base.range.OneTo I64)
+  have hzero : (JuliaLean.base.int.lit .i64 0).val = 0 := by decide
+  have hmaxval :
+      (JuliaLean.base.int.jmax (JuliaLean.base.int.lit .i64 0) value).val =
+        max 0 value.val := by
+    rw [JuliaLean.Proofs.base.int.jmax_val, hzero]
+  have hfit : IntTy.i64.min ≤ max 0 value.val ∧
+      max 0 value.val ≤ IntTy.i64.max := by
+    constructor
+    · exact Int.le_trans (by decide) (Int.le_max_left 0 value.val)
+    · exact Int.max_le.mpr ⟨by decide, value.property.2⟩
+  simp only [JuliaLean.base.int.convert, JInt.convert, IntTy.bits,
+    hmaxval, if_pos hfit, JuliaLean.base.range.liftJl, pure, Except.pure,
+    bind, Except.bind]
+  by_cases hnegative : value.val < 0
+  · have hz : IntTy.i64.min ≤ 0 ∧ 0 ≤ IntTy.i64.max := by decide
+    simp [hnegative, Int.max_eq_left (Int.le_of_lt hnegative), hz]
+    apply jint_eq_of_val
+    rfl
+  · simp [hnegative, Int.max_eq_right (Int.le_of_not_gt hnegative), value.property]
+
+private theorem rp_native_one_to_stop (value : I64) :
+    (if value.val < 0 then zero else value).val = max 0 value.val := by
+  by_cases hnegative : value.val < 0
+  · have hmax : max 0 value.val = 0 := Int.max_eq_left (by omega)
+    simp [hnegative, hmax, zero_val]
+  · have hmax : max 0 value.val = value.val := Int.max_eq_right (by omega)
+    simp [hnegative, hmax]
+
+private theorem rp_static_axes : StaticIndicesAxesContract := by
+  intro W E R O Ax ops iter initial
+  rcases iter with ⟨parameter, indices2⟩
+  cases parameter with
+  | native value =>
+      simp [staticIndicesAxes, rp_native_one_to, rp_native_one_to_stop,
+        liftResult, bind, pure, Except.bind, Except.pure,
+        EStateM.bind, EStateM.pure]
+  | other value valid =>
+      cases h : ops.oneToOther value initial <;>
+        simp [staticIndicesAxes, observeStaticIO, h,
+          bind, pure, EStateM.bind, EStateM.pure]
+
+private def rp_reasonable_value {O : Type} : Value O → Prop
+  | .native value => ReasonableJInt value
+  | .other _ _ => True
+
+private def rp_reasonable_layout_node (layout : TypeLayout) : Prop :=
+  ReasonableInt (layout.id : Int) ∧ ReasonableInt (layout.bits : Int) ∧
+  ReasonableJInt layout.alignedSize ∧
+  ReasonableInt (layout.fields.length : Int) ∧
+  ReasonableInt (layout.members.length : Int) ∧
+  ∀ field ∈ layout.fields, ReasonableInt (field.1 : Int)
+
+private def rp_reasonable_layout (layout : TypeLayout) : Prop :=
+  ∀ node, Statements.LayoutNode layout node → rp_reasonable_layout_node node
+
+private def rp_reasonable_view {O A : Type} (view : View O A) : Prop :=
+  rp_reasonable_value view.rank ∧
+    rp_reasonable_layout view.target ∧ rp_reasonable_layout view.source
+
+
 end JuliaLean.Proofs.base.reinterpretarray.Models2Group12
 
 
+/-!
+Append this fragment to JuliaLean/Proofs/base/reinterpretarray.lean.
+The module header must also import JuliaLean.Reasonable.
+The existing declarations and options are unchanged.
+-/
+namespace JuliaLean.Proofs.base.reinterpretarray
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+
+private def raR_NodeData (t : TypeLayout) : Prop :=
+  ReasonableInt (t.id : Int) ∧ ReasonableInt (t.bits : Int) ∧
+  ReasonableJInt t.alignedSize ∧
+  ReasonableInt (t.fields.length : Int) ∧ ReasonableInt (t.members.length : Int) ∧
+  ∀ f ∈ t.fields, ReasonableInt (f.1 : Int)
+
+private def raR_Layout (t : TypeLayout) : Prop :=
+  ∀ u, Statements.LayoutNode t u → raR_NodeData u
+
+private def raR_Axis (a : Axis) : Prop :=
+  ReasonableJInt a.first ∧ ReasonableJInt a.length
+
+private def raR_Axes (axs : List Axis) : Prop :=
+  ReasonableInt (axs.length : Int) ∧ ∀ a ∈ axs, raR_Axis a
+
+private def raR_Indices (xs : List I64) : Prop :=
+  ReasonableInt (xs.length : Int) ∧ ∀ x ∈ xs, ReasonableJInt x
+
+private def raR_Bytes (bytes : Bytes) : Prop :=
+  ReasonableInt (bytes.length : Int) ∧
+  ∀ b ∈ bytes, ReasonableInt (b.toNat : Int)
+
+private def raR_ArrayInput {A : Type} (p : ArrayInput A) : Prop :=
+  ReasonableInt (p.rank : Int) ∧ raR_Indices p.size ∧ raR_Axes p.axes
+
+private def raR_View {T S A : Type} (a : ReinterpretArray T S A) : Prop :=
+  ReasonableInt (a.rank : Int) ∧ raR_Layout a.target ∧ raR_Layout a.source
+
+private def raR_Access {T S A V : Type} (c : Statements.AccessInterface T S A V)
+    (a : ReinterpretArray T S A) : Prop :=
+  raR_View a ∧ raR_Axes (c.parent.axes a.parent) ∧
+  raR_Bytes (c.parent.bytes a.parent) ∧
+  ReasonableJInt c.read.codec.elementSize ∧ ReasonableJInt c.write.codec.elementSize
+
+private def raR_Static (i : SCartesianIndex2) : Prop :=
+  ReasonableJInt i.i ∧ ReasonableJInt i.j
+
+/-! Small dependency-interface diagnostics used in the ledger. -/
+private theorem raR_extraSingletonRejectedByFrozenOffset :
+    Strict.denseCoordinate [⟨one, JInt.lit .i64 2⟩] [one, one] = none := by
+  rfl
+
+private theorem raR_extraSingletonAcceptedByBaseBounds :
+    Statements.BaseIntegerCoordinates [⟨one, JInt.lit .i64 2⟩] [one, one] := by
+  constructor
+  · decide
+  · constructor
+    · decide
+    · constructor
+      · rfl
+      · intro ax hax
+        cases hax
+
+private theorem raR_linearAliasPassesOffsetButIsNotFull :
+    Strict.denseCoordinate
+      [⟨one, JInt.lit .i64 2⟩, ⟨one, JInt.lit .i64 2⟩] [one] = some 0 ∧
+    Strict.coordinateOffset
+      [⟨one, JInt.lit .i64 2⟩, ⟨one, JInt.lit .i64 2⟩] [one] = none := by
+  constructor <;> rfl
+
+private def raR_badSubscriptView : ReinterpretArray Unit Unit Unit :=
+  ⟨(), 2, primitiveLayout 8 1, primitiveLayout 16 2, true, true, true⟩
+
+private theorem raR_badSubscriptsLeadToParentBounds :
+    m527_getindexReshaped
+      (fun _ _ _ => .ok ())
+      (fun (_ : Unit) inds =>
+        match Strict.denseCoordinate [⟨one, JInt.lit .i64 2⟩] inds with
+        | none => .error .bounds
+        | some _ => .ok [11, 22])
+      (fun _ => .linear) (fun _ => one) raR_badSubscriptView one [] =
+        .error .bounds := by
+  rfl
+
+private theorem raR_primitiveLayout (id size : Nat)
+    (hid : ReasonableInt (id : Int)) (hbits : ReasonableInt (size * 8 : Int))
+    (hsize : ReasonableJInt (JInt.lit .i64 (size : Int))) :
+    raR_Layout (primitiveLayout id size) := by
+  intro u hu
+  have he : u = primitiveLayout id size := by
+    induction hu with
+    | root => rfl
+    | field parent child off hp hm ih =>
+      subst parent
+      simp [fields_primitiveLayout] at hm
+    | member parent child hp hm ih =>
+      subst parent
+      simp [primitiveLayout, sizedLayout, TypeLayout.members] at hm
+  subst u
+  refine ⟨hid, ?_, hsize, ?_, ?_, ?_⟩
+  · simpa [primitiveLayout, sizedLayout, TypeLayout.bits, TypeLayout.info,
+      Int.natCast_mul] using hbits
+  · simp [fields_primitiveLayout, ReasonableInt]
+  · simp [primitiveLayout, sizedLayout, TypeLayout.members, ReasonableInt]
+  · intro f hf
+    cases hf
+
+private def raR_incoherentInput : ArrayInput Unit :=
+  ⟨(), 1, [one], [⟨one, JInt.lit .i64 2⟩]⟩
+
+private def raR_incoherentView : ReinterpretArray Unit Unit (ArrayInput Unit) :=
+  ⟨raR_incoherentInput, 1, primitiveLayout 16 2, primitiveLayout 8 1,
+    true, true, false⟩
+
+private theorem raR_incoherent_constructed :
+    m73_reinterpret (primitiveLayout 16 2) (primitiveLayout 8 1)
+      raR_incoherentInput = .ok raR_incoherentView := by
+  unfold m73_reinterpret
+  rw [hasBitPadding_primitiveLayout, hasBitPadding_primitiveLayout]
+  rfl
+
+private theorem raR_incoherent_measured :
+    m374_sizeNonReshaped ArrayInput.size divInt raR_incoherentView = .ok [zero] := by
+  rfl
+
+private theorem raR_forIn_total {α β : Type}
+    (xs : List α) (step : α → β → RResult (ForInStep β)) :
+    (∀ x ∈ xs, ∀ b, ∃ b', step x b = .ok (.yield b')) →
+    ∀ b, ∃ result, forIn xs b step = .ok result := by
+  induction xs with
+  | nil =>
+    intro _ b
+    exact ⟨b, rfl⟩
+  | cons x xs ih =>
+    intro h b
+    obtain ⟨b', hb⟩ := h x (by simp) b
+    have htail : ∀ y ∈ xs, ∀ q, ∃ q', step y q = .ok (.yield q') := by
+      intro y hy q
+      exact h y (by simp [hy]) q
+    obtain ⟨result, hr⟩ := ih htail b'
+    exact ⟨result, forIn_cons_yield x xs b b' step result hb hr⟩
+
+private theorem raR_nat_index_bounds (lo hi : Int) (k : Nat)
+    (hk : k < (hi - lo + 1).toNat) :
+    0 ≤ (k : Int) ∧ (k : Int) ≤ hi - lo := by
+  omega
+
+private theorem raR_add_index_le (lo hi k : Int)
+    (hk : k ≤ hi - lo) : lo + k ≤ hi := by
+  omega
+
+private theorem raR_intRange_witness (lo hi i : I64)
+    (hm : i ∈ intRange lo hi) :
+    ∃ k : Nat, k < (hi.val - lo.val + 1).toNat ∧
+      i = lo + JInt.lit .i64 (k : Int) := by
+  change i ∈ (List.range (hi.val - lo.val + 1).toNat).map
+    (fun k : Nat => lo + JInt.lit .i64 (k : Int)) at hm
+  obtain ⟨k, hk, hki⟩ := List.mem_map.mp hm
+  exact ⟨k, List.mem_range.mp hk, hki.symm⟩
+
+private theorem raR_intRange_index_bounds (lo hi : I64) (k : Nat)
+    (hspan : hi.val - lo.val ≤ IntTy.max .i64)
+    (hk : k < (hi.val - lo.val + 1).toNat) :
+    lo.val ≤ (lo + JInt.lit .i64 (k : Int)).val ∧
+      (lo + JInt.lit .i64 (k : Int)).val ≤ hi.val := by
+  obtain ⟨hk0, hkb⟩ := raR_nat_index_bounds lo.val hi.val k hk
+  have hkmin : IntTy.min .i64 ≤ (k : Int) :=
+    Int.le_trans i64_min_nonpos hk0
+  have hkmax : (k : Int) ≤ IntTy.max .i64 :=
+    Int.le_trans hkb hspan
+  have hkw : wrapInt .i64 (k : Int) = (k : Int) :=
+    wrapInt_of_inRange .i64 _ ⟨hkmin, hkmax⟩
+  have hsumMin : IntTy.min .i64 ≤ lo.val + (k : Int) :=
+    Int.le_trans lo.property.1 (Int.le_add_of_nonneg_right hk0)
+  have hsumLeHi : lo.val + (k : Int) ≤ hi.val :=
+    raR_add_index_le _ _ _ hkb
+  have hsumMax : lo.val + (k : Int) ≤ IntTy.max .i64 :=
+    Int.le_trans hsumLeHi hi.property.2
+  have hsum : wrapInt .i64 (lo.val + (k : Int)) = lo.val + (k : Int) :=
+    wrapInt_of_inRange .i64 _ ⟨hsumMin, hsumMax⟩
+  change lo.val ≤ wrapInt .i64 (lo.val + wrapInt .i64 (k : Int)) ∧
+    wrapInt .i64 (lo.val + wrapInt .i64 (k : Int)) ≤ hi.val
+  rw [hkw, hsum]
+  exact ⟨Int.le_add_of_nonneg_right hk0, hsumLeHi⟩
+
+private theorem raR_intRange_mem_bounds (lo hi i : I64)
+    (hspan : hi.val - lo.val ≤ IntTy.max .i64)
+    (hm : i ∈ intRange lo hi) : lo.val ≤ i.val ∧ i.val ≤ hi.val := by
+  obtain ⟨k, hk, rfl⟩ := raR_intRange_witness lo hi i hm
+  exact raR_intRange_index_bounds lo hi k hspan hk
+
+
+private theorem raR_sequential_mapreduce_core {A F OP X V : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : F → X → RResult V) (combine : OP → V → V → RResult V)
+    (a : A) (f : F) (op : OP) (lo hi block : I64)
+    (hk : 2 ≤ K) (horder : lo.val ≤ hi.val) (hbranch : hi - lo < block)
+    (hget : ∀ i j : I64, 1 ≤ i.val → i.val ≤ K →
+      lo.val ≤ j.val → j.val ≤ hi.val → ∃ x, get a ⟨i,j⟩ = .ok x)
+    (hmap : ∀ x, ∃ value, map f x = .ok value)
+    (hcombine : ∀ x y, ∃ value, combine op x y = .ok value)
+    (channels remainingChannels columns : List I64)
+    (hremainingDef :
+      remainingChannels = intRange (one + JInt.lit .i64 2) (JInt.lit .i64 K))
+    (hcolumnsDef : columns = intRange (lo + one) hi)
+    (hchannelsDef : channels = intRange one (JInt.lit .i64 K))
+    (hchannels : ∀ i ∈ channels, 1 ≤ i.val ∧ i.val ≤ K)
+    (hremaining : ∀ i ∈ remainingChannels, 1 ≤ i.val ∧ i.val ≤ K)
+    (hcolumns : ∀ j ∈ columns, lo.val ≤ j.val ∧ j.val ≤ hi.val)
+    (htwo : (JInt.lit .i64 2).val = 2) :
+    ∃ value, m956_mapreduceImpl (K := K) get map combine a f op
+      ⟨one, lo⟩ ⟨JInt.lit .i64 K, hi⟩ block = some (.ok value) := by
+  let step (j i : I64) (v : V) : RResult (ForInStep V) := do
+    let x ← get a ⟨i,j⟩
+    let mapped ← map f x
+    let value ← combine op v mapped
+    pure (.yield value)
+  have hstep (j : I64) (hjl : lo.val ≤ j.val) (hjh : j.val ≤ hi.val)
+      (is : List I64) (his : ∀ i ∈ is, 1 ≤ i.val ∧ i.val ≤ K) :
+      ∀ i ∈ is, ∀ v, ∃ value, step j i v = .ok (.yield value) := by
+    intro i hi v
+    obtain ⟨x, hx⟩ := hget i j (his i hi).1 (his i hi).2 hjl hjh
+    obtain ⟨mapped, hm⟩ := hmap x
+    obtain ⟨value, hv⟩ := hcombine v mapped
+    exact ⟨value, by simp only [step, hx, hm, hv, resultBindOk, resultPure]⟩
+  let outer (j : I64) (v : V) : RResult (ForInStep V) := do
+    let value ← forIn channels v (step j)
+    pure (.yield value)
+  have houter : ∀ j ∈ columns, ∀ v, ∃ value, outer j v = .ok (.yield value) := by
+    intro j hj v
+    obtain ⟨value, hv⟩ := raR_forIn_total channels (step j)
+      (hstep j (hcolumns j hj).1 (hcolumns j hj).2 channels hchannels) v
+    exact ⟨value, by simp only [outer, hv, resultBindOk, resultPure]⟩
+  obtain ⟨x1, hx1⟩ := hget one lo (by rw [one_val]; omega)
+    (by rw [one_val]; omega) (Int.le_refl _) horder
+  obtain ⟨x2, hx2⟩ := hget (JInt.lit .i64 2) lo (by rw [htwo]; decide)
+    (by rw [htwo]; omega) (Int.le_refl _) horder
+  obtain ⟨v1, hm1⟩ := hmap x1
+  obtain ⟨v2, hm2⟩ := hmap x2
+  obtain ⟨v0, hv0⟩ := hcombine v1 v2
+  have hremainingStep : ∀ i ∈ remainingChannels, ∀ v,
+      ∃ value, step lo i v = .ok (.yield value) := by
+    intro i hi v
+    exact hstep lo (Int.le_refl _) horder remainingChannels hremaining i hi v
+  obtain ⟨vc, hvc⟩ := raR_forIn_total remainingChannels (step lo)
+    hremainingStep v0
+  obtain ⟨result, hr⟩ := raR_forIn_total columns outer houter vc
+  refine ⟨result, ?_⟩
+  rw [m956_mapreduceImpl.eq_def]
+  rw [← hremainingDef, ← hcolumnsDef]
+  simp only [hbranch, ↓reduceIte, hx1, hx2, hm1, hm2, hv0, resultBindOk]
+  rw [← hchannelsDef]
+  change some (forIn remainingChannels v0 (step lo) >>= fun v =>
+    forIn columns v outer >>= fun r => pure r) = some (.ok result)
+  rw [hvc, resultBindOk, hr, resultBindOk] <;> rfl
+
+private theorem raR_sequential_mapreduce {A F OP X V : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : F → X → RResult V) (combine : OP → V → V → RResult V)
+    (a : A) (f : F) (op : OP) (lo hi block : I64)
+    (hk : 2 ≤ K) (hkmax : (K : Int) ≤ IntTy.max .i64)
+    (horder : lo.val ≤ hi.val) (hspan : hi.val - lo.val ≤ IntTy.max .i64)
+    (hnext : lo.val < IntTy.max .i64) (hbranch : hi - lo < block)
+    (hget : ∀ i j : I64, 1 ≤ i.val → i.val ≤ K →
+      lo.val ≤ j.val → j.val ≤ hi.val → ∃ x, get a ⟨i,j⟩ = .ok x)
+    (hmap : ∀ x, ∃ value, map f x = .ok value)
+    (hcombine : ∀ x y, ∃ value, combine op x y = .ok value) :
+    ∃ value, m956_mapreduceImpl (K := K) get map combine a f op
+      ⟨one, lo⟩ ⟨JInt.lit .i64 K, hi⟩ block = some (.ok value) := by
+  have hK : (JInt.lit .i64 (K : Int)).val = (K : Int) := lit_nat K hkmax
+  have htwo : (JInt.lit .i64 2).val = 2 := by decide
+  have hthree : (one + JInt.lit .i64 2).val = 3 := by decide
+  have hnextval : (lo + one).val = lo.val + 1 := by
+    rw [val_add, one_val]
+    exact wrapInt_of_inRange .i64 _
+      ⟨by have := lo.property.1; omega, by omega⟩
+  let channels := intRange one (JInt.lit .i64 K)
+  let remainingChannels := intRange (one + JInt.lit .i64 2) (JInt.lit .i64 K)
+  let columns := intRange (lo + one) hi
+  have hchannels : ∀ i ∈ channels, 1 ≤ i.val ∧ i.val ≤ K := by
+    intro i hi
+    have hr := raR_intRange_mem_bounds one (JInt.lit .i64 K) i
+      (by rw [hK, one_val]; omega) hi
+    rw [one_val, hK] at hr
+    exact hr
+  have hremaining : ∀ i ∈ remainingChannels, 1 ≤ i.val ∧ i.val ≤ K := by
+    intro i hi
+    have hr := raR_intRange_mem_bounds (one + JInt.lit .i64 2) (JInt.lit .i64 K) i
+      (by rw [hK, hthree]; omega) hi
+    rw [hthree, hK] at hr
+    exact ⟨by omega, hr.2⟩
+  have hcolumns : ∀ j ∈ columns, lo.val ≤ j.val ∧ j.val ≤ hi.val := by
+    intro j hj
+    have hr := raR_intRange_mem_bounds (lo + one) hi j
+      (by rw [hnextval]; omega) hj
+    rw [hnextval] at hr
+    exact ⟨by omega, hr.2⟩
+  exact raR_sequential_mapreduce_core K get map combine a f op lo hi block
+    hk horder hbranch hget hmap hcombine channels remainingChannels columns rfl rfl rfl
+    hchannels hremaining hcolumns htwo
+
+private def ReinterpretGetMemorySafeMetadataReasonable : Prop :=
+  ∀ {T S A P R : Type} (checkParent : A → Bool) (parentElsize : A → I64)
+      (parent : A → P) (unsafeConvert : TypeLayout → A → R) (castPointer : TypeLayout → R → R)
+      (a : ReinterpretArray T S A) (x : A),
+    raR_View a →
+    (a.target.alignedSize = a.source.alignedSize →
+      m421_checkPtrIndexable checkParent a = false ∧
+      m403_elsize parentElsize a = parentElsize a.parent) ∧
+    (a.target.alignedSize ≠ a.source.alignedSize →
+      m421_checkPtrIndexable checkParent a = checkParent (m369_parent a) ∧
+      m403_elsize parentElsize a = a.target.alignedSize) ∧
+    m411_unsafeConvert unsafeConvert castPointer a.target a =
+      castPointer a.target (unsafeConvert a.source (m369_parent a)) ∧
+    m425_checkPtrReshaped parent m427_checkPtrDense x = true ∧
+    m426_checkPtrSubarray parent m428_checkPtrAbstract x = false
+
+private def ReinterpretGetMemorySafePointerReasonable : Prop :=
+  ∀ {T S A : Type} (ops : PointerReadOps T S A) (checkParent : A → Bool)
+      (parentStyle : A → IndexStyleModel) (firstindex : ReinterpretArray T S A → I64)
+      (checkbounds : ReinterpretArray T S A → I64 → List I64 → RResult Unit)
+      (getParent : A → List I64 → RResult Bytes)
+      (a : ReinterpretArray T S A) (i1 : I64) (tail : List I64),
+    raR_View a → ReasonableJInt ops.codec.elementSize →
+    ReasonableJInt i1 → raR_Indices tail →
+    (ops.checkbounds a (i1 :: tail) = .error .bounds →
+      m461_getindexPtr ops a (i1 :: tail) = .error .bounds) ∧
+    (a.readable = true → a.target.alignedSize ≠ a.source.alignedSize →
+      checkParent a.parent = true → ops.checkbounds a (i1 :: tail) = .ok () →
+      m436_getindex ops checkParent parentStyle firstindex checkbounds getParent a i1 tail =
+        ops.load a.parent (ops.addPointer (ops.unsafeConvert a.target (m410_cconvert ops.parentCconvert a))
+          (a.target.alignedSize * (ops.linearIndex a (i1 :: tail) - ops.firstindex a))))
+
+private def ReinterpretGetMemorySafeReadReasonable : Prop :=
+  ∀ (sS sT : Nat) (scalar : Bool) (col : List Bytes) (i1 sz1 : I64),
+    ReasonableInt (sS : Int) → ReasonableInt (sT : Int) →
+    ReasonableInt (col.length : Int) →
+    (∀ bytes ∈ col, raR_Bytes bytes) →
+    ReasonableJInt i1 → ReasonableJInt sz1 →
+    0 < sS → 0 < sT → (sT : Int) ≤ IntTy.max .i64 →
+    (scalar = true → sS = sT) → WellFormed sS col →
+    ((col.length * sS : Nat) : Int) ≤ IntTy.max .i64 →
+    remInt (JInt.lit .i64 col.length * JInt.lit .i64 sS) (JInt.lit .i64 sT) = .ok zero →
+    divInt (JInt.lit .i64 col.length * JInt.lit .i64 sS) (JInt.lit .i64 sT) = .ok sz1 →
+    1 ≤ i1.val ∧ i1.val ≤ sz1.val →
+    ∃ bytes,
+      m473_getindexNonReshaped (T := Unit) (S := Unit) (checkFirst1D sz1) colGet
+        ⟨col, 1, sizedLayout 1 sT scalar, sizedLayout 2 sS scalar, true, true, false⟩ i1 [] = .ok bytes ∧
+      bytes.length = sT ∧
+      (i1.val.toNat - 1) * sT + sT ≤ col.flatten.length
+
+private def ReinterpretGetMemorySafeReasonable : Prop :=
+  ReinterpretGetMemorySafeMetadataReasonable ∧
+  ReinterpretGetMemorySafePointerReasonable ∧
+  ReinterpretGetMemorySafeReadReasonable
+
+private theorem ReinterpretGetMemorySafeReasonable_weaken :
+    ReinterpretGetMemorySafe → ReinterpretGetMemorySafeReasonable := by
+  intro h
+  apply And.intro
+  · intro T S A P R checkParent parentElsize parent unsafeConvert castPointer a x _
+    apply h.1 checkParent parentElsize parent unsafeConvert castPointer a x
+  · apply And.intro
+    · intro T S A ops checkParent parentStyle firstindex checkbounds getParent a i1 tail _ _ _ _
+      apply h.2.1 ops checkParent parentStyle firstindex checkbounds getParent a i1 tail
+    · intro sS sT scalar col i1 sz1 _ _ _ _ _ _ hS hT hTM hsc hwf hB hr hd hi
+      apply h.2.2 sS sT scalar col i1 sz1 hS hT hTM hsc hwf hB hr hd hi
+
+namespace Statements
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+private def FullReductionBoundsReasonable : Prop :=
+  ∀ (k : Nat) (lo hi block : I64),
+    ReasonableInt (k : Int) → ReasonableJInt lo → ReasonableJInt hi →
+    ReasonableJInt block → 2 ≤ k → (k : Int) ≤ IntTy.max .i64 →
+    lo.val ≤ hi.val → 0 < block.val →
+    ∃ value, m956_mapreduceImpl (K := k) (reductionBoxGet lo hi k)
+      (fun (_ : Unit) x => .ok x) (fun (_ : Unit) x y => .ok (x+y)) () () ()
+      ⟨one, lo⟩ ⟨JInt.lit .i64 k, hi⟩ block = some (.ok value)
+
+private theorem FullReductionBoundsReasonable_weaken :
+    FullReductionBounds → FullReductionBoundsReasonable := by
+  intro h k lo hi block _ _ _ _ hk hkm hlo hb
+  apply h k lo hi block hk hkm hlo hb
+
+private def PublicReductionSafetyReasonable : Prop :=
+  ∀ (k : Nat) (bytes : Bytes) (axis : Axis) (block : I64),
+    ReasonableInt (k : Int) → raR_Bytes bytes → raR_Axis axis →
+    ReasonableJInt block → bytes.length = k →
+    2 ≤ k → (k : Int) ≤ IntTy.max .i64 →
+    0 < axis.length.val → axis.first.val + axis.length.val - 1 ≤ IntTy.max .i64 →
+    0 < block.val →
+    ∃ value, m946_mapreduce (K := k)
+      (fun _ a => m290_eachindexReshaped (K := k) (fun _ ax => ax) a)
+      (fun _ => ()) (fun (_ : Unit) (_ : Unit) _ _ => .ok 0)
+      (fun (_ : Unit) (_ : Unit) => block) (m454_getindexCartesian (reductionParentGet bytes))
+      (fun (_ : Unit) bytes => .ok bytes.length)
+      (fun (_ : Unit) x y => .ok (x+y)) () () (.staticCartesian k)
+      (reductionView k axis) = some (.ok value)
+
+private theorem PublicReductionSafetyReasonable_weaken :
+    PublicReductionSafety → PublicReductionSafetyReasonable := by
+  intro h k bytes axis block _ _ _ _ hlen hk hkm hlenpos hend hb
+  apply h k bytes axis block hlen hk hkm hlenpos hend hb
+
+private def FullReductionCorrectnessReasonable : Prop :=
+  ∀ {A : Type} (k : Nat) (axis : Axis) (block : I64) (a : A)
+      (get : A → SCartesianIndex2 → RResult Nat) (values : SCartesianIndex2 → Nat),
+    ReasonableInt (k : Int) → raR_Axis axis → ReasonableJInt block →
+    (∀ (i j : I64), 1 ≤ i.val → i.val ≤ k →
+      axis.first.val ≤ j.val → j.val < axis.first.val + axis.length.val →
+      ReasonableInt (values ⟨i,j⟩ : Int)) →
+    2 ≤ k → (k : Int) ≤ IntTy.max .i64 → 0 < axis.length.val →
+    axis.first.val + axis.length.val - 1 ≤ IntTy.max .i64 → 0 < block.val →
+    (∀ i j, get a ⟨i,j⟩ =
+      if 1 ≤ i.val ∧ i.val ≤ k ∧ axis.first.val ≤ j.val ∧ j.val < axis.first.val + axis.length.val
+      then .ok (values ⟨i,j⟩) else .error .bounds) →
+    m956_mapreduceImpl (K := k) get (fun (_ : Unit) n => .ok n)
+      (fun (_ : Unit) x y => .ok (x+y)) a () ()
+      ⟨one,axis.first⟩ ⟨JInt.lit .i64 k, axis.first + axis.length - one⟩ block =
+      some (.ok (((List.range axis.length.val.toNat).map (fun (j : Nat) =>
+        ((List.range k).map (fun (i : Nat) => values
+          ⟨JInt.lit .i64 ((i+1 : Nat) : Int), JInt.lit .i64 (axis.first.val+(j : Int))⟩)).sum)).sum))
+
+private theorem FullReductionCorrectnessReasonable_weaken :
+    FullReductionCorrectness → FullReductionCorrectnessReasonable := by
+  intro h A k axis block a get values _ _ _ _ hk hkm hlen hend hb hget
+  apply h k axis block a get values hk hkm hlen hend hb hget
+
+private def PublicReductionCorrectnessReasonable : Prop :=
+  ∀ (k : Nat) (values : I64 → Bytes) (weights : UInt8 → Nat)
+      (axis : Axis) (block : I64),
+    ReasonableInt (k : Int) → raR_Axis axis → ReasonableJInt block →
+    (∀ (j : I64), axis.first.val ≤ j.val → j.val < axis.first.val + axis.length.val →
+      raR_Bytes (values j)) →
+    2 ≤ k → (k : Int) ≤ IntTy.max .i64 →
+    0 ≤ axis.length.val → axis.first.val + axis.length.val - 1 ≤ IntTy.max .i64 →
+    0 < block.val →
+    (∀ j, axis.first.val ≤ j.val → j.val < axis.first.val + axis.length.val →
+      (values j).length = k) →
+    m946_mapreduce (K := k)
+      (fun _ a => m290_eachindexReshaped (K := k) (fun _ ax => ax) a)
+      (fun _ => ()) (fun (_ : Unit) (_ : Unit) _ _ => .ok 0)
+      (fun (_ : Unit) (_ : Unit) => block)
+      (m454_getindexCartesian (varyingParentGet values))
+      (fun (_ : Unit) bytes => .ok (weights (bytes.headD 0)))
+      (fun (_ : Unit) x y => .ok (x+y)) () () (.staticCartesian k)
+      (reductionView k axis) =
+      some (.ok (((List.range axis.length.val.toNat).map (fun (j : Nat) =>
+        ((values (JInt.lit .i64 (axis.first.val + (j : Int)))).map weights).sum)).sum))
+
+private theorem PublicReductionCorrectnessReasonable_weaken :
+    PublicReductionCorrectness → PublicReductionCorrectnessReasonable := by
+  intro h k values weights axis block _ _ _ _ hk hkm hlen hend hb hv
+  apply h k values weights axis block hk hkm hlen hend hb hv
+
+end Statements
+
+
+end JuliaLean.Proofs.base.reinterpretarray
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray
+
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+
+private theorem raR_reasonable_bounds (z : Int) (hz : ReasonableInt z) :
+    -2147483648 ≤ z ∧ z ≤ 2147483648 := by
+  change z.natAbs ≤ 2 ^ 31 at hz
+  by_cases hn : 0 ≤ z
+  · have hc := Int.natAbs_of_nonneg hn
+    omega
+  · have hc := Int.natAbs_of_nonneg (show 0 ≤ -z by omega)
+    rw [Int.natAbs_neg] at hc
+    omega
+
+private theorem raR_reasonable_axis_end (axis : Axis) (haxis : raR_Axis axis) :
+    (axis.first + axis.length - one).val =
+      axis.first.val + axis.length.val - 1 := by
+  obtain ⟨hflo, hfhi⟩ := raR_reasonable_bounds axis.first.val haxis.1
+  obtain ⟨hnlo, hnhi⟩ := raR_reasonable_bounds axis.length.val haxis.2
+  have hadd : (axis.first + axis.length).val = axis.first.val + axis.length.val := by
+    rw [val_add]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+    omega
+  rw [val_sub, hadd, one_val]
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+  omega
+
+private theorem raR_bitvec64_toInt (z : Int)
+    (hz : IntTy.min .i64 ≤ z ∧ z ≤ IntTy.max .i64) :
+    (BitVec.ofInt 64 z).toInt = z := by
+  apply BitVec.toInt_ofInt_eq_self (by decide)
+  · exact hz.1
+  · have hmax := hz.2
+    change z ≤ 9223372036854775807 at hmax
+    change z < 9223372036854775808
+    omega
+
+private theorem raR_ashr_one_nonnegative (x : I64) (hx : 0 ≤ x.val) :
+    (JuliaLean.base.int.ashr_int x one).val = x.val / 2 := by
+  have hqnonnegative : 0 ≤ x.val / 2 := by omega
+  have hqle : x.val / 2 ≤ x.val := by omega
+  have hqrange : IntTy.min .i64 ≤ x.val / 2 ∧ x.val / 2 ≤ IntTy.max .i64 :=
+    ⟨by have := i64_min_nonpos; omega, by have := x.property.2; omega⟩
+  change wrapInt .i64
+    (BitVec.ofInt 64 ((BitVec.ofInt 64 x.val).toInt / 2)).toInt = x.val / 2
+  rw [raR_bitvec64_toInt x.val x.property,
+    raR_bitvec64_toInt (x.val / 2) hqrange]
+  exact wrapInt_of_inRange .i64 _ hqrange
+
+private theorem raR_total_mapreduce_aux {A F OP X V : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : F → X → RResult V) (combine : OP → V → V → RResult V)
+    (a : A) (f : F) (op : OP) (block : I64)
+    (hk : 2 ≤ K) (hkmax : (K : Int) ≤ IntTy.max .i64)
+    (hb : 0 < block.val)
+    (hmap : ∀ x, ∃ value, map f x = .ok value)
+    (hcombine : ∀ x y, ∃ value, combine op x y = .ok value)
+    (n : Nat) :
+    ∀ (lo hi : I64), lo.val ≤ hi.val →
+      hi.val - lo.val ≤ IntTy.max .i64 → hi.val < IntTy.max .i64 →
+      (hi.val - lo.val).toNat ≤ n →
+      (∀ i j : I64, 1 ≤ i.val → i.val ≤ K →
+        lo.val ≤ j.val → j.val ≤ hi.val → ∃ x, get a ⟨i,j⟩ = .ok x) →
+      ∃ value, m956_mapreduceImpl (K := K) get map combine a f op
+        ⟨one, lo⟩ ⟨JInt.lit .i64 K, hi⟩ block = some (.ok value) := by
+  refine Nat.strongRecOn n ?_
+  intro n ih lo hi horder hspan hhi hn hget
+  by_cases hbranch : hi - lo < block
+  · exact raR_sequential_mapreduce K get map combine a f op lo hi block
+      hk hkmax horder hspan (by omega) hbranch hget hmap hcombine
+  · have hdifference : (hi - lo).val = hi.val - lo.val := by
+      rw [val_sub]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := i64_min_nonpos; omega, hspan⟩
+    have hnotlt : ¬ ((hi - lo).val < block.val) := hbranch
+    rw [hdifference] at hnotlt
+    have hpositive : 0 < hi.val - lo.val := by omega
+    have hshift := raR_ashr_one_nonnegative (hi - lo) (by
+      rw [hdifference]
+      omega)
+    rw [hdifference] at hshift
+    let mid : I64 := lo + JuliaLean.base.int.ashr_int (hi - lo) one
+    have hhalfNonnegative : 0 ≤ (hi.val - lo.val) / 2 := by omega
+    have hhalfLess : (hi.val - lo.val) / 2 < hi.val - lo.val := by omega
+    have hmid : mid.val = lo.val + (hi.val - lo.val) / 2 := by
+      dsimp only [mid]
+      rw [val_add, hshift]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := lo.property.1; omega, by omega⟩
+    have hlowMid : lo.val ≤ mid.val := by omega
+    have hmidHigh : mid.val < hi.val := by omega
+    have hnext : (mid + one).val = mid.val + 1 := by
+      rw [val_add, one_val]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := mid.property.1; omega, by omega⟩
+    have hleft : (mid.val - lo.val).toNat < n := by omega
+    have hright : (hi.val - (mid + one).val).toNat < n := by omega
+    obtain ⟨left, hleftRun⟩ := ih (mid.val - lo.val).toNat hleft lo mid
+      hlowMid (by omega) (by omega) (Nat.le_refl _) (by
+        intro i j hiOne hiK hjLow hjHigh
+        exact hget i j hiOne hiK hjLow (by omega))
+    obtain ⟨right, hrightRun⟩ :=
+      ih (hi.val - (mid + one).val).toNat hright (mid + one) hi
+        (by omega) (by omega) hhi (Nat.le_refl _) (by
+          intro i j hiOne hiK hjLow hjHigh
+          exact hget i j hiOne hiK (by omega) hjHigh)
+    obtain ⟨value, hvalue⟩ := hcombine left right
+    dsimp only [mid] at hleftRun hrightRun
+    refine ⟨value, ?_⟩
+    rw [m956_mapreduceImpl.eq_def]
+    simp only [hbranch, ↓reduceIte, hleftRun, Option.bind_eq_bind,
+      Option.bind_some, hrightRun, resultBindOk, hvalue]
+    rfl
+
+private theorem raR_total_mapreduce {A F OP X V : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : F → X → RResult V) (combine : OP → V → V → RResult V)
+    (a : A) (f : F) (op : OP) (lo hi block : I64)
+    (hk : 2 ≤ K) (hkmax : (K : Int) ≤ IntTy.max .i64)
+    (horder : lo.val ≤ hi.val) (hspan : hi.val - lo.val ≤ IntTy.max .i64)
+    (hhi : hi.val < IntTy.max .i64) (hb : 0 < block.val)
+    (hget : ∀ i j : I64, 1 ≤ i.val → i.val ≤ K →
+      lo.val ≤ j.val → j.val ≤ hi.val → ∃ x, get a ⟨i,j⟩ = .ok x)
+    (hmap : ∀ x, ∃ value, map f x = .ok value)
+    (hcombine : ∀ x y, ∃ value, combine op x y = .ok value) :
+    ∃ value, m956_mapreduceImpl (K := K) get map combine a f op
+      ⟨one, lo⟩ ⟨JInt.lit .i64 K, hi⟩ block = some (.ok value) := by
+  exact raR_total_mapreduce_aux K get map combine a f op block hk hkmax hb
+    hmap hcombine (hi.val - lo.val).toNat lo hi horder hspan hhi
+    (Nat.le_refl _) hget
+
+private theorem raR_add_lit (lo : I64) (n : Int) :
+    lo + JInt.lit .i64 n = JInt.lit .i64 (lo.val + n) := by
+  apply jint_eq_of_val
+  rw [val_add, val_lit, val_lit]
+  have hlo := wrapInt_of_inRange .i64 lo.val lo.property
+  simpa only [hlo] using wrapInt_add .i64 lo.val n
+
+private theorem raR_intRange_map (lo hi : I64) :
+    intRange lo hi =
+      (List.range (hi.val - lo.val + 1).toNat).map
+        (fun n : Nat => JInt.lit .i64 (lo.val + (n : Int))) := by
+  simp only [intRange, raR_add_lit]
+
+private theorem raR_list_range_add (n m : Nat) :
+    List.range (n+m) = List.range n ++ (List.range m).map (fun i => n+i) := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    calc
+      List.range (n+(m+1)) = List.range (n+m) ++ [n+m] := by
+        rw [show n+(m+1) = (n+m)+1 by omega, List.range_succ]
+      _ = (List.range n ++ (List.range m).map (fun i => n+i)) ++ [n+m] := by rw [ih]
+      _ = List.range n ++ ((List.range m) ++ [m]).map (fun i => n+i) := by
+        simp [List.map_append, List.append_assoc]
+      _ = List.range n ++ (List.range (m+1)).map (fun i => n+i) := by
+        rw [List.range_succ]
+
+private theorem raR_intRange_cons (lo hi : I64)
+    (horder : lo.val ≤ hi.val) (hlo : lo.val < IntTy.max .i64) :
+    intRange lo hi = lo :: intRange (lo+one) hi := by
+  have hnext : (lo+one).val = lo.val+1 := by
+    rw [val_add, one_val]
+    exact wrapInt_of_inRange .i64 _
+      ⟨by have := lo.property.1; omega, by omega⟩
+  have hcount : (hi.val-lo.val+1).toNat = (hi.val-lo.val).toNat+1 := by omega
+  have hrest : (hi.val-(lo+one).val+1).toNat = (hi.val-lo.val).toNat := by
+    rw [hnext]
+    omega
+  rw [raR_intRange_map, raR_intRange_map, hcount, hrest, Statements.r4_range_succ_map]
+  simp only [List.map_cons, List.map_map, Function.comp_apply,
+    Int.natCast_zero, Int.add_zero]
+  have hhead : JInt.lit .i64 lo.val = lo :=
+    jint_eq_of_val (wrapInt_of_inRange .i64 lo.val lo.property)
+  rw [hhead]
+  congr 1
+  apply List.map_congr_left
+  intro n _
+  apply congrArg (JInt.lit .i64)
+  rw [hnext]
+  omega
+
+private theorem raR_intRange_split (lo mid hi : I64)
+    (hlm : lo.val ≤ mid.val) (hmh : mid.val < hi.val)
+    (hhi : hi.val < IntTy.max .i64) :
+    intRange lo hi = intRange lo mid ++ intRange (mid+one) hi := by
+  have hnext : (mid+one).val = mid.val+1 := by
+    rw [val_add, one_val]
+    exact wrapInt_of_inRange .i64 _
+      ⟨by have := mid.property.1; omega, by omega⟩
+  have hcount : (hi.val-lo.val+1).toNat =
+      (mid.val-lo.val+1).toNat + (hi.val-(mid+one).val+1).toNat := by
+    rw [hnext]
+    omega
+  rw [raR_intRange_map, raR_intRange_map, raR_intRange_map,
+    hcount, raR_list_range_add, List.map_append, List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro n _
+  apply congrArg (JInt.lit .i64)
+  dsimp only [Function.comp_apply]
+  rw [hnext]
+  omega
+
+private theorem raR_forIn_sum_cons {α : Type} (x : α) (xs : List α)
+    (value : α → Nat) (step : α → Nat → RResult (ForInStep Nat)) (acc : Nat)
+    (hhead : step x acc = .ok (.yield (acc + value x)))
+    (htail : forIn xs (acc + value x) step =
+      .ok ((acc + value x) + (xs.map value).sum)) :
+    forIn (x :: xs) acc step = .ok (acc + ((x :: xs).map value).sum) := by
+  rw [List.map_cons, List.sum_cons]
+  calc
+    forIn (x :: xs) acc step =
+        .ok ((acc + value x) + (xs.map value).sum) :=
+      forIn_cons_yield x xs acc (acc + value x) step
+        ((acc + value x) + (xs.map value).sum) hhead htail
+    _ = .ok (acc + (value x + (xs.map value).sum)) := by rw [Nat.add_assoc]
+
+private theorem raR_forIn_sum_cons_inductive {α : Type}
+    (x : α) (xs : List α) (value : α → Nat)
+    (step : α → Nat → RResult (ForInStep Nat))
+    (ih : (∀ y ∈ xs, ∀ acc, step y acc = .ok (.yield (acc + value y))) →
+      ∀ acc, forIn xs acc step = .ok (acc + (xs.map value).sum)) :
+    (∀ y ∈ x :: xs, ∀ acc, step y acc = .ok (.yield (acc + value y))) →
+      ∀ acc, forIn (x :: xs) acc step =
+        .ok (acc + ((x :: xs).map value).sum) := by
+  intro hstep acc
+  have htail : ∀ y ∈ xs, ∀ a, step y a = .ok (.yield (a + value y)) := by
+    intro y hy a
+    exact hstep y (by simp [hy]) a
+  exact raR_forIn_sum_cons x xs value step acc
+    (hstep x (by simp) acc) (ih htail (acc + value x))
+
+private theorem raR_forIn_sum {α : Type} (xs : List α) (value : α → Nat)
+    (step : α → Nat → RResult (ForInStep Nat)) :
+    (∀ x ∈ xs, ∀ acc, step x acc = .ok (.yield (acc + value x))) →
+    ∀ acc, forIn xs acc step = .ok (acc + (xs.map value).sum) := by
+  induction xs with
+  | nil => intro _ acc; simp [forIn_nil]
+  | cons x xs ih =>
+      exact raR_forIn_sum_cons_inductive x xs value step ih
+
+private def raR_channelSum (K : Nat) (values : SCartesianIndex2 → Nat) (j : I64) : Nat :=
+  ((intRange one (JInt.lit .i64 K)).map (fun i => values ⟨i,j⟩)).sum
+
+private def raR_boxSum (K : Nat) (values : SCartesianIndex2 → Nat) (lo hi : I64) : Nat :=
+  ((intRange lo hi).map (raR_channelSum K values)).sum
+
+private theorem raR_sequential_mapreduce_sum_core {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (lo hi block : I64) (hk : 2 ≤ K) (horder : lo.val ≤ hi.val)
+    (hbranch : hi-lo < block)
+    (hget : ∀ i j : I64, 1 ≤ i.val → i.val ≤ K → lo.val ≤ j.val → j.val ≤ hi.val →
+      ∃ x, get a ⟨i,j⟩ = .ok x ∧ map x = .ok (values ⟨i,j⟩))
+    (channels remaining columns : List I64)
+    (hremainingDef : remaining = intRange (one + JInt.lit .i64 2) (JInt.lit .i64 K))
+    (hcolumnsDef : columns = intRange (lo + one) hi)
+    (hchannelsDef : channels = intRange one (JInt.lit .i64 K))
+    (hchannels : ∀ i ∈ channels, 1 ≤ i.val ∧ i.val ≤ K)
+    (hremaining : ∀ i ∈ remaining, 1 ≤ i.val ∧ i.val ≤ K)
+    (hcolumns : ∀ j ∈ columns, lo.val ≤ j.val ∧ j.val ≤ hi.val)
+    (hchannelSplit : channels = one :: JInt.lit .i64 2 :: remaining)
+    (hcolumnSplit : intRange lo hi = lo :: columns)
+    (htwo : (JInt.lit .i64 2).val = 2) :
+    m956_mapreduceImpl (K := K) get (fun (_ : Unit) x => map x)
+      (fun (_ : Unit) x y => .ok (x+y)) a () ()
+      ⟨one,lo⟩ ⟨JInt.lit .i64 K,hi⟩ block =
+        some (.ok (raR_boxSum K values lo hi)) := by
+  let step (j i : I64) (acc : Nat) : RResult (ForInStep Nat) := do
+    let x ← get a ⟨i,j⟩
+    let v ← map x
+    pure (.yield (acc+v))
+  have hstep (j : I64) (hjl : lo.val ≤ j.val) (hjh : j.val ≤ hi.val)
+      (is : List I64) (his : ∀ i ∈ is, 1 ≤ i.val ∧ i.val ≤ K) :
+      ∀ i ∈ is, ∀ acc, step j i acc = .ok (.yield (acc+values ⟨i,j⟩)) := by
+    intro i hi acc
+    obtain ⟨x,hx,hm⟩ := hget i j (his i hi).1 (his i hi).2 hjl hjh
+    simp only [step,hx,hm,resultBindOk,resultPure]
+  let outer (j : I64) (acc : Nat) : RResult (ForInStep Nat) := do
+    let value ← forIn channels acc (step j)
+    pure (.yield value)
+  have houter : ∀ j ∈ columns, ∀ acc,
+      outer j acc = .ok (.yield (acc+raR_channelSum K values j)) := by
+    intro j hj acc
+    have hr := raR_forIn_sum channels (fun i => values ⟨i,j⟩) (step j)
+      (hstep j (hcolumns j hj).1 (hcolumns j hj).2 channels hchannels) acc
+    simp only [outer,hr,resultBindOk,resultPure]
+    unfold raR_channelSum
+    rw [← hchannelsDef]
+  obtain ⟨x1,hx1,hm1⟩ := hget one lo (by rw [one_val]; decide)
+    (by rw [one_val]; omega) (Int.le_refl _) horder
+  obtain ⟨x2,hx2,hm2⟩ := hget (JInt.lit .i64 2) lo (by rw [htwo]; decide)
+    (by rw [htwo]; omega) (Int.le_refl _) horder
+  let seed := values ⟨one,lo⟩ + values ⟨JInt.lit .i64 2,lo⟩
+  have hremainingStep : ∀ i ∈ remaining, ∀ acc,
+      step lo i acc = .ok (.yield (acc + values ⟨i, lo⟩)) := by
+    intro i hi acc
+    exact hstep lo (Int.le_refl _) horder remaining hremaining i hi acc
+  have hfirst := raR_forIn_sum remaining (fun i => values ⟨i,lo⟩) (step lo)
+    hremainingStep seed
+  have hfirstValue : seed + (remaining.map (fun i => values ⟨i,lo⟩)).sum =
+      raR_channelSum K values lo := by
+    unfold raR_channelSum
+    rw [← hchannelsDef, hchannelSplit]
+    simp only [List.map_cons,List.sum_cons,seed,Nat.add_assoc]
+  rw [hfirstValue] at hfirst
+  have hrest := raR_forIn_sum columns (raR_channelSum K values) outer houter
+    (raR_channelSum K values lo)
+  have hsum : raR_channelSum K values lo +
+      (columns.map (raR_channelSum K values)).sum = raR_boxSum K values lo hi := by
+    rw [raR_boxSum, hcolumnSplit, List.map_cons, List.sum_cons]
+  rw [hsum] at hrest
+  rw [m956_mapreduceImpl.eq_def]
+  rw [← hremainingDef, ← hcolumnsDef]
+  simp only [hbranch, ↓reduceIte, hx1, hx2, hm1, hm2, resultBindOk]
+  rw [← hchannelsDef]
+  change some (forIn remaining seed (step lo) >>= fun v =>
+    forIn columns v outer >>= fun r => pure r) =
+      some (.ok (raR_boxSum K values lo hi))
+  rw [hfirst, resultBindOk, hrest, resultBindOk] <;> rfl
+
+private theorem raR_sequential_mapreduce_sum {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (lo hi block : I64) (hk : 2 ≤ K) (hkm : (K : Int) ≤ IntTy.max .i64)
+    (horder : lo.val ≤ hi.val) (hspan : hi.val-lo.val ≤ IntTy.max .i64)
+    (hhi : hi.val < IntTy.max .i64) (hbranch : hi-lo < block)
+    (hget : ∀ i j : I64, 1 ≤ i.val → i.val ≤ K → lo.val ≤ j.val → j.val ≤ hi.val →
+      ∃ x, get a ⟨i,j⟩ = .ok x ∧ map x = .ok (values ⟨i,j⟩)) :
+    m956_mapreduceImpl (K := K) get (fun (_ : Unit) x => map x)
+      (fun (_ : Unit) x y => .ok (x+y)) a () ()
+      ⟨one,lo⟩ ⟨JInt.lit .i64 K,hi⟩ block = some (.ok (raR_boxSum K values lo hi)) := by
+  have hK := lit_nat K hkm
+  have htwo : (JInt.lit .i64 2).val = 2 := by decide
+  have hthree : (one + JInt.lit .i64 2).val = 3 := by decide
+  have hnext : (lo+one).val = lo.val+1 := by
+    rw [val_add, one_val]
+    exact wrapInt_of_inRange .i64 _
+      ⟨by have := lo.property.1; omega, by omega⟩
+  let channels := intRange one (JInt.lit .i64 K)
+  let remaining := intRange (one+JInt.lit .i64 2) (JInt.lit .i64 K)
+  let columns := intRange (lo+one) hi
+  have hchannels : ∀ i ∈ channels, 1 ≤ i.val ∧ i.val ≤ K := by
+    intro i hi
+    have hr := raR_intRange_mem_bounds one (JInt.lit .i64 K) i
+      (by rw [hK, one_val]; omega) hi
+    rw [one_val, hK] at hr
+    exact hr
+  have hremaining : ∀ i ∈ remaining, 1 ≤ i.val ∧ i.val ≤ K := by
+    intro i hi
+    have hr := raR_intRange_mem_bounds (one+JInt.lit .i64 2) (JInt.lit .i64 K) i
+      (by rw [hK, hthree]; omega) hi
+    rw [hthree, hK] at hr
+    exact ⟨by omega, hr.2⟩
+  have hcolumns : ∀ j ∈ columns, lo.val ≤ j.val ∧ j.val ≤ hi.val := by
+    intro j hj
+    have hr := raR_intRange_mem_bounds (lo+one) hi j (by rw [hnext]; omega) hj
+    rw [hnext] at hr
+    exact ⟨by omega, hr.2⟩
+  have hchannelSplit : channels = one :: JInt.lit .i64 2 :: remaining := by
+    dsimp only [channels, remaining]
+    rw [raR_intRange_cons one (JInt.lit .i64 K)
+      (by rw [one_val,hK]; omega) (by decide)]
+    rw [show one+one = JInt.lit .i64 2 by decide]
+    rw [raR_intRange_cons (JInt.lit .i64 2) (JInt.lit .i64 K)
+      (by rw [htwo,hK]; omega) (by decide)]
+    rw [show JInt.lit .i64 2 + one = one + JInt.lit .i64 2 by decide]
+  have hcolumnSplit : intRange lo hi = lo :: columns :=
+    raR_intRange_cons lo hi horder (by omega)
+  exact raR_sequential_mapreduce_sum_core K get map a values lo hi block
+    hk horder hbranch hget channels remaining columns rfl rfl rfl hchannels hremaining
+    hcolumns hchannelSplit hcolumnSplit htwo
+
+private def raRMapreduceSumRun {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (lo hi block : I64) : Prop :=
+  m956_mapreduceImpl (K := K) get (fun (_ : Unit) x => map x)
+    (fun (_ : Unit) x y => .ok (x+y)) a () ()
+    ⟨one,lo⟩ ⟨JInt.lit .i64 K,hi⟩ block =
+      some (.ok (raR_boxSum K values lo hi))
+
+private theorem raR_mapreduce_split_result {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (lo mid hi block : I64)
+    (hbranch : ¬ hi - lo < block)
+    (hmid : lo + JuliaLean.base.int.ashr_int (hi-lo) one = mid)
+    (hleft : raRMapreduceSumRun K get map a values lo mid block)
+    (hright : raRMapreduceSumRun K get map a values (mid+one) hi block)
+    (hsplit : raR_boxSum K values lo hi =
+      raR_boxSum K values lo mid + raR_boxSum K values (mid+one) hi) :
+    raRMapreduceSumRun K get map a values lo hi block := by
+  unfold raRMapreduceSumRun at hleft hright ⊢
+  rw [m956_mapreduceImpl.eq_def, hmid]
+  simp only [hbranch, ↓reduceIte, hleft, Option.bind_eq_bind, Option.bind_some,
+    hright, resultBindOk, resultPure, hsplit]
+  rfl
+
+private def raRMapreduceSumClaim {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (block : I64) (n : Nat) : Prop :=
+  ∀ lo hi : I64, lo.val ≤ hi.val → hi.val-lo.val ≤ IntTy.max .i64 →
+    hi.val < IntTy.max .i64 → (hi.val-lo.val).toNat ≤ n →
+    (∀ i j : I64, 1 ≤ i.val → i.val ≤ K → lo.val ≤ j.val → j.val ≤ hi.val →
+      ∃ x, get a ⟨i,j⟩ = .ok x ∧ map x = .ok (values ⟨i,j⟩)) →
+    raRMapreduceSumRun K get map a values lo hi block
+
+private theorem raR_sum_mapreduce_step {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (block : I64) (hk : 2 ≤ K) (hkm : (K : Int) ≤ IntTy.max .i64)
+    (hb : 0 < block.val) (n : Nat)
+    (ih : ∀ m < n, raRMapreduceSumClaim K get map a values block m) :
+    raRMapreduceSumClaim K get map a values block n := by
+  unfold raRMapreduceSumClaim at ih ⊢
+  intro lo hi horder hspan hhi hn hget
+  by_cases hbranch : hi-lo < block
+  · change m956_mapreduceImpl (K := K) get (fun (_ : Unit) x => map x)
+      (fun (_ : Unit) x y => .ok (x+y)) a () ()
+      ⟨one,lo⟩ ⟨JInt.lit .i64 K,hi⟩ block =
+        some (.ok (raR_boxSum K values lo hi))
+    exact raR_sequential_mapreduce_sum K get map a values lo hi block
+      hk hkm horder hspan hhi hbranch hget
+  · have hdifference : (hi-lo).val = hi.val-lo.val := by
+      rw [val_sub]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := i64_min_nonpos; omega, hspan⟩
+    have hnotlt : ¬ ((hi-lo).val < block.val) := hbranch
+    rw [hdifference] at hnotlt
+    have hpositive : 0 < hi.val-lo.val := by omega
+    have hshift := raR_ashr_one_nonnegative (hi-lo) (by rw [hdifference]; omega)
+    rw [hdifference] at hshift
+    let mid : I64 := lo + JuliaLean.base.int.ashr_int (hi-lo) one
+    have hhalfNonnegative : 0 ≤ (hi.val-lo.val)/2 := by omega
+    have hhalfLess : (hi.val-lo.val)/2 < hi.val-lo.val := by omega
+    have hmid : mid.val = lo.val + (hi.val-lo.val)/2 := by
+      dsimp only [mid]
+      rw [val_add,hshift]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := lo.property.1; omega, by omega⟩
+    have hlowMid : lo.val ≤ mid.val := by omega
+    have hmidHigh : mid.val < hi.val := by omega
+    have hnext : (mid+one).val = mid.val+1 := by
+      rw [val_add,one_val]
+      exact wrapInt_of_inRange .i64 _
+        ⟨by have := mid.property.1; omega, by omega⟩
+    have hleft : (mid.val-lo.val).toNat < n := by omega
+    have hright : (hi.val-(mid+one).val).toNat < n := by omega
+    have hleftRun := ih (mid.val-lo.val).toNat hleft lo mid
+      hlowMid (by omega) (by omega) (Nat.le_refl _) (by
+        intro i j hiOne hiK hjLow hjHigh
+        exact hget i j hiOne hiK hjLow (by omega))
+    have hrightRun := ih (hi.val-(mid+one).val).toNat hright (mid+one) hi
+      (by omega) (by omega) hhi (Nat.le_refl _) (by
+        intro i j hiOne hiK hjLow hjHigh
+        exact hget i j hiOne hiK (by omega) hjHigh)
+    have hsplit : raR_boxSum K values lo hi =
+        raR_boxSum K values lo mid + raR_boxSum K values (mid+one) hi := by
+      unfold raR_boxSum
+      rw [raR_intRange_split lo mid hi hlowMid hmidHigh hhi,
+        List.map_append, List.sum_append]
+    exact raR_mapreduce_split_result K get map a values lo mid hi block
+      hbranch rfl hleftRun hrightRun hsplit
+
+private theorem raR_sum_mapreduce_aux {A X : Type}
+    (K : Nat) (get : A → SCartesianIndex2 → RResult X)
+    (map : X → RResult Nat) (a : A) (values : SCartesianIndex2 → Nat)
+    (block : I64) (hk : 2 ≤ K) (hkm : (K : Int) ≤ IntTy.max .i64)
+    (hb : 0 < block.val) (n : Nat) :
+    ∀ lo hi : I64, lo.val ≤ hi.val → hi.val-lo.val ≤ IntTy.max .i64 →
+      hi.val < IntTy.max .i64 → (hi.val-lo.val).toNat ≤ n →
+      (∀ i j : I64, 1 ≤ i.val → i.val ≤ K → lo.val ≤ j.val → j.val ≤ hi.val →
+        ∃ x, get a ⟨i,j⟩ = .ok x ∧ map x = .ok (values ⟨i,j⟩)) →
+      raRMapreduceSumRun K get map a values lo hi block := by
+  change raRMapreduceSumClaim K get map a values block n
+  exact Nat.strongRecOn n (fun n ih =>
+    raR_sum_mapreduce_step K get map a values block hk hkm hb n ih)
+
+
+private def raR_axisColumn (k : Nat) (values : SCartesianIndex2 → Nat)
+    (axis : Axis) (j : Nat) : Nat :=
+  ((List.range k).map (fun i : Nat => values
+    ⟨JInt.lit .i64 ((i+1 : Nat) : Int),
+      JInt.lit .i64 (axis.first.val+(j : Int))⟩)).sum
+
+private theorem raR_channelSum_axis_formula
+    (k : Nat) (values : SCartesianIndex2 → Nat) (axis : Axis) (j : Nat)
+    (hkm : (k : Int) ≤ IntTy.max .i64) :
+    raR_channelSum k values
+      (JInt.lit .i64 (axis.first.val + (j : Int))) =
+      raR_axisColumn k values axis j := by
+  unfold raR_axisColumn
+  have hK := lit_nat k hkm
+  have hchannels : ((JInt.lit .i64 k).val-one.val+1).toNat = k := by
+    rw [hK,one_val]
+    omega
+  unfold raR_channelSum
+  rw [raR_intRange_map,hchannels,List.map_map]
+  apply congrArg List.sum
+  apply List.map_congr_left
+  intro i _
+  have heq : one.val+(i : Int) = ((i+1 : Nat) : Int) := by
+    rw [one_val]
+    omega
+  change values ⟨JInt.lit .i64 (one.val + (i : Int)),
+    JInt.lit .i64 (axis.first.val + (j : Int))⟩ = _
+  rw [heq]
+
+private def raR_axisSum (k : Nat) (values : SCartesianIndex2 → Nat)
+    (axis : Axis) : Nat :=
+  ((List.range axis.length.val.toNat).map
+    (raR_axisColumn k values axis)).sum
+
+private theorem raR_sum_reindex {α β : Type} (xs : List α) (ys : List β)
+    (index : α → β) (value : β → Nat) (reindexed : α → Nat)
+    (hoffsets : ys = xs.map index) (hvalue : ∀ i, value (index i) = reindexed i) :
+    (ys.map value).sum = (xs.map reindexed).sum := by
+  rw [hoffsets, List.map_map]
+  exact congrArg List.sum (List.map_congr_left (fun i _ => hvalue i))
+
+set_option maxRecDepth 4096 in
+private theorem raR_boxSum_axis_of_count (k : Nat) (values : SCartesianIndex2 → Nat)
+    (axis : Axis) (last : I64) (count : Nat)
+    (hcount : (last.val - axis.first.val + 1).toNat = count)
+    (hkm : (k : Int) ≤ IntTy.max .i64) :
+    raR_boxSum k values axis.first last =
+      ((List.range count).map (raR_axisColumn k values axis)).sum := by
+  let toIndex (j : Nat) := JInt.lit .i64 (axis.first.val + (j : Int))
+  let columns := List.range count
+  have hcolumn := fun j : Nat => raR_channelSum_axis_formula k values axis j hkm
+  have offsets : intRange axis.first last = columns.map toIndex :=
+    (raR_intRange_map axis.first last).trans
+      (congrArg (fun n => (List.range n).map toIndex) hcount)
+  exact raR_sum_reindex columns (intRange axis.first last) toIndex
+    (raR_channelSum k values) (raR_axisColumn k values axis) offsets hcolumn
+
+private theorem raR_boxSum_axis (k : Nat) (values : SCartesianIndex2 → Nat)
+    (axis : Axis) (haxis : raR_Axis axis) (hkm : (k : Int) ≤ IntTy.max .i64) :
+    raR_boxSum k values axis.first (axis.first+axis.length-one) =
+      raR_axisSum k values axis := by
+  have hend := raR_reasonable_axis_end axis haxis
+  have hcount : ((axis.first+axis.length-one).val-axis.first.val+1).toNat =
+      axis.length.val.toNat := by
+    rw [hend]
+    congr 1
+    omega
+  exact raR_boxSum_axis_of_count k values axis _ _ hcount hkm
+
+private theorem raR_channel_offset (i : Nat)
+    (hi : ((i+1 : Nat) : Int) ≤ IntTy.max .i64) :
+    (((JInt.lit .i64 ((i+1 : Nat) : Int)-one)*one).val.toNat) = i := by
+  have hival := lit_nat (i+1) hi
+  have hismall : (i : Int) ≤ IntTy.max .i64 := by omega
+  have hsub : (JInt.lit .i64 ((i+1 : Nat) : Int)-one).val = (i : Int) := by
+    rw [val_sub,hival,one_val]
+    rw [show ((i+1 : Nat) : Int)-1 = (i : Int) by omega]
+    exact wrapInt_nat i hismall
+  rw [val_mul,hsub,one_val,Int.mul_one,wrapInt_nat i hismall]
+  rfl
+
+private theorem raR_byteWindow_head (bytes : Bytes) (i : Nat) :
+    (byteWindow bytes i 1).headD 0 = bytes[i]?.getD 0 := by
+  induction i generalizing bytes with
+  | zero => cases bytes <;> rfl
+  | succ i ih =>
+    cases bytes with
+    | nil => rfl
+    | cons byte bytes => exact ih bytes
+
+private theorem raR_weighted_channels (k : Nat) (bytes : Bytes) (weights : UInt8 → Nat)
+    (hlen : bytes.length = k) (hkm : (k : Int) ≤ IntTy.max .i64) :
+    ((List.range k).map (fun i : Nat =>
+      weights ((byteWindow bytes
+        (((JInt.lit .i64 ((i+1 : Nat) : Int)-one)*one).val.toNat) 1).headD 0))).sum =
+      (bytes.map weights).sum := by
+  apply congrArg List.sum
+  calc
+    (List.range k).map (fun i : Nat =>
+        weights ((byteWindow bytes
+          (((JInt.lit .i64 ((i+1 : Nat) : Int)-one)*one).val.toNat) 1).headD 0)) =
+        (List.range k).map (fun i => weights (bytes[i]?.getD 0)) := by
+      apply List.map_congr_left
+      intro i hi
+      have hib : i < k := List.mem_range.mp hi
+      have hoff := raR_channel_offset i (by omega)
+      apply congrArg weights
+      rw [hoff]
+      exact raR_byteWindow_head bytes i
+    _ = ((List.range bytes.length).map (fun i => bytes[i]?.getD 0)).map weights := by
+      rw [hlen,List.map_map]
+      rfl
+    _ = bytes.map weights := congrArg (List.map weights) (Statements.r4_map_getD_range bytes 0)
+
+private theorem raR_public_reduction_nonempty
+    (k : Nat) (axis : Axis) (block : I64)
+    (get : ReinterpretArray Unit Unit Axis → SCartesianIndex2 → RResult Bytes)
+    (map : Unit → Bytes → RResult Nat) (hk : 2 ≤ k) (hlen : 0 < axis.length.val) :
+    m946_mapreduce (K := k)
+      (fun _ a => m290_eachindexReshaped (K := k) (fun _ ax => ax) a)
+      (fun _ => ()) (fun (_ : Unit) (_ : Unit) _ _ => .ok 0)
+      (fun (_ : Unit) (_ : Unit) => block) get map
+      (fun (_ : Unit) x y => .ok (x+y)) () () (.staticCartesian k)
+      (Statements.reductionView k axis) =
+    m956_mapreduceImpl (K := k) get map
+      (fun (_ : Unit) x y => .ok (x+y))
+      (Statements.reductionView k axis) () ()
+      ⟨one, axis.first⟩ ⟨JInt.lit .i64 k, axis.first + axis.length - one⟩ block := by
+  have hk' : 1 < k := by omega
+  have hn : (axis.length == zero) = false := by
+    change (axis.length.val == (0 : Int)) = false
+    exact beq_eq_false_iff_ne.mpr (by omega)
+  simp [m946_mapreduce, m290_eachindexReshaped, m288_indicesConstructor,
+    m369_parent, Statements.reductionView, hk', m298_indicesSize, hn,
+    m984_mapreduceDefault, m301_indicesFirst, m302_indicesLast]
+
+namespace Statements
+
+private theorem raR_full_reduction_correctness : FullReductionCorrectnessReasonable := by
+  intro A k axis block a get values _ haxis _ _ hk hkm hlen _ hb hget
+  obtain ⟨hflo,hfhi⟩ := raR_reasonable_bounds axis.first.val haxis.1
+  obtain ⟨hnlo,hnhi⟩ := raR_reasonable_bounds axis.length.val haxis.2
+  have hend := raR_reasonable_axis_end axis haxis
+  have hrun := raR_sum_mapreduce_aux k get (fun n => .ok n) a values
+    block hk hkm hb
+    ((axis.first+axis.length-one).val-axis.first.val).toNat
+    axis.first (axis.first+axis.length-one)
+    (by rw [hend]; omega)
+    (by rw [hend]; change axis.first.val+axis.length.val-1-axis.first.val ≤ 9223372036854775807; omega)
+    (by rw [hend]; change axis.first.val+axis.length.val-1 < 9223372036854775807; omega)
+    (Nat.le_refl _) (by
+      intro i j hiOne hiK hjLow hjHigh
+      have hbound : 1 ≤ i.val ∧ i.val ≤ k ∧
+          axis.first.val ≤ j.val ∧ j.val < axis.first.val+axis.length.val := by
+        rw [hend] at hjHigh
+        omega
+      refine ⟨values ⟨i,j⟩, ?_, rfl⟩
+      rw [hget i j]
+      exact if_pos hbound
+    )
+  unfold raRMapreduceSumRun at hrun
+  rw [raR_boxSum_axis k values axis haxis hkm] at hrun
+  unfold raR_axisSum at hrun
+  unfold raR_axisColumn at hrun
+  exact hrun
+
+private theorem raR_public_reduction_correctness : PublicReductionCorrectnessReasonable := by
+  intro k values weights axis block _ haxis _ _ hk hkm hlen _ hb hvalues
+  obtain ⟨hflo,hfhi⟩ := raR_reasonable_bounds axis.first.val haxis.1
+  obtain ⟨hnlo,hnhi⟩ := raR_reasonable_bounds axis.length.val haxis.2
+  have hend := raR_reasonable_axis_end axis haxis
+  by_cases hz : axis.length.val = 0
+  · have hzero : axis.length = zero := jint_eq_of_val (by simpa only [zero_val] using hz)
+    have hk' : 1 < k := by omega
+    simp [m946_mapreduce,m290_eachindexReshaped,m288_indicesConstructor,
+      m369_parent,reductionView,hk',m298_indicesSize,hzero,hz,zero_val]
+  · have hlenPos : 0 < axis.length.val := by omega
+    let sample (index : SCartesianIndex2) : Bytes :=
+      byteWindow (values index.j) (((index.i-one)*one).val.toNat) 1
+    let mapped (index : SCartesianIndex2) : Nat := weights ((sample index).headD 0)
+    rw [raR_public_reduction_nonempty k axis block
+      (m454_getindexCartesian (varyingParentGet values))
+      (fun (_ : Unit) bytes => .ok (weights (bytes.headD 0))) hk hlenPos]
+    have hrun := raR_sum_mapreduce_aux k
+      (m454_getindexCartesian (varyingParentGet values))
+      (fun bytes => .ok (weights (bytes.headD 0))) (reductionView k axis) mapped
+      block hk hkm hb
+      ((axis.first+axis.length-one).val-axis.first.val).toNat
+      axis.first (axis.first+axis.length-one)
+      (by rw [hend]; omega)
+      (by rw [hend]; change axis.first.val+axis.length.val-1-axis.first.val ≤ 9223372036854775807; omega)
+      (by rw [hend]; change axis.first.val+axis.length.val-1 < 9223372036854775807; omega)
+      (Nat.le_refl _) (by
+        intro i j _ _ hjLow hjHigh
+        have hparent : axis.first.val ≤ j.val ∧ j.val < axis.first.val+axis.length.val := by
+          rw [hend] at hjHigh
+          omega
+        have honeNat : (JInt.lit .i64 1).val.toNat = 1 := by decide
+        have hlitVal : (JInt.lit .i64 1).val = 1 := by decide
+        have honeToNat : (one : I64).val.toNat = 1 := by
+          rw [one_val]
+          decide
+        have hone : JInt.lit .i64 1 = (one : I64) :=
+          jint_eq_of_val (hlitVal.trans one_val.symm)
+        refine ⟨sample ⟨i,j⟩, ?_, rfl⟩
+        simp [m454_getindexCartesian,m237_checkReadable,reductionView,varyingParentGet,
+          hparent,sample,honeNat,hlitVal,honeToNat,hone,primitiveLayout,sizedLayout,
+          TypeLayout.alignedSize,TypeLayout.info])
+    unfold raRMapreduceSumRun at hrun
+    rw [raR_boxSum_axis k mapped axis haxis hkm] at hrun
+    unfold raR_axisSum at hrun
+    unfold raR_axisColumn at hrun
+    have hsum :
+        (((List.range axis.length.val.toNat).map (fun j : Nat =>
+          ((List.range k).map (fun i : Nat => mapped
+            ⟨JInt.lit .i64 ((i+1 : Nat) : Int),
+              JInt.lit .i64 (axis.first.val+(j : Int))⟩)).sum)).sum) =
+        (((List.range axis.length.val.toNat).map (fun j : Nat =>
+          ((values (JInt.lit .i64 (axis.first.val+(j : Int)))).map weights).sum)).sum) := by
+      apply congrArg List.sum
+      apply List.map_congr_left
+      intro j hj
+      have hjb : j < axis.length.val.toNat := List.mem_range.mp hj
+      have hjval : (JInt.lit .i64 (axis.first.val+(j : Int))).val =
+          axis.first.val+(j : Int) := by
+        rw [val_lit]
+        apply wrapInt_of_inRange
+        change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+        omega
+      have hbytes := hvalues (JInt.lit .i64 (axis.first.val+(j : Int)))
+        (by rw [hjval]; omega) (by rw [hjval]; omega)
+      exact raR_weighted_channels k
+        (values (JInt.lit .i64 (axis.first.val+(j : Int)))) weights hbytes hkm
+    rw [hsum] at hrun
+    exact hrun
+
+private theorem raR_full_reduction_bounds : FullReductionBoundsReasonable := by
+  intro k lo hi block _ hlo hhi _ hk hkm horder hb
+  obtain ⟨hlow, hupp⟩ := raR_reasonable_bounds lo.val hlo
+  obtain ⟨hlow', hupp'⟩ := raR_reasonable_bounds hi.val hhi
+  apply raR_total_mapreduce k (reductionBoxGet lo hi k)
+    (fun (_ : Unit) x => .ok x) (fun (_ : Unit) x y => .ok (x+y))
+    () () () lo hi block hk hkm horder
+  · change hi.val - lo.val ≤ 9223372036854775807
+    omega
+  · change hi.val < 9223372036854775807
+    omega
+  · exact hb
+  · intro i j hiOne hiK hjLow hjHigh
+    exact ⟨1, by simp [reductionBoxGet, hiOne, hiK, hjLow, hjHigh]⟩
+  · intro x
+    exact ⟨x, rfl⟩
+  · intro x y
+    exact ⟨x+y, rfl⟩
+
+private theorem raR_public_reduction_safety : PublicReductionSafetyReasonable := by
+  intro k bytes axis block _ _ haxis _ _ hk hkm hlen _ hb
+  obtain ⟨hflo, hfhi⟩ := raR_reasonable_bounds axis.first.val haxis.1
+  obtain ⟨hnlo, hnhi⟩ := raR_reasonable_bounds axis.length.val haxis.2
+  have hend := raR_reasonable_axis_end axis haxis
+  rw [raR_public_reduction_nonempty k axis block
+    (m454_getindexCartesian (reductionParentGet bytes))
+    (fun (_ : Unit) bytes => .ok bytes.length) hk hlen]
+  apply raR_total_mapreduce k (m454_getindexCartesian (reductionParentGet bytes))
+    (fun (_ : Unit) bytes => .ok bytes.length)
+    (fun (_ : Unit) x y => .ok (x+y)) (reductionView k axis) () ()
+    axis.first (axis.first + axis.length - one) block hk hkm
+  · rw [hend]
+    omega
+  · rw [hend]
+    change axis.first.val + axis.length.val - 1 - axis.first.val ≤ 9223372036854775807
+    omega
+  · rw [hend]
+    change axis.first.val + axis.length.val - 1 < 9223372036854775807
+    omega
+  · exact hb
+  · intro i j _ _ hjLow hjHigh
+    have hparent : axis.first.val ≤ j.val ∧ j.val < axis.first.val + axis.length.val := by
+      rw [hend] at hjHigh
+      omega
+    have honeNat : (JInt.lit .i64 1).val.toNat = 1 := by decide
+    have hlitVal : (JInt.lit .i64 1).val = 1 := by decide
+    have honeToNat : (one : I64).val.toNat = 1 := by
+      rw [one_val]
+      decide
+    have hone : JInt.lit .i64 1 = (one : I64) :=
+      jint_eq_of_val (hlitVal.trans one_val.symm)
+    refine ⟨byteWindow bytes (((i-one)*one).val.toNat) 1, ?_⟩
+    simp [m454_getindexCartesian, m237_checkReadable, reductionView,
+      reductionParentGet, hparent, honeNat, hlitVal, honeToNat, hone,
+      primitiveLayout, sizedLayout, TypeLayout.alignedSize, TypeLayout.info]
+  · intro value
+    exact ⟨value.length, rfl⟩
+  · intro x y
+    exact ⟨x+y, rfl⟩
+
+
+end Statements
+
+end JuliaLean.Proofs.base.reinterpretarray
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Statements
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+private abbrev raS_Parent := UInt8 × UInt8
+
+private def raS_axes : List Axis := [⟨one, JInt.lit .i64 2⟩]
+
+private def raS_parent : ParentInterface raS_Parent where
+  axes := fun _ => raS_axes
+  bytes := fun p => [p.1, p.2]
+  ops := {
+    get := fun p inds =>
+      match denseCoordinate raS_axes inds with
+      | none => .error .bounds
+      | some k => .ok (byteWindow [p.1, p.2] k 1)
+    set := fun p inds bytes =>
+      match denseCoordinate raS_axes inds with
+      | none => .error .bounds
+      | some k =>
+          if bytes.length = 1 then
+            if k = 0 then .ok (bytes.headD 0, p.2)
+            else if k = 1 then .ok (p.1, bytes.headD 0)
+            else .error .bounds
+          else .error .argument }
+  style := fun _ => .cartesian
+  pointerRoute := .abstract
+
+private theorem raS_coordinate_zero_or_one (inds : List I64) (k : Nat)
+    (h : denseCoordinate raS_axes inds = some k) : k = 0 ∨ k = 1 := by
+  have h' : coordinateOffset raS_axes inds = some k := by
+    cases inds with
+    | nil => exact h
+    | cons i tail => cases tail <;> exact h
+  cases inds with
+  | nil => cases h'
+  | cons i tail =>
+      simp only [raS_axes, coordinateOffset] at h'
+      split at h'
+      next hi =>
+        cases tail with
+        | cons j tail => cases h'
+        | nil =>
+            change 1 ≤ i.val ∧ i.val < 3 at hi
+            change some (i.val - 1).toNat = some k at h'
+            have hk := Option.some.inj h'
+            omega
+      next => cases h'
+
+private theorem raS_parent_laws :
+    ParentLaws raS_parent (primitiveLayout 8 1) := by
+  intro p
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro ax hax
+    have he : ax = ⟨one, JInt.lit .i64 2⟩ := by
+      simpa [raS_parent, raS_axes] using hax
+    subst ax
+    decide
+  · rfl
+  · intro inds
+    have hsize : (primitiveLayout 8 1).alignedSize.val.toNat = 1 := by decide
+    cases h : denseCoordinate raS_axes inds <;> simp [raS_parent, h, hsize]
+  · intro inds bytes hv
+    have hv' : bytes.length = 1 := hv
+    cases bytes with
+    | nil => cases hv'
+    | cons byte rest =>
+        cases rest with
+        | cons other rest => simp at hv'
+        | nil =>
+            change match denseCoordinate raS_axes inds with
+              | none => raS_parent.ops.set p inds [byte] = .error .bounds
+              | some k => ∃ p', raS_parent.ops.set p inds [byte] = .ok p' ∧
+                  raS_parent.axes p' = raS_parent.axes p ∧
+                  raS_parent.bytes p' = overwriteBytes [p.1, p.2] (k * 1) [byte]
+            cases h : denseCoordinate raS_axes inds with
+            | none => simp [raS_parent, h]
+            | some k =>
+                rcases raS_coordinate_zero_or_one inds k h with hk | hk
+                · subst k
+                  refine ⟨(byte, p.2), ?_, rfl, ?_⟩
+                  · simp [raS_parent, h]
+                  · rfl
+                · subst k
+                  refine ⟨(p.1, byte), ?_, rfl, ?_⟩
+                  · simp [raS_parent, h]
+                  · rfl
+
+end JuliaLean.Proofs.base.reinterpretarray.Statements
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Statements
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+private theorem raS_coordinates_iff (inds : List I64) :
+    BaseCoordinates [] inds ↔ inds.all (fun j => j.val == 1) = true := by
+  induction inds with
+  | nil => simp [BaseCoordinates]
+  | cons i inds ih => simp [BaseCoordinates, List.all_cons, ih]
+
+private theorem raS_bounds_iff (i : I64) (tail : List I64) :
+    BaseIntegerCoordinates [] (i :: tail) ↔
+      (i.val = 1 ∧ tail.all (fun j => j.val == 1) = true) := by
+  cases tail with
+  | nil =>
+      change ((1 : Int) ≤ i.val ∧ i.val ≤ 1) ↔
+        (i.val = 1 ∧ true = true)
+      constructor
+      · intro h
+        exact ⟨by omega, rfl⟩
+      · rintro ⟨h, _⟩
+        omega
+  | cons j tail =>
+      change (i.val = 1 ∧ BaseCoordinates [] (j :: tail)) ↔
+        (i.val = 1 ∧ (j :: tail).all (fun k => k.val == 1) = true)
+      rw [raS_coordinates_iff]
+
+end JuliaLean.Proofs.base.reinterpretarray.Statements
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Statements
+
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+open JuliaLean.Proofs.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+private abbrev raS_Assign := { bytes : Bytes // bytes.length = 2 }
+
+private def raS_view : ReinterpretArray Unit Bool raS_Parent :=
+  ⟨(11, 22), 0, primitiveLayout 16 2, primitiveLayout 8 1, true, true, true⟩
+
+private def raS_access : AccessInterface Unit Bool raS_Parent raS_Assign where
+  parent := raS_parent
+  read := ⟨fun _ _ => .error .bounds, fun _ _ => zero, fun _ _ => 0, fun _ _ => 0,
+    fun _ => zero, fun _ => one, fun p _ => p, Unit, offsetCodec, fun _ => offsetHeap⟩
+  write := ⟨fun _ _ => .error .bounds, fun _ _ => zero, fun _ _ => 0, fun _ _ => 0,
+    fun _ => zero, fun _ => one, fun p _ => p, Unit, offsetCodec,
+    fun _ => .ok (), fun _ => offsetHeap, fun p _ => p⟩
+  first := fun _ => one
+  bounds := fun _ i tail =>
+    if i.val = 1 ∧ tail.all (fun j => j.val == 1) = true then .ok () else .error .bounds
+  subscripts := fun _ i => if i.val = 1 then [] else [i]
+  convert := fun _ value => .ok value.val
+
+private def raS_value : raS_Assign := ⟨[0, 0], rfl⟩
+
+private theorem raS_axes_view :
+    viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes = [] := by
+  decide
+
+private theorem raS_primitive_notBitPadded (id size : Nat) :
+    ¬ BitPadded (primitiveLayout id size) := by
+  intro h
+  have hb := (bitPaddingDetection (primitiveLayout id size)).mpr h
+  rw [hasBitPadding_primitiveLayout] at hb
+  cases hb
+
+private theorem raS_target_valid : ValidStorageLayout raS_view.target :=
+  primitiveSmall_valid 16 2 (by decide) (by decide)
+
+private theorem raS_source_valid : ValidStorageLayout raS_view.source :=
+  primitiveSmall_valid 8 1 (by decide) (by decide)
+
+private theorem raS_readPadding : PaddingCompatible raS_view.target raS_view.source :=
+  Or.inl (raS_source_valid.paddingMetadata.mp rfl)
+
+private theorem raS_writePadding : PaddingCompatible raS_view.source raS_view.target :=
+  Or.inl (raS_target_valid.paddingMetadata.mp rfl)
+
+private theorem raS_access_laws : AccessLaws raS_access raS_view := by
+  classical
+  refine ⟨raS_parent_laws, raS_target_valid, raS_source_valid, rfl, rfl,
+    raS_primitive_notBitPadded 16 2, raS_primitive_notBitPadded 8 1, ?_, ?_,
+    ⟨fun _ => raS_readPadding, fun _ => rfl⟩,
+    ⟨fun _ => raS_writePadding, fun _ => rfl⟩, ?_, ?_, ?_, ?_, ?_⟩
+  · change 0 = (viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes).length
+    exact (congrArg List.length raS_axes_view).symm
+  · refine ⟨rfl, rfl, raS_primitive_notBitPadded 16 2,
+      raS_primitive_notBitPadded 8 1, ?_, ?_⟩
+    · intro h
+      change (1 : Int) > 2 at h
+      omega
+    · intro _
+      decide
+  · rfl
+  · intro value bytes h
+    have hv : value.val = bytes := Except.ok.inj h
+    exact hv ▸ value.property
+  · intro i tail
+    change (if i.val = 1 ∧ tail.all (fun j => j.val == 1) = true
+      then Except.ok () else Except.error ReinterpretError.bounds) =
+      (if BaseIntegerCoordinates
+        (viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes) (i :: tail)
+        then Except.ok () else Except.error ReinterpretError.bounds)
+    rw [raS_axes_view, raS_bounds_iff]
+    simp
+  · intro i
+    change denseCoordinate
+        (viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes)
+        (if i.val = 1 then [] else [i]) =
+      if BaseIntegerCoordinates
+          (viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes) [i]
+      then some (baseLinearOffset
+        (viewAxes raS_view.reshaped raS_view.target raS_view.source raS_axes) i)
+      else none
+    rw [raS_axes_view]
+    by_cases hi : i.val = 1
+    · simp [hi, denseCoordinate, coordinateOffset, BaseIntegerCoordinates,
+        baseLinearBounds, baseLinearOffset]
+    · have hn : ¬ ((1 : Int) ≤ i.val ∧ i.val ≤ 1) := by omega
+      simp [hi, hn, denseCoordinate, BaseIntegerCoordinates, baseLinearBounds]
+  · intro h
+    change false = true at h
+    cases h
+
+private theorem raS_reasonable : raR_Access raS_access raS_view := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨by decide, ?_, ?_⟩
+    · exact raR_primitiveLayout 16 2 (by decide) (by decide) (by decide)
+    · exact raR_primitiveLayout 8 1 (by decide) (by decide) (by decide)
+  · refine ⟨by decide, ?_⟩
+    intro ax hax
+    have he : ax = ⟨one, JInt.lit .i64 2⟩ := by
+      simpa [raS_access, raS_parent, raS_axes] using hax
+    subst ax
+    constructor <;> decide
+  · refine ⟨by decide, ?_⟩
+    intro byte hb
+    have he : byte = 11 ∨ byte = 22 := by
+      simpa [raS_access, raS_parent, raS_view] using hb
+    rcases he with he | he <;> subst byte <;> decide
+  · decide
+  · decide
+
+private theorem raS_view_offset :
+    viewOffset raS_access.parent.axes raS_view [] = some 0 := by
+  rfl
+
+private theorem raS_convert_value :
+    raS_access.convert raS_view.target raS_value = .ok [0, 0] := by
+  rfl
+
+private theorem raS_read_run :
+    m430_getindexZeroReshaped raS_access.read raS_access.parent.pointerCapable
+      raS_access.parent.style raS_access.first raS_access.bounds
+      raS_access.parent.ops.get raS_access.subscripts raS_view = .error .bounds := by
+  rfl
+
+private theorem raS_write_run :
+    m580_setindexZeroReshaped raS_access.write raS_access.parent.pointerCapable
+      raS_access.parent.style raS_access.first raS_access.bounds raS_access.convert
+      raS_access.parent.ops raS_access.subscripts raS_view raS_value = .error .bounds := by
+  rfl
+
+private theorem raS_read_contract_false :
+    ¬ ReadResult raS_access.parent raS_view []
+      (m430_getindexZeroReshaped raS_access.read raS_access.parent.pointerCapable
+        raS_access.parent.style raS_access.first raS_access.bounds
+        raS_access.parent.ops.get raS_access.subscripts raS_view) := by
+  intro h
+  unfold ReadResult at h
+  rw [if_pos raS_readPadding, raS_view_offset, raS_read_run] at h
+  obtain ⟨bytes, impossible, _⟩ := h
+  cases impossible
+
+private theorem raS_write_contract_false :
+    ¬ WriteResult raS_access raS_view raS_value []
+      (m580_setindexZeroReshaped raS_access.write raS_access.parent.pointerCapable
+        raS_access.parent.style raS_access.first raS_access.bounds raS_access.convert
+        raS_access.parent.ops raS_access.subscripts raS_view raS_value) := by
+  intro h
+  unfold WriteResult at h
+  rw [if_pos raS_writePadding, raS_convert_value, raS_view_offset, raS_write_run] at h
+  obtain ⟨a, impossible, _⟩ := h
+  cases impossible
+
+/-! The parent rejects extra singleton subscripts. It has coherent axes and storage,
+but deliberately does not implement Base's full AbstractArray indexing convention. -/
+
+end JuliaLean.Proofs.base.reinterpretarray.Statements
+
+
+/-! Public reasonable tiers and their certificates. -/
+
+/-! Append after JuliaLean/Proofs/base/reinterpretarray.lean.
+The Reasonable module must already be imported by the containing module.
+Callback results and arbitrary opaque carriers remain unrestricted.
+-/
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Models2Group12
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.base.reinterpretarray.Models2Group12
+open JuliaLean.Reasonable
+open JuliaLean.Proofs.base.reinterpretarray.TopicOpenSectionE
+
+def ReshapeConstructorContractReasonable : Prop :=
+  ∀ (World E A Ax O : Type)
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) World) A Ax O)
+    (target source : TypeLayout) (array : A) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := constructorExceptionsDynamic World E
+    match reinterpretReshape ops target source array initial with
+    | .error _ _ => True
+    | .ok view _ => view.parent = array ∧ view.target = target ∧ view.source = source ∧
+        view.reshaped = true ∧ ConstructorRankAdmitted view.rank
+
+theorem ReshapeConstructorContractReasonable_weaken :
+    ReshapeConstructorContract → ReshapeConstructorContractReasonable := by
+  intro h World E A Ax O ops target source array initial _ _
+  apply h World E A Ax O ops target source array initial
+
+theorem ReshapeConstructorContractReasonable_proven : ReshapeConstructorContractReasonable := by
+  intro World E A Ax O ops target source array initial _ _
+  apply rp_reshape_constructor World E A Ax O ops target source array initial
+
+theorem ReshapeConstructorContract_proven : ReshapeConstructorContract :=
+  rp_reshape_constructor
+
+theorem PlainConstructorContract_proven : PlainConstructorContract :=
+  rp_plain_constructor
+
+def PlainConstructorContractReasonable : Prop :=
+  ∀ (World E A Ax O : Type)
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) World) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source → rp_reasonable_value rank →
+    letI := constructorExceptionsDynamic World E
+    match reinterpret ops target source rank array initial with
+    | .error _ _ => True
+    | .ok view _ => view.parent = array ∧ view.target = target ∧ view.source = source ∧
+        view.rank = rank ∧ view.reshaped = false ∧ ConstructorRankAdmitted view.rank
+
+theorem PlainConstructorContractReasonable_weaken
+    (h : PlainConstructorContract) : PlainConstructorContractReasonable :=
+  fun W E A Ax O ops target source rank array initial _ _ _ =>
+    h W E A Ax O ops target source rank array initial
+
+theorem PlainConstructorContractReasonable_proven : PlainConstructorContractReasonable :=
+  PlainConstructorContractReasonable_weaken PlainConstructorContract_proven
+
+theorem ReshapeWrapperGenericContract_proven : ReshapeWrapperGenericContract :=
+  rp_reshape_wrapper_generic
+
+def ReshapeWrapperGenericContractReasonable : Prop :=
+  ∀ (World E A Ax O Custom R : Type)
+    (ops : DynamicConstructorOps (EStateM (Error ⊕ E) World) A Ax O)
+    (dispatch : ReshapeDispatchOps (EStateM (Error ⊕ E) World) Custom R)
+    (target source : TypeLayout) (array : A) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := constructorExceptionsDynamic World E
+    match reinterpretReshapeArray ops dispatch target source (.generic array) initial with
+    | .error _ _ => True
+    | .ok (.inr _) _ => False
+    | .ok (.inl view) _ =>
+      view.parent = array ∧ view.target = target ∧ view.source = source ∧
+        view.reshaped = true ∧ ConstructorRankAdmitted view.rank
+
+theorem ReshapeWrapperGenericContractReasonable_weaken
+    (h : ReshapeWrapperGenericContract) : ReshapeWrapperGenericContractReasonable :=
+  fun W E A Ax O Custom R ops dispatch target source array initial _ _ =>
+    h W E A Ax O Custom R ops dispatch target source array initial
+
+theorem ReshapeWrapperGenericContractReasonable_proven : ReshapeWrapperGenericContractReasonable :=
+  ReshapeWrapperGenericContractReasonable_weaken ReshapeWrapperGenericContract_proven
+
+def DispatchedSize1DiagnosticEffectsReasonable : Prop :=
+  ∀ (A Ax O E World R : Type)
+    (arrays : ConstructorOps (EStateM E World) A Ax O)
+    (types : TypeQueryOps (EStateM E World) O)
+    (scalars : ScalarOps (EStateM E World) O)
+    (array : A) (target : TypeLayout) (initial : World),
+    rp_reasonable_layout target →
+    letI := dynamicDiagnosticExceptions (DynamicDiagnosticWorld A Ax O E World) E
+    match (throwSize1Dispatched (α := R) (dynamicDiagnosticArrays arrays)
+        (dynamicDiagnosticTypes types) (dynamicDiagnosticScalars scalars) array target)
+        ([], initial) with
+    | .ok _ _ => False
+    | .error (.inl error) after =>
+      DynamicSize1NativeTrace array target initial after.2 error after.1
+    | .error (.inr error) after =>
+      DynamicSize1UserTrace array target initial after.2 error after.1
+
+theorem DispatchedSize1DiagnosticEffectsReasonable_weaken :
+    DispatchedSize1DiagnosticEffects → DispatchedSize1DiagnosticEffectsReasonable := by
+  intro h A Ax O E World R arrays types scalars array target initial _
+  apply h A Ax O E World R arrays types scalars array target initial
+
+theorem DispatchedSize1DiagnosticEffectsReasonable_proven : DispatchedSize1DiagnosticEffectsReasonable := by
+  intro A Ax O E World R arrays types scalars array target initial _
+  apply rp_size_diagnostic A Ax O E World R arrays types scalars array target initial
+
+theorem DispatchedSize1DiagnosticEffects_proven : DispatchedSize1DiagnosticEffects :=
+  rp_size_diagnostic
+
+def ReshapedStyleEvaluationReasonable : Prop :=
+  ∀ (W UserError P O : Type) (ops : ReshapedIndexStyleOps (EStateM UserError W) P O)
+    (parent : P) (target source : TypeLayout) (initial : W),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := strideModelExceptions (W × StyleRouteTrace W UserError P O) UserError
+    let result := reshapedIndexStyle (tracedReshapedStyleOps ops) parent target source (initial, {})
+    let log := styleRouteTrace result
+    log.typeArguments.head? = some target ∧
+    (∃ rest, log.typeArguments ++ rest = [target, source, source, target]) ∧
+    (∃ rest, (log.calls.filter (fun call => call == .size || call == .parent)) ++ rest =
+      [.size, .size, .parent, .size, .size]) ∧
+    log.parentArguments.length ≤ 1 ∧
+    (∀ argument ∈ log.parentArguments, argument = parent) ∧
+    log.constructorArguments.length ≤ 1 ∧ .unused ∉ log.calls ∧
+    (2 < log.typeArguments.length → log.parents = [.linear]) ∧
+    (∀ t s, log.widths.take 2 = [(target, .native t), (source, .native s)] →
+      log.parentArguments = [parent]) ∧
+    (∀ t s, log.widths.take 2 = [(target, t), (source, s)] →
+      ∀ pair ∈ log.lessArguments, pair = (t, s)) ∧
+    (∀ t s s' t', log.widths = [(target, t), (source, s), (source, s'), (target, t')] →
+      ∀ pair ∈ log.divideArguments, pair = (s', t')) ∧
+    (log.constructorArguments ≠ [] → log.typeArguments = [target, source, source, target] ∧
+      log.parents = [.linear]) ∧
+    (∀ terminal ∈ log.terminals, eraseStyleRoute result = embedStyleTerminal terminal)
+
+def ReshapedStyleInitialFailureReasonable : Prop :=
+  ∀ (W UserError P O : Type)
+    (ops : ReshapedIndexStyleOps (EStateM (Error ⊕ UserError) W) P O)
+    (parent : P) (target source : TypeLayout) (initial : W),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := strideModelExceptions W UserError
+    match ops.types.alignedSize target initial with
+    | .ok _ _ => True
+    | .error error final => reshapedIndexStyle ops parent target source initial = .error error final
+
+def IndexStyleZeroWidthDivisionReasonable : Prop :=
+  ∀ (W UserError P O : Type) (ops : ReshapedIndexStyleOps (EStateM UserError W) P O)
+    (parent : P) (target source : TypeLayout) (initial : W)
+    (firstTarget firstSource secondSource secondTarget : I64) (lastWorld : W),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := strideModelExceptions (W × StyleRouteTrace W UserError P O) UserError
+    let result := reshapedIndexStyle (tracedReshapedStyleOps ops) parent target source (initial, {})
+    let log := styleRouteTrace result
+    log.widths = [(target, .native firstTarget), (source, .native firstSource),
+      (source, .native secondSource), (target, .native secondTarget)] →
+    log.lastWidthWorld = some lastWorld →
+    (secondTarget.val = 0 ∨
+      secondSource.val = IntTy.min .i64 ∧ secondTarget.val = -1) →
+    eraseStyleRoute result = .error (.inl (.reinterpret .divide)) lastWorld ∧
+      log.constructorArguments = []
+
+def IndexStyleChannelQuotientReasonable : Prop :=
+  ∀ (W UserError P O : Type) (ops : ReshapedIndexStyleOps (EStateM UserError W) P O)
+    (parent : P) (target source : TypeLayout) (initial : W)
+    (firstTarget firstSource secondSource secondTarget : I64) (lastWorld : W),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := strideModelExceptions (W × StyleRouteTrace W UserError P O) UserError
+    let result := reshapedIndexStyle (tracedReshapedStyleOps ops) parent target source (initial, {})
+    let log := styleRouteTrace result
+    let quotient : I64 := JInt.wrap .i64 (secondSource.val.tdiv secondTarget.val)
+    log.widths = [(target, .native firstTarget), (source, .native firstSource),
+      (source, .native secondSource), (target, .native secondTarget)] →
+    log.lastWidthWorld = some lastWorld → secondTarget.val ≠ 0 →
+    ¬ (secondSource.val = IntTy.min .i64 ∧ secondTarget.val = -1) →
+    ops.constructors.selectCustom (.native quotient) = false →
+    eraseStyleRoute result = .ok (.static (.native quotient)) lastWorld
+
+def IndexStyleContractReasonable : Prop :=
+  PlainIndexStyleRange ∧ PlainIndexStyleSingleObservation ∧
+    ReshapedStyleEvaluationReasonable ∧ ReshapedStyleInitialFailureReasonable ∧
+    IndexStyleZeroWidthDivisionReasonable ∧ IndexStyleChannelQuotientReasonable
+
+theorem IndexStyleContractReasonable_weaken :
+    IndexStyleContract → IndexStyleContractReasonable := by
+  intro h
+  apply And.intro
+  · apply h.1
+  · apply And.intro
+    · apply h.2.1
+    · apply And.intro
+      · intro W UserError P O ops parent target source initial _ _
+        apply h.2.2.1 W UserError P O ops parent target source initial
+      · apply And.intro
+        · intro W UserError P O ops parent target source initial _ _
+          apply h.2.2.2.1 W UserError P O ops parent target source initial
+        · apply And.intro
+          · intro W UserError P O ops parent target source initial
+              firstTarget firstSource secondSource secondTarget lastWorld _ _
+            apply h.2.2.2.2.1 W UserError P O ops parent target source initial
+              firstTarget firstSource secondSource secondTarget lastWorld
+          · intro W UserError P O ops parent target source initial
+              firstTarget firstSource secondSource secondTarget lastWorld _ _
+            apply h.2.2.2.2.2 W UserError P O ops parent target source initial
+              firstTarget firstSource secondSource secondTarget lastWorld
+
+theorem IndexStyleContractReasonable_proven : IndexStyleContractReasonable := by
+  refine ⟨rp_plain_style_range, rp_plain_style_observation, ?_, ?_, ?_, ?_⟩
+  · intro W UserError P O ops parent target source initial _ _
+    apply rp_style_evaluation W UserError P O ops parent target source initial
+  · intro W UserError P O ops parent target source initial _ _
+    apply rp_style_initial W UserError P O ops parent target source initial
+  · intro W UserError P O ops parent target source initial
+      firstTarget firstSource secondSource secondTarget lastWorld _ _
+    apply rp_style_zero_division W UserError P O ops parent target source initial
+      firstTarget firstSource secondSource secondTarget lastWorld
+  · intro W UserError P O ops parent target source initial
+      firstTarget firstSource secondSource secondTarget lastWorld _ _
+    apply rp_style_quotient W UserError P O ops parent target source initial
+      firstTarget firstSource secondSource secondTarget lastWorld
+
+theorem IndexStyleContract_proven : IndexStyleContract :=
+  ⟨rp_plain_style_range, rp_plain_style_observation, rp_style_evaluation,
+    rp_style_initial, rp_style_zero_division, rp_style_quotient⟩
+
+def DynamicElementSizeProtocolReasonable : Prop :=
+  ∀ (Parent O UserError World : Type)
+    (ops : DynamicElementSizeOps (EStateM (Error ⊕ UserError) World) Parent O)
+    (target source : TypeLayout) (parentType : Parent) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := modelExceptions
+      (List (Observation49 World (ElementSizeEvent Parent O (Error ⊕ UserError))) × World)
+      UserError
+    match elementSizeOfType (observeElementSizeOps ops) target source parentType ([], initial) with
+    | .ok value after =>
+        ElementSizeTraceContract target source parentType initial (.ok value after.2) after.1
+    | .error error after =>
+        ElementSizeTraceContract target source parentType initial (.error error after.2) after.1
+
+theorem DynamicElementSizeProtocolReasonable_weaken :
+    DynamicElementSizeProtocol → DynamicElementSizeProtocolReasonable := by
+  intro h Parent O UserError World ops target source parentType initial _ _
+  apply h Parent O UserError World ops target source parentType initial
+
+theorem DynamicElementSizeProtocolReasonable_proven : DynamicElementSizeProtocolReasonable := by
+  intro Parent O UserError World ops target source parentType initial _ _
+  apply rp_element_size Parent O UserError World ops target source parentType initial
+
+theorem DynamicElementSizeProtocol_proven : DynamicElementSizeProtocol :=
+  rp_element_size
+
+def CoreBitSizeContract81Reasonable : Prop := CoreBitSizeContract81
+
+theorem CoreBitSizeContract81Reasonable_weaken :
+    CoreBitSizeContract81 → CoreBitSizeContract81Reasonable := by
+  intro h
+  apply h
+
+theorem CoreBitSizeContract81Reasonable_proven : CoreBitSizeContract81Reasonable :=
+  rp_core_bitsize
+
+theorem CoreBitSizeContract81_proven : CoreBitSizeContract81 :=
+  CoreBitSizeContract81Reasonable_proven
+
+def ScalarApplicabilityFlow81Reasonable : Prop := ScalarApplicabilityFlow81
+
+theorem ScalarApplicabilityFlow81Reasonable_weaken :
+    ScalarApplicabilityFlow81 → ScalarApplicabilityFlow81Reasonable := by
+  intro h
+  apply h
+
+theorem ScalarApplicabilityFlow81Reasonable_proven : ScalarApplicabilityFlow81Reasonable :=
+  rp_scalar_flow
+
+theorem ScalarApplicabilityFlow81_proven : ScalarApplicabilityFlow81 :=
+  ScalarApplicabilityFlow81Reasonable_proven
+
+def PackedSizeContractReasonable : Prop := PackedSizeContract
+
+theorem PackedSizeContractReasonable_weaken :
+    PackedSizeContract → PackedSizeContractReasonable := by
+  intro h
+  apply h
+
+theorem PackedSizeContractReasonable_proven : PackedSizeContractReasonable :=
+  ⟨rp_packed_size_protocol, rp_packed_size_initial⟩
+
+theorem PackedSizeContract_proven : PackedSizeContract :=
+  PackedSizeContractReasonable_proven
+
+def ArrayPaddingFiniteProtocolReasonable : Prop := ArrayPaddingFiniteProtocol
+
+theorem ArrayPaddingFiniteProtocolReasonable_weaken :
+    ArrayPaddingFiniteProtocol → ArrayPaddingFiniteProtocolReasonable := by
+  intro h
+  apply h
+
+theorem ArrayPaddingFiniteProtocolReasonable_proven :
+    ArrayPaddingFiniteProtocolReasonable := rp_padding_finite_protocol
+
+theorem ArrayPaddingFiniteProtocol_proven : ArrayPaddingFiniteProtocol :=
+  ArrayPaddingFiniteProtocolReasonable_proven
+
+def PermissionCacheBypassReasonable : Prop :=
+  ∀ (W UserError A O V : Type)
+    (ops : PermissionOps (EStateM (Error ⊕ UserError) W) O UserError)
+    (view : View V A) (initial : W),
+    rp_reasonable_view view →
+    letI := paddingModelExceptions W UserError
+    letI := permissionUserExceptions W UserError
+    (view.readable = true → checkReadable ops view initial = .ok () initial) ∧
+    (view.writable = true → checkWritable ops view initial = .ok () initial)
+
+def PermissionEvaluationReasonable : Prop :=
+  ∀ (W UserError A O V : Type) (ops : PermissionOps (EStateM UserError W) O UserError)
+    (view : View V A) (write : Bool) (initial : W),
+    rp_reasonable_view view →
+    letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+    letI := permissionUserExceptions (W × PermissionTrace W UserError O) UserError
+    let result := permissionRun write (tracedPermissionOps ops) view (initial, {})
+    let log := packedSizeTrace result
+    let cached := if write then view.writable else view.readable
+    let first := if write then view.source else view.target
+    let second := if write then view.target else view.source
+    log.paddingArguments = (if cached then [] else [(first, second)]) ∧
+    log.calls.count .subpadding ≤ 1 ∧ log.calls.count .negation ≤ 1 ∧
+    log.calls.count .constructor ≤ 1 ∧ log.calls.count .conversion ≤ 2 ∧
+    log.calls.Pairwise (fun before after => permissionPhase before ≤ permissionPhase after) ∧
+    (∀ args ∈ log.constructorArguments, args = (view.target, view.source)) ∧
+    (log.constructorArguments ≠ [] → log.conversionArguments = []) ∧
+    (∃ rest, log.conversionArguments ++ rest =
+      ([view.target, view.source].filter (fun value => !(ops.isType value)))) ∧
+    (∀ world, log.paddingResults = [(.boolean true, world)] →
+      erasePackedSizeTrace result = .ok () world ∧ log.negationArguments = [] ∧
+      log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+    (∀ value world, log.paddingResults = [(.other value, world)] →
+      log.negationArguments = [value]) ∧
+    (∀ world, log.negationResults = [(.boolean false, world)] →
+      erasePackedSizeTrace result = .ok () world ∧
+      log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+    (∀ value world, log.negationResults = [(.other value, world)] →
+      erasePackedSizeTrace result = .error (.inl Error.typeError) world ∧
+      log.constructorArguments = [] ∧ log.conversionArguments = []) ∧
+    (∀ value world, .ok value world ∈ log.constructorResults →
+      erasePackedSizeTrace result = .error (.inr value) world) ∧
+    (∀ error world, .error error world ∈ log.constructorResults →
+      erasePackedSizeTrace result = .error (.inr error) world) ∧
+    (∀ world,
+      (log.paddingResults = [(.boolean false, world)] ∨
+        log.negationResults = [(.boolean true, world)]) →
+      ops.selectCustomError view.target view.source = false →
+      ops.isType view.target = true → ops.isType view.source = true →
+      erasePackedSizeTrace result = .error (.inl (.reinterpret .padding)) world)
+
+def PermissionInitialFailureReasonable : Prop :=
+  ∀ (W UserError A O V : Type)
+    (ops : PermissionOps (EStateM (Error ⊕ UserError) W) O UserError)
+    (view : View V A) (write : Bool) (initial : W),
+    rp_reasonable_view view →
+    letI := paddingModelExceptions W UserError
+    letI := permissionUserExceptions W UserError
+    (if write then view.writable else view.readable) = false →
+    match ops.subpadding (if write then view.source else view.target)
+        (if write then view.target else view.source) initial with
+    | .ok _ _ => True
+    | .error error final => permissionRun write ops view initial = .error error final
+
+def PaddingErrorFieldConversionReasonable : Prop :=
+  ∀ (W UserError O : Type) (ops : PermissionOps (EStateM UserError W) O UserError)
+    (first second : TypeLayout) (initial : W),
+    rp_reasonable_layout first → rp_reasonable_layout second →
+    letI := paddingModelExceptions (W × PermissionTrace W UserError O) UserError
+    let result := constructPaddingFailure (tracedPermissionOps ops) first second (initial, {})
+    let log := packedSizeTrace result
+    (ops.selectCustomError first second = false →
+      ops.isType first = true → ops.isType second = true →
+      erasePackedSizeTrace result = .ok (.standard first second) initial ∧
+      log.calls = []) ∧
+    (ops.selectCustomError first second = false →
+      ops.isType first = false → ops.isType second = false →
+      match ops.convertType first initial with
+      | .ok (.rejected _) _ => log.conversionArguments = [first, second]
+      | _ => True)
+
+def PermissionContractReasonable : Prop :=
+  PermissionCacheBypassReasonable ∧ PermissionEvaluationReasonable ∧
+    PermissionInitialFailureReasonable ∧ PaddingErrorFieldConversionReasonable
+
+theorem PermissionContractReasonable_weaken :
+    PermissionContract → PermissionContractReasonable := by
+  intro h
+  apply And.intro
+  · intro W UserError A O V ops view initial _
+    apply h.1 W UserError A O V ops view initial
+  · apply And.intro
+    · intro W UserError A O V ops view write initial _
+      apply h.2.1 W UserError A O V ops view write initial
+    · apply And.intro
+      · intro W UserError A O V ops view write initial _
+        apply h.2.2.1 W UserError A O V ops view write initial
+      · intro W UserError O ops first second initial _ _
+        apply h.2.2.2 W UserError O ops first second initial
+
+theorem PermissionContractReasonable_proven : PermissionContractReasonable := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro W UserError A O V ops view initial _
+    apply rp_permission_cache W UserError A O V ops view initial
+  · intro W UserError A O V ops view write initial _
+    apply rp_permission_evaluation W UserError A O V ops view write initial
+  · intro W UserError A O V ops view write initial _
+    apply rp_permission_initial W UserError A O V ops view write initial
+  · intro W UserError O ops first second initial _ _
+    apply rp_permission_fields W UserError O ops first second initial
+
+theorem PermissionContract_proven : PermissionContract :=
+  ⟨rp_permission_cache, rp_permission_evaluation, rp_permission_initial, rp_permission_fields⟩
+
+def StaticIndexAdjacencyReasonable : Prop :=
+  ∀ (W UserError A O : Type) (ops : StaticConstructorOps (EStateM (Error ⊕ UserError) W) O)
+    (array : A) (index : RuntimeStaticIndex O) (initial : W),
+    rp_reasonable_value index.parameter →
+    ReasonableJInt index.coordinates.i → ReasonableJInt index.coordinates.j →
+    letI := strideModelExceptions W UserError
+    ((ops.selectCustom index.parameter (.native (index.coordinates.i + one))
+          (.native index.coordinates.j) = false ∧
+      ops.selectCustom index.parameter (.native one)
+          (.native (index.coordinates.j + one)) = false) →
+      match nextStaticIndex ops array index initial with
+      | .error _ _ => True
+      | .ok (.index result) _ => result.parameter = index.parameter ∧
+          ForwardAdjacent index.coordinates result.coordinates
+      | .ok (.other _) _ => False) ∧
+    ((ops.selectCustom index.parameter (.native (index.coordinates.i - one))
+          (.native index.coordinates.j) = false ∧
+      ops.selectCustom index.parameter index.parameter
+          (.native (index.coordinates.j - one)) = false) →
+      match previousStaticIndex ops array index initial with
+      | .error _ _ => True
+      | .ok (.index result) _ => result.parameter = index.parameter ∧
+          BackwardAdjacent index.coordinates result.coordinates
+      | .ok (.other _) _ => False)
+
+def StaticIndexNativeRoundtripReasonable : Prop :=
+  ∀ (channel : I64) (coordinates : SCartesianIndex2),
+    ReasonableJInt channel → ReasonableJInt coordinates.i → ReasonableJInt coordinates.j →
+    1 < channel.val → 1 ≤ coordinates.i.val → coordinates.i.val ≤ channel.val →
+    let original : RuntimeStaticIndex Empty := ⟨.native channel, coordinates⟩
+    ((nextStaticIndex nativeStaticConstructorOps () original >>= fun next =>
+      match next with
+      | .index next => previousStaticIndex nativeStaticConstructorOps () next
+      | .other value => pure (.other value)) = .ok (.index original)) ∧
+    ((previousStaticIndex nativeStaticConstructorOps () original >>= fun previous =>
+      match previous with
+      | .index previous => nextStaticIndex nativeStaticConstructorOps () previous
+      | .other value => pure (.other value)) = .ok (.index original))
+
+def StaticIndexArrayIndependenceReasonable : Prop :=
+  ∀ (W UserError A B O : Type) (ops : StaticConstructorOps (EStateM (Error ⊕ UserError) W) O)
+    (first : A) (second : B) (index : RuntimeStaticIndex O),
+    rp_reasonable_value index.parameter →
+    ReasonableJInt index.coordinates.i → ReasonableJInt index.coordinates.j →
+    letI := strideModelExceptions W UserError
+    nextStaticIndex ops first index = nextStaticIndex ops second index ∧
+    previousStaticIndex ops first index = previousStaticIndex ops second index
+
+def StaticIndexMotionContractReasonable : Prop :=
+  StaticIndexAdjacencyReasonable ∧ StaticIndexNativeRoundtripReasonable ∧
+    StaticIndexArrayIndependenceReasonable
+
+theorem StaticIndexMotionContractReasonable_weaken :
+    StaticIndexMotionContract → StaticIndexMotionContractReasonable := by
+  intro h
+  apply And.intro
+  · intro W UserError A O ops array index initial _ _ _
+    apply h.1 W UserError A O ops array index initial
+  · apply And.intro
+    · intro channel coordinates _ _ _
+      apply h.2.1 channel coordinates
+    · intro W UserError A B O ops first second index _ _ _
+      apply h.2.2 W UserError A B O ops first second index
+
+theorem StaticIndexMotionContractReasonable_proven :
+    StaticIndexMotionContractReasonable := by
+  apply And.intro
+  · intro W UserError A O ops array index initial _ _ _
+    apply rp_static_adjacency W UserError A O ops array index initial
+  · apply And.intro
+    · intro channel coordinates _ _ _
+      apply rp_static_roundtrip channel coordinates
+    · intro W UserError A B O ops first second index _ _ _
+      apply rp_static_independence W UserError A B O ops first second index
+
+theorem StaticIndexMotionContract_proven : StaticIndexMotionContract :=
+  ⟨rp_static_adjacency, rp_static_roundtrip, rp_static_independence⟩
+
+def StaticIndicesAxesContractReasonable : Prop :=
+  ∀ (W E R O Ax : Type) (ops : StaticAxesOps (EStateM (Error ⊕ E) W) O Ax)
+    (iter : RuntimeStaticIndices O R) (initial : W),
+    rp_reasonable_value iter.parameter →
+    letI := staticModelExceptions (List (Sum O Ax) × W) E
+    let lifted : StaticAxesOps (EStateM (Error ⊕ E) (List (Sum O Ax) × W)) O Ax := {
+      oneToOther := fun other => observeStaticIO (.inl other) Sum.inr (ops.oneToOther other) }
+    let result := staticIndicesAxes lifted iter ([], initial)
+    (match result with | .ok axes _ => axes.2 = iter.indices2 | .error _ _ => True) ∧
+    (match iter.parameter with
+      | .native k =>
+          match result with
+          | .error _ _ => False
+          | .ok (.inr _, _) _ => False
+          | .ok (.inl axis, _) after =>
+              axis.stop.val = max 0 k.val ∧ after = ([], initial)
+      | .other value _ =>
+          match result with
+          | .error _ after => after.1 = [.inl value]
+          | .ok (.inl _, _) _ => False
+          | .ok (.inr axis, _) after => after.1 = [.inl value, .inr axis])
+
+theorem StaticIndicesAxesContractReasonable_weaken :
+    StaticIndicesAxesContract → StaticIndicesAxesContractReasonable := by
+  intro h W E R O Ax ops iter initial _
+  apply h W E R O Ax ops iter initial
+
+theorem StaticIndicesAxesContractReasonable_proven :
+    StaticIndicesAxesContractReasonable := by
+  intro W E R O Ax ops iter initial _
+  apply rp_static_axes W E R O Ax ops iter initial
+
+theorem StaticIndicesAxesContract_proven : StaticIndicesAxesContract :=
+  rp_static_axes
+
+def PrimitiveWidthArithmetic81Reasonable : Prop :=
+  ∀ layout : JuliaLean.base.runtime_internals.DataTypeLayout,
+    ReasonableJInt layout.size → ReasonableJInt layout.nfields →
+    ReasonableJInt layout.npointers → ReasonableJInt layout.firstptr →
+    ReasonableJInt layout.alignment → ReasonableJInt layout.flags →
+    (declaredBitCount layout).val =
+      (8 * layout.size.val - ((layout.flags.val / 256) % 128)) % (2 ^ 32)
+
+theorem PrimitiveWidthArithmetic81Reasonable_weaken :
+    PrimitiveWidthArithmetic81 → PrimitiveWidthArithmetic81Reasonable := by
+  intro h layout _ _ _ _ _ _
+  apply h layout
+
+theorem PrimitiveWidthArithmetic81Reasonable_proven : PrimitiveWidthArithmetic81Reasonable := by
+  intro layout _ _ _ _ _ _
+  apply rp_primitive_width layout
+
+theorem PrimitiveWidthArithmetic81_proven : PrimitiveWidthArithmetic81 :=
+  rp_primitive_width
+
+theorem StaticBoundsTrailingContract_proven : StaticBoundsTrailingContract := by
+  intro W E R O Ax ops first second initial
+  simp only [staticBoundsTrailingAll, staticBoundsSingleton,
+    bind, EStateM.bind, pure, EStateM.pure]
+  cases h₁ : ops.lengthCustom first initial with
+  | error error world => simp [h₁]
+  | ok length world =>
+      cases length with
+      | native length =>
+          have hone : length = one ↔ length.val = 1 := by
+            constructor
+            · rintro rfl
+              exact one_val
+            · intro h
+              exact jint_eq_of_val (h.trans one_val.symm)
+          by_cases h : length.val = 1 <;> simp [h₁, hone, h, EStateM.pure]
+      | other other tag =>
+          cases h₂ : ops.equalLengthOne other one world with
+          | error error after => simp [h₁, h₂]
+          | ok predicate after =>
+              cases predicate with
+              | boolean value => cases value <;> simp [h₁, h₂, EStateM.pure]
+              | missing =>
+                  cases h₃ : ops.lengthCustom second after with
+                  | error error final => simp [h₁, h₂, h₃, EStateM.bind, EStateM.pure]
+                  | ok length final =>
+                      cases length with
+                      | other => simp [h₁, h₂, h₃, EStateM.pure]
+                      | native length =>
+                          have hone : length = one ↔ length.val = 1 := by
+                            constructor
+                            · rintro rfl
+                              exact one_val
+                            · intro h
+                              exact jint_eq_of_val (h.trans one_val.symm)
+                          by_cases h : length.val = 1 <;>
+                            simp [h₁, h₂, h₃, hone, h, EStateM.bind, EStateM.pure]
+              | other value =>
+                  cases value with
+                  | native => simp [h₁, h₂, throw, throwThe,
+                      MonadExceptOf.throw, staticModelExceptions]
+                  | other value tag =>
+                      cases h₃ : ops.ismissingOther value after with
+                      | error => simp [h₁, h₂, h₃, EStateM.bind]
+                      | ok flag final =>
+                          cases flag with
+                          | rejected => simp [h₁, h₂, h₃, requireBool, EStateM.bind, throw, throwThe,
+                              MonadExceptOf.throw, staticModelExceptions]
+                          | accepted flag => cases flag <;> simp [h₁, h₂, h₃,
+                              requireBool, bind, EStateM.bind, pure, EStateM.pure,
+                              throw, throwThe, MonadExceptOf.throw, staticModelExceptions]
+
+def StaticBoundsTrailingContractReasonable : Prop :=
+  StaticBoundsTrailingContract
+
+theorem StaticBoundsTrailingContractReasonable_weaken :
+    StaticBoundsTrailingContract → StaticBoundsTrailingContractReasonable := id
+
+theorem StaticBoundsTrailingContractReasonable_proven : StaticBoundsTrailingContractReasonable :=
+  StaticBoundsTrailingContract_proven
+
+private theorem viewBoolPreparation {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (field : ConstructorBoolValue O) (pre : List (ConstructorObservation A O E W)) (initial : W) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    match prepareViewBool (observeConstructorOps ops) field (pre, initial) with
+    | .ok value (events, after) =>
+        ∃ tail, events = pre ++ tail ∧ ConstructorBoolPreparation field (.ok value) initial after tail
+    | .error error (events, after) =>
+        ∃ tail, events = pre ++ tail ∧ ConstructorBoolPreparation field (.error error) initial after tail := by
+  cases field with
+  | accepted value => exact ⟨[], by simp, rfl, rfl, rfl⟩
+  | rejected value =>
+      cases value with
+      | native value =>
+          by_cases hz : value.val = 0 <;> by_cases ho : value.val = 1 <;>
+            simp [prepareViewBool, JuliaLean.base.bool.boolFromReal, hz, ho, liftResult,
+              bind, pure, Except.pure, EStateM.bind, EStateM.pure, throw, throwThe,
+              MonadExceptOf.throw, constructorExceptionsDynamic, ConstructorBoolPreparation]
+      | other value tag =>
+          cases h : ops.convertBool value initial <;>
+            simp [prepareViewBool, observeConstructorOps, observeConstructor, h,
+              ConstructorBoolPreparation]
+
+private theorem viewConstruction {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O)
+    (readable writable : ConstructorBoolValue O) (reshaped : Bool)
+    (pre : List (ConstructorObservation A O E W)) (initial : W) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    match newDynamicView (observeConstructorOps ops) target source array rank
+        readable writable reshaped (pre, initial) with
+    | .ok view (events, after) => ∃ tail, events = pre ++ tail ∧
+        NewDynamicViewSpecification target source array rank readable writable reshaped
+          initial after (.ok view) tail
+    | .error error (events, after) => ∃ tail, events = pre ++ tail ∧
+        NewDynamicViewSpecification target source array rank readable writable reshaped
+          initial after (.error error) tail := by
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  unfold newDynamicView NewDynamicViewSpecification
+  by_cases hr : (match rank with | .native _ => true | .other _ admitted => admitted) = true
+  · have hcheck : checkRuntimeParameter (m := ConstructorObservedM A O E W) rank
+        (pre, initial) = .ok () (pre, initial) := by
+      cases rank with
+      | native => rfl
+      | other value admitted => cases admitted <;> first | rfl | exact False.elim (by simpa using hr)
+    simp only [hr, if_true, bind, EStateM.bind, hcheck]
+    have hread := viewBoolPreparation ops readable pre initial
+    cases h₁ : prepareViewBool (observeConstructorOps ops) readable (pre, initial) with
+    | error error state =>
+        rcases state with ⟨events, final⟩
+        simp only [h₁] at hread
+        obtain ⟨tail, ht, hp⟩ := hread
+        simp only [h₁]
+        exact ⟨tail, ht, Or.inl hp⟩
+    | ok readValue state =>
+        rcases state with ⟨readLog, middle⟩
+        simp only [h₁] at hread
+        obtain ⟨readEvents, hl, hp⟩ := hread
+        have hwrite := viewBoolPreparation ops writable readLog middle
+        cases h₂ : prepareViewBool (observeConstructorOps ops) writable (readLog, middle) with
+        | error error state =>
+            rcases state with ⟨events, final⟩
+            simp only [h₂] at hwrite
+            obtain ⟨writeEvents, hw, hwp⟩ := hwrite
+            simp only [h₁, h₂]
+            exact ⟨readEvents ++ writeEvents, by rw [hw, hl, List.append_assoc],
+              Or.inr (Or.inl ⟨readValue, middle, readEvents, writeEvents, hp, hwp, rfl⟩)⟩
+        | ok writeValue state =>
+            rcases state with ⟨events, final⟩
+            simp only [h₂] at hwrite
+            obtain ⟨writeEvents, hw, hwp⟩ := hwrite
+            have ht : events = pre ++ (readEvents ++ writeEvents) := by
+              rw [hw, hl, List.append_assoc]
+            simp only [h₁, h₂]
+            cases readValue with
+            | accepted r =>
+                cases writeValue with
+                | accepted w =>
+                    exact ⟨_, ht, rfl, rfl, rfl, rfl, rfl, middle, readEvents, writeEvents, hp, hwp, rfl⟩
+                | rejected w =>
+                    exact ⟨_, ht, Or.inr (Or.inr ⟨_, _, middle, readEvents, writeEvents,
+                      hp, hwp, rfl, Or.inr ⟨w, rfl⟩, rfl⟩)⟩
+            | rejected r =>
+                cases writeValue <;>
+                  exact ⟨_, ht, Or.inr (Or.inr ⟨_, _, middle, readEvents, writeEvents,
+                    hp, hwp, rfl, Or.inl ⟨r, rfl⟩, rfl⟩)⟩
+  · cases rank with
+    | native => exact False.elim (hr rfl)
+    | other value admitted =>
+        cases admitted with
+        | true => exact False.elim (hr rfl)
+        | false => exact ⟨[], by simp, rfl, rfl, rfl⟩
+
+theorem NewDynamicViewEffects_proven : NewDynamicViewEffects := by
+  intro A Ax O E W ops target source array rank readable writable reshaped initial
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  have h := viewConstruction ops target source array rank readable writable reshaped [] initial
+  cases he : newDynamicView (observeConstructorOps ops) target source array rank
+      readable writable reshaped ([], initial) <;> simp only [he] at h ⊢ <;>
+    obtain ⟨tail, ht, hp⟩ := h <;> simpa [ht] using hp
+
+def NewDynamicViewEffectsReasonable : Prop :=
+  ∀ (A Ax O E W : Type) (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O)
+    (readable writable : ConstructorBoolValue O) (reshaped : Bool) (initial : W),
+    rp_reasonable_layout target → rp_reasonable_layout source → rp_reasonable_value rank →
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    match newDynamicView (observeConstructorOps ops) target source array rank
+        readable writable reshaped ([], initial) with
+    | .ok view after => NewDynamicViewSpecification target source array rank
+        readable writable reshaped initial after.2 (.ok view) after.1
+    | .error error after => NewDynamicViewSpecification target source array rank
+        readable writable reshaped initial after.2 (.error error) after.1
+
+theorem NewDynamicViewEffectsReasonable_weaken
+    (h : NewDynamicViewEffects) : NewDynamicViewEffectsReasonable :=
+  fun A Ax O E W ops target source array rank readable writable reshaped initial _ _ _ =>
+    h A Ax O E W ops target source array rank readable writable reshaped initial
+
+theorem NewDynamicViewEffectsReasonable_proven : NewDynamicViewEffectsReasonable :=
+  NewDynamicViewEffectsReasonable_weaken NewDynamicViewEffects_proven
+
+private theorem nativeOneToClipped (stop : I64) :
+    JuliaLean.base.range.Models1Group7.oneToStopBits .i64 .i64 stop =
+      .ok ⟨JInt.lit .i64 (max 0 stop.val)⟩ := by
+  rw [rp_native_one_to stop]
+  congr 2
+  apply jint_eq_of_val
+  rw [rp_native_one_to_stop, val_lit, wrapInt_of_inRange]
+  exact ⟨Int.le_trans i64_min_nonpos (Int.le_max_left _ _),
+    Int.max_le.mpr ⟨by decide, stop.property.2⟩⟩
+
+private theorem clippedStopVal (stop : I64) :
+    (JInt.lit .i64 (max 0 stop.val)).val = max 0 stop.val :=
+  wrapInt_of_inRange _ _
+    ⟨Int.le_trans i64_min_nonpos (Int.le_max_left _ _),
+      Int.max_le.mpr ⟨by decide, stop.property.2⟩⟩
+
+private theorem nativeOneToCheck (stop index : I64) (h : 0 ≤ stop.val) :
+    JuliaLean.base.abstractarray.checkindexOneTo stop index =
+      decide (1 ≤ index.val ∧ index.val ≤ stop.val) := by
+  have hs := stop.property.2
+  have hi := index.property
+  change stop.val ≤ 2 ^ 63 - 1 at hs
+  change -(2 ^ 63) ≤ index.val ∧ index.val ≤ 2 ^ 63 - 1 at hi
+  apply Bool.eq_iff_iff.mpr
+  have hm := wrapInt_emod_self .i64 (index.val - 1)
+  change wrapInt .i64 (index.val - 1) % (2 ^ 64) = (index.val - 1) % (2 ^ 64) at hm
+  have hn : stop.val % (2 ^ 64) = stop.val := Int.emod_eq_of_lt h (by omega)
+  have hmath : ((index.val - 1) % (2 ^ 64) < stop.val) ↔
+      (1 ≤ index.val ∧ index.val ≤ stop.val) := by
+    by_cases hp : 1 ≤ index.val
+    · rw [Int.emod_eq_of_lt (by omega : 0 ≤ index.val - 1) (by omega)]
+      omega
+    · have hmod : (index.val - 1) % (2 ^ 64) = index.val - 1 + 2 ^ 64 := by omega
+      rw [hmod]
+      omega
+  change decide ((index - one).val % (2 ^ 64) < stop.val % (2 ^ 64)) = true ↔
+    decide (1 ≤ index.val ∧ index.val ≤ stop.val) = true
+  simpa only [decide_eq_true_eq, val_sub, one_val, hm, hn] using hmath
+
+private theorem tupleHeadDefault {X : Type} (values : List X) (fallback : X) :
+    JuliaLean.base.tuple.getDefault values (.integer .i64 one) fallback =
+      .ok (values.head?.getD fallback) := by
+  cases values with
+  | nil => rfl
+  | cons first rest =>
+      have h : ¬ (rest.length : Int) + 1 < 1 := by omega
+      simp [JuliaLean.base.tuple.getDefault, JuliaLean.base.tuple.Index.value, one_val, h,
+        JuliaLean.base.tuple.getindexInteger, JuliaLean.base.tuple.convertIndex,
+        JuliaLean.base.tuple.getfield, bind, Except.bind, Except.pure]
+
+private theorem staticBoundsTupleStep {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (axes : List (StaticBoundsAxis R Ax)) (index : I64) (rest : List I64)
+    (h : ops.selectTupleIndices axes (index :: rest) = false) :
+    letI := staticModelExceptions W E
+    staticBoundsTuple ops axes (index :: rest) = (do
+      if ← staticBoundsCheckAxis ops (axes.head?.getD (.native ⟨one⟩)) index then
+        staticBoundsTuple ops axes.tail rest
+      else pure (.boolean false)) := by
+  letI := staticModelExceptions W E
+  rw [staticBoundsTuple.eq_def]
+  have hone : JuliaLean.base.range.Models1Group7.oneToStopBits .i64 .i64 one =
+      .ok (⟨one⟩ : JuliaLean.base.range.OneTo I64) := by decide
+  simp only [h, Bool.false_eq_true, ite_false, hone, tupleHeadDefault, liftResult, pure,
+    EStateM.pure, bind, EStateM.bind]
+  rfl
+
+private def clippedBoundsAxis {R Ax : Type} (stop : I64) : StaticBoundsAxis R Ax :=
+  .native ⟨JInt.lit .i64 (max 0 stop.val)⟩
+
+private theorem nativeBoundsTrailing {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax) (stops : List I64) (initial : W) :
+    letI := staticModelExceptions W E
+    staticBoundsTrailingAll ops false (stops.map clippedBoundsAxis) initial =
+      .ok (.boolean (stops.all (fun stop => decide (max 0 stop.val = 1)))) initial := by
+  letI := staticModelExceptions W E
+  induction stops with
+  | nil => rfl
+  | cons stop rest ih =>
+      have h : JInt.lit .i64 (max 0 stop.val) = one ↔ max 0 stop.val = 1 := by
+        constructor
+        · intro he
+          exact (clippedStopVal stop).symm.trans ((congrArg Subtype.val he).trans one_val)
+        · intro he
+          exact jint_eq_of_val ((clippedStopVal stop).trans (he.trans one_val.symm))
+      have hsingle : staticBoundsSingleton ops (clippedBoundsAxis stop) initial =
+          .ok (.boolean (decide (JInt.lit .i64 (max 0 stop.val) = one))) initial := rfl
+      change staticBoundsTrailingAll ops false
+        (clippedBoundsAxis stop :: rest.map clippedBoundsAxis) initial = _
+      by_cases he : max 0 stop.val = 1
+      · have hv : JInt.lit .i64 (max 0 stop.val) = one := h.mpr he
+        have hs : staticBoundsSingleton ops (clippedBoundsAxis stop) initial =
+            .ok (.boolean true) initial := by simpa only [hv, decide_true] using hsingle
+        simp only [staticBoundsTrailingAll, bind, EStateM.bind, hs, he,
+          List.all_cons, decide_true, Bool.true_and, ih]
+      · have hv : JInt.lit .i64 (max 0 stop.val) ≠ one := fun h' => he (h.mp h')
+        simp only [staticBoundsTrailingAll, bind, EStateM.bind, hsingle, hv, he,
+          List.all_cons, decide_false, Bool.false_and, pure, EStateM.pure]
+
+private theorem nativeBoundsHead {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (stops : List I64) (index : I64) :
+    letI := staticModelExceptions W E
+    staticBoundsCheckAxis ops ((stops.map clippedBoundsAxis).head?.getD (.native ⟨one⟩)) index =
+      pure (decide (1 ≤ index.val ∧ index.val ≤
+        (stops.head?.map (fun stop => max 0 stop.val)).getD 1)) := by
+  cases stops with
+  | nil =>
+      change pure (JuliaLean.base.abstractarray.checkindexOneTo one index) = _
+      rw [nativeOneToCheck one index (by decide), one_val]
+      rfl
+  | cons stop rest =>
+      change pure (JuliaLean.base.abstractarray.checkindexOneTo
+        (JInt.lit .i64 (max 0 stop.val)) index) = _
+      rw [nativeOneToCheck _ _ (by rw [clippedStopVal]; exact Int.le_max_left _ _),
+        clippedStopVal]
+      rfl
+
+theorem StaticBoundsNativeAxesContract_proven : StaticBoundsNativeAxesContract := by
+  intro W E R O Ax ops stops i j initial
+  letI := staticModelExceptions W E
+  let axes := stops.values.map (clippedBoundsAxis (R := R) (Ax := Ax))
+  change ops.selectTupleIndices axes [i,j] = false →
+    ops.selectTupleIndices axes.tail [j] = false →
+    ops.selectTupleIndices axes.tail.tail [] = false → _
+  intro h₁ h₂ h₃
+  dsimp only [axes] at h₁ h₂ h₃
+  have tailMap (xs : List I64) :
+      (xs.map (clippedBoundsAxis (R := R) (Ax := Ax))).tail =
+        xs.tail.map clippedBoundsAxis := by cases xs <;> rfl
+  rw [tailMap] at h₂
+  rw [tailMap, tailMap] at h₃
+  have hlast : staticBoundsTuple ops (stops.values.tail.tail.map clippedBoundsAxis) [] initial =
+      .ok (.boolean (stops.values.tail.tail.all (fun stop => decide (max 0 stop.val = 1))))
+        initial := by
+    rw [staticBoundsTuple.eq_def]
+    simp only [h₃, Bool.false_eq_true, ite_false, nativeBoundsTrailing]
+  change staticBoundsTuple ops (stops.values.map clippedBoundsAxis) [i, j] initial = _
+  rw [staticBoundsTupleStep ops _ i [j] h₁, nativeBoundsHead, tailMap,
+    staticBoundsTupleStep ops _ j [] h₂, nativeBoundsHead, tailMap,
+    show stops.values[0]? = stops.values.head? by cases stops.values <;> rfl,
+    show stops.values[1]? = stops.values.tail.head? by
+      cases stops.values with
+      | nil => rfl
+      | cons a as => cases as <;> rfl,
+    show stops.values.drop 2 = stops.values.tail.tail by
+      cases stops.values with
+      | nil => rfl
+      | cons a as => cases as <;> rfl]
+  let p := 1 ≤ i.val ∧ i.val ≤ (stops.values.head?.map (fun stop => max 0 stop.val)).getD 1
+  let q := 1 ≤ j.val ∧ j.val ≤ (stops.values.tail.head?.map (fun stop => max 0 stop.val)).getD 1
+  change ((do
+    if ← pure (decide p) then
+      if ← pure (decide q) then staticBoundsTuple ops (stops.values.tail.tail.map clippedBoundsAxis) []
+      else pure (.boolean false)
+    else pure (.boolean false)) initial) =
+      .ok (.boolean (decide (1 ≤ i.val ∧
+        i.val ≤ (stops.values.head?.map (fun stop => max 0 stop.val)).getD 1 ∧ q) &&
+        stops.values.tail.tail.all (fun stop => decide (max 0 stop.val = 1)))) initial
+  have hdec : decide (1 ≤ i.val ∧
+      i.val ≤ (stops.values.head?.map (fun stop => max 0 stop.val)).getD 1 ∧ q) =
+      (decide p && decide q) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.and_eq_true, decide_eq_true_eq, p, and_assoc]
+  rw [hdec]
+  by_cases hp : p <;> by_cases hq : q <;>
+    simp only [hp, hq, decide_true, decide_false, Bool.true_eq, Bool.false_eq_true,
+      ite_true, ite_false, Bool.true_and, Bool.false_and, hlast, bind, pure, EStateM.bind, EStateM.pure]
+
+theorem StaticIndicesGetContract_proven : StaticIndicesGetContract := by
+  intro W E R O Ax ops enabled iter i j initial
+  letI := staticModelExceptions W E
+  constructor
+  · intro he k hk ho hb ha ht hf hi
+    have haxes : staticBoundsAxes ops iter initial =
+        .ok (.tuple ⟨[clippedBoundsAxis k, .range iter.indices2],
+          by change 2 ≤ 2 ^ 63 - 1; decide⟩) initial := by
+      simp [staticBoundsAxes, ha, staticIndicesAxes, hk, nativeOneToClipped,
+        clippedBoundsAxis, liftResult, bind, pure, EStateM.bind, EStateM.pure]
+    have htuple : staticBoundsTuple ops [clippedBoundsAxis k, .range iter.indices2] [i, j] initial =
+        .ok (.boolean false) initial := by
+      change ops.selectTupleIndices [clippedBoundsAxis k, .range iter.indices2] [i, j] = false at ht
+      rw [staticBoundsTupleStep ops _ i [j] ht]
+      have hn : ¬ (1 ≤ i.val ∧ i.val ≤ max 0 k.val) := by omega
+      simp [staticBoundsCheckAxis, clippedBoundsAxis, nativeOneToCheck,
+        clippedStopVal, Int.le_max_left, hn, bind, pure, EStateM.bind, EStateM.pure]
+    simp [staticIndicesGet, he, staticIndicesCheckbounds,
+      ho, staticIndicesCheckboundsBool, hb, haxes, htuple, hf, liftResult,
+      JuliaLean.base.essentials.checkboundsGeneric, bind, pure, EStateM.bind, EStateM.pure]
+    rfl
+  · intro he
+    cases h : ops.getRange iter.indices2 j initial with
+    | error => simp [staticIndicesGet, he, h, bind, pure, EStateM.bind, EStateM.pure]
+    | ok endpoint world =>
+        cases endpoint with
+        | other => trivial
+        | native endpoint =>
+            intro hc
+            simp [staticIndicesGet, he, h, callStaticIndexConstructor, hc,
+              constructStaticIndex, staticCoordinate, bind, pure, EStateM.bind, EStateM.pure]
+
+private theorem strideGetTrace {W E A O C : Type}
+    (ops : StrideSelectOps (EStateM E W) A O C)
+    (container : StrideContainer O C) (index : Value O)
+    (initial : W) (pre : List StrideCall) :
+    letI := strideModelExceptions (W × List StrideCall) E
+    strideCalls (strideGet (tracedStrideSelectOps ops) container index (initial, pre)) =
+      pre ++ (match container, index with
+        | .other _, _ => [.indexing]
+        | .tuple _, .native _ => []
+        | .tuple values, .other k _ =>
+            if ops.selectTupleIndex values k then [.indexing] else [.conversion]) := by
+  cases container with
+  | other container =>
+      cases h : ops.customGet container index initial <;>
+        simp [strideGet, tracedStrideSelectOps, traceStrideCall, strideCalls, h]
+  | tuple values =>
+      cases index with
+      | native index =>
+          cases h : JuliaLean.base.tuple.getindexInt values.values index <;>
+            simp [strideGet, liftResult, strideCalls, h, pure, EStateM.pure,
+              throw, throwThe, MonadExceptOf.throw, strideModelExceptions]
+      | other index tag =>
+          cases hs : ops.selectTupleIndex values index with
+          | true =>
+              cases h : ops.tupleCustomGet values index initial <;>
+                simp [strideGet, tracedStrideSelectOps, traceStrideCall, strideCalls, hs, h]
+          | false =>
+              cases h : ops.convertIndex index initial with
+              | error => simp [strideGet, tracedStrideSelectOps, traceStrideCall, hs, h,
+                  strideCalls, bind, EStateM.bind]
+              | ok field final =>
+                  cases field with
+                  | native index =>
+                      cases hfield : JuliaLean.base.tuple.getindexInt values.values index <;>
+                        simp [strideGet, tupleFieldRead, tracedStrideSelectOps, traceStrideCall,
+                          hs, h, hfield, strideCalls, liftResult, bind, EStateM.bind,
+                          pure, EStateM.pure, throw, throwThe, MonadExceptOf.throw,
+                          strideModelExceptions]
+                  | symbol | other =>
+                      simp [strideGet, tupleFieldRead, tracedStrideSelectOps, traceStrideCall,
+                        hs, h, strideCalls, bind, EStateM.bind, throw, throwThe,
+                        MonadExceptOf.throw, strideModelExceptions]
+
+private def strideOrdered (calls : List StrideCall) : Prop :=
+  calls.head? = some .dimensions ∧
+  calls.count .dimensions = 1 ∧ calls.count .comparison ≤ 1 ∧
+  calls.count .strides + calls.count .length ≤ 1 ∧
+  calls.count .conversion + calls.count .indexing ≤ calls.count .strides ∧
+  calls.Pairwise (fun before after => strideSelectPhase before ≤ strideSelectPhase after)
+
+private theorem strideOrderedBranch {W E A O C : Type}
+    (ops : StrideSelectOps (EStateM E W) A O C) (a : A) (k : Value O)
+    (initial : W) (compared branch : Bool) :
+    letI := strideModelExceptions (W × List StrideCall) E
+    let watched := tracedStrideSelectOps ops
+    let act := if branch then (do strideGet watched (← watched.strides a) k) else watched.length a
+    strideOrdered (strideCalls (act (initial, if compared then [.dimensions, .comparison] else [.dimensions]))) := by
+  letI := strideModelExceptions (W × List StrideCall) E
+  cases branch with
+  | false =>
+      cases compared <;> cases h : ops.length a initial <;>
+        simp [tracedStrideSelectOps, traceStrideCall, strideCalls, strideOrdered, strideSelectPhase, h]
+  | true =>
+      cases h : ops.strides a initial with
+      | error =>
+          cases compared <;> simp [tracedStrideSelectOps, traceStrideCall, strideCalls,
+            bind, EStateM.bind, strideOrdered, strideSelectPhase, h]
+      | ok container after =>
+          simp only [if_true, tracedStrideSelectOps, traceStrideCall, h, bind, EStateM.bind,
+            List.append_nil]
+          change strideOrdered (strideCalls (strideGet (tracedStrideSelectOps ops) container k
+            (after, (if compared then [.dimensions, .comparison] else [.dimensions]) ++ [.strides])))
+          rw [strideGetTrace]
+          cases compared <;> cases container <;> cases k <;>
+            simp [strideOrdered, strideSelectPhase] <;>
+            split <;> simp_all [strideOrdered, strideSelectPhase]
+
+private theorem strideProtocol : StrideEvaluationProtocol := by
+  intro W E A O C ops a index initial
+  letI := strideModelExceptions (W × List StrideCall) E
+  change strideOrdered (strideCalls (stride (tracedStrideSelectOps ops) a index (initial, [])))
+  cases hd : ops.ndims a initial with
+  | error =>
+      simp [stride, tracedStrideSelectOps, traceStrideCall, hd, bind, EStateM.bind,
+        strideCalls, strideOrdered, strideSelectPhase]
+  | ok rank world =>
+      have compare (index : Value O) (action : EStateM E W (ConstructorBoolValue O)) :
+          strideOrdered (strideCalls ((do
+            let branch ← (do requireBool (← traceStrideCall [.comparison] (fun _ => []) action))
+            if branch then
+              strideGet (tracedStrideSelectOps ops) (← (tracedStrideSelectOps ops).strides a) index
+            else (tracedStrideSelectOps ops).length a) (world, [.dimensions]))) := by
+        cases hc : action world with
+        | error =>
+            simp [traceStrideCall, hc, bind, EStateM.bind, strideCalls, strideOrdered, strideSelectPhase]
+        | ok flag after =>
+            cases flag with
+            | rejected value =>
+                have herr : requireBool (m := EStateM (Error ⊕ E) (W × List StrideCall))
+                    (.rejected value) (after, [.dimensions, .comparison]) =
+                    .error (.inl .typeError) (after, [.dimensions, .comparison]) := rfl
+                simp [traceStrideCall, hc, herr, bind, EStateM.bind, strideCalls,
+                  strideOrdered, strideSelectPhase]
+            | accepted b =>
+                simpa [traceStrideCall, hc, requireBool, bind, EStateM.bind, pure, EStateM.pure] using
+                  strideOrderedBranch ops a index after true b
+      cases hk : index with
+      | native k =>
+          cases rank with
+          | native n =>
+              simpa [stride, tracedStrideSelectOps, traceStrideCall, hd,
+                strideLessEqual, bind, EStateM.bind, pure, EStateM.pure] using
+                strideOrderedBranch ops a (.native k) world false (decide (k ≤ n))
+          | other n tag =>
+              simpa [stride, tracedStrideSelectOps, traceStrideCall, hd,
+                strideLessEqual, bind, EStateM.bind] using compare (.native k) (ops.nativeLeOther k n)
+      | other k tag =>
+          simpa [stride, tracedStrideSelectOps, traceStrideCall, hd,
+            strideLessEqual, bind, EStateM.bind] using compare (.other k tag) (ops.otherLe k rank)
+
+private theorem nativeTupleOutOfBounds {X : Type} (values : List X) (index : I64)
+    (h : index.val < 1 ∨ (values.length : Int) < index.val) :
+    JuliaLean.base.tuple.getindexInt values index = .error (.julia .boundsError) := by
+  unfold JuliaLean.base.tuple.getindexInt JuliaLean.base.tuple.getfield
+  split
+  · rw [List.getElem?_eq_none (by omega : values.length ≤ (index.val - 1).toNat)]
+    rfl
+  · rfl
+
+theorem StrideContract_proven : StrideContract := by
+  refine ⟨?_, strideProtocol, ?_, ?_, ?_, ?_⟩
+  · intro W E A O C ops a k initial
+    cases hd : ops.ndims a initial <;> simp [stride, hd, bind, EStateM.bind]
+  · intro W E A O C ops values index initial h
+    simp only [strideGet, nativeTupleOutOfBounds _ _ h]
+    rfl
+  · intro W E A O C ops values index tag initial
+    exact strideGetTrace ops (.tuple values) (.other index tag) initial []
+  · intro W E A O C ops values index tag h
+    simp [strideGet, h]
+  · intro W E O values payload initial
+    exact ⟨rfl, rfl⟩
+
+def StrideContractReasonable : Prop :=
+  StrideDimensionErrorPrecedence ∧ StrideEvaluationProtocol ∧
+    (∀ (W E A O C : Type) (ops : StrideSelectOps (EStateM (Error ⊕ E) W) A O C)
+      (values : NativeTuple (Value O)) (index : I64) (initial : W),
+      ReasonableJInt index →
+      letI := strideModelExceptions W E
+      index.val < 1 ∨ (values.values.length : Int) < index.val →
+        strideGet ops (.tuple values) (.native index) initial =
+          .error (.inl (.tuple (.julia .boundsError))) initial) ∧
+    StrideTupleConversionObservation ∧ StrideSelectedTupleForwarding ∧ StrideConvertedFieldClasses
+
+theorem StrideContractReasonable_weaken (h : StrideContract) : StrideContractReasonable := by
+  obtain ⟨precedence, protocol, bounds, convert, forward, classes⟩ := h
+  exact ⟨precedence, protocol,
+    (fun W E A O C ops values index initial _ => bounds W E A O C ops values index initial),
+    convert, forward, classes⟩
+
+theorem StrideContractReasonable_proven : StrideContractReasonable :=
+  StrideContractReasonable_weaken StrideContract_proven
+
+private def StaticLogPreserved {L W E X : Type} (action : EStateM E (L × W) X) : Prop :=
+  ∀ log world, match action (log, world) with
+    | .ok _ after | .error _ after => after.1 = log
+
+private theorem staticLogBind {L W E X Y : Type} {action : EStateM E (L × W) X}
+    {next : X → EStateM E (L × W) Y} (h : StaticLogPreserved action)
+    (hn : ∀ x, StaticLogPreserved (next x)) : StaticLogPreserved (action >>= next) := by
+  intro log world
+  have ha := h log world
+  cases he : action (log, world) with
+  | error error state => simpa only [he, bind, EStateM.bind] using ha
+  | ok x state =>
+      rcases state with ⟨newLog, after⟩
+      simpa only [he, bind, EStateM.bind] using
+        (show (match next x (newLog, after) with
+          | .ok _ state | .error _ state => state.1 = log) by
+            simp only [he] at ha
+            cases ha
+            exact hn x log after)
+
+private theorem staticLogLift {L W E X : Type} (action : EStateM E W X) :
+    StaticLogPreserved (liftStaticWorld (Log := L) action) := by
+  intro log world
+  cases h : action world <;> simp [liftStaticWorld, h]
+
+private theorem staticLogResult {L W E Err X : Type}
+    (wrap : Err → Error) (result : Except Err X) :
+    letI := staticModelExceptions (L × W) E
+    StaticLogPreserved (liftResult (m := EStateM (Error ⊕ E) (L × W)) wrap result) := by
+  cases result <;> exact fun _ _ => rfl
+
+private theorem staticLogRequireBool {L W E O : Type} (b : ConstructorBoolValue O) :
+    letI := staticModelExceptions (L × W) E
+    StaticLogPreserved (requireBool (m := EStateM (Error ⊕ E) (L × W)) b) := by
+  cases b <;> exact fun _ _ => rfl
+
+private theorem staticLogCheckAxis {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (axis : StaticBoundsAxis R Ax) (index : I64) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    StaticLogPreserved (staticBoundsCheckAxis (observeStaticGetConstructor ops) axis index) := by
+  cases axis with
+  | native => exact fun _ _ => rfl
+  | range | custom =>
+      apply staticLogBind (staticLogLift _)
+      exact staticLogRequireBool
+
+private theorem staticLogSingleton {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax) (axis : StaticBoundsAxis R Ax) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    StaticLogPreserved (staticBoundsSingleton (observeStaticGetConstructor ops) axis) := by
+  cases axis <;> simp only [staticBoundsSingleton]
+  all_goals
+    repeat' (first
+      | exact fun _ _ => rfl
+      | apply staticLogResult
+      | apply staticLogLift
+      | (apply staticLogBind <;> try (intro; change StaticLogPreserved _))
+      | split)
+
+private theorem staticLogTrailing {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (axes : List (StaticBoundsAxis R Ax)) (missing : Bool) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    StaticLogPreserved (staticBoundsTrailingAll (observeStaticGetConstructor ops) missing axes) := by
+  induction axes generalizing missing with
+  | nil => exact fun _ _ => rfl
+  | cons axis rest ih =>
+      simp only [staticBoundsTrailingAll]
+      apply staticLogBind (staticLogSingleton ops axis)
+      intro predicate
+      cases predicate with
+      | boolean valid =>
+          cases valid
+          · exact fun _ _ => rfl
+          · exact ih missing
+      | missing => exact ih true
+      | other value =>
+          cases value with
+          | native => exact fun _ _ => rfl
+          | other value tag =>
+              apply staticLogBind (staticLogLift _)
+              intro flag
+              apply staticLogBind (staticLogRequireBool flag)
+              · intro flag
+                cases flag
+                · exact fun _ _ => rfl
+                · exact ih true
+
+private theorem staticLogTuple {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (axes : List (StaticBoundsAxis R Ax)) (indices : List I64) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    StaticLogPreserved (staticBoundsTuple (observeStaticGetConstructor ops) axes indices) := by
+  letI := staticModelExceptions (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+  induction indices generalizing axes with
+  | nil =>
+      rw [staticBoundsTuple.eq_def]
+      split
+      · apply staticLogLift
+      · exact staticLogTrailing ops axes false
+  | cons i rest ih =>
+      rw [staticBoundsTuple.eq_def]
+      split
+      · apply staticLogLift
+      · apply staticLogBind (staticLogResult _ _)
+        intro fallback
+        apply staticLogBind (staticLogResult _ _)
+        intro axis
+        apply staticLogBind (staticLogCheckAxis ops axis i)
+        intro flag
+        cases flag
+        · exact fun _ _ => rfl
+        · exact ih _
+
+private theorem staticLogBounds {W E R O Ax : Type}
+    (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax) (iter : RuntimeStaticIndices O R)
+    (i j : I64) :
+    letI := staticModelExceptions
+      (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+    StaticLogPreserved (staticIndicesCheckbounds (observeStaticGetConstructor ops) iter i j) := by
+  letI := staticModelExceptions (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+  have axes : StaticLogPreserved (staticBoundsAxes (observeStaticGetConstructor ops) iter) := by
+    unfold staticBoundsAxes
+    split
+    · apply staticLogLift
+    · apply staticLogBind
+      · unfold staticIndicesAxes
+        cases h : iter.parameter <;> simp only [h]
+        all_goals
+          repeat' (first
+            | exact fun _ _ => rfl
+            | apply staticLogLift
+            | apply staticLogResult
+            | (apply staticLogBind <;> try (intro; change StaticLogPreserved _)))
+      · exact fun _ _ _ => rfl
+  have check : StaticLogPreserved (staticIndicesCheckboundsBool (observeStaticGetConstructor ops) iter i j) := by
+    unfold staticIndicesCheckboundsBool
+    split
+    · apply staticLogLift
+    · apply staticLogBind axes
+      intro axis
+      cases axis with
+      | tuple values => exact staticLogTuple ops values.values [i, j]
+      | other value =>
+          dsimp only
+          split
+          · apply staticLogLift
+          · exact fun _ _ => rfl
+  unfold staticIndicesCheckbounds
+  split
+  · exact staticLogBind (staticLogLift _) (fun _ _ _ => rfl)
+  · apply staticLogBind check
+    intro result
+    cases result <;> dsimp only <;>
+      repeat' (first
+        | exact fun _ _ => rfl
+        | apply staticLogLift
+        | apply staticLogResult
+        | (apply staticLogBind <;> try (intro; change StaticLogPreserved _))
+        | split)
+
+theorem StaticGetCustomConstructorContract_proven : StaticGetCustomConstructorContract := by
+  intro W E R O Ax ops enabled iter i j initial
+  letI := staticModelExceptions
+    (List (Sum (Value O × Value O × Value O) (StaticIndexResult O)) × W) E
+  let watched := observeStaticGetConstructor ops
+  have tail (middle : W) : (match ((do
+      let x ← watched.getRange iter.indices2 j
+      callStaticIndexConstructor watched.constructors iter.parameter (.native i) x) ([], middle)) with
+      | .error _ after => after.1 = [] ∨ ∃ x, after.1 = [.inl (iter.parameter, .native i, x)]
+      | .ok value after => after.1 = [] ∨ ∃ x, after.1 = [.inl (iter.parameter, .native i, x), .inr value]) := by
+      simp only [bind, EStateM.bind]
+      cases hg : ops.getRange iter.indices2 j middle with
+      | error => simp [watched, observeStaticGetConstructor, liftStaticWorld, hg]
+      | ok endpoint after =>
+          simp only [watched, observeStaticGetConstructor, liftStaticWorld, hg]
+          have ht := observedStaticConstructorTrace ops.constructors iter.parameter (.native i) endpoint after
+          cases hs : ops.constructors.selectCustom iter.parameter (.native i) endpoint <;>
+            cases hr : callStaticIndexConstructor (observeStaticConstructor ops.constructors)
+              iter.parameter (.native i) endpoint ([], after) <;>
+            simp only [staticSelectedConstructorTrace, hs, if_true, if_false, Bool.false_eq_true, hr] at ht ⊢
+          · exact Or.inl ht
+          · exact Or.inl ht
+          · exact Or.inr ⟨endpoint, ht⟩
+          · exact Or.inr ⟨endpoint, ht⟩
+  cases enabled with
+  | false => exact tail initial
+  | true =>
+      have hb := staticLogBounds ops iter i j [] initial
+      unfold staticIndicesGet
+      cases hc : staticIndicesCheckbounds (observeStaticGetConstructor ops) iter i j ([], initial) with
+      | error e after =>
+          simp only [hc] at hb
+          simpa only [ite_true, bind, EStateM.bind, hc] using
+            (Or.inl hb : after.1 = [] ∨ ∃ x, after.1 = [.inl (iter.parameter, .native i, x)])
+      | ok _ after =>
+          rcases after with ⟨seen, world⟩
+          simp only [hc] at hb
+          subst seen
+          simpa only [ite_true, bind, EStateM.bind, hc, watched] using tail world
+
+private abbrev StaticConstructorLog (O : Type) :=
+  List (Sum (Value O × Value O × Value O) (StaticIndexResult O))
+
+private abbrev StaticIterationObservedM (W E O : Type) :=
+  EStateM (Error ⊕ (StaticFieldFault ⊕ E)) (StaticConstructorLog O × W)
+
+private theorem staticLogField {W E O X : Type} (field : StaticField X) :
+    letI := staticFieldExceptions (StaticConstructorLog O × W) E
+    StaticLogPreserved (readStaticField (m := StaticIterationObservedM W E O) field) := by
+  cases field <;> exact fun _ _ => rfl
+
+private theorem staticLogUnpackTwo {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (argument : StaticStateArgument O C) :
+    letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions (StaticConstructorLog O × W) E
+    StaticLogPreserved (staticUnpackTwo (observeStaticIterationConstructor ops) argument) := by
+  cases argument <;> simp only [staticUnpackTwo]
+  all_goals
+    repeat' (first
+      | exact fun _ _ => rfl
+      | apply staticLogResult
+      | apply staticLogField
+      | apply staticLogLift
+      | (apply staticLogBind <;> try (intro; change StaticLogPreserved _)))
+
+private theorem staticLogUnpackThree {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (argument : StaticStateArgument O C) :
+    letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions (StaticConstructorLog O × W) E
+    StaticLogPreserved (staticUnpackThree (observeStaticIterationConstructor ops) argument) := by
+  cases argument <;> simp only [staticUnpackThree]
+  all_goals
+    repeat' (first
+      | exact fun _ _ => rfl
+      | apply staticLogResult
+      | apply staticLogField
+      | apply staticLogLift
+      | (apply staticLogBind <;> try (intro; change StaticLogPreserved _)))
+
+private theorem staticIterationTraceBind {W E X O : Type}
+    {action : StaticIterationObservedM W E O X}
+    {next : X → StaticIterationObservedM W E O (Option (StaticIndexResult O × StaticIterationState O))}
+    {parameter : Value O} {initial : W}
+    (h : StaticLogPreserved action)
+    (hn : ∀ value world, staticIterationConstructorTrace parameter (next value ([], world))) :
+    staticIterationConstructorTrace parameter ((action >>= next) ([], initial)) := by
+  have hp := h [] initial
+  cases he : action ([], initial) with
+  | error error state =>
+      simp only [he] at hp
+      simpa only [bind, EStateM.bind, he, staticIterationConstructorTrace] using
+        (Or.inl hp : state.1 = [] ∨ ∃ i j, state.1 = [.inl (parameter, i, j)])
+  | ok value state =>
+      rcases state with ⟨seen, after⟩
+      simp only [he] at hp
+      subst seen
+      simpa only [bind, EStateM.bind, he] using hn value after
+
+private theorem staticIterationTraceConstruct {W E O : Type}
+    (ops : StaticConstructorOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) O)
+    (parameter i j state : Value O) (world : W) :
+    letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+    staticIterationConstructorTrace parameter (((do
+      let item ← callStaticIndexConstructor (observeStaticConstructor ops) parameter i j
+      pure (some (item, ⟨i, j, state⟩))) :
+      StaticIterationObservedM W E O (Option (StaticIndexResult O × StaticIterationState O))) ([], world)) := by
+  letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+  have ht := observedStaticConstructorTrace ops parameter i j world
+  cases hs : ops.selectCustom parameter i j <;>
+    cases hr : callStaticIndexConstructor (observeStaticConstructor ops) parameter i j ([], world) <;>
+    simp only [staticSelectedConstructorTrace, hs, if_true, if_false, Bool.false_eq_true, hr,
+      bind, EStateM.bind, pure, EStateM.pure, staticIterationConstructorTrace] at ht ⊢
+  · exact Or.inl ht
+  · exact Or.inl ht
+  · exact Or.inr ht
+  · exact Or.inr ⟨i, j, ht⟩
+
+private theorem staticIterationTraceReply {W E R O C DS : Type}
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (parameter : Value O) (reply : StaticIterationReply O C) (world : W) :
+    letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions (StaticConstructorLog O × W) E
+    staticIterationConstructorTrace parameter
+      (staticIterationResult (observeStaticIterationConstructor ops) parameter reply ([], world)) := by
+  cases reply with
+  | nothing => rfl
+  | tuple | custom =>
+      simp only [staticIterationResult]
+      apply staticIterationTraceBind (staticLogUnpackTwo ops _)
+      rintro ⟨item, state⟩ after
+      exact staticIterationTraceConstruct ops.constructors parameter (.native one) item state after
+
+theorem StaticIterationCustomConstructorContract_proven : StaticIterationCustomConstructorContract := by
+  intro W E R O C DS ops iter argument initial
+  constructor
+  · unfold staticIndicesIterate
+    apply staticIterationTraceBind (staticLogLift _)
+    exact staticIterationTraceReply ops iter.parameter
+  · unfold staticIndicesIterateState
+    apply staticIterationTraceBind (staticLogUnpackThree ops argument)
+    intro state world
+    apply staticIterationTraceBind
+    · unfold staticStateLess
+      cases h₁ : state.state1 <;> cases h₂ : iter.parameter <;> simp only [h₁, h₂]
+      · exact fun _ _ => rfl
+      all_goals exact staticLogBind (staticLogLift _) staticLogRequireBool
+    · intro flag after
+      cases flag with
+      | false =>
+          apply staticIterationTraceBind (staticLogLift _)
+          exact staticIterationTraceReply ops iter.parameter
+      | true =>
+          apply staticIterationTraceBind
+          · unfold addInt
+            cases h : state.state1 <;> simp only [h]
+            · exact fun _ _ => rfl
+            · apply staticLogLift
+          · intro channel final
+            exact staticIterationTraceConstruct ops.constructors iter.parameter channel
+              state.item2 state.state2 final
+
+private theorem staticMapreduceInitial : StaticMapreduceInitialFailure := by
+  intro W E F OP A O Range IterCustom SizeCustom Eltype R ops f op parameter style array initial
+  cases h : ops.eachindex (.static parameter) array initial <;>
+    simp [mapreduceStatic, h, bind, EStateM.bind]
+
+private theorem staticMapreduceSecond : StaticMapreduceTupleSecond := by
+  intro W E F OP A O Range IterCustom SizeCustom Eltype R ops values initial
+  have htwo : (JInt.lit .i64 2).val = 2 := by decide
+  constructor
+  · intro h
+    have hbound : (values.values.length : Int) < (JInt.lit .i64 2).val := by rw [htwo]; omega
+    simp only [staticMapreduceSecondSize, nativeTupleOutOfBounds _ _ (Or.inr hbound)]
+    rfl
+  · intro second h
+    simp [staticMapreduceSecondSize, JuliaLean.base.tuple.getindexInt,
+      JuliaLean.base.tuple.getfield, htwo, h, liftResult, pure, EStateM.pure]
+
+private theorem staticMapreduceCondition : StaticMapreduceConditionType := by
+  intro W E F OP A O Range IterCustom SizeCustom Eltype R ops value parameter initial
+  cases h : ops.equalZeroOther value zero initial with
+  | error => simp [staticMapreduceIsZero, h, bind, EStateM.bind]
+  | ok flag =>
+      cases flag with
+      | accepted => trivial
+      | rejected =>
+          simp [staticMapreduceIsZero, h, requireBool, bind, EStateM.bind]
+          rfl
+
+private theorem staticSizePairSecond {X : Type} (first second : X) :
+    JuliaLean.base.tuple.getindexInt [first, second] (JInt.lit .i64 2) = .ok second := rfl
+
+private theorem frontendThrowRun {E W X : Type} (error : Error) (world : W) :
+    @MonadExceptOf.throw Error (EStateM (Error ⊕ E) W)
+      (frontendModelExceptions W E) X error world = .error (.inl error) world := rfl
+
+private theorem frontendIfRun {E W X : Type} {p : Prop} [Decidable p]
+    (yes no : EStateM E W X) (world : W) :
+    (if p then yes else no) world = if p then yes world else no world := by
+  by_cases h : p <;> simp only [h, ite_true, ite_false]
+
+private theorem frontendNativeZero (n : I64) : (n == zero) = decide (n = zero) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq, beq_iff_eq]
+
+open Lean Meta in
+private partial def frontendDiscriminant (rawCalls : List (Name × Nat))
+    (e : Expr) : MetaM (Option (Expr × Bool)) := do
+  if !e.hasLooseBVars && rawCalls.any (fun (name, arity) => e.isAppOfArity name arity) then
+    return some (e, false)
+  if (e.getAppFn.isConstOf ``ite || e.getAppFn.isConstOf ``dite) && 5 ≤ e.getAppNumArgs then
+    let condition := e.getAppArgs[1]!
+    if let some next ← frontendDiscriminant rawCalls condition then return some next
+    if !condition.hasLooseBVars then return some (condition, true)
+  if let some app ← matchMatcherApp? e (alsoCasesOn := true) then
+    for value in app.discrs do
+      if let some next ← frontendDiscriminant rawCalls value then return some next
+      if value.isFVar || (!value.hasLooseBVars && value.isAppOfArity ``RuntimeStaticIndices.parameter 3) then
+        return some (value, false)
+    return none
+  match e with
+  | .app f a =>
+      if let some value ← frontendDiscriminant rawCalls f then return some value
+      frontendDiscriminant rawCalls a
+  | .mdata _ body | .proj _ _ body => frontendDiscriminant rawCalls body
+  | .letE _ _ value body _ => frontendDiscriminant rawCalls (body.instantiate1 value)
+  | _ => return none
+
+open Lean Elab Tactic in
+elab "step_frontend" hypothesis:ident : tactic => withMainContext do
+  let h ← getFVarId hypothesis
+  let expression := (← h.getDecl).type
+  let some (_, lhs, _) := expression.eq? | throwError "Expected a frontend evaluation equation"
+  if lhs.isAppOf ``EStateM.Result.ok || lhs.isAppOf ``EStateM.Result.error then
+    throwError "Frontend returned"
+  let rawCalls : List (Name × Nat) := [
+    (``StaticMapreduceOps.eachindex, 14),
+    (``StaticMapreduceOps.selectSizeCustom, 12),
+    (``StaticMapreduceOps.sizeStaticCustom, 13),
+    (``StaticMapreduceOps.sizeOther, 13),
+    (``StaticMapreduceOps.sizeGetOther, 14),
+    (``StaticMapreduceOps.equalZeroOther, 14),
+    (``StaticMapreduceOps.iteratorEltype, 13),
+    (``StaticMapreduceOps.empty, 16),
+    (``StaticMapreduceOps.selectFirstCustom, 12),
+    (``StaticMapreduceOps.selectLastCustom, 12),
+    (``StaticMapreduceOps.firstStaticCustom, 13),
+    (``StaticMapreduceOps.lastStaticCustom, 13),
+    (``StaticMapreduceOps.firstOther, 13),
+    (``StaticMapreduceOps.lastOther, 13),
+    (``StaticMapreduceOps.reduce, 17),
+    (``StaticRangeOps.length, 6), (``StaticRangeOps.first, 6), (``StaticRangeOps.last, 6),
+    (``StaticConstructorOps.selectCustom, 6), (``StaticConstructorOps.custom, 7),
+    (``StaticIndexOps.convertInt, 5), (``JuliaLean.base.tuple.getindexInt, 3)]
+  let mut pending ← frontendDiscriminant rawCalls lhs
+  if pending.isNone then
+    pending := (lhs.find? fun e =>
+      !e.hasLooseBVars && rawCalls.any (fun (name, arity) => e.isAppOfArity name arity)).map
+      (fun e => (e, false))
+  let some (value, isCondition) := pending
+    | throwError "No pending frontend computation"
+  let value ← Term.exprToSyntax value
+  let branch ← if isCondition then `(tactic| by_cases hstep : $value)
+    else `(tactic| cases hstep : $value)
+  let step ← `(tactic| $branch <;>
+    simp only [hstep, observeFrontend, bind, EStateM.bind, pure, EStateM.pure,
+      staticSizePairSecond, List.nil_append, List.append_nil,
+      throw, throwThe, frontendThrowRun, frontendIfRun, frontendNativeZero,
+      Bool.true_eq, Bool.false_eq_true, ite_true, ite_false] at $hypothesis:ident)
+  evalTactic step
+
+section
+set_option allowUnsafeReducibility true in
+attribute [local reducible] tracedStaticMapreduceOps
+
+set_option maxHeartbeats 8000000 in
+private theorem staticMapreduceProtocol : StaticMapreduceProtocol := by
+  intro W E F OP A O Range IterCustom SizeCustom Eltype R ops f op parameter style array initial
+  letI := frontendModelExceptions (W × FrontendTrace W E F OP A O Range IterCustom Eltype R) E
+  dsimp only
+  generalize hr : mapreduceStatic (tracedStaticMapreduceOps ops) f op style array (initial, {}) = result
+  simp only [mapreduceStatic, staticMapreduceSize, staticMapreduceSecondSize, staticMapreduceIsZero,
+    staticMapreduceFirst, staticMapreduceLast, staticIndicesSize, staticIndicesFirst, staticIndicesLast,
+    callStaticIndexConstructor, constructStaticIndex, staticCoordinate, requireBool, liftResult,
+    tracedStaticMapreduceOps, observeFrontend, bind, EStateM.bind, pure, EStateM.pure,
+    throw, throwThe, frontendThrowRun, frontendIfRun, frontendNativeZero, List.nil_append,
+    List.append_nil, staticSizePairSecond] at hr
+  cases firstCall : ops.eachindex (.static parameter) array initial <;>
+    simp only [firstCall] at hr
+  case' ok indices after =>
+    cases indices <;> simp only [firstCall] at hr
+  case' ok.static indices =>
+    by_cases sizeDispatch : ops.selectSizeCustom indices = true <;>
+      simp only [sizeDispatch, observeFrontend, bind, EStateM.bind, pure,
+        EStateM.pure, Bool.true_eq, Bool.false_eq_true, ite_true, ite_false,
+        frontendThrowRun, frontendIfRun, staticSizePairSecond, List.nil_append,
+        List.append_nil] at hr
+  all_goals
+    try simp only [observeFrontend, bind, EStateM.bind, pure, EStateM.pure, frontendThrowRun,
+      frontendIfRun, staticSizePairSecond, List.nil_append, List.append_nil] at hr
+    repeat' step_frontend hr
+  all_goals
+    subst result
+    simp (config := { decide := true }) [frontendTraceOf, eraseFrontendTrace, embedFrontendTerminal,
+      frontendPhase, Value.native.injEq, List.pairwise_cons, List.count_cons, beq_iff_eq] at *
+  all_goals
+    repeat' (first | apply And.intro | intro)
+  all_goals
+    first
+    | rfl
+    | assumption
+    | (try subst_vars; first | rfl | assumption | simp_all [zero_val])
+
+end
+
+theorem StaticMapreduceContract_proven : StaticMapreduceContract :=
+  ⟨staticMapreduceProtocol, staticMapreduceInitial, staticMapreduceSecond, staticMapreduceCondition⟩
+
+def StaticMapreduceContractReasonable : Prop :=
+  StaticMapreduceProtocol ∧ StaticMapreduceInitialFailure ∧
+    (∀ (W UserError F OP A O Range IterCustom SizeCustom Eltype R : Type)
+      (ops : StaticMapreduceOps (EStateM (Error ⊕ UserError) W)
+        F OP A O Range IterCustom SizeCustom Eltype R)
+      (values : NativeTuple (Value O)) (initial : W),
+      (∀ value ∈ values.values, rp_reasonable_value value) →
+      letI := frontendModelExceptions W UserError
+      (values.values.length < 2 →
+        staticMapreduceSecondSize ops (.tuple values) initial =
+          .error (.inl (.tuple (.julia .boundsError))) initial) ∧
+      (∀ second, values.values[1]? = some second →
+        staticMapreduceSecondSize ops (.tuple values) initial = .ok second initial)) ∧
+    StaticMapreduceConditionType
+
+theorem StaticMapreduceContractReasonable_weaken (h : StaticMapreduceContract) :
+    StaticMapreduceContractReasonable := by
+  obtain ⟨protocol, initial, second, condition⟩ := h
+  exact ⟨protocol, initial, (fun W E F OP A O Range I S El R ops values world _ =>
+    second W E F OP A O Range I S El R ops values world), condition⟩
+
+theorem StaticMapreduceContractReasonable_proven : StaticMapreduceContractReasonable :=
+  StaticMapreduceContractReasonable_weaken StaticMapreduceContract_proven
+
+def StaticGetCustomConstructorContractReasonable : Prop :=
+  ∀ (W E R O Ax : Type) (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (enabled : Bool) (iter : RuntimeStaticIndices O R) (i j : I64) (initial : W),
+    rp_reasonable_value iter.parameter → ReasonableJInt i → ReasonableJInt j →
+    letI := staticModelExceptions (StaticConstructorLog O × W) E
+    match staticIndicesGet (observeStaticGetConstructor ops) enabled iter i j ([], initial) with
+    | .error _ after =>
+        after.1 = [] ∨ ∃ endpoint, after.1 = [.inl (iter.parameter, .native i, endpoint)]
+    | .ok value after =>
+        after.1 = [] ∨ ∃ endpoint,
+          after.1 = [.inl (iter.parameter, .native i, endpoint), .inr value]
+
+theorem StaticGetCustomConstructorContractReasonable_weaken (h : StaticGetCustomConstructorContract) :
+    StaticGetCustomConstructorContractReasonable :=
+  fun W E R O Ax ops enabled iter i j initial _ _ _ =>
+    h W E R O Ax ops enabled iter i j initial
+
+theorem StaticGetCustomConstructorContractReasonable_proven :
+    StaticGetCustomConstructorContractReasonable :=
+  StaticGetCustomConstructorContractReasonable_weaken StaticGetCustomConstructorContract_proven
+
+def StaticIterationCustomConstructorContractReasonable : Prop :=
+  ∀ (W E R O C DS : Type)
+    (ops : StaticIterationOps (EStateM (Error ⊕ (StaticFieldFault ⊕ E)) W) R O C DS)
+    (iter : RuntimeStaticIndices O R) (argument : StaticStateArgument O C) (initial : W),
+    rp_reasonable_value iter.parameter →
+    letI := staticModelExceptions (StaticConstructorLog O × W) (StaticFieldFault ⊕ E)
+    letI := staticFieldExceptions (StaticConstructorLog O × W) E
+    let observed := observeStaticIterationConstructor ops
+    staticIterationConstructorTrace iter.parameter (staticIndicesIterate observed iter ([], initial)) ∧
+    staticIterationConstructorTrace iter.parameter
+      (staticIndicesIterateState observed iter argument ([], initial))
+
+theorem StaticIterationCustomConstructorContractReasonable_weaken
+    (h : StaticIterationCustomConstructorContract) : StaticIterationCustomConstructorContractReasonable :=
+  fun W E R O C DS ops iter argument initial _ => h W E R O C DS ops iter argument initial
+
+theorem StaticIterationCustomConstructorContractReasonable_proven :
+    StaticIterationCustomConstructorContractReasonable :=
+  StaticIterationCustomConstructorContractReasonable_weaken StaticIterationCustomConstructorContract_proven
+
+def StaticBoundsNativeAxesContractReasonable : Prop :=
+  ∀ (W E R O Ax : Type) (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (stops : NativeTuple I64) (i j : I64) (initial : W),
+    (∀ stop ∈ stops.values, ReasonableJInt stop) → ReasonableJInt i → ReasonableJInt j →
+    letI := staticModelExceptions W E
+    let axes := stops.values.map (clippedBoundsAxis (R := R) (Ax := Ax))
+    let firstExtent := (stops.values[0]?.map (fun stop => max 0 stop.val)).getD 1
+    let secondExtent := (stops.values[1]?.map (fun stop => max 0 stop.val)).getD 1
+    let nativeInside := decide (1 ≤ i.val ∧ i.val ≤ firstExtent ∧
+      1 ≤ j.val ∧ j.val ≤ secondExtent)
+    let singletonRest := (stops.values.drop 2).all (fun stop => decide (max 0 stop.val = 1))
+    ops.selectTupleIndices axes [i, j] = false →
+    ops.selectTupleIndices axes.tail [j] = false →
+    ops.selectTupleIndices axes.tail.tail [] = false →
+    staticBoundsTuple ops axes [i, j] initial = .ok (.boolean (nativeInside && singletonRest)) initial
+
+theorem StaticBoundsNativeAxesContractReasonable_weaken
+    (h : StaticBoundsNativeAxesContract) : StaticBoundsNativeAxesContractReasonable :=
+  fun W E R O Ax ops stops i j initial _ _ _ => h W E R O Ax ops stops i j initial
+
+theorem StaticBoundsNativeAxesContractReasonable_proven : StaticBoundsNativeAxesContractReasonable :=
+  StaticBoundsNativeAxesContractReasonable_weaken StaticBoundsNativeAxesContract_proven
+
+def StaticIndicesGetContractReasonable : Prop :=
+  ∀ (W E R O Ax : Type) (ops : StaticGetOps (EStateM (Error ⊕ E) W) R O Ax)
+    (enabled : Bool) (iter : RuntimeStaticIndices O R) (i j : I64) (initial : W),
+    rp_reasonable_value iter.parameter → ReasonableJInt i → ReasonableJInt j →
+    letI := staticModelExceptions W E
+    let result := staticIndicesGet ops enabled iter i j initial
+    (enabled = true → ∀ (k : I64), iter.parameter = .native k →
+      ops.selectCheckbounds iter i j = false →
+      ops.selectCheckboundsBool iter i j = false →
+      ops.selectAxes iter = false →
+      ops.selectTupleIndices [clippedBoundsAxis k, .range iter.indices2] [i, j] = false →
+      ops.selectThrowBounds iter i j = false →
+      (i.val < 1 ∨ max 0 k.val < i.val) →
+      result = .error (.inl (.array (.julia .boundsError))) initial) ∧
+    (enabled = false →
+      match ops.getRange iter.indices2 j initial with
+      | .error error world => result = .error error world
+      | .ok (.native endpoint) world =>
+          ops.constructors.selectCustom iter.parameter (.native i) (.native endpoint) = false →
+            match result with
+            | .ok (.index index) after =>
+                index.parameter = iter.parameter ∧ index.coordinates.i = i ∧
+                index.coordinates.j = endpoint ∧ after = world
+            | _ => False
+      | .ok (.other _ _) _ => True)
+
+theorem StaticIndicesGetContractReasonable_weaken
+    (h : StaticIndicesGetContract) : StaticIndicesGetContractReasonable :=
+  fun W E R O Ax ops enabled iter i j initial _ _ _ =>
+    h W E R O Ax ops enabled iter i j initial
+
+theorem StaticIndicesGetContractReasonable_proven : StaticIndicesGetContractReasonable :=
+  StaticIndicesGetContractReasonable_weaken StaticIndicesGetContract_proven
+
+private def CtorTraceOK {A O E W X : Type}
+    (events : ConstructorEvent A O E → Prop)
+    (action : ConstructorObservedM A O E W X) : Prop :=
+  ∀ pre initial, match action (pre, initial) with
+    | .ok value (log, final) => ∃ tail, log = pre ++ tail ∧
+        ConstructorWorldChain initial final tail ∧
+        ConstructorExceptionTrace (.ok value) tail ∧
+        (∀ observation ∈ tail, events observation.event)
+    | .error error (log, final) => ∃ tail, log = pre ++ tail ∧
+        ConstructorWorldChain initial final tail ∧
+        ConstructorExceptionTrace (X := X) (.error error) tail ∧
+        (∀ observation ∈ tail, events observation.event)
+
+private theorem ctorTracePure {A O E W X : Type} {events : ConstructorEvent A O E → Prop}
+    (x : X) : CtorTraceOK (W := W) events (pure x) := by
+  intro pre initial
+  exact ⟨[], List.append_nil pre |>.symm, rfl, by simp [ConstructorExceptionTrace], by simp⟩
+
+private theorem ctorTraceThrow {A O E W X : Type} {events : ConstructorEvent A O E → Prop}
+    (error : Error) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTraceOK (W := W) (X := X) events (throw error) := by
+  intro pre initial
+  exact ⟨[], List.append_nil pre |>.symm, rfl, by simp [ConstructorExceptionTrace], by simp⟩
+
+private theorem ctorTraceAbortThen {A O E W X Y : Type} {events : ConstructorEvent A O E → Prop}
+    (error : Error) (next : X → ConstructorObservedM A O E W Y) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTraceOK events ((throw error : ConstructorObservedM A O E W X) >>= next) :=
+  ctorTraceThrow error
+
+private theorem ctorTraceResult {A O E W Err X : Type} {events : ConstructorEvent A O E → Prop}
+    (f : Err → Error) (value : Except Err X) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTraceOK (W := W) events (liftResult f value) := by
+  cases value with
+  | ok v => exact ctorTracePure v
+  | error e => exact ctorTraceThrow (f e)
+
+private theorem ctorTraceCall {A O E W X : Type} {events : ConstructorEvent A O E → Prop}
+    (event : Except E X → ConstructorEvent A O E) (action : EStateM E W X)
+    (hfail : ∀ outcome, constructorEventFailure (event outcome) = constructorCallFailure outcome)
+    (hallow : ∀ outcome, events (event outcome)) :
+    CtorTraceOK events (observeConstructor event action) := by
+  intro pre initial
+  cases ha : action initial with
+  | ok value final =>
+      simp [observeConstructor, ha, ConstructorWorldChain, ConstructorExceptionTrace,
+        hfail, hallow, constructorCallFailure]
+  | error error final =>
+      simp only [observeConstructor, ha]
+      refine ⟨[_], rfl, ⟨rfl, rfl⟩, ?_, ?_⟩
+      · exact ⟨[], _, rfl, by simp, hfail (.error error)⟩
+      · simpa using hallow (.error error)
+
+private theorem constructorWorldChainAppend {A O E W : Type}
+    (first : List (ConstructorObservation A O E W)) (last : List (ConstructorObservation A O E W))
+    {initial middle final : W} (h₁ : ConstructorWorldChain initial middle first)
+    (h₂ : ConstructorWorldChain middle final last) :
+    ConstructorWorldChain initial final (first ++ last) := by
+  induction first generalizing initial with
+  | nil => simpa [(show middle = initial from h₁)] using h₂
+  | cons event rest ih => exact ⟨h₁.1, ih h₁.2⟩
+
+private theorem ctorTraceAppend {A O E W X Y : Type}
+    (first last : List (ConstructorObservation A O E W)) (firstResult : X)
+    (result : Except (Error ⊕ E) Y)
+    (h₁ : ConstructorExceptionTrace (.ok firstResult) first)
+    (h₂ : ConstructorExceptionTrace result last) :
+    ConstructorExceptionTrace result (first ++ last) := by
+  have firstOK : ∀ observation ∈ first, constructorEventFailure observation.event = none := h₁
+  have join (a b : List (ConstructorObservation A O E W))
+      (ha : ∀ observation ∈ a, constructorEventFailure observation.event = none)
+      (hb : ∀ observation ∈ b, constructorEventFailure observation.event = none) :
+      ∀ observation ∈ a ++ b, constructorEventFailure observation.event = none := by
+    intro obs h
+    rcases List.mem_append.mp h with hin | hin
+    · exact ha obs hin
+    · exact hb obs hin
+  cases result with
+  | ok => exact join first last firstOK h₂
+  | error error =>
+      cases error with
+      | inl => exact join first last firstOK h₂
+      | inr error =>
+          obtain ⟨pre, lastEvent, hlog, hpre, hlast⟩ := h₂
+          exact ⟨first ++ pre, lastEvent, by rw [hlog, List.append_assoc],
+            join first pre firstOK hpre, hlast⟩
+
+private theorem ctorTraceBind {A O E W X Y : Type} {events : ConstructorEvent A O E → Prop}
+    {action : ConstructorObservedM A O E W X} {next : X → ConstructorObservedM A O E W Y}
+    (ha : CtorTraceOK events action) (hn : ∀ x, CtorTraceOK events (next x)) :
+    CtorTraceOK events (action >>= next) := by
+  intro pre initial
+  have h₁ := ha pre initial
+  cases he : action (pre, initial) with
+  | error error state =>
+      rcases state with ⟨log, final⟩
+      simp only [he] at h₁
+      simp only [bind, EStateM.bind, he]
+      cases error <;> exact h₁
+  | ok value state =>
+      rcases state with ⟨log, middle⟩
+      simp only [he] at h₁
+      obtain ⟨first, hfirst, hchain, hfailure, hallowed⟩ := h₁
+      have finish (last : List (ConstructorObservation A O E W)) (final : W)
+          (result : Except (Error ⊕ E) Y)
+          (hc : ConstructorWorldChain middle final last)
+          (hf : ConstructorExceptionTrace result last)
+          (hl : ∀ observation ∈ last, events observation.event) :
+          ConstructorWorldChain initial final (first ++ last) ∧
+            ConstructorExceptionTrace result (first ++ last) ∧
+            (∀ observation ∈ first ++ last, events observation.event) := by
+        refine ⟨constructorWorldChainAppend first last hchain hc,
+          ctorTraceAppend first last value result hfailure hf, ?_⟩
+        intro obs h
+        rcases List.mem_append.mp h with h | h
+        · exact hallowed obs h
+        · exact hl obs h
+      have h₂ := hn value log middle
+      simp only [bind, EStateM.bind, he]
+      cases hn' : next value (log, middle) with
+      | error error state =>
+          rcases state with ⟨after, final⟩
+          simp only [hn'] at h₂
+          obtain ⟨last, hlast, hc, hf, hl⟩ := h₂
+          exact ⟨first ++ last, by rw [hlast, hfirst, List.append_assoc],
+            finish last final (.error error) hc hf hl⟩
+      | ok result state =>
+          rcases state with ⟨after, final⟩
+          simp only [hn'] at h₂
+          obtain ⟨last, hlast, hc, hf, hl⟩ := h₂
+          exact ⟨first ++ last, by rw [hlast, hfirst, List.append_assoc],
+            finish last final (.ok result) hc hf hl⟩
+
+private theorem ctorTraceIf {A O E W X : Type} {events : ConstructorEvent A O E → Prop}
+    {p : Prop} [Decidable p] {yes no : ConstructorObservedM A O E W X}
+    (hy : CtorTraceOK events yes) (hn : CtorTraceOK events no) :
+    CtorTraceOK events (if p then yes else no) := by
+  by_cases h : p
+  · simpa only [if_pos h] using hy
+  · simpa only [if_neg h] using hn
+
+private theorem ctorTraceBool {A O E W : Type} {events : ConstructorEvent A O E → Prop}
+    (value : ConstructorBoolValue O) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTraceOK (W := W) events (requireBool value) := by
+  cases value
+  · exact ctorTracePure _
+  · exact ctorTraceThrow _
+
+private def ConstructorNoWrapper {A O E : Type} : ConstructorEvent A O E → Prop
+  | .ordinary name _ => name ≠ "wrapperCustom"
+  | _ => True
+
+local macro "ctor_call" : tactic => `(tactic|
+  ((first | apply ctorTraceCall | (simp only [observeConstructorOps]; apply ctorTraceCall)) <;>
+     intro <;>
+     first
+     | rfl
+     | simp [constructorEventFailure, ConstructorNoWrapper, isConstructorRankEvent,
+         isConstructorFinalEvent]))
+
+
+set_option maxHeartbeats 1800000 in
+private theorem constructorTraces {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTraceOK ConstructorNoWrapper (reinterpret (observeConstructorOps ops) target source rank array) ∧
+    CtorTraceOK ConstructorNoWrapper (reinterpretReshape (observeConstructorOps ops) target source array) := by
+  constructor <;>
+    simp only [reinterpret, reinterpretReshape, m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+      throwSize0, throwNonIntegral, throwFirstAxis, throwFromSingleton, throwIntMultiple,
+      throwSize1Dispatched, liftReinterpret, newDynamicView]
+  all_goals
+    repeat' (first
+      | exact ctorTracePure _
+      | exact ctorTraceThrow _
+      | apply ctorTraceAbortThen
+      | exact ctorTraceBool _
+      | apply ctorTraceIf
+      | apply ctorTraceResult
+      | (apply ctorTraceBind <;> try (intro; change CtorTraceOK _ _))
+      | ctor_call
+      | (simp only [requireBool, scalarNotEqual, scalarEqual, scalarMultiply,
+          scalarRemainder, scalarGreater, scalarDivide, scalarAdd, scalarSubtract,
+          checkRuntimeParameter, prepareViewBool, axesGet, alignedSizeValue]; split)
+      | split)
+
+private def CtorTypeOutcome {A O E W X : Type}
+    (isType : TypeLayout → Bool) (target source : TypeLayout) (initial : W)
+    (result : EStateM.Result (Error ⊕ E) (ConstructorObservedWorld A O E W) X) : Prop :=
+  match result with
+  | .ok value after => ConstructorTypePrefix isType target source initial after.2 (.ok value) after.1
+  | .error error after =>
+      ConstructorTypePrefix (X := X) isType target source initial after.2 (.error error) after.1
+
+private theorem ctorTypeCheckStep {A O E W X : Type}
+    (admitted expected : Bool) (operation helper : String) (argument : TypeLayout)
+    (action : EStateM E W (ConstructorBoolValue O))
+    (next : Bool → ConstructorObservedM A O E W X)
+    (pre : List (ConstructorObservation A O E W)) (initial : W)
+    (post : EStateM.Result (Error ⊕ E) (ConstructorObservedWorld A O E W) X → Prop)
+    (pass : ∀ middle, post (next expected
+      (pre ++ [⟨initial, .typeBool operation argument (.ok (.accepted expected)), middle⟩], middle)))
+    (fail : ∀ response error final,
+      ConstructorTypeCheckFailure admitted helper expected response error →
+      post (.error error (pre ++ [⟨initial, .typeBool operation argument response, final⟩], final)))
+    (rejected : ∀ b, b ≠ expected → ∀ state,
+      next b state = .error
+        (.inl (if admitted then .reinterpret .argument else .array (.julia (.methodError helper)))) state) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    post ((do
+      let value ← observeConstructor (.typeBool operation argument) action
+      let b ← requireBool value
+      next b) (pre, initial)) := by
+  cases h : action initial with
+  | error error final =>
+      simpa only [observeConstructor, h, bind, EStateM.bind] using
+        fail (.error error) (.inr error) final (Or.inl ⟨error, rfl, rfl⟩)
+  | ok value middle =>
+      cases value with
+      | rejected value =>
+          simpa only [observeConstructor, h, bind, EStateM.bind, requireBool,
+            throw, throwThe, MonadExceptOf.throw, constructorExceptionsDynamic] using
+            fail (.ok (.rejected value)) (.inl .typeError) middle (Or.inr (Or.inl ⟨value, rfl, rfl⟩))
+      | accepted b =>
+          by_cases hb : b = expected
+          · subst b
+            simpa only [observeConstructor, h, bind, EStateM.bind, requireBool, pure, EStateM.pure] using
+              pass middle
+          · have he := rejected b hb
+            have hf : ConstructorTypeCheckFailure (O := O) (E := E) admitted helper expected (.ok (.accepted b))
+                (.inl (if admitted then .reinterpret .argument else .array (.julia (.methodError helper)))) :=
+              Or.inr (Or.inr ⟨b, rfl, hb, by cases admitted <;> simp⟩)
+            simpa only [observeConstructor, h, bind, EStateM.bind, requireBool, pure, EStateM.pure, he] using
+              fail (.ok (.accepted b)) _ middle hf
+
+private theorem ctorTypePrefixComplete {A O E W X : Type}
+    (isType : TypeLayout → Bool) (target source : TypeLayout)
+    (initial w₁ w₂ w₃ w₄ : W) {action : ConstructorObservedM A O E W X}
+    (h : CtorTraceOK ConstructorNoWrapper action) :
+    let pre : List (ConstructorObservation A O E W) := [
+      ⟨initial, .typeBool "isBits" target (.ok (.accepted true)), w₁⟩,
+      ⟨w₁, .typeBool "isBits" source (.ok (.accepted true)), w₂⟩,
+      ⟨w₂, .typeBool "bitPadding" target (.ok (.accepted false)), w₃⟩,
+      ⟨w₃, .typeBool "bitPadding" source (.ok (.accepted false)), w₄⟩]
+    CtorTypeOutcome isType target source initial (action (pre, w₄)) := by
+  intro pre
+  have hlog := h pre w₄
+  cases he : action (pre, w₄) <;> simp only [he, CtorTypeOutcome] at hlog ⊢ <;>
+    rename_i value state <;> rcases state with ⟨log, final⟩ <;>
+    obtain ⟨tail, ht, _⟩ := hlog <;>
+    exact Or.inr (Or.inr (Or.inr (Or.inr ⟨w₁, w₂, w₃, w₄, tail, ht⟩)))
+
+set_option maxHeartbeats 1800000 in
+private theorem constructorTypePrefixes {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) (initial : W) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorTypeOutcome ops.isType target source initial
+      (reinterpret (observeConstructorOps ops) target source rank array ([], initial)) ∧
+    CtorTypeOutcome ops.isType target source initial
+      (reinterpretReshape (observeConstructorOps ops) target source array ([], initial)) := by
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  let admitted := ops.isType source && ops.isType target
+  have htype (type : TypeLayout) : (observeConstructorOps ops).isType type = ops.isType type := rfl
+  constructor <;> simp only [reinterpret, reinterpretReshape]
+  all_goals
+    apply ctorTypeCheckStep admitted true "isBits" "throwbits" target (ops.types.isBits target)
+    case fail =>
+      intro response error final hf
+      exact Or.inl ⟨response, error, hf, rfl, rfl⟩
+    case rejected =>
+      intro b hb state
+      cases b
+      · simp only [Bool.false_eq_true, ite_false]
+        by_cases ht : (ops.isType source && ops.isType target) = true <;>
+          simp only [htype, admitted, ht, ite_true, ite_false, m14_throwbits,
+            liftReinterpret, liftResult, bind, EStateM.bind] <;> rfl
+      · exact False.elim (hb rfl)
+  all_goals
+    intro w₁
+    simp only [Bool.true_eq, ite_true]
+    apply ctorTypeCheckStep admitted true "isBits" "throwbits" source (ops.types.isBits source)
+    case fail =>
+      intro response error final hf
+      exact Or.inr (Or.inl ⟨response, error, w₁, hf, rfl, rfl⟩)
+    case rejected =>
+      intro b hb state
+      cases b
+      · simp only [Bool.false_eq_true, ite_false]
+        by_cases ht : (ops.isType source && ops.isType target) = true <;>
+          simp only [htype, admitted, ht, ite_true, ite_false, m14_throwbits,
+            liftReinterpret, liftResult, bind, EStateM.bind] <;> rfl
+      · exact False.elim (hb rfl)
+  all_goals
+    intro w₂
+    simp only [Bool.true_eq, ite_true]
+    apply ctorTypeCheckStep admitted false "bitPadding" "throwbitpadding" target (ops.types.bitPadding target)
+    case fail =>
+      intro response error final hf
+      exact Or.inr (Or.inr (Or.inl ⟨response, error, w₁, w₂, hf, rfl, rfl⟩))
+    case rejected =>
+      intro b hb state
+      cases b
+      · exact False.elim (hb rfl)
+      · simp only [Bool.true_eq, ite_true]
+        by_cases ht : (ops.isType source && ops.isType target) = true <;>
+          simp only [htype, admitted, ht, ite_true, ite_false, m27_throwbitpadding,
+            liftReinterpret, liftResult, bind, EStateM.bind] <;> rfl
+  all_goals
+    intro w₃
+    simp only [Bool.false_eq_true, ite_false]
+    apply ctorTypeCheckStep admitted false "bitPadding" "throwbitpadding" source (ops.types.bitPadding source)
+    case fail =>
+      intro response error final hf
+      exact Or.inr (Or.inr (Or.inr (Or.inl ⟨response, error, w₁, w₂, w₃, hf, rfl, rfl⟩)))
+    case rejected =>
+      intro b hb state
+      cases b
+      · exact False.elim (hb rfl)
+      · simp only [Bool.true_eq, ite_true]
+        by_cases ht : (ops.isType source && ops.isType target) = true <;>
+          simp only [htype, admitted, ht, ite_true, ite_false, m27_throwbitpadding,
+            liftReinterpret, liftResult, bind, EStateM.bind] <;> rfl
+  all_goals
+    intro w₄
+    simp only [Bool.false_eq_true, ite_false]
+    apply ctorTypePrefixComplete ops.isType target source initial w₁ w₂ w₃ w₄
+    simp only [m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+      throwSize0, throwNonIntegral, throwFirstAxis, throwFromSingleton, throwIntMultiple,
+      throwSize1Dispatched, liftReinterpret, newDynamicView]
+    repeat' (first
+      | exact ctorTracePure _
+      | exact ctorTraceThrow _
+      | apply ctorTraceAbortThen
+      | exact ctorTraceBool _
+      | apply ctorTraceIf
+      | apply ctorTraceResult
+      | (apply ctorTraceBind <;> try (intro; change CtorTraceOK _ _))
+      | ctor_call
+      | (simp only [requireBool, scalarNotEqual, scalarEqual, scalarMultiply,
+          scalarRemainder, scalarGreater, scalarDivide, scalarAdd, scalarSubtract,
+          checkRuntimeParameter, prepareViewBool, axesGet, alignedSizeValue]; split)
+      | split)
+
+theorem ConstructorValidationEffects_proven : ConstructorValidationEffects := by
+  intro A Ax O E W ops target source rank array initial
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  obtain ⟨plain, reshaped⟩ := constructorTraces ops target source rank array
+  obtain ⟨plainPrefix, reshapePrefix⟩ := constructorTypePrefixes ops target source rank array initial
+  constructor
+  · have h := plain [] initial
+    cases he : reinterpret (observeConstructorOps ops) target source rank array ([], initial) <;>
+      simp only [CtorTypeOutcome, he] at plainPrefix <;>
+      simp only [he] at h ⊢ <;>
+      rename_i value state <;> rcases state with ⟨log, after⟩ <;>
+      obtain ⟨tail, ht, hc, hf, _⟩ := h <;> dsimp only at ht <;>
+      rw [List.nil_append] at ht <;> subst log <;>
+      exact ⟨hc, hf, plainPrefix⟩
+  · have h := reshaped [] initial
+    cases he : reinterpretReshape (observeConstructorOps ops) target source array ([], initial) <;>
+      simp only [CtorTypeOutcome, he] at reshapePrefix <;>
+      simp only [he] at h ⊢ <;>
+      rename_i value state <;> rcases state with ⟨log, after⟩ <;>
+      obtain ⟨tail, ht, hc, hf, _⟩ := h <;> dsimp only at ht <;>
+      rw [List.nil_append] at ht <;> subst log <;>
+      exact ⟨hc, hf, reshapePrefix⟩
+
+def ConstructorValidationEffectsReasonable : Prop :=
+  ∀ (A Ax O E World : Type)
+    (ops : DynamicConstructorOps (EStateM E World) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source → rp_reasonable_value rank →
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E World) E
+    let watched := observeConstructorOps ops
+    let correct (result : EStateM.Result (Error ⊕ E)
+        (ConstructorObservedWorld A O E World) (View O A)) : Prop :=
+      match result with
+      | .ok view after =>
+        ConstructorWorldChain initial after.2 after.1 ∧
+        ConstructorExceptionTrace (.ok view) after.1 ∧
+        ConstructorTypePrefix ops.isType target source initial after.2 (.ok view) after.1
+      | .error error after =>
+        ConstructorWorldChain initial after.2 after.1 ∧
+        ConstructorExceptionTrace (X := View O A) (.error error) after.1 ∧
+        ConstructorTypePrefix (X := View O A) ops.isType target source initial after.2 (.error error) after.1
+    correct (reinterpret watched target source rank array ([], initial)) ∧
+    correct (reinterpretReshape watched target source array ([], initial))
+
+theorem ConstructorValidationEffectsReasonable_weaken
+    (h : ConstructorValidationEffects) : ConstructorValidationEffectsReasonable :=
+  fun A Ax O E W ops target source rank array initial _ _ _ =>
+    h A Ax O E W ops target source rank array initial
+
+theorem ConstructorValidationEffectsReasonable_proven : ConstructorValidationEffectsReasonable :=
+  ConstructorValidationEffectsReasonable_weaken ConstructorValidationEffects_proven
+
+private def NoFinalEvents {A O E W : Type} (log : List (ConstructorObservation A O E W)) : Prop :=
+  ∀ event ∈ log, isConstructorFinalEvent event.event = false
+
+private def CtorRankEvents {A O E W : Type} (log : List (ConstructorObservation A O E W)) :=
+  log.filter (fun observation => isConstructorRankEvent observation.event)
+
+private theorem noFinalAppend {A O E W : Type} {a b : List (ConstructorObservation A O E W)}
+    (ha : NoFinalEvents a) (hb : NoFinalEvents b) : NoFinalEvents (a ++ b) := by
+  intro event h
+  rcases List.mem_append.mp h with h | h
+  · exact ha event h
+  · exact hb event h
+
+private theorem ctorRankEventsEmpty {A O E W : Type} {log : List (ConstructorObservation A O E W)}
+    (h : ∀ event ∈ log, isConstructorRankEvent event.event = false) :
+    CtorRankEvents log = [] := by
+  induction log with
+  | nil => rfl
+  | cons event rest ih =>
+      simp only [CtorRankEvents, List.filter_cons, h event (by simp), Bool.false_eq_true, ite_false]
+      exact ih (fun obs hmem => h obs (List.mem_cons_of_mem _ hmem))
+
+private def CtorFinalOK {A O E W : Type}
+    (target source : TypeLayout) (array : A) (reshaped : Bool)
+    (origin : List (ConstructorObservation A O E W) → Value O → Prop)
+    (inv : List (ConstructorObservation A O E W) → Prop)
+    (action : ConstructorObservedM A O E W (View O A)) : Prop :=
+  ∀ pre initial, NoFinalEvents pre → inv pre →
+    match action (pre, initial) with
+    | .ok view (events, after) =>
+        ConstructorFinalPhase target source array reshaped origin after (.ok view) events
+    | .error error (events, after) =>
+        ConstructorFinalPhase target source array reshaped origin after (.error error) events
+
+private theorem ctorFinalBefore {A O E W X : Type}
+    {target source : TypeLayout} {array : A} {reshaped : Bool}
+    {origin : List (ConstructorObservation A O E W) → Value O → Prop}
+    {inv : List (ConstructorObservation A O E W) → Prop}
+    {action : ConstructorObservedM A O E W X}
+    {next : X → ConstructorObservedM A O E W (View O A)}
+    (ha : CtorTraceOK (fun ev => isConstructorFinalEvent ev = false ∧ isConstructorRankEvent ev = false) action)
+    (invAppend : ∀ pre tail, inv pre → CtorRankEvents tail = [] → inv (pre ++ tail))
+    (hn : ∀ value, CtorFinalOK target source array reshaped origin inv (next value)) :
+    CtorFinalOK target source array reshaped origin inv (action >>= next) := by
+  intro pre initial hp hi
+  have h := ha pre initial
+  cases he : action (pre, initial) with
+  | error error state =>
+      rcases state with ⟨log, final⟩
+      simp only [he] at h
+      obtain ⟨tail, ht, _, _, hn'⟩ := h
+      simp only [bind, EStateM.bind, he]
+      exact Or.inl ⟨ht ▸ noFinalAppend hp (fun e hm => (hn' e hm).1), error, rfl⟩
+  | ok value state =>
+      rcases state with ⟨log, middle⟩
+      simp only [he] at h
+      obtain ⟨tail, ht, _, _, hn'⟩ := h
+      have hp' := noFinalAppend hp (fun e hm => (hn' e hm).1)
+      have hi' := invAppend pre tail hi (ctorRankEventsEmpty (fun e hm => (hn' e hm).2))
+      simpa only [bind, EStateM.bind, he, ht] using hn value (pre ++ tail) middle hp' hi'
+
+private theorem ctorFinalIf {A O E W : Type}
+    {target source : TypeLayout} {array : A} {reshaped : Bool}
+    {origin : List (ConstructorObservation A O E W) → Value O → Prop}
+    {inv : List (ConstructorObservation A O E W) → Prop}
+    {p : Prop} [Decidable p] {yes no : ConstructorObservedM A O E W (View O A)}
+    (hy : CtorFinalOK target source array reshaped origin inv yes)
+    (hn : CtorFinalOK target source array reshaped origin inv no) :
+    CtorFinalOK target source array reshaped origin inv (if p then yes else no) := by
+  by_cases h : p
+  · simpa only [if_pos h] using hy
+  · simpa only [if_neg h] using hn
+
+private theorem ctorFinalAbort {A O E W : Type}
+    {target source : TypeLayout} {array : A} {reshaped : Bool}
+    {origin : List (ConstructorObservation A O E W) → Value O → Prop}
+    {inv : List (ConstructorObservation A O E W) → Prop}
+    (error : Error) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorFinalOK (W := W) target source array reshaped origin inv (throw error) := by
+  intro pre initial hp hi
+  exact Or.inl ⟨hp, .inl error, rfl⟩
+
+private theorem ctorFinalAbortThen {A O E W X : Type}
+    {target source : TypeLayout} {array : A} {reshaped : Bool}
+    {origin : List (ConstructorObservation A O E W) → Value O → Prop}
+    {inv : List (ConstructorObservation A O E W) → Prop}
+    (error : Error) (next : X → ConstructorObservedM A O E W (View O A)) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorFinalOK target source array reshaped origin inv
+      ((throw error : ConstructorObservedM A O E W X) >>= next) :=
+  ctorFinalAbort error
+
+private theorem ctorFinalPaddingCalls {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (array : A) (rank : Value O) (reshaped : Bool)
+    (origin : List (ConstructorObservation A O E W) → Value O → Prop) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    let watched := observeConstructorOps ops
+    CtorFinalOK target source array reshaped origin (fun log => origin log rank) (do
+      let readable ← watched.types.subpadding target source
+      let writable ← watched.types.subpadding source target
+      newDynamicView watched target source array rank readable writable reshaped) := by
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  dsimp only
+  intro pre initial hp hi
+  cases hr : ops.types.subpadding target source initial with
+  | error error final =>
+      simp only [observeConstructorOps, observeConstructor, hr, bind, EStateM.bind]
+      exact Or.inr (Or.inl ⟨pre, initial, error, hp, rfl, rfl⟩)
+  | ok readable middle =>
+      cases hw : ops.types.subpadding source target middle with
+      | error error final =>
+          simp only [observeConstructorOps, observeConstructor, hr, hw, bind, EStateM.bind]
+          exact Or.inr (Or.inr (Or.inl ⟨pre, initial, middle, readable, error, hp,
+            by rw [List.append_assoc]; rfl, rfl⟩))
+      | ok writable start =>
+          let log := pre ++ [⟨initial, .subpadding target source (.ok readable), middle⟩,
+            ⟨middle, .subpadding source target (.ok writable), start⟩]
+          have ht := viewConstruction ops target source array rank readable writable reshaped log start
+          simp only [observeConstructorOps, observeConstructor, hr, hw, bind, EStateM.bind, List.append_assoc]
+          change (match newDynamicView (observeConstructorOps ops) target source array rank
+              readable writable reshaped (log, start) with
+            | .ok view (events, after) =>
+                ConstructorFinalPhase target source array reshaped origin after (.ok view) events
+            | .error error (events, after) =>
+                ConstructorFinalPhase target source array reshaped origin after (.error error) events)
+          cases hv : newDynamicView (observeConstructorOps ops) target source array rank
+              readable writable reshaped (log, start) <;> simp only [hv] at ht ⊢ <;>
+            rename_i result state <;> rcases state with ⟨events, final⟩ <;>
+            obtain ⟨tail, he, hs⟩ := ht <;>
+            exact Or.inr (Or.inr (Or.inr ⟨pre, initial, middle, start, readable, writable,
+              rank, tail, hp, hi, he, hs⟩))
+
+private def CtorRankOK {A O E W : Type} (array : A)
+    (action : ConstructorObservedM A O E W (Value O)) : Prop :=
+  ∀ pre initial, NoFinalEvents pre → CtorRankEvents pre = [] →
+    match action (pre, initial) with
+    | .ok rank (events, _) => NoFinalEvents events ∧ ReshapeRankOrigin array events rank
+    | .error _ (events, _) => NoFinalEvents events
+
+private theorem ctorRankRun {A O E W : Type} {target source : TypeLayout} {array : A}
+    {action : ConstructorObservedM A O E W (Value O)}
+    {next : Value O → ConstructorObservedM A O E W (View O A)}
+    (ha : CtorRankOK array action)
+    (hn : ∀ rank, CtorFinalOK (W := W) target source array true (ReshapeRankOrigin array)
+      (fun log => ReshapeRankOrigin array log rank) (next rank)) :
+    CtorFinalOK target source array true (ReshapeRankOrigin array)
+      (fun log => CtorRankEvents log = []) (action >>= next) := by
+  intro pre initial hp hi
+  have h := ha pre initial hp hi
+  cases he : action (pre, initial) with
+  | error error state =>
+      rcases state with ⟨log, final⟩
+      simp only [he] at h
+      simp only [bind, EStateM.bind, he]
+      exact Or.inl ⟨h, error, rfl⟩
+  | ok rank state =>
+      rcases state with ⟨log, middle⟩
+      simp only [he] at h
+      simpa only [bind, EStateM.bind, he] using hn rank log middle h.1 h.2
+
+private theorem ctorRankDimension {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O) (array : A) :
+    CtorRankOK array ((observeConstructorOps ops).arrays.ndims array) := by
+  intro pre initial hp hi
+  cases he : ops.arrays.ndims array initial with
+  | error error final =>
+      simp only [observeConstructorOps, observeConstructor, he]
+      apply noFinalAppend hp
+      simp [NoFinalEvents, isConstructorFinalEvent]
+  | ok rank final =>
+      simp only [observeConstructorOps, observeConstructor, he]
+      constructor
+      · apply noFinalAppend hp
+        simp [NoFinalEvents, isConstructorFinalEvent]
+      · refine Or.inl ⟨rank, initial, final, ?_, Or.inl rfl⟩
+        unfold CtorRankEvents at hi
+        rw [List.filter_append, hi] <;> rfl
+
+private theorem ctorRankRetain {A O E W : Type} {array : A}
+    {rank : Value O} {action : ConstructorObservedM A O E W (Value O)}
+    (ha : CtorTraceOK (fun ev => isConstructorFinalEvent ev = false ∧ isConstructorRankEvent ev = false) action)
+    (same : constructorPost action (· = rank)) :
+    ∀ pre initial, NoFinalEvents pre → ReshapeRankOrigin array pre rank →
+    match action (pre, initial) with
+    | .ok actual (events, _) => NoFinalEvents events ∧ ReshapeRankOrigin array events actual
+    | .error _ (events, _) => NoFinalEvents events := by
+  intro pre initial hp hi
+  have h := ha pre initial
+  have hs := same (pre, initial)
+  cases he : action (pre, initial) with
+  | error error state =>
+      rcases state with ⟨log, final⟩
+      simp only [he] at h
+      obtain ⟨tail, ht, _, _, hq⟩ := h
+      exact ht ▸ noFinalAppend hp (fun e hm => (hq e hm).1)
+  | ok actual state =>
+      rcases state with ⟨log, final⟩
+      simp only [he, constructorPost] at h hs
+      obtain ⟨tail, ht, _, _, hq⟩ := h
+      subst actual
+      have hempty := ctorRankEventsEmpty (fun e hm => (hq e hm).2)
+      rw [ht]
+      refine ⟨noFinalAppend hp (fun e hm => (hq e hm).1), ?_⟩
+      unfold ReshapeRankOrigin at hi ⊢
+      unfold CtorRankEvents at hempty
+      simpa only [List.filter_append, hempty, List.append_nil] using hi
+
+private theorem ctorRankArithmetic {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O) (array : A) (subtract : Bool)
+    (next : Value O → ConstructorObservedM A O E W (Value O))
+    (quiet : ∀ rank, CtorTraceOK
+      (fun ev => isConstructorFinalEvent ev = false ∧ isConstructorRankEvent ev = false) (next rank))
+    (same : ∀ rank, constructorPost (next rank) (· = rank)) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    let watched := observeConstructorOps ops
+    let arithmetic := if subtract then scalarSubtract watched.scalars else scalarAdd watched.scalars
+    CtorRankOK array (do
+      let dimension ← watched.arrays.ndims array
+      let rank ← arithmetic dimension (.native one)
+      next rank) := by
+  dsimp only
+  intro pre initial hp hi
+  unfold CtorRankEvents at hi
+  cases hd : ops.arrays.ndims array initial with
+  | error error final =>
+      simp only [observeConstructorOps, observeConstructor, hd, bind, EStateM.bind]
+      apply noFinalAppend hp
+      simp [NoFinalEvents, isConstructorFinalEvent]
+  | ok dimension middle =>
+      let dimensionEvent : ConstructorObservation A O E W :=
+        ⟨initial, .dimensions array (.ok dimension), middle⟩
+      have hdim : NoFinalEvents (pre ++ [dimensionEvent]) := by
+        apply noFinalAppend hp
+        simp [NoFinalEvents, dimensionEvent, isConstructorFinalEvent]
+      cases dimension with
+      | native d =>
+          cases subtract <;>
+            simp only [observeConstructorOps, observeConstructor, hd, Bool.false_eq_true, ite_false,
+              ite_true, scalarAdd, scalarSubtract, bind, pure, EStateM.bind, EStateM.pure]
+          · apply ctorRankRetain (quiet _) (same _) _ _ hdim
+            refine Or.inl ⟨.native d, initial, middle, ?_, Or.inr
+              ⟨d, d + one, rfl, rfl, Or.inl ?_⟩⟩
+            · rw [List.filter_append, hi] <;> rfl
+            · simpa only [val_add, one_val, ← show (64 : Nat) = IntTy.i64.bits by rfl] using
+                wrapInt_emod_self .i64 (d.val + 1)
+          · apply ctorRankRetain (quiet _) (same _) _ _ hdim
+            refine Or.inl ⟨.native d, initial, middle, ?_, Or.inr
+              ⟨d, d - one, rfl, rfl, Or.inr ?_⟩⟩
+            · rw [List.filter_append, hi] <;> rfl
+            · simpa only [val_sub, one_val, ← show (64 : Nat) = IntTy.i64.bits by rfl] using
+                wrapInt_emod_self .i64 (d.val - 1)
+      | other value tag =>
+          let d : Value O := .other value tag
+          have custom
+              (action : EStateM E W (Value O)) :
+              (match ((do
+                let rank ← observeConstructor (.rankArithmetic subtract d (.native one)) action
+                next rank) (pre ++ [dimensionEvent], middle)) with
+              | .ok rank (events, _) => NoFinalEvents events ∧ ReshapeRankOrigin array events rank
+              | .error _ (events, _) => NoFinalEvents events) := by
+            cases hr : action middle with
+            | error error final =>
+                simp only [observeConstructor, hr, bind, EStateM.bind]
+                apply noFinalAppend hdim
+                simp [NoFinalEvents, isConstructorFinalEvent]
+            | ok rank final =>
+                simp only [observeConstructor, hr, bind, EStateM.bind]
+                apply ctorRankRetain (quiet rank) (same rank)
+                · apply noFinalAppend hdim
+                  simp [NoFinalEvents, isConstructorFinalEvent]
+                · refine Or.inr ⟨d, subtract, initial, middle, final, trivial, ?_⟩
+                  simp only [List.append_assoc, List.filter_append, hi, List.nil_append] <;> rfl
+          cases subtract
+          · simpa only [observeConstructorOps, observeConstructor, hd, Bool.false_eq_true, ite_false,
+              scalarAdd, bind, EStateM.bind, d, dimensionEvent] using custom (ops.scalars.add d (.native one))
+          · simpa only [observeConstructorOps, observeConstructor, hd, ite_true,
+              scalarSubtract, bind, EStateM.bind, d, dimensionEvent] using custom (ops.scalars.subtract d (.native one))
+
+private theorem ctorFinalArithmetic {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (array : A) (subtract : Bool)
+    {next : Value O → ConstructorObservedM A O E W (View O A)}
+    (hn : ∀ rank, CtorFinalOK target source array true (ReshapeRankOrigin array)
+      (fun log => ReshapeRankOrigin array log rank) (next rank)) :
+    let watched := observeConstructorOps ops
+    let arithmetic := if subtract then scalarSubtract watched.scalars else scalarAdd watched.scalars
+    CtorFinalOK target source array true (ReshapeRankOrigin array)
+      (fun log => CtorRankEvents log = []) (do
+      let dimension ← watched.arrays.ndims array
+      let rank ← arithmetic dimension (.native one)
+      next rank) := by
+  simpa only [bind_assoc, pure_bind] using
+    ctorRankRun (ctorRankArithmetic ops array subtract (fun x => pure x) ctorTracePure
+      (fun _ _ => rfl)) hn
+
+private theorem reshapeOriginAppend {A O E W : Type} (array : A) (rank : Value O)
+    (pre tail : List (ConstructorObservation A O E W))
+    (hp : ReshapeRankOrigin array pre rank) (ht : CtorRankEvents tail = []) :
+    ReshapeRankOrigin array (pre ++ tail) rank := by
+  unfold ReshapeRankOrigin at hp ⊢
+  unfold CtorRankEvents at ht
+  simpa only [List.filter_append, ht, List.append_nil] using hp
+
+local macro "ctor_quiet" : tactic => `(tactic|
+  repeat' (first
+    | exact ctorTracePure _
+    | exact ctorTraceThrow _
+    | apply ctorTraceAbortThen
+    | exact ctorTraceBool _
+    | apply ctorTraceIf
+    | apply ctorTraceResult
+    | (apply ctorTraceBind <;> try (intro; change CtorTraceOK _ _))
+    | ctor_call
+    | (simp only [requireBool, scalarNotEqual, scalarEqual, scalarMultiply,
+        scalarRemainder, scalarGreater, scalarDivide, axesGet, alignedSizeValue]; split)
+    | split))
+
+private theorem ctorFinalPlain {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorFinalOK target source array false (fun _ n => n = rank) (fun _ => True)
+      (reinterpret (observeConstructorOps ops) target source rank array) := by
+  simp only [reinterpret, m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+    throwSize0, throwNonIntegral, throwFirstAxis, liftReinterpret, liftResult]
+  repeat' (first
+    | (intro pre world hp _
+       exact ctorFinalPaddingCalls ops target source array rank false (fun _ n => n = rank) pre world hp rfl)
+    | apply ctorFinalAbort
+    | apply ctorFinalAbortThen
+    | apply ctorFinalIf
+    | (apply ctorFinalBefore (invAppend := fun _ _ h _ => h) <;>
+        first | (intro; change CtorFinalOK _ _ _ _ _ _ _) | ctor_quiet)
+    | split)
+
+private theorem ctorRankProgram {A Ax O E W : Type}
+    (ops : DynamicConstructorOps (EStateM E W) A Ax O) (target source : TypeLayout)
+    (array : A) :
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    CtorFinalOK target source array true (ReshapeRankOrigin array)
+      (fun log => CtorRankEvents log = [])
+      (reinterpretReshape (observeConstructorOps ops) target source array) := by
+  simp only [reinterpretReshape, m14_throwbits, m27_throwbitpadding, m23_throwsingleton,
+    throwSize0, throwFromSingleton, throwIntMultiple, throwSize1Dispatched, liftReinterpret, liftResult,
+    pure_bind]
+  repeat' (first
+    | (apply ctorRankRun (ctorRankDimension ops array)
+       intro rank
+       exact ctorFinalPaddingCalls ops target source array rank true _)
+    | (apply ctorFinalArithmetic ops target source array false
+       intro rank
+       exact ctorFinalPaddingCalls ops target source array rank true _)
+    | (apply ctorFinalArithmetic ops target source array true
+       intro rank
+       repeat' (first
+         | exact ctorFinalPaddingCalls ops target source array rank true _
+         | apply ctorFinalAbort
+         | apply ctorFinalAbortThen
+         | apply ctorFinalIf
+         | (apply ctorFinalBefore (invAppend := reshapeOriginAppend array rank) <;>
+             first | (intro; change CtorFinalOK _ _ _ _ _ _ _) | ctor_quiet)
+         | split))
+    | apply ctorFinalAbort
+    | apply ctorFinalAbortThen
+    | apply ctorFinalIf
+    | (apply ctorFinalBefore
+          (invAppend := by
+            intro pre tail hp ht
+            simp only [CtorRankEvents, List.filter_append] at *
+            rw [hp, ht, List.nil_append]) <;>
+        first | (intro; change CtorFinalOK _ _ _ _ _ _ _) | ctor_quiet)
+    | split)
+
+theorem ConstructorPaddingAndFields_proven : ConstructorPaddingAndFields := by
+  intro A Ax O E W ops target source rank array initial
+  have hp := ctorFinalPlain ops target source rank array [] initial (by simp [NoFinalEvents]) trivial
+  have hr := ctorRankProgram ops target source array [] initial (by simp [NoFinalEvents]) rfl
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  constructor
+  · cases hr : reinterpret (observeConstructorOps ops) target source rank array ([], initial) <;>
+      simp only [hr] at hp ⊢ <;> rename_i result state <;> cases state <;> exact hp
+  · cases he : reinterpretReshape (observeConstructorOps ops) target source array ([], initial) <;>
+      simp only [he] at hr ⊢ <;> rename_i result state <;> cases state <;> exact hr
+
+def ConstructorPaddingAndFieldsReasonable : Prop :=
+  ∀ (A Ax O E W : Type) (ops : DynamicConstructorOps (EStateM E W) A Ax O)
+    (target source : TypeLayout) (rank : Value O) (array : A) (initial : W),
+    rp_reasonable_layout target → rp_reasonable_layout source → rp_reasonable_value rank →
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+    let watched := observeConstructorOps ops
+    (match reinterpret watched target source rank array ([], initial) with
+      | .ok view after => ConstructorFinalPhase target source array false
+          (fun _ actualRank => actualRank = rank) after.2 (.ok view) after.1
+      | .error error after => ConstructorFinalPhase target source array false
+          (fun _ actualRank => actualRank = rank) after.2 (.error error) after.1) ∧
+    (match reinterpretReshape watched target source array ([], initial) with
+      | .ok view after => ConstructorFinalPhase target source array true
+          (ReshapeRankOrigin array) after.2 (.ok view) after.1
+      | .error error after => ConstructorFinalPhase target source array true
+          (ReshapeRankOrigin array) after.2 (.error error) after.1)
+
+theorem ConstructorPaddingAndFieldsReasonable_weaken
+    (h : ConstructorPaddingAndFields) : ConstructorPaddingAndFieldsReasonable :=
+  fun A Ax O E W ops target source rank array initial _ _ _ =>
+    h A Ax O E W ops target source rank array initial
+
+theorem ConstructorPaddingAndFieldsReasonable_proven : ConstructorPaddingAndFieldsReasonable :=
+  ConstructorPaddingAndFieldsReasonable_weaken ConstructorPaddingAndFields_proven
+
+theorem ReshapeWrapperGenericEffects_proven : ReshapeWrapperGenericEffects := by
+  intro A Ax O E W Custom R ops dispatch target source array initial
+  letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E W) E
+  let rank : Value O := .native zero
+  have hv := (ConstructorValidationEffects_proven A Ax O E W ops target source rank array initial).2
+  have hp := (ConstructorPaddingAndFields_proven A Ax O E W ops target source rank array initial).2
+  have ht := (constructorTraces ops target source rank array).2 [] initial
+  cases h : reinterpretReshape (observeConstructorOps ops) target source array ([], initial) <;>
+    simp only [h] at hv hp ht <;>
+    simp only [reinterpretReshapeArray, reinterpretReshapeDefault, bind, pure, EStateM.bind, EStateM.pure, h] <;>
+    rename_i value state <;> rcases state with ⟨log, after⟩ <;>
+    obtain ⟨tail, hl, _, _, hn⟩ := ht <;> dsimp only at hl <;>
+    rw [List.nil_append] at hl <;> subst log <;>
+    exact ⟨hv.1, hv.2.1, hv.2.2, hp, hn⟩
+
+def ReshapeWrapperGenericEffectsReasonable : Prop :=
+  ∀ (A Ax O E World Custom R : Type)
+    (ops : DynamicConstructorOps (EStateM E World) A Ax O)
+    (dispatch : ReshapeDispatchOps (EStateM E World) Custom R)
+    (target source : TypeLayout) (array : A) (initial : World),
+    rp_reasonable_layout target → rp_reasonable_layout source →
+    letI := constructorExceptionsDynamic (ConstructorObservedWorld A O E World) E
+    let watched := observeConstructorOps ops
+    let watchedDispatch : ReshapeDispatchOps
+        (ConstructorObservedM A O E World) Custom R := {
+      custom := fun t a => observeConstructor
+        (fun outcome => .ordinary "wrapperCustom" (constructorCallFailure outcome))
+        (dispatch.custom t a)
+    }
+    let correct (outcome : Except (Error ⊕ E) (View O A))
+        (after : ConstructorObservedWorld A O E World) : Prop :=
+      ConstructorWorldChain initial after.2 after.1 ∧
+      ConstructorExceptionTrace outcome after.1 ∧
+      ConstructorTypePrefix ops.isType target source initial after.2 outcome after.1 ∧
+      ConstructorFinalPhase target source array true (ReshapeRankOrigin array)
+        after.2 outcome after.1 ∧
+      (∀ observation ∈ after.1, ConstructorNoWrapper observation.event)
+    match reinterpretReshapeArray watched watchedDispatch target source (.generic array)
+        ([], initial) with
+    | .ok (.inl view) after => correct (.ok view) after
+    | .ok (.inr _) _ => False
+    | .error error after => correct (.error error) after
+
+theorem ReshapeWrapperGenericEffectsReasonable_weaken
+    (h : ReshapeWrapperGenericEffects) : ReshapeWrapperGenericEffectsReasonable :=
+  fun A Ax O E W Custom R ops dispatch target source array initial _ _ =>
+    h A Ax O E W Custom R ops dispatch target source array initial
+
+theorem ReshapeWrapperGenericEffectsReasonable_proven : ReshapeWrapperGenericEffectsReasonable :=
+  ReshapeWrapperGenericEffectsReasonable_weaken ReshapeWrapperGenericEffects_proven
+
+end JuliaLean.Proofs.base.reinterpretarray.Models2Group12
+
+
+/-!
+Append this fragment to JuliaLean/Proofs/base/reinterpretarray.lean.
+The module header must also import JuliaLean.Reasonable.
+The existing declarations and options are unchanged.
+-/
+namespace JuliaLean.Proofs.base.reinterpretarray
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+
+def ReinterpretSizeOverflowReasonable : Prop :=
+  ∀ {T S A : Type} (target source : TypeLayout) (input : ArrayInput A)
+    (view : ReinterpretArray T S (ArrayInput A)) (dims : List I64),
+    raR_Layout target → raR_Layout source → raR_ArrayInput input →
+    m73_reinterpret target source input = .ok view →
+    m374_sizeNonReshaped ArrayInput.size divInt view = .ok dims →
+    (dims.headD zero).val * target.alignedSize.val =
+      (input.size.headD zero).val * source.alignedSize.val
+
+theorem ReinterpretSizeOverflowReasonable_weaken :
+    ReinterpretSizeOverflow → ReinterpretSizeOverflowReasonable := by
+  intro h T S A target source input view dims _ _ _ hc hs
+  apply h target source input view dims hc hs
+
+theorem ReinterpretSizeOverflowReasonable_refuted :
+    ¬ ReinterpretSizeOverflowReasonable := by
+  intro h
+  have ht : raR_Layout (primitiveLayout 16 2) :=
+    raR_primitiveLayout 16 2 (by decide) (by decide) (by decide)
+  have hs : raR_Layout (primitiveLayout 8 1) :=
+    raR_primitiveLayout 8 1 (by decide) (by decide) (by decide)
+  have hp : raR_ArrayInput raR_incoherentInput := by
+    refine ⟨by decide, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩⟩
+    · intro x hx
+      have he : x = one := by simpa [raR_incoherentInput] using hx
+      subst x
+      decide
+    · intro ax hax
+      have he : ax = ⟨one, JInt.lit .i64 2⟩ := by
+        simpa [raR_incoherentInput] using hax
+      subst ax
+      constructor <;> decide
+  have hbad := h (primitiveLayout 16 2) (primitiveLayout 8 1)
+    raR_incoherentInput raR_incoherentView [zero] ht hs hp
+    raR_incoherent_constructed raR_incoherent_measured
+  exact (by decide : ¬ (zero.val * (primitiveLayout 16 2).alignedSize.val =
+    (raR_incoherentInput.size.headD zero).val * (primitiveLayout 8 1).alignedSize.val)) hbad
+
+
+namespace Statements
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+def AllReadsReasonable : Prop :=
+  ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+    raR_Access c a → AccessLaws c a →
+    (∀ i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → ReadResult c.parent a (i :: tail)
+      (m436_getindex c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get a i tail)) ∧
+    (∀ i, ReasonableJInt i → ReadResult c.parent a [i]
+      (m442_getindexLinear c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a i)) ∧
+    (a.rank = 0 →
+      (a.reshaped = false → ReadResult c.parent a []
+        (m413_getindexZero c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a)) ∧
+      (a.reshaped = true → ReadResult c.parent a []
+        (m430_getindexZeroReshaped c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a)))
+
+theorem AllReadsReasonable_weaken : AllReads → AllReadsReasonable := by
+  intro h T S A V c a _ laws
+  apply And.intro
+  · intro i tail _ _ hlen
+    apply (h c a laws).1 i tail hlen
+  · apply And.intro
+    · intro i _
+      apply (h c a laws).2.1 i
+    · intro hr
+      apply (h c a laws).2.2 hr
+
+def AllWritesReasonable : Prop := by
+  classical
+  exact
+    ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+      raR_Access c a → AccessLaws c a →
+      (∀ v i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → WriteResult c a v (i :: tail)
+        (m582_setindex c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops a v i tail)) ∧
+      (∀ v i, ReasonableJInt i → WriteResult c a v [i]
+        (m588_setindexLinear c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops c.subscripts a v i)) ∧
+      (a.rank = 0 → ∀ v,
+        (a.reshaped = false → WriteResult c a v []
+          (m572_setindexZero c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops c.subscripts a v)) ∧
+        (a.reshaped = true → WriteResult c a v []
+          (m580_setindexZeroReshaped c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops c.subscripts a v))) ∧
+      (a.reshaped = true → ∀ v (ind : SCartesianIndex2) k,
+        raR_Static ind →
+        0 < a.target.alignedSize.val →
+        a.target.alignedSize.val < a.source.alignedSize.val →
+        1 ≤ ind.i.val →
+        ind.i.val * a.target.alignedSize.val ≤ a.source.alignedSize.val →
+        denseCoordinate (c.parent.axes a.parent) [ind.j] = some k →
+        let off := k * a.source.alignedSize.val.toNat +
+          (ind.i.val - 1).toNat * a.target.alignedSize.val.toNat
+        let result := m598_setindexCartesian c.convert c.parent.ops a v ind
+        if PaddingCompatible a.source a.target then
+          match c.convert a.target v with
+          | .error e => result = .error e
+          | .ok bytes => ∃ a', result = .ok a' ∧ a'.target = a.target ∧
+              a'.source = a.source ∧ a'.rank = a.rank ∧ a'.reshaped = a.reshaped ∧
+              c.parent.axes a'.parent = c.parent.axes a.parent ∧
+              (c.parent.bytes a'.parent).length = (c.parent.bytes a.parent).length ∧
+              ∀ b < (c.parent.bytes a.parent).length,
+                ValueByte a.source (b % a.source.alignedSize.val.toNat) →
+                (c.parent.bytes a'.parent)[b]? =
+                  if off ≤ b ∧ b < off + bytes.length then bytes[b - off]?
+                  else (c.parent.bytes a.parent)[b]?
+        else result = .error .padding)
+
+
+theorem AllWritesReasonable_weaken : AllWrites → AllWritesReasonable := by
+  intro h T S A V c a _ laws
+  apply And.intro
+  · intro v i tail _ _ hlen
+    apply (h c a laws).1 v i tail hlen
+  · apply And.intro
+    · intro v i _
+      apply (h c a laws).2.1 v i
+    · apply And.intro
+      · intro hr v
+        apply (h c a laws).2.2.1 hr v
+      · intro hs v ind k _ ht hts hi hib hk
+        apply (h c a laws).2.2.2 hs v ind k ht hts hi hib hk
+
+def ReshapedReadsReasonable : Prop :=
+  ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+    raR_Access c a → AccessLaws c a → a.reshaped = true →
+    (∀ i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → PaddingCompatible a.target a.source →
+      ReadResult c.parent a (i :: tail)
+        (m527_getindexReshaped c.bounds c.parent.ops.get c.parent.style c.first a i tail)) ∧
+    (∀ i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → ReadResult c.parent a (i :: tail)
+      (m436_getindex c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get a i tail)) ∧
+    (∀ i, ReasonableJInt i → ReadResult c.parent a [i]
+      (m442_getindexLinear c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a i)) ∧
+    (a.rank = 0 → ReadResult c.parent a []
+      (m430_getindexZeroReshaped c.read c.parent.pointerCapable c.parent.style c.first c.bounds c.parent.ops.get c.subscripts a))
+
+theorem ReshapedReadsReasonable_weaken : ReshapedReads → ReshapedReadsReasonable := by
+  intro h T S A V c a _ laws hs
+  apply And.intro
+  · intro i tail _ _ hlen hp
+    apply (h c a laws hs).1 i tail hlen hp
+  · apply And.intro
+    · intro i tail _ _ hlen
+      apply (h c a laws hs).2.1 i tail hlen
+    · apply And.intro
+      · intro i _
+        apply (h c a laws hs).2.2.1 i
+      · intro hr
+        apply (h c a laws hs).2.2.2 hr
+
+def ReshapedWritesReasonable : Prop :=
+  ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+    raR_Access c a → AccessLaws c a → a.reshaped = true →
+    (∀ v i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → PaddingCompatible a.source a.target →
+      WriteResult c a v (i :: tail)
+        (m688_setindexReshaped c.bounds c.convert c.parent.ops c.parent.style c.first a v i tail)) ∧
+    (∀ v i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank → WriteResult c a v (i :: tail)
+      (m582_setindex c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops a v i tail)) ∧
+    (∀ v i, ReasonableJInt i → WriteResult c a v [i]
+      (m588_setindexLinear c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops c.subscripts a v i)) ∧
+    (a.rank = 0 → ∀ v, WriteResult c a v []
+      (m580_setindexZeroReshaped c.write c.parent.pointerCapable c.parent.style c.first c.bounds c.convert c.parent.ops c.subscripts a v))
+
+theorem ReshapedWritesReasonable_weaken : ReshapedWrites → ReshapedWritesReasonable := by
+  intro h T S A V c a _ laws hs
+  apply And.intro
+  · intro v i tail _ _ hlen hp
+    apply (h c a laws hs).1 v i tail hlen hp
+  · apply And.intro
+    · intro v i tail _ _ hlen
+      apply (h c a laws hs).2.1 v i tail hlen
+    · apply And.intro
+      · intro v i _
+        apply (h c a laws hs).2.2.1 v i
+      · intro hr v
+        apply (h c a laws hs).2.2.2 hr v
+
+def CompositeOffsetAccessReasonable : Prop :=
+  AllReadsReasonable ∧ AllWritesReasonable
+
+theorem CompositeOffsetAccessReasonable_weaken :
+    CompositeOffsetAccess → CompositeOffsetAccessReasonable := by
+  intro h
+  apply And.intro
+  · exact AllReadsReasonable_weaken h.1
+  · exact AllWritesReasonable_weaken h.2
+
+def ReshapedReadsWritesReasonable : Prop :=
+  ReshapedReadsReasonable ∧ ReshapedWritesReasonable
+
+theorem ReshapedReadsWritesReasonable_weaken :
+    ReshapedReadsWrites → ReshapedReadsWritesReasonable := by
+  intro h
+  apply And.intro
+  · exact ReshapedReadsReasonable_weaken h.1
+  · exact ReshapedWritesReasonable_weaken h.2
+
+end Statements
+
+
+namespace Statements
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+def CheckedReadsMemorySafeReasonable : Prop := by
+  classical
+  exact
+    ReinterpretGetMemorySafeReasonable ∧ AllReadsReasonable ∧
+    ∀ {T S A V : Type} (c : AccessInterface T S A V) (a : ReinterpretArray T S A),
+      raR_Access c a → AccessLaws c a →
+      let guard := guardParentRead c.parent a
+      let addr := viewOffset c.parent.axes a
+      let get := c.parent.ops.get
+      let coord := m436_getindex c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+      let linear := m442_getindexLinear c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+      let zeroPlain := m413_getindexZero c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+      let zeroReshaped := m430_getindexZeroReshaped c.read c.parent.pointerCapable c.parent.style c.first c.bounds
+      (∀ i tail, ReasonableJInt i → raR_Indices tail → (i :: tail).length = a.rank →
+        coord (guard (addr (i :: tail))) a i tail = coord get a i tail) ∧
+      (∀ i, ReasonableJInt i → linear (guard (addr [i])) c.subscripts a i = linear get c.subscripts a i) ∧
+      (a.rank = 0 →
+        (a.reshaped = false →
+          zeroPlain (guard (addr [])) c.subscripts a = zeroPlain get c.subscripts a) ∧
+        (a.reshaped = true →
+          zeroReshaped (guard (addr [])) c.subscripts a = zeroReshaped get c.subscripts a)) ∧
+      (a.reshaped = true → ∀ ind, raR_Static ind →
+        0 < a.target.alignedSize.val →
+        a.target.alignedSize.val < a.source.alignedSize.val →
+        1 ≤ ind.i.val →
+        ind.i.val * a.target.alignedSize.val ≤ a.source.alignedSize.val →
+        let offset := staticReadOffset c.parent a ind
+        let result := m454_getindexCartesian get a ind
+        m454_getindexCartesian (guard offset) a ind = result ∧
+        (if PaddingCompatible a.target a.source then
+          match offset with
+          | none => result = .error .bounds
+          | some off => ∃ value, result = .ok value ∧ ValidElement a.target value ∧
+              ∀ b < value.length, ValueByte a.target b →
+                value[b]? = (c.parent.bytes a.parent)[off + b]?
+        else result = .error .padding)) ∧
+      (∀ inds, raR_Indices inds → m421_checkPtrIndexable c.parent.pointerCapable a = true →
+        PaddingCompatible a.target a.source →
+        c.read.checkbounds a inds = .ok () →
+        let base := c.read.unsafeConvert a.target (c.read.parentCconvert a.source a.parent)
+        let address := c.read.addPointer base
+          (m403_elsize c.read.parentElsize a * (c.read.linearIndex a inds - c.read.firstindex a))
+        ∃ off, addr inds = some off ∧ address = (JInt.wrap .u64 (base + off)).val.toNat ∧
+          (c.read.heap a.parent).validRange address a.target.alignedSize.val.toNat)
+
+
+theorem CheckedReadsMemorySafeReasonable_weaken :
+    CheckedReadsMemorySafe → CheckedReadsMemorySafeReasonable := by
+  intro h
+  apply And.intro
+  · exact ReinterpretGetMemorySafeReasonable_weaken h.1
+  · apply And.intro
+    · exact AllReadsReasonable_weaken h.2.1
+    · intro T S A V c a _ laws
+      apply And.intro
+      · intro i tail _ _ hlen
+        apply (h.2.2 c a laws).1 i tail hlen
+      · apply And.intro
+        · intro i _
+          apply (h.2.2 c a laws).2.1 i
+        · apply And.intro
+          · intro hr
+            apply (h.2.2 c a laws).2.2.1 hr
+          · apply And.intro
+            · intro hs ind _ ht hts hi hib
+              apply (h.2.2 c a laws).2.2.2.1 hs ind ht hts hi hib
+            · intro inds _ route hp hb
+              apply (h.2.2 c a laws).2.2.2.2 inds route hp hb
+
+end Statements
+
+namespace Strict
+
+def FullConstructorValidationReasonable : Prop := by
+  classical
+  exact
+    ∀ {T S A : Type} (t s : TypeLayout) (p : ArrayInput A),
+      raR_Layout t → raR_Layout s → raR_ArrayInput p →
+      ValidStorageLayout t → ValidStorageLayout s → ShapeValid p →
+      (if PlainAdmissible t s p then
+        ∃ r : ReinterpretArray T S (ArrayInput A), m73_reinterpret t s p = .ok r ∧
+          ConstructorResult t s p false r
+      else m73_reinterpret (T := T) (S := S) t s p = .error .argument) ∧
+      (if ReshapeAdmissible t s p then
+        ∃ r : ReinterpretArray T S (ArrayInput A), m107_reinterpretReshape t s p = .ok r ∧
+          m188_reinterpretReshape t s p = .ok r ∧ ConstructorResult t s p true r
+      else m107_reinterpretReshape (T := T) (S := S) t s p = .error .argument ∧
+        m188_reinterpretReshape (T := T) (S := S) t s p = .error .argument)
+
+theorem FullConstructorValidationReasonable_weaken :
+    FullConstructorValidation → FullConstructorValidationReasonable := by
+  intro h T S A t s p _ _ _ ht hs hp
+  apply h t s p ht hs hp
+
+end Strict
+
+namespace Statements
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+def property_memsafety_reinterpretarray_mapreduceReasonable : Prop :=
+  FullReductionBoundsReasonable
+
+theorem property_memsafety_reinterpretarray_mapreduceReasonable_weaken :
+    property_memsafety_reinterpretarray_mapreduce →
+      property_memsafety_reinterpretarray_mapreduceReasonable := by
+  intro h
+  exact FullReductionBoundsReasonable_weaken h
+
+def property_reinterpretarray_mapreduce_routingReasonable : Prop :=
+  FullReductionCorrectnessReasonable ∧ PublicReductionCorrectnessReasonable
+
+theorem property_reinterpretarray_mapreduce_routingReasonable_weaken :
+    property_reinterpretarray_mapreduce_routing →
+      property_reinterpretarray_mapreduce_routingReasonable := by
+  intro h
+  apply And.intro
+  · exact FullReductionCorrectnessReasonable_weaken h.1
+  · exact PublicReductionCorrectnessReasonable_weaken h.2
+
+def property_reinterpretarray_mapreduce_offset_overflowReasonable : Prop :=
+  PublicReductionSafetyReasonable
+
+theorem property_reinterpretarray_mapreduce_offset_overflowReasonable_weaken :
+    property_reinterpretarray_mapreduce_offset_overflow →
+      property_reinterpretarray_mapreduce_offset_overflowReasonable := by
+  intro h
+  exact PublicReductionSafetyReasonable_weaken h
+
+end Statements
+end JuliaLean.Proofs.base.reinterpretarray
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray
+
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+
+namespace Statements
+
+theorem property_memsafety_reinterpretarray_mapreduceReasonable_proven :
+    property_memsafety_reinterpretarray_mapreduceReasonable :=
+  raR_full_reduction_bounds
+
+theorem property_reinterpretarray_mapreduce_offset_overflowReasonable_proven :
+    property_reinterpretarray_mapreduce_offset_overflowReasonable :=
+  raR_public_reduction_safety
+
+theorem property_reinterpretarray_mapreduce_routingReasonable_proven :
+    property_reinterpretarray_mapreduce_routingReasonable :=
+  ⟨raR_full_reduction_correctness,raR_public_reduction_correctness⟩
+
+end Statements
+
+end JuliaLean.Proofs.base.reinterpretarray
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Statements
+
+open JuliaLean JuliaLean.base.reinterpretarray JuliaLean.Reasonable
+open JuliaLean.Proofs.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray.Strict
+
+theorem AllReadsReasonable_refuted : ¬ AllReadsReasonable := by
+  intro h
+  exact raS_read_contract_false
+    (((h raS_access raS_view raS_reasonable raS_access_laws).2.2 rfl).2 rfl)
+
+theorem AllWritesReasonable_refuted : ¬ AllWritesReasonable := by
+  intro h
+  exact raS_write_contract_false
+    (((h raS_access raS_view raS_reasonable raS_access_laws).2.2.1 rfl raS_value).2 rfl)
+
+theorem CheckedReadsMemorySafeReasonable_refuted : ¬ CheckedReadsMemorySafeReasonable := by
+  intro h
+  exact AllReadsReasonable_refuted h.2.1
+
+theorem CompositeOffsetAccessReasonable_refuted : ¬ CompositeOffsetAccessReasonable := by
+  intro h
+  exact AllReadsReasonable_refuted h.1
+
+theorem ReshapedReadsReasonable_refuted : ¬ ReshapedReadsReasonable := by
+  intro h
+  exact raS_read_contract_false
+    ((h raS_access raS_view raS_reasonable raS_access_laws rfl).2.2.2 rfl)
+
+theorem ReshapedWritesReasonable_refuted : ¬ ReshapedWritesReasonable := by
+  intro h
+  exact raS_write_contract_false
+    ((h raS_access raS_view raS_reasonable raS_access_laws rfl).2.2.2 rfl raS_value)
+
+theorem ReshapedReadsWritesReasonable_refuted : ¬ ReshapedReadsWritesReasonable := by
+  intro h
+  exact ReshapedReadsReasonable_refuted h.1
+
+theorem ReshapedReads_refuted : ¬ ReshapedReads := by
+  intro h
+  exact ReshapedReadsReasonable_refuted (ReshapedReadsReasonable_weaken h)
+
+theorem ReshapedWrites_refuted : ¬ ReshapedWrites := by
+  intro h
+  exact ReshapedWritesReasonable_refuted (ReshapedWritesReasonable_weaken h)
+
+theorem ReshapedReadsWrites_refuted : ¬ ReshapedReadsWrites := by
+  intro h
+  exact ReshapedReadsWritesReasonable_refuted (ReshapedReadsWritesReasonable_weaken h)
+
+end JuliaLean.Proofs.base.reinterpretarray.Statements
+
+
+namespace JuliaLean.Proofs.base.reinterpretarray.Strict
+
+open JuliaLean JuliaLean.base.reinterpretarray
+open JuliaLean.Proofs.base.reinterpretarray
+
+/-- Proposed separate statement repair for faithful recursively isbits metadata.
+The implications retain every original non-isbits rejection obligation.
+This declaration does not replace or prove the statement. -/
+def FullConstructorValidationReasonableSourceCorrected : Prop := by
+  classical
+  exact
+    ∀ {T S A : Type} (t s : TypeLayout) (p : ArrayInput A),
+      raR_Layout t → raR_Layout s → raR_ArrayInput p →
+      ValidStorageLayout t → ValidStorageLayout s → ShapeValid p →
+      (t.isBits = true → Statements.RecursiveIsbitsLayout t) →
+      (s.isBits = true → Statements.RecursiveIsbitsLayout s) →
+      (if PlainAdmissible t s p then
+        ∃ r : ReinterpretArray T S (ArrayInput A), m73_reinterpret t s p = .ok r ∧
+          ConstructorResult t s p false r
+      else m73_reinterpret (T := T) (S := S) t s p = .error .argument) ∧
+      (if ReshapeAdmissible t s p then
+        ∃ r : ReinterpretArray T S (ArrayInput A), m107_reinterpretReshape t s p = .ok r ∧
+          m188_reinterpretReshape t s p = .ok r ∧ ConstructorResult t s p true r
+      else m107_reinterpretReshape (T := T) (S := S) t s p = .error .argument ∧
+        m188_reinterpretReshape (T := T) (S := S) t s p = .error .argument)
+
+/-- Reasonable-input tier of `FullTuplePrefix`. -/
+def FullTuplePrefixReasonable : Prop :=
+  ∀ element n p,
+    raR_Layout element → JuliaLean.Reasonable.ReasonableJInt n → raR_ArrayInput p →
+    ValidStorageLayout element → ¬ BitPadded element →
+    ShapeValid p → WellFormed element.alignedSize.val.toNat p.parent →
+    p.parent.length = (p.size.map (fun d => d.val.toNat)).prod →
+    (∀ ax ∈ p.axes, ax.first = one) →
+    0 ≤ n.val → n.val + 32 ≤ IntTy.max .i64 →
+    ((p.parent.length : Nat) : Int) ≤ IntTy.max .i64 →
+    if p.parent.length < n.val.toNat + 32 then tupleRun element n p = .error .argument else
+      ∃ result, tupleRun element n p = .ok result ∧
+        result.length = (n.val.toNat + 32) * element.alignedSize.val.toNat ∧
+        payload (tupleLayout element (n.val.toNat + 32)) result =
+          payload (tupleLayout element (n.val.toNat + 32))
+            ((p.parent.take (n.val.toNat + 32)).flatten)
+
+theorem FullTuplePrefixReasonable_weaken :
+    FullTuplePrefix → FullTuplePrefixReasonable :=
+  fun h element n p _ _ _ hv hbp hs hw hlen hax hn0 hn32 hplen =>
+    h element n p hv hbp hs hw hlen hax hn0 hn32 hplen
+
+theorem FullTuplePrefixReasonable_refuted : ¬ FullTuplePrefixReasonable := by
+  intro h
+  have hElemR : raR_Layout byteElement :=
+    raR_primitiveLayout 1 1 (by decide) (by decide) (by decide)
+  have hZeroR : JuliaLean.Reasonable.ReasonableJInt zero := by decide
+  have hMatR : raR_ArrayInput matrix32 := by
+    refine ⟨by decide, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩⟩
+    · intro x hx
+      simp only [matrix32, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl <;> decide
+    · intro ax hax
+      simp only [matrix32, List.mem_cons, List.not_mem_nil, or_false] at hax
+      rcases hax with rfl | rfl <;> exact ⟨by decide, by decide⟩
+  have hw : WellFormed byteElement.alignedSize.val.toNat matrix32.parent := by
+    intro bytes hb
+    have he : bytes = [0] := List.eq_of_mem_replicate hb
+    subst bytes
+    rfl
+  have hs : ShapeValid matrix32 := by
+    unfold ShapeValid matrix32
+    decide
+  have hp := h byteElement zero matrix32 hElemR hZeroR hMatR
+    byteElement_valid byteElement_aligned hs hw
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  simp only [show ¬ (matrix32.parent.length < zero.val.toNat + 32) by decide,
+    ↓reduceIte] at hp
+  obtain ⟨result, hr, _⟩ := hp
+  rw [matrix32_fails] at hr
+  cases hr
+
+/-- Reasonable-input tier of `property_reinterpretarray_constructor_validation_ordinary`. -/
+def OrdinaryConstructorValidationReasonable : Prop := by
+  classical
+  exact
+    ∀ {T S A : Type} (t s : TypeLayout) (p : ArrayInput A),
+      raR_Layout t → raR_Layout s → raR_ArrayInput p →
+      ValidStorageLayout t → ValidStorageLayout s →
+      JuliaLean.Statements.reinterpretarray.layer7.DocumentedArrayInput p →
+      (if JuliaLean.Statements.reinterpretarray.layer7.PlainSourceAdmissible t s p then
+        ∃ a : ReinterpretArray T S (ArrayInput A),
+          m73_reinterpret t s p = .ok a ∧ ConstructorResult t s p false a
+      else ∃ e, m73_reinterpret (T := T) (S := S) t s p = .error e) ∧
+      (if ReshapeAdmissible t s p then
+        ∃ a : ReinterpretArray T S (ArrayInput A),
+          m107_reinterpretReshape t s p = .ok a ∧
+          m188_reinterpretReshape t s p = .ok a ∧ ConstructorResult t s p true a
+      else
+        (∃ e, m107_reinterpretReshape (T := T) (S := S) t s p = .error e) ∧
+        (∃ e, m188_reinterpretReshape (T := T) (S := S) t s p = .error e))
+
+theorem OrdinaryConstructorValidationReasonable_weaken :
+    JuliaLean.Statements.reinterpretarray.layer7.property_reinterpretarray_constructor_validation_ordinary →
+      OrdinaryConstructorValidationReasonable := by
+  classical
+  intro h T S A t s p _ _ _ ht hs hp
+  have hbase := h (T := T) (S := S) (A := A) t s p ht hs hp
+  have h1 := hbase.1
+  have h2 := hbase.2
+  constructor
+  · by_cases hpa : JuliaLean.Statements.reinterpretarray.layer7.PlainSourceAdmissible t s p
+    · simp only [hpa, ↓reduceIte] at h1 ⊢; exact h1
+    · simp only [hpa, ↓reduceIte] at h1 ⊢; exact h1
+  · by_cases hra : ReshapeAdmissible t s p
+    · simp only [hra, ↓reduceIte] at h2 ⊢; exact h2
+    · simp only [hra, ↓reduceIte] at h2 ⊢; exact h2
+
+private def cvUnionChild : TypeLayout :=
+  TypeLayout.mk ⟨10, 8, JInt.lit .i64 1, false, false, true, false, false⟩ [] [primitiveLayout 1 1]
+
+private def cvBadTarget : TypeLayout :=
+  TypeLayout.mk ⟨11, 16, JInt.lit .i64 2, true, false, false, false, true⟩ [(0, cvUnionChild)] []
+
+private def cvPlainSource : TypeLayout :=
+  TypeLayout.mk ⟨12, 16, JInt.lit .i64 2, true, false, false, false, true⟩ [(1, primitiveLayout 1 1)] []
+
+private def cvUnitArray : ArrayInput Unit :=
+  ⟨(), 1, [one], [⟨one, one⟩]⟩
+
+private theorem cvBadTarget_leaf_iff (off : Nat) (leaf : TypeLayout) :
+    StorageLeaf cvBadTarget off leaf ↔ off = 0 ∧ leaf = primitiveLayout 1 1 := by
+  constructor
+  · intro hl
+    cases hl with
+    | primitive _ hp => cases hp
+    | member _ _ _ _ _ hu _ _ => cases hu
+    | field _ child leaf off0 inner _ _ hm hc =>
+      have hpair : (off0, child) = (0, cvUnionChild) := by
+        simpa [cvBadTarget, TypeLayout.fields] using hm
+      have hoff0 : off0 = 0 := congrArg Prod.fst hpair
+      have hch : child = cvUnionChild := congrArg Prod.snd hpair
+      subst hoff0 hch
+      cases hc with
+      | primitive _ hp => cases hp
+      | field _ _ _ _ _ _ hu _ _ => cases hu
+      | member _ m leaf inner' _ _ hm' hc' =>
+        have hmeq : m = primitiveLayout 1 1 := by
+          simpa [cvUnionChild, TypeLayout.members] using hm'
+        subst hmeq
+        cases hc' with
+        | primitive _ _ => exact ⟨rfl, rfl⟩
+        | field _ _ _ _ _ hp _ _ _ => cases hp
+        | member _ _ _ _ hp _ _ _ => cases hp
+  · rintro ⟨rfl, rfl⟩
+    exact StorageLeaf.field cvBadTarget cvUnionChild (primitiveLayout 1 1) 0 0 rfl rfl
+      (by simp [cvBadTarget, TypeLayout.fields])
+      (StorageLeaf.member cvUnionChild (primitiveLayout 1 1) (primitiveLayout 1 1) 0 rfl rfl
+        (by simp [cvUnionChild, TypeLayout.members])
+        (StorageLeaf.primitive _ rfl))
+
+private theorem cvPlainSource_leaf_iff (off : Nat) (leaf : TypeLayout) :
+    StorageLeaf cvPlainSource off leaf ↔ off = 1 ∧ leaf = primitiveLayout 1 1 := by
+  constructor
+  · intro hl
+    cases hl with
+    | primitive _ hp => cases hp
+    | member _ _ _ _ _ hu _ _ => cases hu
+    | field _ child leaf off0 inner _ _ hm hc =>
+      have hpair : (off0, child) = (1, primitiveLayout 1 1) := by
+        simpa [cvPlainSource, TypeLayout.fields] using hm
+      have hoff0 : off0 = 1 := congrArg Prod.fst hpair
+      have hch : child = primitiveLayout 1 1 := congrArg Prod.snd hpair
+      subst hoff0 hch
+      cases hc with
+      | primitive _ _ => exact ⟨rfl, rfl⟩
+      | field _ _ _ _ _ hp _ _ _ => cases hp
+      | member _ _ _ _ hp _ _ _ => cases hp
+  · rintro ⟨rfl, rfl⟩
+    exact StorageLeaf.field cvPlainSource (primitiveLayout 1 1) (primitiveLayout 1 1) 1 0 rfl rfl
+      (by simp [cvPlainSource, TypeLayout.fields])
+      (StorageLeaf.primitive _ rfl)
+
+private theorem cvBadTarget_valueByte_iff (b : Nat) : ValueByte cvBadTarget b ↔ b = 0 := by
+  unfold ValueByte
+  constructor
+  · rintro ⟨off, leaf, hl, h1, h2⟩
+    obtain ⟨rfl, rfl⟩ := (cvBadTarget_leaf_iff off leaf).mp hl
+    have hbits : (primitiveLayout 1 1).bits = 8 := rfl
+    rw [hbits] at h2; omega
+  · rintro rfl
+    exact ⟨0, primitiveLayout 1 1, (cvBadTarget_leaf_iff 0 _).mpr ⟨rfl, rfl⟩, Nat.le_refl 0, by decide⟩
+
+private theorem cvPlainSource_valueByte_iff (b : Nat) : ValueByte cvPlainSource b ↔ b = 1 := by
+  unfold ValueByte
+  constructor
+  · rintro ⟨off, leaf, hl, h1, h2⟩
+    obtain ⟨rfl, rfl⟩ := (cvPlainSource_leaf_iff off leaf).mp hl
+    have hbits : (primitiveLayout 1 1).bits = 8 := rfl
+    rw [hbits] at h2; omega
+  · rintro rfl
+    exact ⟨1, primitiveLayout 1 1, (cvPlainSource_leaf_iff 1 _).mpr ⟨rfl, rfl⟩, Nat.le_refl 1, by decide⟩
+
+private theorem cvBadTarget_not_bitPadded : ¬ BitPadded cvBadTarget := by
+  rintro ⟨off, leaf, hl, hbad⟩
+  obtain ⟨rfl, rfl⟩ := (cvBadTarget_leaf_iff off leaf).mp hl
+  exact hbad (by decide)
+
+private theorem cvPlainSource_not_bitPadded : ¬ BitPadded cvPlainSource := by
+  rintro ⟨off, leaf, hl, hbad⟩
+  obtain ⟨rfl, rfl⟩ := (cvPlainSource_leaf_iff off leaf).mp hl
+  exact hbad (by decide)
+
+private theorem cvBadTarget_valid : ValidStorageLayout cvBadTarget := by
+  refine ⟨by decide, fun _ => rfl, ?_, ?_, by decide⟩
+  · intro off leaf hl
+    obtain ⟨rfl, rfl⟩ := (cvBadTarget_leaf_iff off leaf).mp hl
+    decide
+  · constructor
+    · intro h; cases h
+    · intro hall
+      have h1 := (cvBadTarget_valueByte_iff 1).mp (hall 1 (by decide))
+      omega
+
+private theorem cvPlainSource_valid : ValidStorageLayout cvPlainSource := by
+  refine ⟨by decide, fun _ => rfl, ?_, ?_, by decide⟩
+  · intro off leaf hl
+    obtain ⟨rfl, rfl⟩ := (cvPlainSource_leaf_iff off leaf).mp hl
+    decide
+  · constructor
+    · intro h; cases h
+    · intro hall
+      have h0 := (cvPlainSource_valueByte_iff 0).mp (hall 0 (by decide))
+      omega
+
+private theorem cvBadTarget_reasonable : raR_Layout cvBadTarget := by
+  intro u hu
+  have hmem : u = cvBadTarget ∨ u = cvUnionChild ∨ u = primitiveLayout 1 1 := by
+    induction hu with
+    | root => exact Or.inl rfl
+    | field parent child off hp hm ih =>
+      rcases ih with rfl | rfl | rfl
+      · have he : (off, child) = (0, cvUnionChild) := by
+          simpa [cvBadTarget, TypeLayout.fields] using hm
+        exact Or.inr (Or.inl (congrArg Prod.snd he))
+      · simp [cvUnionChild, TypeLayout.fields] at hm
+      · simp [fields_primitiveLayout] at hm
+    | member parent child hp hm ih =>
+      rcases ih with rfl | rfl | rfl
+      · simp [cvBadTarget, TypeLayout.members] at hm
+      · have he : child = primitiveLayout 1 1 := by
+          simpa [cvUnionChild, TypeLayout.members] using hm
+        exact Or.inr (Or.inr he)
+      · simp [primitiveLayout, sizedLayout, TypeLayout.members] at hm
+  rcases hmem with rfl | rfl | rfl
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
+    intro f hf; simp only [cvBadTarget, TypeLayout.fields, List.mem_singleton] at hf; subst hf; decide
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
+    intro f hf; simp [cvUnionChild, TypeLayout.fields] at hf
+  · exact raR_primitiveLayout 1 1 (by decide) (by decide) (by decide) _ (.root _)
+
+private theorem cvPlainSource_reasonable : raR_Layout cvPlainSource := by
+  intro u hu
+  have hmem : u = cvPlainSource ∨ u = primitiveLayout 1 1 := by
+    induction hu with
+    | root => exact Or.inl rfl
+    | field parent child off hp hm ih =>
+      rcases ih with rfl | rfl
+      · have he : (off, child) = (1, primitiveLayout 1 1) := by
+          simpa [cvPlainSource, TypeLayout.fields] using hm
+        exact Or.inr (congrArg Prod.snd he)
+      · simp [fields_primitiveLayout] at hm
+    | member parent child hp hm ih =>
+      rcases ih with rfl | rfl
+      · simp [cvPlainSource, TypeLayout.members] at hm
+      · simp [primitiveLayout, sizedLayout, TypeLayout.members] at hm
+  rcases hmem with rfl | rfl
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, ?_⟩
+    intro f hf; simp only [cvPlainSource, TypeLayout.fields, List.mem_singleton] at hf; subst hf; decide
+  · exact raR_primitiveLayout 1 1 (by decide) (by decide) (by decide) _ (.root _)
+
+private theorem cvUnitArray_reasonable : raR_ArrayInput cvUnitArray := by
+  refine ⟨by decide, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩⟩
+  · intro x hx; simp only [cvUnitArray, List.mem_singleton] at hx; subst hx; decide
+  · intro ax hax; simp only [cvUnitArray, List.mem_singleton] at hax; subst hax
+    exact ⟨by decide, by decide⟩
+
+private theorem cvUnitArray_shapeValid : ShapeValid cvUnitArray := by
+  unfold ShapeValid cvUnitArray; decide
+
+private theorem cvUnitArray_documented :
+    JuliaLean.Statements.reinterpretarray.layer7.DocumentedArrayInput cvUnitArray := by
+  refine ⟨cvUnitArray_shapeValid, ?_⟩
+  intro ax hax; simp only [cvUnitArray, List.mem_singleton] at hax; subst hax; decide
+
+private theorem cv_not_paddingCompatible : ¬ PaddingCompatible cvBadTarget cvPlainSource := by
+  unfold PaddingCompatible
+  rintro (hall | ⟨_, _, hper⟩)
+  · have h0 := (cvPlainSource_valueByte_iff 0).mp (hall 0 (by decide))
+    omega
+  · have hvb : ValueByte cvBadTarget (0 % cvBadTarget.alignedSize.val.toNat) :=
+      (cvBadTarget_valueByte_iff _).mpr (by decide)
+    have hvs := (cvPlainSource_valueByte_iff _).mp (hper 0 hvb)
+    have h0 : 0 % cvPlainSource.alignedSize.val.toNat = 0 := by decide
+    rw [h0] at hvs
+    omega
+
+private theorem cv_m756_badTarget :
+    m756_fillNonpadding cvBadTarget zero [false, false] = [false, false] := by
+  rw [m756_fillNonpadding.eq_def]
+  simp only [show cvBadTarget.primitive = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  change m756_fillNonpadding cvUnionChild (zero + JInt.lit .i64 0) [false, false] = [false, false]
+  rw [m756_fillNonpadding.eq_def]
+  rfl
+
+private theorem cv_m756_plainSource :
+    m756_fillNonpadding cvPlainSource zero [false, false] = [false, true] := by
+  rw [m756_fillNonpadding.eq_def]
+  simp only [show cvPlainSource.primitive = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  change m756_fillNonpadding (primitiveLayout 1 1) (zero + JInt.lit .i64 1) [false, false] = [false, true]
+  rw [m756_fillNonpadding.eq_def]
+  decide
+
+private theorem cv_hasBitPadding_badTarget : m828_hasBitPadding cvBadTarget = false := by
+  cases h : m828_hasBitPadding cvBadTarget
+  · rfl
+  · exact False.elim (cvBadTarget_not_bitPadded ((hasBitPadding_correct cvBadTarget).mp h))
+
+private theorem cv_hasBitPadding_plainSource : m828_hasBitPadding cvPlainSource = false := by
+  cases h : m828_hasBitPadding cvPlainSource
+  · rfl
+  · exact False.elim (cvPlainSource_not_bitPadded ((hasBitPadding_correct cvPlainSource).mp h))
+
+private theorem cv_subpadding_read :
+    m772_arraySubpadding cvBadTarget cvPlainSource = .ok true := by
+  have h2max : ((2 : Nat) : Int) < IntTy.max .i64 := by
+    simp [IntTy.max, IntTy.signed, IntTy.bits]
+  have hrep1 : List.replicate cvBadTarget.alignedSize.val.toNat false = [false, false] := by
+    have h2 : cvBadTarget.alignedSize.val.toNat = 2 := by
+      have hv : cvBadTarget.alignedSize.val = 2 := lit_nat 2 (Int.le_of_lt h2max)
+      rw [hv]; rfl
+    rw [h2]; rfl
+  have hrep2 : List.replicate cvPlainSource.alignedSize.val.toNat false = [false, false] := by
+    have h2 : cvPlainSource.alignedSize.val.toNat = 2 := by
+      have hv : cvPlainSource.alignedSize.val = 2 := lit_nat 2 (Int.le_of_lt h2max)
+      rw [hv]; rfl
+    rw [h2]; rfl
+  have h1 : m750_nonPaddingBytes cvBadTarget = .ok [false, false] := by
+    unfold m750_nonPaddingBytes
+    rw [cv_hasBitPadding_badTarget]
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+    rw [hrep1, cv_m756_badTarget]
+  have h2 : m750_nonPaddingBytes cvPlainSource = .ok [false, true] := by
+    unfold m750_nonPaddingBytes
+    rw [cv_hasBitPadding_plainSource]
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+    rw [hrep2, cv_m756_plainSource]
+  obtain ⟨b, hb, hiff⟩ := Statements.r9_cycle_from_start [false, false] [false, true] 2 2
+    (JInt.lit .i64 ([false, false] : List Bool).length)
+    (JInt.lit .i64 ([false, true] : List Bool).length)
+    (by decide) (by decide) h2max h2max
+    (lit_nat 2 (Int.le_of_lt h2max)) (lit_nat 2 (Int.le_of_lt h2max))
+  have hmodel : m772_arraySubpadding cvBadTarget cvPlainSource = .ok b := by
+    simp only [m772_arraySubpadding, show m824_ispacked cvPlainSource = false from rfl,
+      show m824_ispacked cvBadTarget = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, h1, h2, resultBindOk, List.isEmpty_cons]
+    exact hb
+  rw [hmodel]
+  congr 1
+  apply hiff.mpr
+  intro n
+  unfold Statements.r9_cycleGood
+  cases hm : n % 2 with
+  | zero => simp [List.getD]
+  | succ k =>
+    cases k with
+    | zero => simp [List.getD]
+    | succ _ => omega
+
+private theorem cv_subpadding_write :
+    m772_arraySubpadding cvPlainSource cvBadTarget = .ok false := by
+  have h2max : ((2 : Nat) : Int) < IntTy.max .i64 := by
+    simp [IntTy.max, IntTy.signed, IntTy.bits]
+  have hrep1 : List.replicate cvBadTarget.alignedSize.val.toNat false = [false, false] := by
+    have h2 : cvBadTarget.alignedSize.val.toNat = 2 := by
+      have hv : cvBadTarget.alignedSize.val = 2 := lit_nat 2 (Int.le_of_lt h2max)
+      rw [hv]; rfl
+    rw [h2]; rfl
+  have hrep2 : List.replicate cvPlainSource.alignedSize.val.toNat false = [false, false] := by
+    have h2 : cvPlainSource.alignedSize.val.toNat = 2 := by
+      have hv : cvPlainSource.alignedSize.val = 2 := lit_nat 2 (Int.le_of_lt h2max)
+      rw [hv]; rfl
+    rw [h2]; rfl
+  have h1 : m750_nonPaddingBytes cvPlainSource = .ok [false, true] := by
+    unfold m750_nonPaddingBytes
+    rw [cv_hasBitPadding_plainSource]
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+    rw [hrep2, cv_m756_plainSource]
+  have h2 : m750_nonPaddingBytes cvBadTarget = .ok [false, false] := by
+    unfold m750_nonPaddingBytes
+    rw [cv_hasBitPadding_badTarget]
+    simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+    rw [hrep1, cv_m756_badTarget]
+  obtain ⟨b, hb, hiff⟩ := Statements.r9_cycle_from_start [false, true] [false, false] 2 2
+    (JInt.lit .i64 ([false, true] : List Bool).length)
+    (JInt.lit .i64 ([false, false] : List Bool).length)
+    (by decide) (by decide) h2max h2max
+    (lit_nat 2 (Int.le_of_lt h2max)) (lit_nat 2 (Int.le_of_lt h2max))
+  have hmodel : m772_arraySubpadding cvPlainSource cvBadTarget = .ok b := by
+    simp only [m772_arraySubpadding, show m824_ispacked cvBadTarget = false from rfl,
+      show m824_ispacked cvPlainSource = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, h1, h2, resultBindOk, List.isEmpty_cons]
+    exact hb
+  rw [hmodel]
+  cases b with
+  | false => rfl
+  | true =>
+    have h1bad := hiff.mp rfl 1
+    unfold Statements.r9_cycleGood at h1bad
+    simp [List.getD] at h1bad
+
+private theorem cv_reinterpret_ok :
+    m73_reinterpret (T := Unit) (S := Unit) cvBadTarget cvPlainSource cvUnitArray =
+      .ok ⟨cvUnitArray, 1, cvBadTarget, cvPlainSource, true, false, false⟩ := by
+  unfold m73_reinterpret
+  simp only [show cvBadTarget.isBits = true from rfl, show cvPlainSource.isBits = true from rfl,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    cv_hasBitPadding_badTarget, cv_hasBitPadding_plainSource,
+    show (cvUnitArray.rank == 0 && cvBadTarget.alignedSize != cvPlainSource.alignedSize) = false by decide,
+    show (cvUnitArray.rank != 0 && cvPlainSource.alignedSize != cvBadTarget.alignedSize) = false by decide,
+    cv_subpadding_read, cv_subpadding_write, bind, Except.bind, pure, Except.pure]
+  rfl
+
+theorem FullConstructorValidationReasonable_refuted :
+    ¬ FullConstructorValidationReasonable := by
+  intro h
+  have hp := (h (T := Unit) (S := Unit) (A := Unit) cvBadTarget cvPlainSource cvUnitArray
+    cvBadTarget_reasonable cvPlainSource_reasonable cvUnitArray_reasonable
+    cvBadTarget_valid cvPlainSource_valid cvUnitArray_shapeValid).1
+  have hadm : PlainAdmissible cvBadTarget cvPlainSource cvUnitArray :=
+    ⟨rfl, rfl, cvBadTarget_not_bitPadded, cvPlainSource_not_bitPadded,
+      (fun h0 => by cases h0), (fun _ hne => False.elim (hne rfl))⟩
+  simp only [hadm, ↓reduceIte] at hp
+  obtain ⟨r, hrun, hres⟩ := hp
+  have hreq : r = ⟨cvUnitArray, 1, cvBadTarget, cvPlainSource, true, false, false⟩ :=
+    Except.ok.inj (hrun.symm.trans cv_reinterpret_ok)
+  subst hreq
+  exact cv_not_paddingCompatible (hres.2.2.2.2.1.mp rfl)
+
+theorem OrdinaryConstructorValidationReasonable_refuted :
+    ¬ OrdinaryConstructorValidationReasonable := by
+  intro h
+  have hp := (h (T := Unit) (S := Unit) (A := Unit) cvBadTarget cvPlainSource cvUnitArray
+    cvBadTarget_reasonable cvPlainSource_reasonable cvUnitArray_reasonable
+    cvBadTarget_valid cvPlainSource_valid cvUnitArray_documented).1
+  have hadm : JuliaLean.Statements.reinterpretarray.layer7.PlainSourceAdmissible
+      cvBadTarget cvPlainSource cvUnitArray :=
+    ⟨rfl, rfl, cvBadTarget_not_bitPadded, cvPlainSource_not_bitPadded,
+      (fun h0 => by cases h0), (fun _ hne => False.elim (hne rfl))⟩
+  simp only [hadm, ↓reduceIte] at hp
+  obtain ⟨r, hrun, hres⟩ := hp
+  have hreq : r = ⟨cvUnitArray, 1, cvBadTarget, cvPlainSource, true, false, false⟩ :=
+    Except.ok.inj (hrun.symm.trans cv_reinterpret_ok)
+  subst hreq
+  exact cv_not_paddingCompatible (hres.2.2.2.2.1.mp rfl)
+
+end JuliaLean.Proofs.base.reinterpretarray.Strict
+namespace JuliaLean.Proofs.base.reinterpretarray
+
+open JuliaLean.Registry
+def entries : List JuliaLean.Registry.Entry := [
+  { id := "reinterpretarrays-ra-getindex-bytes", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["getindex(::ReinterpretArray, i1, tailinds...)", "_getindex_ra(::NonReshapedReinterpretArray)", "getindex(::NonReshapedReinterpretArray{T,0,S})", "getindex(::ReshapedReinterpretArray{T,0})", "getindex(::ReinterpretArray, i::Int)"],
+    statement := "Every integer-coordinate, linear and zero-dimensional read returns the parent value bytes in its target-sized window across scalar, multi-parent, sub-element and partial-copy branches, including pointer dispatch; incompatible padding and out-of-bounds accesses raise their respective errors.",
+    source := "base/reinterpretarray.jl:35-72, 413-570", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.AllReads, thm := some ``Statements.allReads_offset_refuted,
+    rprop := some ``Statements.AllReadsReasonable,
+    rweaken := some ``Statements.AllReadsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.AllReadsReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarrays-ra-setindex-bytes", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["setindex!(::ReinterpretArray, v, i1, tailinds...)", "_setindex_ra!(::NonReshapedReinterpretArray)", "setindex!(::NonReshapedReinterpretArray{T,0,S}, v)", "setindex!(::ReshapedReinterpretArray{T,0}, v)", "setindex!(::ReinterpretArray, v, i::Int)"],
+    statement := "Every integer-coordinate, linear and zero-dimensional assignment updates the selected parent value bytes and preserves all other value bytes across scalar, multi-parent, sub-element and partial-copy branches, including pointer dispatch; conversion, padding and bounds failures propagate.",
+    source := "base/reinterpretarray.jl:35-72, 572-734", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.AllWrites, thm := some ``Statements.allWrites_offset_refuted,
+    rprop := some ``Statements.AllWritesReasonable,
+    rweaken := some ``Statements.AllWritesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.AllWritesReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarrays-size-overflow", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(T, ::AbstractArray)", "size(::NonReshapedReinterpretArray)", "axes(::NonReshapedReinterpretArray)"],
+    statement := "reinterpret(T, A) either throws or has size(R, 1) * sizeof(T) == size(A, 1) * sizeof(eltype(A)).",
+    source := "base/reinterpretarray.jl:3-7, 76-78, 374-392", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``ReinterpretSizeOverflow, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarraysSizeOverflow_refuted,
+    rprop := some ``ReinterpretSizeOverflowReasonable,
+    rweaken := some ``ReinterpretSizeOverflowReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ReinterpretSizeOverflowReasonable_refuted,
+    issue := "bugs/reinterpretarrays-size-overflow.yaml",
+    notes := "psize[1] * aligned_sizeof(S) wraps in Int before div: reinterpret(NTuple{3,UInt8}, 1:2^61) has size (0,) and reinterpret(Int32, 1:2^62) has negative size." },
+  { id := "memsafety-reinterpretarray-getindex", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["getindex(::ReinterpretArray)", "_getindex_ptr", "_getindex_ra", "check_readable", "check_ptr_indexable", "elsize", "cconvert"],
+    statement := "Checked ReinterpretArray reads require readable storage, restrict pointer reads to distinct element sizes on pointer-indexable parents, propagate bounds errors, and read only the addressed parent elements.",
+    source := "base/reinterpretarray.jl:237-242, 403-570", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.CheckedReadsMemorySafe, thm := some ``Statements.checkedReadsMemorySafe_offset_refuted,
+    rprop := some ``Statements.CheckedReadsMemorySafeReasonable,
+    rweaken := some ``Statements.CheckedReadsMemorySafeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.CheckedReadsMemorySafeReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml.",
+    notes := "Covers integer-coordinate, linear, zero-dimensional, and valid static Cartesian reads. The static specialization checks the parent coordinate, but assumes a valid channel." },
+  { id := "memsafety-reinterpretarray-setindex", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["setindex!(::ReinterpretArray)", "_setindex_ptr!", "_setindex_ra!", "check_writable", "check_ptr_indexable", "setindex!(::ReshapedReinterpretArray,::SCartesianIndex2)"],
+    statement := "Every checked integer-coordinate, linear, zero-dimensional and valid static Cartesian write enforces padding compatibility, preserves the parent byte-image length and all value bytes outside the target window, and propagates conversion and bounds failures in the selected dispatch order.",
+    source := "base/reinterpretarray.jl:244-254, 572-734", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.AllWrites, thm := some ``Statements.allWrites_offset_refuted,
+    rprop := some ``Statements.AllWritesReasonable,
+    rweaken := some ``Statements.AllWritesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.AllWritesReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarray-composite-offset-overflow", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_getindex_ra(::NonReshapedReinterpretArray)", "_setindex_ra!(::NonReshapedReinterpretArray)"],
+    statement := "Equal-width composite reinterpretation preserves every valid offset-axis read and write, including an axis beginning at typemin(Int)+1.",
+    source := "base/reinterpretarray.jl:473-527,619-645", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.CompositeOffsetAccess,
+    thm := some ``Statements.compositeOffsetAccess_refuted,
+    rprop := some ``Statements.CompositeOffsetAccessReasonable,
+    rweaken := some ``Statements.CompositeOffsetAccessReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.CompositeOffsetAccessReasonable_refuted,
+    issue := "bugs/reinterpretarray-composite-offset-overflow.yaml",
+    notes := "For two distinct packed three-byte isbits structs over a one-element parent axis at typemin(Int)+1, (i-1)*3 wraps before divrem. A valid first-element read or write then addresses a large negative parent index and throws BoundsError." },
+  { id := "memsafety-reinterpretarray-mapreduce", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_mapreduce", "mapreduce_impl(::SCartesianIndex2)"],
+    statement := "Every valid static Cartesian box is reduced without out-of-box reads, including native-integer endpoint axes and every positive block size.",
+    source := "base/reinterpretarray.jl:946-985", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.property_memsafety_reinterpretarray_mapreduce,
+    thm := some ``approved_memsafety_mapreduce_refuted,
+    rprop := some ``Statements.property_memsafety_reinterpretarray_mapreduceReasonable,
+    rweaken := some ``Statements.property_memsafety_reinterpretarray_mapreduceReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``Statements.property_memsafety_reinterpretarray_mapreduceReasonable_proven,
+    issue := "related #38627 (closed; similar offset-axis reduce/mapreduce overflow), fixed by merged PR #38643. Searches: JuliaLang/julia issues `reinterpretarray mapreduce` found #38627; PRs `38627 mapreduce` found #38643; exact issue query `reinterpret mapreduce BoundsError offset` found none; exact PR query found 2 unrelated results (#43334, #27386). The current one-element ReinterpretArray endpoint repro remains." },
+  { id := "reinterpretarray-rank-shape", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(::Type,::AbstractArray)", "reinterpret(reshape,::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)"],
+    statement := "Successful constructors keep the non-reshape rank and adjust reshape rank only by the element-size ratio.",
+    source := "base/reinterpretarray.jl:73-144; constructor invariant", status := .proven,
+    prop := ``ReinterpretConstructorRank, thm := some ``JuliaLean.Derived.Topic4.Group18.reinterpretConstructorRank_proven },
+  { id := "reinterpretarray-constructor-validation", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)", "reinterpret(::typeof(reshape),::Type,::AbstractArray)", "throwbits", "throwsize0", "throwsingleton", "throwbitpadding", "thrownonint", "throwaxes1", "throwintmult", "throwsize1", "throwfromsingleton"],
+    statement := "Both constructors accept exactly the documented isbits, bit-padding, singleton, size-divisibility and axis conditions; successful views preserve the parent and have the documented rank and byte-padding access permissions.",
+    source := "base/reinterpretarray.jl:14-31, 73-144, 188", status := .refuted,
+    refutationEvidence := .runtime,
+    issue := "none found (queries: reinterpret size overflow; ReinterpretArray overflow; reinterpret negative size; reinterpret large range)",
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullConstructorValidation,
+    thm := some ``Strict.fullConstructorValidation_refuted,
+    rprop := some ``Strict.FullConstructorValidationReasonable,
+    rweaken := some ``Strict.FullConstructorValidationReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Strict.FullConstructorValidationReasonable_refuted },
+  { id := "reinterpretarray-padding-flags", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["array_subpadding", "check_readable", "check_writable", "reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)"],
+    statement := "Successful plain and reshaped reinterpret constructors on recursive isbits layouts without unions cache read and write flags exactly when periodic value-byte inclusion holds, for aligned sizes within Julia's UInt32 datatype-size limit.",
+    source := "base/reinterpretarray.jl:73-144, 237-254, 775-813", status := .proven,
+    prop := ``Statements.Layer10.property_reinterpretarray_padding_flags, thm := some ``Statements.r10_constructorPaddingFlags_proven },
+  { id := "reinterpretarray-stride-behavior", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["strides(::Union{DenseArray,StridedReshapedArray,StridedReinterpretArray})", "stride", "strides(::ReinterpretArray)", "_checked_strides", "_checkcontiguous"],
+    statement := "Contiguous parents use size_to_strides(1, size(a)...), equal-size elements keep parent strides, noncontiguous first dimensions throw ArgumentError, exact byte strides divide by sizeof(T), and stride(A, k) returns strides(A)[k] or length(A).",
+    source := "base/reinterpretarray.jl:207-232", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullStrideContract, thm := some ``Strict.fullStrideContract},
+  { id := "reinterpretarray-index-style", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["IndexStyle(::Type{ReinterpretArray{T,N,S,A,false}})", "IndexStyle(::Type{ReinterpretArray{T,N,S,A,true}})", "IndexStyle(::IndexSCartesian2{K},::IndexSCartesian2{K})"],
+    statement := "All parent indexing styles are handled; a static channel count conserves exactly one source element byte width, and non-linear parent styles become ordinary Cartesian indexing.",
+    source := "base/reinterpretarray.jl:263-273, 333-344", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullIndexStyles, thm := some ``Strict.fullIndexStyles},
+  { id := "reinterpretarray-cartesian-iteration", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["SCartesianIndices2{K}", "eachindex(::IndexSCartesian2{K},::ReshapedReinterpretArray)", "eachindex(::IndexSCartesian2{K},::AbstractArray,::AbstractArray...)", "size(::SCartesianIndices2{K})", "first(::SCartesianIndices2{K})", "last(::SCartesianIndices2{K})", "iterate(::SCartesianIndices2{K})", "nextind(::AbstractArray,::SCartesianIndex2{K})", "prevind(::AbstractArray,::SCartesianIndex2{K})"],
+    statement := "Cartesian iteration advances and reverses indices across the full representable outer axis, including nonempty axes beginning at typemin(Int); multi-array eachindex requires matching outer axes.",
+    source := "base/reinterpretarray.jl:280-325; base/abstractarray.jl:396-404", status := .proven,
+    prop := ``JuliaLean.Statements.reinterpretarray.layer7.property_reinterpretarray_cartesian_iteration,
+    thm := some ``JuliaLean.Statements.reinterpretarray.layer7.cart_iteration,
+    notes := "The axis domain allows first == typemin(Int) and requires representable endpoints. The eachindex range is supplied by the parent's linear-index model." },
+  { id := "reinterpretarray-nested-dispatch", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(::Type{T},::AbstractArray{T})", "reinterpret(::typeof(reshape),::Type{T},::AbstractArray{T})", "reinterpret(::Type{T},::NonReshapedReinterpretArray)", "reinterpret(::typeof(reshape),::Type{T},::ReshapedReinterpretArray)", "parent(::ReinterpretArray)", "dataids(::ReinterpretArray)", "unaliascopy(::NonReshapedReinterpretArray)", "unaliascopy(::ReshapedReinterpretArray)", "has_offset_axes(::ReinterpretArray)"],
+    statement := "Every successful nested reshaped reinterpretation preserves the root parent, target element metadata and unnecessary-layer elimination.",
+    source := "base/reinterpretarray.jl:104, 145, 190-194, 369-372, 401", status := .proven,
+    prop := ``Statements.property_reinterpretarray_nested_dispatch,
+      thm := some ``approved_nested_dispatch },
+  { id := "reinterpretarray-shape-dimensions", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["size(::NonReshapedReinterpretArray)", "size(::ReshapedReinterpretArray)", "size(::NonReshapedReinterpretArray{T,0})", "axes(::NonReshapedReinterpretArray)", "axes(::ReshapedReinterpretArray)", "axes(::NonReshapedReinterpretArray{T,0})"],
+    statement := "Non-reshaped size and axes scale only the first dimension while preserving trailing dimensions and first-axis offset; reshaped size and axes prepend S÷T, drop the first dimension, or preserve dimensions; 0D size and axes are empty.",
+    source := "base/reinterpretarray.jl:374-399", status := .proven,
+    prop := ``ReinterpretShapeDimensions, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayShapeDimensions_proven },
+  { id := "reinterpretarray-parent-metadata", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["parent", "dataids", "has_offset_axes", "unaliascopy"],
+    statement := "Parent identity, alias metadata, offset-axis queries, and unaliascopy come from the underlying parent array.",
+    source := "base/reinterpretarray.jl:73-144, 369-372, 401", status := .proven,
+    prop := ``Strict.FullParentMetadata, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayParentMetadata_proven },
+  { id := "reinterpretarray-pointer-metadata", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["cconvert", "elsize", "check_ptr_indexable"],
+    statement := "Pointer conversion and element-size metadata follow the parent conversion and specialized parent-indexability rules.",
+    source := "base/reinterpretarray.jl:403-428", status := .proven,
+    prop := ``ReinterpretGetMemorySafe, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayPointerMetadata_proven },
+  { id := "reinterpretarray-cartesian-routing", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_getindex(::IndexSCartesian2,::AbstractArray,::SCartesianIndex2)", "_setindex!(::IndexSCartesian2,::AbstractArray,v,::SCartesianIndex2)", "_scartesian2_trailing", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)", "setindex!(::ReshapedReinterpretArray,v,::SCartesianIndex2)"],
+    statement := "SCartesianIndex2 routing maps (i, j) to (first(axes(A,1))+i-1, trailing...), and SCartesianIndex2 getindex and setindex! on a ReshapedReinterpretArray read and write the exact i-th target slice of parent element j without altering other slices.",
+    source := "base/reinterpretarray.jl:347-363, 454-459, 598-608", status := .proven,
+    prop := ``Statements.FullCartesianRouting, thm := some ``Statements.fullCartesianRouting_proven },
+  { id := "reinterpretarray-isassigned-bounds", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["isassigned(::ReinterpretArray,::Integer...)", "isassigned(::ReinterpretArray,::SCartesianIndex2)", "_isassigned_ra"],
+    statement := "Ordinary isassigned returns false out of bounds and delegates to _isassigned_ra in bounds, while SCartesianIndex2 isassigned checks the parent at ind.j.",
+    source := "base/reinterpretarray.jl:432-434", status := .proven,
+    prop := ``ReinterpretIsAssignedBounds, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayIsassignedBounds_proven },
+  { id := "reinterpretarray-empty-string", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["String(::ReinterpretArray{UInt8,1})"],
+    statement := "String(v) preserves every byte of nonempty readable views, including invalid UTF-8 bytes, rejects incompatible padding, and returns the empty string on empty views without reading storage.",
+    source := "base/reinterpretarray.jl:937-942", status := .proven,
+    prop := ``Strict.FullStringBytes, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayEmptyString_proven },
+  { id := "reinterpretarray-stride-components", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["strides", "stride", "_checked_strides", "_checkcontiguous"],
+    statement := "Stride construction follows parent size-to-strides, retains contiguous parent strides, and rejects remainders in byte-to-element stride conversion.",
+    source := "base/reinterpretarray.jl:207-232", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullStrideContract, thm := some ``Strict.fullStrideContract},
+  { id := "reinterpretarray-padding-checks", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["check_readable", "check_writable", "showerror(::PaddingError)"],
+    statement := "For accepted recursive isbits layouts without unions whose aligned sizes fit Julia's UInt32 datatype-size limit, read and write checks accept exactly the periodic value-byte compatibility relation and throw an error on incompatible layouts.",
+    source := "base/reinterpretarray.jl:73-144,237-254,750-813; src/datatype.c:191,718-729,850-851,872,1048; src/builtins.c:2593-2594; src/julia.h:723,1686; base/runtime_internals.jl:668-688", status := .proven,
+    prop := ``Statements.property_reinterpretarray_padding_checks, thm := some ``Statements.r9_paddingChecks_proven },
+  { id := "reinterpretarray-index-combination", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["IndexStyle(::Type{ReinterpretArray{T,N,S,A,false}})", "IndexStyle(::Type{ReinterpretArray{T,N,S,A,true}})", "IndexStyle(::IndexSCartesian2{K},::IndexSCartesian2{K})"],
+    statement := "Static Cartesian style combination retains the channel count, whose product with target byte width equals source byte width; linear and non-linear parents are both included.",
+    source := "base/reinterpretarray.jl:263-273", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullIndexStyles, thm := some ``Strict.fullIndexStyles},
+  { id := "reinterpretarray-cartesian-operations", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["SCartesianIndices2{K}", "size(::SCartesianIndices2{K})", "axes(::SCartesianIndices2{K})", "first(::SCartesianIndices2{K})", "last(::SCartesianIndices2{K})", "getindex(::SCartesianIndices2{K},::Int,::Int)"],
+    statement := "Cartesian index size, axes and endpoints match the channel and outer range. Direct getindex uses UnitRange positional indexing, while IdentityUnitRange returns its label; OneTo starts at 1, so both forms agree there.",
+    source := "base/reinterpretarray.jl:298-307; base/range.jl:959-964; base/indices.jl:369-378", status := .proven,
+    prop := ``JuliaLean.Statements.reinterpretarray.layer7.property_reinterpretarray_cartesian_operations,
+    thm := some ``JuliaLean.Statements.reinterpretarray.layer7.cart_operations,
+    notes := "The statement instantiates m304_indicesGet with the installed UnitRange and IdentityUnitRange access models. IdentityUnitRange checks the label with the installed checkindexReal model before returning it; Axis stores only first and length." },
+  { id := "reinterpretarray-unalias-copy", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["unaliascopy(::NonReshapedReinterpretArray)", "unaliascopy(::ReshapedReinterpretArray)"],
+    statement := "Unaliasing a valid view preserves all parent values and separates alias identities, for matching and differing element types and both reshape variants.",
+    source := "base/reinterpretarray.jl:371-372", status := .proven,
+    prop := ``Strict.FullUnaliasCopy, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayUnaliasCopy_proven },
+  { id := "reinterpretarray-parent-dimensions", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["size", "axes"],
+    statement := "Non-reshape size and axes keep parent trailing dimensions, while reshape axes consume or add the channel dimension.",
+    source := "base/reinterpretarray.jl:374-399", status := .proven,
+    prop := ``ReinterpretShapeDimensions, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayParentDimensions_proven },
+  { id := "reinterpretarray-elsize", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["elsize"],
+    statement := "For every index, pointer addressing uses the parent's physical element spacing for equal-sized types and the target storage width otherwise, with native address wrapping.",
+    source := "base/reinterpretarray.jl:403-409", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.PhysicalElementSpacing, thm := some ``Strict.physicalElementSpacing},
+  { id := "reinterpretarray-reshaped-get", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_getindex_ra(::ReshapedReinterpretArray)", "getindex(::ReinterpretArray)"],
+    statement := "Reshaped reads return the target-sized parent value-byte window for arbitrary ranks, layouts and indices across singleton, scalar, equal-size, both multi-parent routes and sub-element branches; public reads enforce padding and bounds checks.",
+    source := "base/reinterpretarray.jl:35-72, 413-570", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.ReshapedReads, thm := some ``Statements.ReshapedReads_refuted,
+    rprop := some ``Statements.ReshapedReadsReasonable,
+    rweaken := some ``Statements.ReshapedReadsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.ReshapedReadsReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarray-cartesian-set", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["setindex!(::ReshapedReinterpretArray,::SCartesianIndex2)", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)"],
+    statement := "For every parent array satisfying its read/write interface laws, Cartesian assignment reads back the written target bytes and preserves every disjoint byte in the source value and all other parent elements.",
+    source := "base/reinterpretarray.jl:454-459, 598-608", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.CartesianParentLens, thm := some ``Strict.cartesianParentLens},
+  { id := "reinterpretarray-reshaped-set", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_setindex_ra!(::ReshapedReinterpretArray)", "setindex!(::ReinterpretArray)"],
+    statement := "Reshaped assignment updates the exact selected parent value bytes and preserves all other value bytes and the parent shape across singleton, scalar, equal-size, both multi-parent routes and sub-element branches; conversion, padding and bounds failures propagate.",
+    source := "base/reinterpretarray.jl:35-72, 572-734", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.ReshapedWrites, thm := some ``Statements.ReshapedWrites_refuted,
+    rprop := some ``Statements.ReshapedWritesReasonable,
+    rweaken := some ``Statements.ReshapedWritesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.ReshapedWritesReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarray-mapreduce-routing", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_mapreduce", "mapreduce_impl"],
+    statement := "Static Cartesian mapreduce terminates and computes the complete element sum for every channel count, column count, valid offset axis and positive pairwise block size.",
+    source := "base/reinterpretarray.jl:946-985", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.property_reinterpretarray_mapreduce_routing,
+    thm := some ``Strict.approved_mapreduce_routing_refuted,
+    rprop := some ``Statements.property_reinterpretarray_mapreduce_routingReasonable,
+    rweaken := some ``Statements.property_reinterpretarray_mapreduce_routingReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``Statements.property_reinterpretarray_mapreduce_routingReasonable_proven,
+    issue := "none found (queries: reinterpret mapreduce typemax; reinterpret mapreduce overflow)" },
+  { id := "reinterpretarray-zero-set", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["setindex!(::NonReshapedReinterpretArray{T,0,S}, v)", "setindex!(::ReshapedReinterpretArray{T,0}, v)"],
+    statement := "Zero-dimensional setindex! reinterprets the converted value directly into a.parent[] when scalar reinterpret is applicable, and otherwise delegates to linear setindex! at firstindex(a).",
+    source := "base/reinterpretarray.jl:572-580", status := .proven,
+    prop := ``RaSetCorrect, thm := some ``JuliaLean.Derived.Topic4.Group18.ReinterpretarrayZeroSet_proven },
+  { id := "reinterpretarray-reshaped-get-set", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_getindex_ra(::ReshapedReinterpretArray)", "_setindex_ra!(::ReshapedReinterpretArray)", "getindex(::ReinterpretArray)", "setindex!(::ReinterpretArray)"],
+    statement := "Reshaped reads and writes preserve the selected target value bytes and every disjoint parent value byte for arbitrary ranks, layouts and indices across singleton, scalar, equal-size, both target-larger-than-source multi-parent routes and target-smaller-than-source slices, with public padding, conversion and bounds errors.",
+    source := "base/reinterpretarray.jl:35-72, 413-570, 572-734", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.ReshapedReadsWrites, thm := some ``Statements.ReshapedReadsWrites_refuted,
+    rprop := some ``Statements.ReshapedReadsWritesReasonable,
+    rweaken := some ``Statements.ReshapedReadsWritesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Statements.ReshapedReadsWritesReasonable_refuted,
+    issue := "No direct duplicate found; #38627 (closed, related); PR #38643 (merged, related). See bugs/reinterpretarray-composite-offset-overflow.yaml." },
+  { id := "reinterpretarray-inexact-stride-rejected", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_checked_strides", "strides(::ReinterpretArray)"],
+    statement := "For arbitrary-length byte-stride tuples, exact divisions return every mathematical quotient; any non-integral stride is rejected, and divide-by-zero or signed division overflow is propagated before integrality checks.",
+    source := "base/reinterpretarray.jl:225-230", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Strict.FullCheckedStrides, thm := some ``Strict.fullCheckedStrides},
+  { id := "reinterpretarray-mapreduce-offset-overflow", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_mapreduce", "mapreduce_impl", "getindex(::ReshapedReinterpretArray,::SCartesianIndex2)"],
+    statement := "Public reductions terminate without reading outside the parent axis, including offset endpoints.",
+    source := "base/reinterpretarray.jl:454-459, 946-985", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``Statements.property_reinterpretarray_mapreduce_offset_overflow,
+    thm := some ``approved_mapreduce_offset_overflow_refuted,
+    rprop := some ``Statements.property_reinterpretarray_mapreduce_offset_overflowReasonable,
+    rweaken := some ``Statements.property_reinterpretarray_mapreduce_offset_overflowReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``Statements.property_reinterpretarray_mapreduce_offset_overflowReasonable_proven,
+    issue := "none found (queries: reinterpret mapreduce typemax; reinterpret mapreduce overflow)" },
+  { id := "reinterpretarray-constructor-validation-ordinary", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(::Type,::AbstractArray)", "ReinterpretArray{T}(::typeof(reshape),::AbstractArray)", "reinterpret(::typeof(reshape),::Type{T},::AbstractArray)"],
+    statement := "For every shape-valid parent with representable axes, plain and reshaped reinterpret follow the documented layout checks. For a non-singleton plain reinterpret with changed element size, the first axis must start at 1 and its exact mathematical length-times-source-size product must divide by target size; otherwise construction throws an error.",
+    source := "base/reinterpretarray.jl:3-8, 35-103, 107-144, 151-188", status := .refuted,
+    refutationEvidence := .runtime,
+    prop := ``JuliaLean.Statements.reinterpretarray.layer7.property_reinterpretarray_constructor_validation_ordinary,
+    thm := some ``Strict.ordinaryConstructorValidation_refuted,
+    rprop := some ``Strict.OrdinaryConstructorValidationReasonable,
+    rweaken := some ``Strict.OrdinaryConstructorValidationReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Strict.OrdinaryConstructorValidationReasonable_refuted,
+    issue := "none found (queries: reinterpret size overflow; ReinterpretArray overflow; reinterpret negative size; reinterpret large range)",
+    notes := "All parent types, including lazy and offset parents, remain in scope; dimensions have no typemax(Int) cap. The exact product avoids restating the model's wrapped Int64 multiplication, so reinterpretarrays-size-overflow can refute the statement." },
+  { id := "reinterpretarray-totuple", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["_totuple(::Type{All32{E,N}}, ::Union{Array,Memory})"],
+    statement := "Tuple conversion consumes the requested first N+32 iterated elements of an array independently of its rank and shape.",
+    source := "Tuple conversion iterable contract; base/reinterpretarray.jl:990-1000",
+    status := .refuted, refutationEvidence := .runtime,
+    prop := ``Strict.FullTuplePrefix,
+    thm := some ``Strict.fullTuplePrefix_refuted,
+    rprop := some ``Strict.FullTuplePrefixReasonable,
+    rweaken := some ``Strict.FullTuplePrefixReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Strict.FullTuplePrefixReasonable_refuted,
+    issue := "bugs/reinterpretarray-totuple.yaml",
+    notes := "The source model rejects a 4×8 UInt8 matrix when constructing NTuple{32,UInt8}, despite 32 available elements; the concrete counterexample uses zero bytes because rejection precedes reading." },
+  { id := "reinterpretarrays-size-ordinary", juliaFile := "base/reinterpretarray.jl",
+    juliaFns := ["reinterpret(::Type,::AbstractArray)", "size(::NonReshapedReinterpretArray)"],
+    statement := "Successful reinterpretations of ordinary small one-based dense arrays preserve total storage byte count.",
+    source := "base/reinterpretarray.jl:73-103, 374-385", status := .proven,
+    prop := ``Statements.OrdinarySizeConservation,
+    thm := some ``approved_ordinary_size_conservation }
+]
+end JuliaLean.Proofs.base.reinterpretarray
 namespace JuliaLean.Proofs.base.reinterpretarray
 open JuliaLean.Registry
 
@@ -14488,18 +23664,30 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-constructor-plain", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}"],
     statement := "Every successful ordinary constructor retains the original parent handle, both type identities, the input rank value, the non-reshape form and valid runtime rank admission, for arbitrary selected operations, states and exceptions.",
-    source := "base/reinterpretarray.jl:3-12,35-38,73-103 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PlainConstructorContract, thm := none },
+    source := "base/reinterpretarray.jl:3-12,35-38,73-103 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PlainConstructorContract,
+    thm := some ``Models2Group12.PlainConstructorContract_proven,
+    rprop := some ``Models2Group12.PlainConstructorContractReasonable,
+    rweaken := some ``Models2Group12.PlainConstructorContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.PlainConstructorContractReasonable_proven },
   { id := "reinterpretarray-constructor-reshape", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["ReinterpretArray{T}(::typeof(reshape), a::A) where {T,S,A<:AbstractArray{S}}"],
     statement := "Every successful reshape constructor retains the original parent and both type identities, has the reshape form and an admissible runtime rank, for arbitrary selected operations, states and exceptions.",
-    source := "base/reinterpretarray.jl:3-12,107-144,151-160 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeConstructorContract, thm := none },
+    source := "base/reinterpretarray.jl:3-12,107-144,151-160 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeConstructorContract,
+    thm := some ``Models2Group12.ReshapeConstructorContract_proven,
+    rprop := some ``Models2Group12.ReshapeConstructorContractReasonable,
+    rweaken := some ``Models2Group12.ReshapeConstructorContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ReshapeConstructorContractReasonable_proven },
   { id := "reinterpretarray-reshape-wrapper-generic", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::typeof(reshape), ::Type{T}, a::AbstractArray) where {T}"],
     statement := "The generic wrapper returns only a concrete reshaped view with the original parent/type identities and an admissible rank; its arbitrary selected effects are covered by the companion wrapper observation contract.",
-    source := "base/reinterpretarray.jl:151-188 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeWrapperGenericContract, thm := none },
+    source := "base/reinterpretarray.jl:151-188 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeWrapperGenericContract,
+    thm := some ``Models2Group12.ReshapeWrapperGenericContract_proven,
+    rprop := some ``Models2Group12.ReshapeWrapperGenericContractReasonable,
+    rweaken := some ``Models2Group12.ReshapeWrapperGenericContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ReshapeWrapperGenericContractReasonable_proven },
   { id := "reinterpretarray-reshape-wrapper-custom", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::typeof(reshape), ::Type{T}, a::AbstractArray) where {T}"],
     statement := "A selected custom constructor receives the exact requested type and original array once, preserving its actual result or user exception and before/after state.",
@@ -14513,38 +23701,58 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-constructor-validation-effects", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}", "ReinterpretArray{T}(::typeof(reshape), a::A) where {T,S,A<:AbstractArray{S}}"],
     statement := "Both full constructors observe target/source isbits followed by target/source padding in order, stop with the precise early ArgumentError or diagnostic MethodError according to actual Type membership, TypeError or user error, preserve the first actual user failure, and thread every selected-call state without laws on callbacks.",
-    source := "Invariant: base/reinterpretarray.jl:73-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ConstructorValidationEffects, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:73-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ConstructorValidationEffects,
+    thm := some ``Models2Group12.ConstructorValidationEffects_proven,
+    rprop := some ``Models2Group12.ConstructorValidationEffectsReasonable,
+    rweaken := some ``Models2Group12.ConstructorValidationEffectsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ConstructorValidationEffectsReasonable_proven },
   { id := "reinterpretarray-new-view-field-effects", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}", "ReinterpretArray{T}(::typeof(reshape), a::A) where {T,S,A<:AbstractArray{S}}"],
     statement := "Final construction rejects an inadmissible rank before conversion, skips existing Bool values, concretely converts native Int 0/1 or raises InexactError, preserves arbitrary custom conversion outcomes and state, and delays final Bool field checks until both conversions finish.",
-    source := "Helper invariant: base/reinterpretarray.jl:102,143; src/julia-syntax.scm:795-806,3870-3893 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.NewDynamicViewEffects, thm := none },
+    source := "Helper invariant: base/reinterpretarray.jl:102,143; src/julia-syntax.scm:795-806,3870-3893 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.NewDynamicViewEffects,
+    thm := some ``Models2Group12.NewDynamicViewEffects_proven,
+    rprop := some ``Models2Group12.NewDynamicViewEffectsReasonable,
+    rweaken := some ``Models2Group12.NewDynamicViewEffectsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.NewDynamicViewEffectsReasonable_proven },
   { id := "reinterpretarray-constructor-padding-fields", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}", "ReinterpretArray{T}(::typeof(reshape), a::A) where {T,S,A<:AbstractArray{S}}"],
     statement := "Both actual subpadding results are obtained in target/source then source/target order before rank checks or Bool conversion, and feed the independently specified final construction; the plain rank is unchanged and the reshape rank has its actual dimension/arithmetic observation origin.",
-    source := "Invariant: base/reinterpretarray.jl:100-103,128-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ConstructorPaddingAndFields, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:100-103,128-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ConstructorPaddingAndFields,
+    thm := some ``Models2Group12.ConstructorPaddingAndFields_proven,
+    rprop := some ``Models2Group12.ConstructorPaddingAndFieldsReasonable,
+    rweaken := some ``Models2Group12.ConstructorPaddingAndFieldsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ConstructorPaddingAndFieldsReasonable_proven },
   { id := "reinterpretarray-reshape-wrapper-generic-effects", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::typeof(reshape), ::Type{T}, a::AbstractArray) where {T}"],
     statement := "The generic wrapper preserves the concrete constructor validation and field-conversion observation contracts, the original parent/type and rank origin, and exact user error/state behavior; it never calls the custom constructor field.",
-    source := "Invariant: base/reinterpretarray.jl:188; constructor lines107-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeWrapperGenericEffects, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:188; constructor lines107-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ReshapeWrapperGenericEffects,
+    thm := some ``Models2Group12.ReshapeWrapperGenericEffects_proven,
+    rprop := some ``Models2Group12.ReshapeWrapperGenericEffectsReasonable,
+    rweaken := some ``Models2Group12.ReshapeWrapperGenericEffectsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ReshapeWrapperGenericEffectsReasonable_proven },
   { id := "reinterpretarray-intmultiple-diagnostic-effects", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["throwintmult(S::Type, T::Type)"],
     statement := "For arbitrary selected type-size queries, the integer-multiple diagnostic evaluates target then source, captures arbitrary returned values without a type assertion, preserves the exact first user error and post-call world, and raises ArgumentError only after both successes.",
-    source := "Invariant: base/reinterpretarray.jl:108-112 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.IntMultipleDiagnosticEffects, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:108-112 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.IntMultipleDiagnosticEffects, thm := some ``Models2Group12.intMultipleDiagnosticEffects_proven },
   { id := "reinterpretarray-size1-dispatched-diagnostic-effects", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["throwsize1(a::AbstractArray, T::Type)"],
     statement := "For arbitrary array, type-query and scalar dispatch, the size diagnostic preserves both eltype calls, axes(a,1), target-size evaluation and the second-eltype-dependent size query; exact actual size values feed division, and all results, user errors, native DivideError, ArgumentError and world transitions obey the observed source call order.",
-    source := "Invariant: base/reinterpretarray.jl:113-118 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.DispatchedSize1DiagnosticEffects, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:113-118 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.DispatchedSize1DiagnosticEffects,
+    thm := some ``Models2Group12.DispatchedSize1DiagnosticEffects_proven,
+    rprop := some ``Models2Group12.DispatchedSize1DiagnosticEffectsReasonable,
+    rweaken := some ``Models2Group12.DispatchedSize1DiagnosticEffectsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.DispatchedSize1DiagnosticEffectsReasonable_proven },
   { id := "reinterpretarray-native-scalar-pair-arithmetic", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}", "ReinterpretArray{T}(::typeof(reshape), a::A) where {T,S,A<:AbstractArray{S}}", "IndexStyle"],
     statement := "All native/native generic scalar paths retain native values and unchanged world, implement exact 64-bit modular arithmetic, signed truncating quotient/remainder with correct errors, and the four mathematical comparisons, independently of arbitrary selected callbacks.",
-    source := "Helper invariant: base/reinterpretarray.jl:89-99,128-139,266-272; doc/src/manual/integers-and-floating-point-numbers.md @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.NativeScalarPairArithmetic, thm := none },
+    source := "Helper invariant: base/reinterpretarray.jl:89-99,128-139,266-272; doc/src/manual/integers-and-floating-point-numbers.md @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.NativeScalarPairArithmetic, thm := some ``Models2Group12.nativeScalarPairArithmetic_proven },
   { id := "reinterpretarray-native-axes-lookup", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["reinterpret(::Type{T}, a::A) where {T,N,S,A<:AbstractArray{S,N}}"],
     statement := "The constructor's native tuple axes lookup returns the independently specified one-based element or BoundsError for every out-of-range native index, with unchanged world.",
@@ -14558,8 +23766,12 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-stride-dispatch", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["stride(A::Union{DenseArray,StridedReshapedArray,StridedReinterpretArray}, k::Integer)"],
     statement := "For every stateful array and scalar dispatch, stride preserves the first dimension-query error, evaluates only the selected array branch in source order, applies true one-based bounds for native tuple indices, selects a specialized tuple index method or exactly one conversion for a non-native Integer tuple index, and distinguishes converted Symbol FieldError from other wrong-type TypeError.",
-    source := "base/reinterpretarray.jl:208-209; base/tuple.jl:33-34; src/builtins.c:1173-1194; src/datatype.c:1859-1884; src/rtutils.c:170-173", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StrideContract, thm := none },
+    source := "base/reinterpretarray.jl:208-209; base/tuple.jl:33-34; src/builtins.c:1173-1194; src/datatype.c:1859-1884; src/rtutils.c:170-173", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StrideContract,
+    thm := some ``Models2Group12.StrideContract_proven,
+    rprop := some ``Models2Group12.StrideContractReasonable,
+    rweaken := some ``Models2Group12.StrideContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StrideContractReasonable_proven },
 
   { id := "reinterpretarray-parent-contiguity", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["_checkcontiguous(::Type{Bool}, A::ReinterpretArray)"],
@@ -14574,13 +23786,17 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-index-style-routing", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["IndexStyle(::Type{ReinterpretArray{T,N,S,A,false}}) where {T,N,S,A<:AbstractArray{S,N}}", "IndexStyle(::Type{ReinterpretArray{T,N,S,A,true}}) where {T,N,S,A<:AbstractArray{S}}"],
     statement := "Plain views return standard linear or Cartesian styles; reshaped style queries preserve repeated metadata observations and exact scalar/parent call order, propagate arbitrary selected constructor results and errors, and obey checked native division and mathematical quotients on reobserved widths when generated construction is selected.",
-    source := "base/reinterpretarray.jl:263-272; doc/src/manual/interfaces.md:217-239", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.IndexStyleContract, thm := none },
+    source := "base/reinterpretarray.jl:263-272; doc/src/manual/interfaces.md:217-239", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.IndexStyleContract,
+    thm := some ``Models2Group12.IndexStyleContract_proven,
+    rprop := some ``Models2Group12.IndexStyleContractReasonable,
+    rweaken := some ``Models2Group12.IndexStyleContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.IndexStyleContractReasonable_proven },
   { id := "reinterpretarray-static-style-parameter", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["IndexStyle(::IndexSCartesian2{K}, ::IndexSCartesian2{K}) where {K}"],
     statement := "Combining two equal static styles forwards their full K to parameterized constructor dispatch; generated construction preserves K, specialized constructor results/errors/states are unrestricted and retained, and invalid type application precedes construction.",
-    source := "base/reinterpretarray.jl:260,273", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticStyleParameterPreservation, thm := none },
+    source := "base/reinterpretarray.jl:260,273", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticStyleParameterPreservation, thm := some ``Models2Group12.staticStyleParameterPreservation_proven },
   { id := "reinterpretarray-index-identity", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["to_index(i::SCartesianIndex2)"],
     statement := "The scalar index conversion preserves the complete runtime channel parameter and both native coordinate fields, including non-native parameters and machine-integer extrema.",
@@ -14589,8 +23805,12 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-index-motion", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["nextind(::AbstractArray, i::SCartesianIndex2{K}) where {K}", "prevind(::AbstractArray, i::SCartesianIndex2{K}) where {K}"],
     statement := "Generated scalar index steps preserve K and modular adjacency; both stepping methods retain arbitrary K-specific constructor results and ignore the array; native valid channel coordinates roundtrip forward/backward across the full Int outer-coordinate domain.",
-    source := "base/reinterpretarray.jl:280-283,288", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndexMotionContract, thm := none },
+    source := "base/reinterpretarray.jl:280-283,288", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndexMotionContract,
+    thm := some ``Models2Group12.StaticIndexMotionContract_proven,
+    rprop := some ``Models2Group12.StaticIndexMotionContractReasonable,
+    rweaken := some ``Models2Group12.StaticIndexMotionContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticIndexMotionContractReasonable_proven },
   { id := "reinterpretarray-static-range-constructor", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["SCartesianIndices2{K}(indices2::AbstractUnitRange{Int}) where {K}"],
     statement := "The outer static-range constructor rejects non-native and at-most-one parameters before all effects, preserves parameter/range identity on generated inner construction, and retains every actually selected K/R-specific constructor result or exception.",
@@ -14599,8 +23819,8 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-reshaped-eachindex", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["eachindex(::IndexSCartesian2{K}, A::ReshapedReinterpretArray) where {K}"],
     statement := "Reshaped eachindex first queries the actual parent with linear style, preserves its errors and post-call world, and retains exact range/parameter identity in every known-constructor result.",
-    source := "base/reinterpretarray.jl:290", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticReshapedEachindexContract, thm := none },
+    source := "base/reinterpretarray.jl:290", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticReshapedEachindexContract, thm := some ``Models2Group12.staticReshapedEachindexContract_proven },
 
 
 
@@ -14613,8 +23833,12 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-range-axes", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["axes(iter::SCartesianIndices2{K}) where K"],
     statement := "The second axis preserves original range identity; native K yields a pure OneTo with endpoint max(0,K), while non-native OneTo selection is called once with unchanged argument and retains its actual result or exception.",
-    source := "base/reinterpretarray.jl:299", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesAxesContract, thm := none },
+    source := "base/reinterpretarray.jl:299", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesAxesContract,
+    thm := some ``Models2Group12.StaticIndicesAxesContract_proven,
+    rprop := some ``Models2Group12.StaticIndicesAxesContractReasonable,
+    rweaken := some ``Models2Group12.StaticIndicesAxesContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticIndicesAxesContractReasonable_proven },
 
   { id := "reinterpretarray-static-generated-conversion-order", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["SCartesianIndex2{K} generated conversion/new validation"],
@@ -14624,28 +23848,32 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-constructor-dispatch", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["SCartesianIndex2{K}(i,j) generated/custom dispatch"],
     statement := "Actual constructor selection precedes generated field handling, including K-specific methods on native coordinates. Every selected method receives K/i/j exactly once and preserves its arbitrary result/error; the generated native Int/Int case remains concrete and effect-free.",
-    source := "base/reinterpretarray.jl:275-278", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticConstructorDispatchContract, thm := none },
+    source := "base/reinterpretarray.jl:275-278", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticConstructorDispatchContract, thm := some ``Models2Group12.staticConstructorDispatchContract_proven },
   { id := "reinterpretarray-static-range-first", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["first(iter::SCartesianIndices2{K}) where {K}"],
     statement := "The first range endpoint is observed before construction; generated results preserve K and channel one, native endpoint coordinates remain exact, and endpoint failures preserve their mutable world.",
-    source := "base/reinterpretarray.jl:301", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesFirstContract, thm := none },
+    source := "base/reinterpretarray.jl:301", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesFirstContract, thm := some ``Models2Group12.staticIndicesFirstContract_proven },
   { id := "reinterpretarray-static-range-last", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["last(iter::SCartesianIndices2{K}) where {K}"],
     statement := "The last range endpoint is observed before constructor selection and K conversion; generated results preserve K and native coordinate arguments, while endpoint failures preserve their mutable world.",
-    source := "base/reinterpretarray.jl:302", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesLastContract, thm := none },
+    source := "base/reinterpretarray.jl:302", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesLastContract, thm := some ``Models2Group12.staticIndicesLastContract_proven },
   { id := "reinterpretarray-static-endpoint-custom-results", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["first(iter::SCartesianIndices2{K}) where {K}", "last(iter::SCartesianIndices2{K}) where {K}"],
     statement := "Both endpoint methods call each selected constructor with unchanged K and pre-conversion endpoint in the required argument positions and retain every arbitrary returned runtime value or error.",
-    source := "base/reinterpretarray.jl:301,302", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticEndpointCustomConstructorContract, thm := none },
+    source := "base/reinterpretarray.jl:301,302", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticEndpointCustomConstructorContract, thm := some ``Models2Group12.staticEndpointCustomConstructorContract_proven },
   { id := "reinterpretarray-static-range-getindex", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["getindex(iter::SCartesianIndices2{K}, i::Int, j::Int) where {K}"],
     statement := "When the outer/Bool/axes/tuple/failing-helper methods are their actual defaults, bounds-enabled lookup rejects out-of-range native first coordinates before all custom effects; elided checks preserve the first range lookup failure, and native range elements produce exact indices with no conversion effects when the generated constructor is selected.",
-    source := "base/reinterpretarray.jl:304-307; base/abstractarray.jl:682-685,721-728; base/essentials.jl:389-393", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesGetContract, thm := none },
+    source := "base/reinterpretarray.jl:304-307; base/abstractarray.jl:682-685,721-728; base/essentials.jl:389-393", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIndicesGetContract,
+    thm := some ``Models2Group12.StaticIndicesGetContract_proven,
+    rprop := some ``Models2Group12.StaticIndicesGetContractReasonable,
+    rweaken := some ``Models2Group12.StaticIndicesGetContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticIndicesGetContractReasonable_proven },
   { id := "reinterpretarray-static-bounds-dispatch", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["getindex(iter::SCartesianIndices2{K}, i::Int, j::Int) where {K}"],
     statement := "Actual selected checkbounds, Bool checkbounds, axes and tuple/non-tuple checking retain their exact arguments, arbitrary returns, effects and exceptions. The default wrapper consumes only Bool, preserves successful custom failed-bounds returns, and reports missing non-tuple methods at the correct call.",
@@ -14654,18 +23882,30 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-bounds-native", juliaFile := "base/abstractarray.jl",
     juliaFns := ["checkbounds_indices(::Type{Bool}, ::Tuple, ::Tuple)"],
     statement := "Default concrete bounds recursion over every native-sized tuple of native OneTo axes is pure and equals mathematical rectangular membership, with omitted dimensions of extent one and extra dimensions required to be singleton.",
-    source := "base/abstractarray.jl:722-728; base/range.jl:860", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticBoundsNativeAxesContract, thm := none },
+    source := "base/abstractarray.jl:722-728; base/range.jl:860", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticBoundsNativeAxesContract,
+    thm := some ``Models2Group12.StaticBoundsNativeAxesContract_proven,
+    rprop := some ``Models2Group12.StaticBoundsNativeAxesContractReasonable,
+    rweaken := some ``Models2Group12.StaticBoundsNativeAxesContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticBoundsNativeAxesContractReasonable_proven },
   { id := "reinterpretarray-static-bounds-trailing", juliaFile := "base/abstractarray.jl",
     juliaFns := ["checkbounds_indices(::Type{Bool}, ::Tuple, ::Tuple{})"],
     statement := "Trailing-axis all preserves actual length/equality/missing-test errors and state, suppresses later work after false, continues after missing, and lets a later false dominate missing. Non-Bool native predicates fail their Bool context.",
-    source := "base/abstractarray.jl:728; base/anyall.jl:204-220,237-257", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticBoundsTrailingContract, thm := none },
+    source := "base/abstractarray.jl:728; base/anyall.jl:204-220,237-257", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticBoundsTrailingContract,
+    thm := some ``Models2Group12.StaticBoundsTrailingContract_proven,
+    rprop := some ``Models2Group12.StaticBoundsTrailingContractReasonable,
+    rweaken := some ``Models2Group12.StaticBoundsTrailingContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticBoundsTrailingContractReasonable_proven },
   { id := "reinterpretarray-static-getindex-custom-result", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["getindex(iter::SCartesianIndices2{K}, i::Int, j::Int) where {K}"],
     statement := "Scalar lookup makes at most one selected custom constructor call using the exact K and requested first coordinate; its observed arbitrary returned value becomes the public result without reinterpretation.",
-    source := "base/reinterpretarray.jl:304", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticGetCustomConstructorContract, thm := none },
+    source := "base/reinterpretarray.jl:304", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticGetCustomConstructorContract,
+    thm := some ``Models2Group12.StaticGetCustomConstructorContract_proven,
+    rprop := some ``Models2Group12.StaticGetCustomConstructorContractReasonable,
+    rweaken := some ``Models2Group12.StaticGetCustomConstructorContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticGetCustomConstructorContractReasonable_proven },
   { id := "reinterpretarray-static-field-observation", juliaFile := "base/boot.jl",
     juliaFns := ["Core.getfield(raw_indexed_iterate_result, numeric_field)"],
     statement := "Numeric raw-result field observation returns exactly the stored value or distinguishes BoundsError, UndefRefError and TypeError without defaults or state changes.",
@@ -14684,18 +23924,22 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-static-initial-iteration", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["iterate(iter::SCartesianIndices2{K}) where {K}"],
     statement := "Initial iteration propagates the first range-call error/state, stops immediately on nothing, and returns state channel one with its original item payload; native item payloads yield the exact K-preserving index when the generated constructor is selected.",
-    source := "base/reinterpretarray.jl:309-314; doc/src/manual/interfaces.md:8-15", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticInitialIterationContract, thm := none },
+    source := "base/reinterpretarray.jl:309-314; doc/src/manual/interfaces.md:8-15", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticInitialIterationContract, thm := some ``TopicOpenSectionE.staticInitialIteration_proven },
   { id := "reinterpretarray-static-stateful-iteration", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["iterate(iter::SCartesianIndices2{K}, (state1, item2, state2)) where {K}"],
     statement := "When generated construction is selected, stateful iteration with native returned coordinates produces their exact index and interior native channels advance without effects and preserve the outer iteration state, while boundary parent-step failures preserve state2 and the returned world. All custom and malformed state domains remain quantified.",
-    source := "base/reinterpretarray.jl:316-325; doc/src/manual/interfaces.md:8-15", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticStatefulIterationContract, thm := none },
+    source := "base/reinterpretarray.jl:316-325; doc/src/manual/interfaces.md:8-15", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticStatefulIterationContract, thm := some ``TopicOpenSectionE.staticStatefulIteration_proven },
   { id := "reinterpretarray-static-iteration-custom-result", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["iterate(iter::SCartesianIndices2{K}) where {K}", "iterate(iter::SCartesianIndices2{K}, (state1, item2, state2)) where {K}"],
     statement := "Both iteration methods preserve any selected constructor result as the item while returning the original pre-conversion channel/outer-item state. Custom calls receive exactly K and the returned state payloads; exhaustion makes no constructor call.",
-    source := "base/reinterpretarray.jl:309,316", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIterationCustomConstructorContract, thm := none },
+    source := "base/reinterpretarray.jl:309,316", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticIterationCustomConstructorContract,
+    thm := some ``Models2Group12.StaticIterationCustomConstructorContract_proven,
+    rprop := some ``Models2Group12.StaticIterationCustomConstructorContractReasonable,
+    rweaken := some ``Models2Group12.StaticIterationCustomConstructorContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticIterationCustomConstructorContractReasonable_proven },
   { id := "reinterpretarray-static-simd-metadata", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["SimdLoop.simd_outer_range(iter::SCartesianIndices2)", "SimdLoop.simd_inner_length(::SCartesianIndices2{K}, ::Any) where K", "SimdLoop.simd_index(::SCartesianIndices2{K}, Ilast::Int, I1::Int) where {K}"],
     statement := "SIMD metadata methods retain the original outer range and exact K; when generated index construction is selected, the native outer coordinate is preserved and the inner coordinate increments modulo the full signed 64-bit range without effects.",
@@ -14749,13 +23993,17 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-unsafe-convert-view", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["unsafe_convert(::Type{Ptr{T}}, a::ReinterpretArray{T,N,S} where N) where {T,S}"],
     statement := "unsafe_convert requests Ptr{S} from the stored parent first, preserves native 64-bit addresses when the Core constructor is selected, and retains every actual target-specific custom constructor argument, arbitrary result, error and state transition even for native input shapes.",
-    source := "base/reinterpretarray.jl:411; base/boot.jl:1203; base/pointer.jl:3-9", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.UnsafeConvertViewObservations, thm := none },
+    source := "base/reinterpretarray.jl:411; base/boot.jl:1203; base/pointer.jl:3-9", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.UnsafeConvertViewObservations, thm := some ``TopicOpenSectionE.unsafeConvertView_proven },
   { id := "reinterpretarray-type-element-size", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["elsize(::Type{<:ReinterpretArray{T,<:Any,S,A}}) where {T,S,A}"],
     statement := "For every selected type-size query, scalar equality and parent-type elsize operation, element size queries target then source, preserves actual comparison and Bool assertion effects, calls only parent-type elsize on equality, and otherwise repeats the target-size query while retaining every result, error and state transition.",
-    source := "base/reinterpretarray.jl:403-409 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.DynamicElementSizeProtocol, thm := none },
+    source := "base/reinterpretarray.jl:403-409 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.DynamicElementSizeProtocol,
+    thm := some ``Models2Group12.DynamicElementSizeProtocol_proven,
+    rprop := some ``Models2Group12.DynamicElementSizeProtocolReasonable,
+    rweaken := some ``Models2Group12.DynamicElementSizeProtocolReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.DynamicElementSizeProtocolReasonable_proven },
   { id := "reinterpretarray-wrapper-pointer-route", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["check_ptr_indexable(a::ReshapedArray)", "check_ptr_indexable(a::FastContiguousSubArray)"],
     statement := "Both concrete wrappers project their actual stored parent and preserve exactly one selected query, including its argument, value or error, and entire state transition.",
@@ -14779,18 +24027,30 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-primitive-width-arithmetic", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["_is_scalar_reinterpret_applicable(T, S)"],
     statement := "The concrete Core dependency computes declared width by uint32_t modular size arithmetic and the seven unused-bit flags, independently specified mathematically.",
-    source := "Dependency invariant: base/reinterpretarray.jl:470; src/julia.h:1693-1697 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PrimitiveWidthArithmetic81, thm := none },
+    source := "Dependency invariant: base/reinterpretarray.jl:470; src/julia.h:1693-1697 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PrimitiveWidthArithmetic81,
+    thm := some ``Models2Group12.PrimitiveWidthArithmetic81_proven,
+    rprop := some ``Models2Group12.PrimitiveWidthArithmetic81Reasonable,
+    rweaken := some ``Models2Group12.PrimitiveWidthArithmetic81Reasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.PrimitiveWidthArithmetic81Reasonable_proven },
   { id := "reinterpretarray-core-bitsizeof-contract", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["_is_scalar_reinterpret_applicable(T, S)"],
     statement := "The Core dependency accepts exactly primitive DataType objects or their primitive instances, returns their mathematical declared width, and raises ErrorException on every other value.",
-    source := "base/essentials.jl:844-878; src/builtins.c:680-692 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.CoreBitSizeContract81, thm := none },
+    source := "base/essentials.jl:844-878; src/builtins.c:680-692 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.CoreBitSizeContract81,
+    thm := some ``Models2Group12.CoreBitSizeContract81_proven,
+    rprop := some ``Models2Group12.CoreBitSizeContract81Reasonable,
+    rweaken := some ``Models2Group12.CoreBitSizeContract81Reasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.CoreBitSizeContract81Reasonable_proven },
   { id := "reinterpretarray-scalar-applicability-flow", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["_is_scalar_reinterpret_applicable(T, S)"],
     statement := "All default and selected primitive predicates are evaluated S before T with short-circuit Bool consumption; arbitrary errors/world changes propagate, and both true predicates lead to equality of the actual primitive declared widths or the native ErrorException.",
-    source := "Invariant: base/reinterpretarray.jl:469-471; base/essentials.jl:844-878 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ScalarApplicabilityFlow81, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:469-471; base/essentials.jl:844-878 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ScalarApplicabilityFlow81,
+    thm := some ``Models2Group12.ScalarApplicabilityFlow81_proven,
+    rprop := some ``Models2Group12.ScalarApplicabilityFlow81Reasonable,
+    rweaken := some ``Models2Group12.ScalarApplicabilityFlow81Reasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ScalarApplicabilityFlow81Reasonable_proven },
   { id := "reinterpretarray-ispacked-layout-low-bit", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["ispacked(T)"],
     statement := "For a concrete DataTypeLayout, ispacked returns true precisely when its low flags bit is zero and preserves the entire world.",
@@ -14804,8 +24064,8 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-ispacked-custom-flow", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["ispacked(T)"],
     statement := "Arbitrary selected datatype_haspadding and ! calls occur in the required order with observed intermediate values, exact return/error identity, world continuity and divergence; only actual Bool values use native negation.",
-    source := "Invariant: base/reinterpretarray.jl:827-829 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PackedCustomFlow, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:827-829 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PackedCustomFlow, thm := some ``Models2Group12.packedCustomFlow_proven },
   { id := "reinterpretarray-struct-padding-comparison", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["struct_subpadding(Out, In)"],
     statement := "For arbitrary selected non-padding queries and equality, struct_subpadding preserves output/input order, exact operands, state continuity and exception precedence, and returns equality's arbitrary result without adding a Bool assertion.",
@@ -14814,18 +24074,26 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-packed-size-dispatch", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["packedsize(T)"],
     statement := "For arbitrary type/object, metadata, negation, mask, count and sizeof dispatch, packedsize preserves errors and exact arguments, uses native Boolean complement or selected custom negation, rejects non-Bool conditions before either exclusive branch, counts the actual returned mask, and retains the terminal value/error/state.",
-    source := "base/reinterpretarray.jl:819-825 (internal branch and argument invariants)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PackedSizeContract, thm := none },
+    source := "base/reinterpretarray.jl:819-825 (internal branch and argument invariants)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PackedSizeContract,
+    thm := some ``Models2Group12.PackedSizeContract_proven,
+    rprop := some ``Models2Group12.PackedSizeContractReasonable,
+    rweaken := some ``Models2Group12.PackedSizeContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.PackedSizeContractReasonable_proven },
   { id := "reinterpretarray-array-padding-finite-protocol", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["array_subpadding(S, T)"],
     statement := "Every finite generic array_subpadding execution has the exact target/source packing, source/target mask, target/source emptiness and source/target length prefix; actual intermediate values and callback worlds are retained, first exceptions terminate, and loop returns have concrete mismatch or final modular-reset witnesses.",
-    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingFiniteProtocol, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingFiniteProtocol,
+    thm := some ``Models2Group12.ArrayPaddingFiniteProtocol_proven,
+    rprop := some ``Models2Group12.ArrayPaddingFiniteProtocolReasonable,
+    rweaken := some ``Models2Group12.ArrayPaddingFiniteProtocolReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.ArrayPaddingFiniteProtocolReasonable_proven },
   { id := "reinterpretarray-array-padding-counter-advance", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["array_subpadding(S, T)"],
     statement := "For every signed native Int index and arbitrary length, counter advancement satisfies modulo-2^64 increment and signed native comparison, or exactly one selected comparison with actual incremented index, preserving all outcomes, effects and divergence.",
-    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingCounterAdvance, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingCounterAdvance, thm := some ``Models2Group12.arrayPaddingCounterAdvance_proven },
   { id := "reinterpretarray-array-padding-boolean-consumption", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["array_subpadding(S, T)"],
     statement := "The source guard preserves every world on native Bool results and raises the modeled TypeError for every non-Bool value.",
@@ -14834,23 +24102,31 @@ def entriesModels2Group12 : List Entry := [
   { id := "reinterpretarray-array-padding-entry-transparency", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["array_subpadding(S, T)"],
     statement := "Initial target packing and then source packing preserve their exact failure, divergence, non-Bool TypeError and stopping Bool result with every intermediate world and no later call.",
-    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingEntryTransparency, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingEntryTransparency, thm := some ``Models2Group12.arrayPaddingEntryTransparency_proven },
   { id := "reinterpretarray-array-padding-first-read-transparency", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["array_subpadding(S, T)"],
     statement := "At every initial counter pair, the loop preserves first source and conditional target read failures/divergence, native mismatch results and arbitrary selected negation outcomes without mask or length correctness assumptions.",
-    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingFirstReadTransparency, thm := none },
+    source := "Invariant: base/reinterpretarray.jl:775-813 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.ArrayPaddingFirstReadTransparency, thm := some ``TopicOpenSectionE.arrayPaddingFirstReadTransparency_proven },
   { id := "reinterpretarray-permission-checks", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["check_readable(a::ReinterpretArray{T, N, S} where N) where {T,S}", "check_writable(a::ReinterpretArray{T, N, S} where N) where {T,S}"],
     statement := "For arbitrary selected padding, negation, conversion and exception constructors, cached permissions bypass all calls; read/write retain their exact operand orders and errors; non-Bool conditions fail before error construction; generated PaddingError converts both Type fields before final validation; selected constructor results are genuinely thrown with their exact payload and state.",
-    source := "base/reinterpretarray.jl:237-254,736-739; base/essentials.jl:1456-1488; doc/src/manual/types.md:1321-1344", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PermissionContract, thm := none },
+    source := "base/reinterpretarray.jl:237-254,736-739; base/essentials.jl:1456-1488; doc/src/manual/types.md:1321-1344", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.PermissionContract,
+    thm := some ``Models2Group12.PermissionContract_proven,
+    rprop := some ``Models2Group12.PermissionContractReasonable,
+    rweaken := some ``Models2Group12.PermissionContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.PermissionContractReasonable_proven },
   { id := "reinterpretarray-static-mapreduce-routing", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["_mapreduce(f::F, op::OP, style::IndexSCartesian2{K}, A::AbstractArrayOrBroadcasted) where {F,OP,K}"],
     statement := "For arbitrary stateful dispatch and user exception payloads, static Cartesian reduction preserves lookup errors and arguments, performs true native tuple bounds and Boolean checks, isolates empty reductions from endpoints, orders first before last, respects K/R-specific size/first/last methods and their complete iterator arguments, preserves generated native coordinates and arbitrary custom endpoint results, and returns the selected terminal value/error/state unchanged.",
-    source := "base/reinterpretarray.jl:946-954; base/tuple.jl:33 (internal routing and evaluation invariants)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticMapreduceContract, thm := none },
+    source := "base/reinterpretarray.jl:946-954; base/tuple.jl:33 (internal routing and evaluation invariants)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.reinterpretarray.Models2Group12.StaticMapreduceContract,
+    thm := some ``Models2Group12.StaticMapreduceContract_proven,
+    rprop := some ``Models2Group12.StaticMapreduceContractReasonable,
+    rweaken := some ``Models2Group12.StaticMapreduceContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group12.StaticMapreduceContractReasonable_proven },
   { id := "reinterpretarray-default-mapreduce-forwarding", juliaFile := "base/reinterpretarray.jl",
     juliaFns := ["mapreduce_impl(f::F, op::OP, A::AbstractArrayOrBroadcasted, ifirst::SCartesianIndex2, ilast::SCartesianIndex2) where {F,OP}"],
     statement := "For arbitrary selected methods and exception payloads, the default reduction helper performs one tuning query and then one worker dispatch; it preserves the original function, operator, array, complete endpoint objects, tuning result, callback state changes and terminal value or error, allowing different endpoint type parameters.",
@@ -14859,4 +24135,3 @@ def entriesModels2Group12 : List Entry := [
 ]
 
 end JuliaLean.Proofs.base.reinterpretarray
-

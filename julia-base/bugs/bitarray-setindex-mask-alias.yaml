@@ -1,0 +1,87 @@
+id: bitarray-setindex-mask-alias
+title: "Logical-mask setindex! on a BitArray silently corrupts data when the RHS aliases the BitArray"
+priority: P1
+kind: wrong-result
+area: BitArrays
+files: [base/bitarray.jl]
+functions: ["setindex!(B::BitArray, X::AbstractArray, I::BitArray)", "_unsafe_setindex!(B::BitArray, X::AbstractArray, I::BitArray)"]
+summary: |
+  Assigning into a BitArray through a BitArray logical mask (B[I] = X) writes
+  each 64-bit chunk back to B.chunks without unaliasing X from B. When B spans
+  more than one chunk (length > 64) and X is a view or wrapper sharing storage
+  with B (such as view(B, [65, 1]) or view(B, 65:-1:1)), writes to earlier
+  chunks overwrite elements that later chunks still need to read from X.
+  For B = falses(65); B[1] = true, both B[I] = view(B, [65, 1]) (with I[1] =
+  I[65] = true) and B[trues(65)] = view(B, 65:-1:1) silently leave B all false
+  instead of setting B[65] = true. The identical Vector{Bool} assignments
+  unalias X and preserve the true element.
+likelihood: |
+  Moderate: logical-mask assignment B[mask] = view(B, perm) or @views B[mask] =
+  B[perm] is standard Julia array code, and BitArrays arise automatically from
+  boolean broadcasts, trues, and falses. Any BitArray with more than 64 elements
+  is affected, with silent data loss.
+maybe_intended: ""
+reproducer: |
+  B = falses(65); B[1] = true
+  I = falses(65); I[1] = true; I[65] = true
+  A = Vector(B)
+  A[I] = view(A, [65, 1])  # A[65] == true, count(A) == 1
+  B[I] = view(B, [65, 1])  # B[65] == false, count(B) == 0
+
+  Brev = falses(65); Brev[1] = true
+  Brev[trues(65)] = view(Brev, 65:-1:1)  # Brev[65] == false, count(Brev) == 0
+output:
+  release: |
+    swap    Vector{Bool}: count=1 A[1]=false A[65]=true
+    swap    BitVector   : count=0 B[1]=false B[65]=false
+    reverse Vector{Bool}: count=1 Arev[1]=false Arev[65]=true
+    reverse BitVector   : count=0 Brev[1]=false Brev[65]=false
+    REPRODUCED bitarray-setindex-mask-alias
+  nightly: |
+    swap    Vector{Bool}: count=1 A[1]=false A[65]=true
+    swap    BitVector   : count=0 B[1]=false B[65]=false
+    reverse Vector{Bool}: count=1 Arev[1]=false Arev[65]=true
+    reverse BitVector   : count=0 Brev[1]=false Brev[65]=false
+    REPRODUCED bitarray-setindex-mask-alias
+reproduced: {release: true, nightly: true}
+expected: |
+  BitArray logical-mask assignment should match Vector{Bool} and unaliased
+  assignment: both B[I] = view(B, [65, 1]) and Brev[trues(65)] = view(Brev,
+  65:-1:1) should leave a single true entry at index 65.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/bitarray.jl:8-10 defines BitArray{N} <: AbstractArray{Bool, N}, and
+  indexed assignment A[I] = X in base/multidimensional.jl:1053-1056 explicitly
+  unaliases both X and I from A (x' = unalias(A, x)) so that A[I] = view(A, ...)
+  computes from the pre-assignment values of A. Neither setindex! nor BitArray
+  warns against aliasing in indexed assignment.
+cause: |
+  base/bitarray.jl:703-735 specializes setindex!(B::BitArray, X::AbstractArray,
+  I::BitArray) to _unsafe_setindex!(B, X, I), which iterates chunk by chunk and
+  stores each updated chunk Bc[i] = C at line 731 without first calling
+  X = unalias(B, X) (or I = unalias(B, I)). When X aliases B across chunks,
+  chunk i+1 reads the overwritten bits of chunk 1..i.
+possible_fix: |
+  Call X = unalias(B, X) (and I = unalias(B, I) if needed) at the entry of
+  _unsafe_setindex!(B::BitArray, X::AbstractArray, I::BitArray) in
+  base/bitarray.jl:707.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "BitArray unalias"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "BitVector setindex! view"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "BitArray setindex! alias"'
+  notes: |
+    No matching upstream issue was found. The report
+    bitarrays-setindex-mask-partial covers partial writes before throwing
+    DimensionMismatch when length(X) != count(I), not aliasing corruption on
+    valid same-length assignments.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArrayAliasing.BitArraySetindexMaskAlias.BitArraySetindexMaskAliasSafe
+  theorem: JuliaLean.Proofs.Bugs.ArrayAliasing.BitArraySetindexMaskAlias.bitArraySetindexMaskAliasSafe_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.BitArraySetindexMaskAlias.bitArraySetindexMaskAliasSafe_refuted
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.BitArraySetindexMaskAlias.bitArraySetindexMaskAliasSafe_reasonable_refuted
+    Companion witness theorems: bitarray_mask_swap_alias_corrupts,
+    bitarray_mask_reverse_alias_corrupts in JuliaLean/Proofs/Bugs/ArrayAliasing.lean.

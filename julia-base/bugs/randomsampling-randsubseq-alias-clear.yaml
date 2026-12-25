@@ -1,0 +1,59 @@
+id: randomsampling-randsubseq-alias-clear
+title: "randsubseq! empties its source and throws when output aliases input"
+priority: P2
+kind: crash
+area: RandomSampling
+files: [stdlib/Random/src/misc.jl]
+functions: ["randsubseq!(::AbstractRNG, ::AbstractArray, ::AbstractArray, ::Real)"]
+summary: |
+  `randsubseq!(Xoshiro(1), A, A, 0.5)` empties `A` before reading the source,
+  then throws `BoundsError` when the first selected item is read. `randsubseq!`
+  accepts both arguments as `AbstractArray` and does not exclude aliasing, so a
+  caller cannot safely store a random subsequence back into its input array.
+likelihood: |
+  In-place transformations commonly reuse the input as their destination to avoid
+  an extra allocation. With an ordinary nonempty vector and probability `0.5`, the
+  aliased call clears the input and fails on a selected element.
+maybe_intended: ""
+reproducer: |
+  using Random
+  A = collect(1:8)
+  randsubseq!(Xoshiro(1), A, A, 0.5)
+output:
+  release: |
+    result array after randsubseq!(rng, A, A, 0.5) = Int64[]
+    exception = BoundsError(Int64[], (1,))
+    REPRODUCED randomsampling-randsubseq-alias-clear
+  nightly: |
+    result array after randsubseq!(rng, A, A, 0.5) = Int64[]
+    exception = BoundsError(Int64[], (1,))
+    REPRODUCED randomsampling-randsubseq-alias-clear
+reproduced: {release: true, nightly: true}
+expected: |
+  The call should return a subsequence of the original `A` and store it in `A`.
+  It should not clear the source before reading its elements.
+promised_by: |
+  `randsubseq!` in `stdlib/Random/src/misc.jl` is documented as returning the
+  random subsequence stored in `S`, resized as needed. Its API accepts independent
+  `S` and `A` arrays without prohibiting shared storage.
+cause: |
+  In `stdlib/Random/src/misc.jl`, the method saves `length(A)`, calls `empty!(S)`,
+  then samples by reading `A[i]`. When `S === A`, `empty!(S)` empties `A`; the next
+  selected element indexes the empty vector and throws `BoundsError`.
+possible_fix: |
+  Preserve the source when `S` may alias `A`, or sample into a temporary and copy
+  the selected subsequence back after all source reads finish.
+duplicates:
+  issues: []
+  queries:
+    - 'repo:JuliaLang/julia randsubseq! alias'
+    - 'repo:JuliaLang/julia randsubseq! same array'
+  notes: |
+    Both focused issue searches returned no results.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesAndRandom.RandomRandsubseqAlias.RandsubseqAliasReturns
+  theorem: JuliaLean.Proofs.Bugs.DatesAndRandom.RandomRandsubseqAlias.RandsubseqAliasReturns_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.RandomRandsubseqAlias.RandsubseqAliasReturns_refuted
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.RandomRandsubseqAlias.RandsubseqAliasReturnsReasonable_refuted

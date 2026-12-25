@@ -88,3 +88,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.NoAdvanceOnCompletion
   theorem: JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.noAdvanceOnCompletion_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.NoAdvanceOnCompletionReasonable_refuted (`JuliaLean/Proofs/base/iterators/zip_shared_stateful_completion.lean`)

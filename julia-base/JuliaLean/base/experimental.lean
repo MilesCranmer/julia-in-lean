@@ -6,6 +6,7 @@ import JuliaLean.base.opaque_closure
 import JuliaLean.base.checked
 import JuliaLean.base.libuv
 import JuliaLean.base.expr
+import JuliaLean.base.iddict
 
 /-!
 # Model of `base/experimental.jl`
@@ -602,6 +603,28 @@ def showErrorHints {m : Type → Type} {ExceptionType Handler IO Exception Argum
           catch _ =>
             let moduleName := ops.handlerModule handler
             ops.withHintsDisabled (ops.logHintFailure handler supertype moduleName)
+
+open JuliaLean.src.identity_runtime (M Word Error) in
+def registerErrorHintIdDict (calls : JuliaLean.base.iddict.Callees) (registry : Word)
+    (typename : Word → Word) (emptyVectorAny : Unit → M Word)
+    (pushPair : Word → Word → Word → M Unit) (handler exceptionType : Word) : M Unit :=
+  registerErrorHintNative {
+    typename
+    getOrInsertEmpty := fun key =>
+      JuliaLean.base.iddict.getBangCallable calls emptyVectorAny registry key
+    pushPair
+  } handler exceptionType
+
+open JuliaLean.src.identity_runtime (M Word Error) in
+def showErrorHintsIdDict {Handler IO Argument : Type}
+    (calls : JuliaLean.base.iddict.Callees) (registry : Word) (typename : Word → Word)
+    (emptyVectorAny : M Word) (pairs : Word → M (List (Word × Handler)))
+    (ops : ErrorHintOps M Word Handler IO Error Argument)
+    (io : IO) (exception : Error) (args : List Argument) : M Unit :=
+  showErrorHints { ops with handlersFor := fun ty => do
+    let fallback ← emptyVectorAny
+    let handlers ← JuliaLean.base.iddict.get calls registry (typename ty) fallback
+    pairs handlers } io exception args
 
 -- Source: base/experimental.jl:376-377 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- # OpaqueClosure

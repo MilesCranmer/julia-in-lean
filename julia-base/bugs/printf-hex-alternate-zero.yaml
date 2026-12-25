@@ -20,15 +20,22 @@ reproducer: |
   println("%#x zero = ", repr(lower), "; C99 expected ", repr("0"))
   println("%#X zero = ", repr(upper), "; C99 expected ", repr("0"))
   lower == "0x0" && upper == "0X0" && println("REPRODUCED printf-hex-alternate-zero")
+  big_zero = @sprintf("%#x", big(0))
+  println("%#x big(0) = ", repr(big_zero), "; C99 expected ", repr("0"))
+  big_zero == "0x0" && println("REPRODUCED search-printf-hex-zero-prefix")
 output:
   release: |
     %#x zero = "0x0"; C99 expected "0"
     %#X zero = "0X0"; C99 expected "0"
     REPRODUCED printf-hex-alternate-zero
+    %#x big(0) = "0x0"; C99 expected "0"
+    REPRODUCED search-printf-hex-zero-prefix
   nightly: |
     %#x zero = "0x0"; C99 expected "0"
     %#X zero = "0X0"; C99 expected "0"
     REPRODUCED printf-hex-alternate-zero
+    %#x big(0) = "0x0"; C99 expected "0"
+    REPRODUCED search-printf-hex-zero-prefix
 reproduced: {release: true, nightly: true}
 expected: |
   "0" for both.
@@ -46,3 +53,10 @@ duplicates:
 lean:
   property: JuliaLean.Printf.HexZeroPrefix
   theorem: JuliaLean.Printf.hexZeroPrefix_refuted
+  notes: |
+    JuliaLean.Proofs.Search.printf.HexZeroPrefixReasonable_refuted
+    (`JuliaLean/Proofs/Search/printf/Integer.lean`) compiles with the same
+    spurious hexadecimal prefix for zero on the BigInt path.
+    JuliaLean.Printf.HexZeroPrefixReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.
+covers: [search-printf-hex-zero-prefix]

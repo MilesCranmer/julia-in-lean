@@ -1,0 +1,93 @@
+id: profile-flat-wfunc-wrong-subtraction
+title: "Profile.print_flat computes `wfunc = ntext - maxfunc` instead of `ntext - maxfile`, truncating ordinary function names that fit comfortably in the terminal"
+priority: P1
+kind: wrong-result
+area: Profile
+files: [stdlib/Profile/src/Profile.jl]
+functions:
+  - "Profile.print_flat"
+  - "Profile.print"
+summary: |
+  In `stdlib/Profile/src/Profile.jl:998-1000`, `Profile.print_flat` checks whether the file
+  column and function column (plus a 25-character allowance for type signatures) fit within
+  the available text width `ntext`, and then computes the function column width as
+  `wfunc = ntext - maxfunc` instead of `wfunc = ntext - maxfile`:
+  ```julia
+  if maxfile + maxfunc <= ntext
+      wfile = maxfile
+      wfunc = ntext - maxfunc # take the full width (for type sig)
+  ```
+  Consequently, the longer a function name is (while still fitting within `ntext`), the *narrower*
+  the width allocated to display it. In a standard 80-column terminal (`ntext = 57`), a 25-character
+  function name `compute_matrix_eigenvalue` with a 4-character filename `f.jl` (`maxfile = 6`,
+  `maxfunc = 50`, `6 + 50 = 56 <= 57`) receives `wfunc = 57 - 50 = 7` instead of `57 - 6 = 51`,
+  truncating `compute_matrix_eigenvalue` to `comput…` even though 45 unused columns remain on the line.
+likelihood: |
+  Hits ordinary `Profile.print(; format=:flat)` output in standard 80-100 column terminals whenever
+  the longest function name is roughly 15-35 characters and the file path is short.
+maybe_intended: ""
+reproducer: |
+  using Profile
+  fname = "compute_matrix_eigenvalue"
+  sf = Base.StackTraces.StackFrame(Symbol(fname), Symbol("f.jl"), 1, nothing, false, false, 0)
+  lidict = Dict{UInt64, Vector{Base.StackTraces.StackFrame}}(UInt64(100) => [sf])
+  data = UInt64[100, 1, 1, 100, 1, 0, 0, 100, 1, 1, 101, 1, 0, 0]
+  io = IOBuffer()
+  Profile.print(IOContext(io, :displaysize => (24, 80)), data, lidict; format=:flat)
+  println(String(take!(io)))
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    80-col output:
+     Count  Overhead File    Line Function
+     =====  ======== ====    ==== ========
+         2         1 f.jl      1 comput…
+    Total snapshots: 2. Utilization: 100% across all threads and tasks. Use the `groupby` kwarg to break down by thread and/or task.
+
+    120-col contains full name: true
+    80-col contains full name:  false
+    80-col contains truncated:  true
+    REPRODUCED profile-flat-wfunc-wrong-subtraction
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    80-col output:
+     Count  Overhead File    Line Function
+     =====  ======== ====    ==== ========
+         2         1 f.jl      1 comput…
+    Total snapshots: 2. Utilization: 100% across all threads and tasks. Use the `groupby` kwarg to break down by thread and/or task.
+
+    120-col contains full name: true
+    80-col contains full name:  false
+    80-col contains truncated:  true
+    REPRODUCED profile-flat-wfunc-wrong-subtraction
+reproduced: {release: true, nightly: true}
+expected: |
+  When `maxfile + maxfunc <= ntext`, `wfunc` should be `ntext - maxfile` (51 columns in the
+  80-column reproducer), displaying `compute_matrix_eigenvalue` completely without truncation.
+promised_by: |
+  `Profile.print_flat` (`stdlib/Profile/src/Profile.jl:998-1000`), whose branch condition
+  `maxfile + maxfunc <= ntext` and comment `# take the full width (for type sig)` explicitly
+  allocate the remaining `ntext - maxfile` columns to the Function column when both columns fit.
+cause: |
+  Typo on `stdlib/Profile/src/Profile.jl:1000`: `wfunc = ntext - maxfunc` subtracts `maxfunc`
+  instead of `wfile` (`maxfile`).
+possible_fix: |
+  Change line 1000 of `stdlib/Profile/src/Profile.jl` from `wfunc = ntext - maxfunc` to
+  `wfunc = ntext - wfile` (equivalently `ntext - maxfile`).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "ntext - maxfunc" OR "wfunc" Profile'
+    - 'JuliaLang/julia Profile.print format flat truncate'
+  notes: |
+    No duplicate issue found. Issue #52235 concerned default column width when printing to a file
+    path, not the `ntext - maxfunc` subtraction bug in `print_flat`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFlatWfuncWrongSubtraction.PrintFlatNoSpuriousFuncTruncation
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFlatWfuncWrongSubtraction.PrintFlatNoSpuriousFuncTruncation_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFlatWfuncWrongSubtraction.PrintFlatNoSpuriousFuncTruncation_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFlatWfuncWrongSubtraction.PrintFlatNoSpuriousFuncTruncationReasonable_refuted
+    Also proved `witness_80col_25char_func_truncated_to_7` and `control_120col_short_func_fits` in
+    JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

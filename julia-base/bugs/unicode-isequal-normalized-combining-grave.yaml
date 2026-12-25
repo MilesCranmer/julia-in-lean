@@ -1,0 +1,89 @@
+id: unicode-isequal-normalized-combining-grave
+title: "Unicode.combining_class excludes U+0300 (COMBINING GRAVE ACCENT), making isequal_normalized fail on canonically equivalent strings"
+priority: P1
+kind: wrong-result
+area: Unicode
+files: [stdlib/Unicode/src/Unicode.jl]
+functions:
+  - "Unicode.combining_class(::Integer)"
+  - "Unicode.isequal_normalized(::AbstractString, ::AbstractString)"
+  - "Unicode._isequal_normalized!"
+summary: |
+  `Unicode.combining_class(uc::Integer)` (`stdlib/Unicode/src/Unicode.jl:226-227`) guards the
+  `utf8proc_get_property` lookup with `0x000301 ≤ uc ≤ 0x10ffff` instead of `0x000300 ≤ uc ≤ 0x10ffff`.
+  Because `U+0300` (`COMBINING GRAVE ACCENT`, canonical combining class 230) is the very first
+  combining mark in Unicode, `Unicode.combining_class(0x0300)` returns `0x0000` instead of `0x00e6` (230).
+  Consequently, `isequal_normalized` treats `U+0300` as a non-combining starter (ccc = 0), stops
+  reading combining sequences prematurely, and fails to canonically reorder `U+0300` relative to
+  combining marks of lower combining class (such as `U+0323` COMBINING DOT BELOW, ccc = 220;
+  `U+0327` COMBINING CEDILLA, ccc = 202; `U+031B` COMBINING HORN, ccc = 216). Plain everyday calls
+  such as `isequal_normalized("a\u0300\u0323", "a\u0323\u0300")` and `isequal_normalized("à\u0323", "ạ\u0300")`
+  silently return `false` even though the strings are canonically equivalent under Unicode NFD/NFC.
+likelihood: |
+  High for accented Latin, Vietnamese, Greek, and phonetic Unicode text combining grave accent
+  (`à`, `è`, `ò`, `ù`, `U+0300`) with below-base or attached diacritics (dot below, cedilla, horn):
+  plain `isequal_normalized(s1, s2)` without any optional flags silently returns `false` on
+  canonically equivalent strings.
+maybe_intended: ""
+reproducer: |
+  using Unicode
+  Unicode.combining_class(0x0300)                      # 0x0000 instead of 0x00e6 (230)
+  isequal_normalized("a\u0300\u0323", "a\u0323\u0300") # false, though NFD strings are equal
+  isequal_normalized("à\u0323", "ạ\u0300")             # false, though NFC strings are equal
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Unicode.combining_class(0x0300) = 0x0000 (expected 0x00e6 / 230)
+    Unicode.combining_class(0x0301) = 0x00e6
+    normalize("a\u0300\u0323", :NFD) == normalize("a\u0323\u0300", :NFD) => true
+    isequal_normalized("a\u0300\u0323", "a\u0323\u0300") => false
+    normalize("à\u0323", :NFC) == normalize("ạ\u0300", :NFC) => true
+    isequal_normalized("à\u0323", "ạ\u0300") => false
+    REPRODUCED unicode-isequal-normalized-combining-grave
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Unicode.combining_class(0x0300) = 0x0000 (expected 0x00e6 / 230)
+    Unicode.combining_class(0x0301) = 0x00e6
+    normalize("a\u0300\u0323", :NFD) == normalize("a\u0323\u0300", :NFD) => true
+    isequal_normalized("a\u0300\u0323", "a\u0323\u0300") => false
+    normalize("à\u0323", :NFC) == normalize("ạ\u0300", :NFC) => true
+    isequal_normalized("à\u0323", "ạ\u0300") => false
+    REPRODUCED unicode-isequal-normalized-combining-grave
+reproduced: {release: true, nightly: true}
+expected: |
+  `Unicode.combining_class(0x0300)` returns `0x00e6` (230), and both
+  `isequal_normalized("a\u0300\u0323", "a\u0323\u0300")` and
+  `isequal_normalized("à\u0323", "ạ\u0300")` return `true`, matching
+  `Unicode.normalize(s1, :NFD) == Unicode.normalize(s2, :NFD)`.
+promised_by: |
+  `Unicode.isequal_normalized` docstring (`stdlib/Unicode/src/Unicode.jl:231-235`):
+  "Return whether `s1` and `s2` are canonically equivalent Unicode strings."
+cause: |
+  Off-by-one lower bound `0x000301 ≤ uc ≤ 0x10ffff` in `Unicode.combining_class`
+  (`stdlib/Unicode/src/Unicode.jl:226-227`), which skips `U+0300` (`COMBINING GRAVE ACCENT`,
+  whose true Unicode canonical combining class is 230). Because `decompose_next_chars!`
+  (`Unicode.jl:302,310`) treats `combining_class == 0` as a non-combining boundary, `U+0300` is
+  never sorted with adjacent combining marks of smaller combining class.
+possible_fix: |
+  Change `0x000301 ≤ uc ≤ 0x10ffff` to `0x000300 ≤ uc ≤ 0x10ffff` at
+  `stdlib/Unicode/src/Unicode.jl:227`.
+duplicates:
+  issues:
+    - {number: 52408, state: closed, relation: related}
+  queries:
+    - 'JuliaLang/julia isequal_normalized combining_class OR "0x000301" OR isequal_normalized grave'
+    - "JuliaLang/julia prs: isequal_normalized"
+  notes: |
+    No duplicate found in JuliaLang/julia. Closed issue #52408 concerned sorting of Hebrew points
+    (U+05BC/U+05B0), and PR #64457 / `regexunicode-isequal-normalized-stripmark` concerns
+    `stripmark=true` only; neither addresses the `0x000301` off-by-one excluding `U+0300`.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.UnicodeIsequalNormalizedGrave.IsequalNormalizedMatchesNFD
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.UnicodeIsequalNormalizedGrave.IsequalNormalizedMatchesNFD_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.UnicodeIsequalNormalizedGrave.IsequalNormalizedMatchesNFD_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.UnicodeIsequalNormalizedGrave.IsequalNormalizedMatchesNFDReasonable_refuted
+    Also proved concrete witnesses for both decomposed (`witness_decomposed_ref_true`,
+    `witness_decomposed_julia_false`) and precomposed (`witness_precomp_ref_true`,
+    `witness_precomp_julia_false`) inputs in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

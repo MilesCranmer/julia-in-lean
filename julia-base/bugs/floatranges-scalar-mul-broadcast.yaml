@@ -58,6 +58,15 @@ duplicates:
   - twiceprecision
   - float range
   - broadcast StepRangeLen
+covers:
+  - gaps-ops-broadcast-mul
+  - gaps-ops-float16-mul
+  - gaps-ops-float32-mul
 lean:
   property: JuliaLean.FloatRanges.ScalarMulBroadcast
   theorem: JuliaLean.FloatRanges.scalarMulBroadcast_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.BroadcastMulConsistencyReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallMulF16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.SmallMulF32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)

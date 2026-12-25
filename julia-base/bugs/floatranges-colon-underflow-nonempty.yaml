@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.ColonEmpty
   theorem: JuliaLean.FloatRanges.colonEmpty_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.colonEmptyReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

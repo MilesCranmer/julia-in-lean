@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.ShowLexesCR
   theorem: JuliaLean.ShellCmd.showLexesCR_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.ShowLexesCRReasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

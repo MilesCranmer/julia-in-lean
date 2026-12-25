@@ -1,0 +1,61 @@
+id: array-get-uint8-range-indcopy-typeerror
+title: "get(A, (UInt8(1):UInt8(2),), 0) throws TypeError in indcopy"
+priority: P2
+kind: wrong-exception
+area: Arrays
+files: [base/array.jl, base/abstractarray.jl]
+functions: ["get(A::AbstractArray, I, default)", "indcopy(sz::Dims, I::Tuple{Vararg{RangeIndex}})"]
+summary: |
+  get accepts a tuple containing an in-bounds UInt8 unit range, but throws a
+  TypeError while constructing the result. For get([10, 20], (UInt8(1):UInt8(2),), 0),
+  indcopy constructs a Tuple{UnitRange{Int64}} and asserts it as
+  Tuple{UnitRange{UInt8}}. Direct indexing and get with the equivalent Int range
+  both return [10, 20].
+likelihood: |
+  Any caller using get with an in-bounds unit range whose element type is not Int
+  encounters the TypeError, even when ordinary indexing with that range succeeds.
+maybe_intended: ""
+reproducer: |
+  A = [10, 20]
+  indices = (UInt8(1):UInt8(2),)
+  A[indices...]                 # [10, 20]
+  get(A, (1:2,), 0)             # [10, 20]
+  get(A, indices, 0)            # TypeError: expected Tuple{UnitRange{UInt8}}, got Tuple{UnitRange{Int64}}
+output:
+  release: |
+    direct indexing: [10, 20]
+    ordinary Int range: [10, 20]
+    UInt8 range: TypeError: in typeassert, expected Tuple{UnitRange{UInt8}}, got a value of type Tuple{UnitRange{Int64}}
+    REPRODUCED array-get-uint8-range-indcopy-typeerror
+  nightly: |
+    direct indexing: [10, 20]
+    ordinary Int range: [10, 20]
+    UInt8 range: TypeError: in typeassert, expected Tuple{UnitRange{UInt8}}, got a value of type Tuple{UnitRange{Int64}}
+    REPRODUCED array-get-uint8-range-indcopy-typeerror
+reproduced: {release: true, nightly: true}
+expected: |
+  get(A, indices, 0) returns [10, 20], matching direct indexing with the same
+  in-bounds UInt8 range and get with the equivalent Int range.
+promised_by: |
+  base/abstractarray.jl:1664-1672 defines get for array index tuples and delegates
+  index handling to indcopy. The supplied range is in bounds, and direct indexing
+  with that same range returns the selected values.
+cause: |
+  base/array.jl:2976-2986 constructs destination indices as UnitRange{Int64}, then
+  asserts the destination tuple as having the input tuple's type. For a UInt8
+  input range, the actual and asserted tuple types differ.
+possible_fix: |
+  Keep the destination tuple assertion consistent with indcopy's Int range output,
+  rather than requiring the original range element type.
+duplicates:
+  issues: []
+  queries:
+    - "issues: JuliaLang/julia get UInt8 range TypeError indcopy"
+    - "issues: JuliaLang/julia tuple range UInt8 get array"
+    - "issues: JuliaLang/julia _findin UnitRange UInt8"
+lean:
+  property: JuliaLean.Proofs.base.array.ExtendedContracts.UInt8IndcopyWindow
+  theorem: JuliaLean.Proofs.base.array.ExtendedContracts.uint8Indcopy_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    JuliaLean.Proofs.base.array.ExtendedContracts.uint8Indcopy_reasonable_refuted

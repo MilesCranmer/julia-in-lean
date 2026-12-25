@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.HashheaderTotal
   theorem: JuliaLean.Markdown.hashheaderTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.HashheaderTotalReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

@@ -1,65 +1,66 @@
 id: stringscova-search-offset-pattern-range
-title: "Byte-vector search returns ranges that are too long for offset-indexed patterns"
-priority: P1
+covers:
+  - stringscova-search-offset-pattern-range
+title: "Byte-vector search returns an empty range when a longer pattern starts at typemin(Int)"
+priority: P3
 kind: wrong-result
 area: StringsCovA
 files: [base/strings/search.jl]
-functions: ["findnext(::AbstractVector{<:Union{Int8,UInt8}}, ::AbstractVector{<:Union{Int8,UInt8}}, ::Integer)", "findprev(::AbstractVector{<:Union{Int8,UInt8}}, ::AbstractVector{<:Union{Int8,UInt8}}, ::Integer)", "findfirst(::AbstractVector{<:Union{Int8,UInt8}}, ::AbstractVector{<:Union{Int8,UInt8}})", "findlast(::AbstractVector{<:Union{Int8,UInt8}}, ::AbstractVector{<:Union{Int8,UInt8}})"]
+functions: ["findnext(::AbstractVector{<:Union{Int8,UInt8}}, ::AbstractVector{<:Union{Int8,UInt8}}, ::Integer)", "_searchindex", "_search"]
 summary: |
-  Searching with a valid offset-indexed byte-vector pattern finds the correct start
-  but returns a range whose length depends on the pattern's last index. A two-byte
-  pattern indexed at 5:6 returns 11:16 instead of 11:12.
+  Searching a singleton byte vector indexed at typemin(Int) for a two-byte
+  pattern returns the empty range
+  9223372036854775807:9223372036854775806. The pattern is longer than the
+  haystack, so no occurrence exists and findnext should return nothing.
 likelihood: |
-  Offset-indexed arrays are a supported AbstractVector use case and are common in
-  array code. Searching byte-vector views with non-one-based pattern axes silently
-  returns a wrong range, and indexing the haystack by that range can throw BoundsError.
-maybe_intended: ""
+  Very low. The failure requires an AbstractVector whose axis begins at
+  typemin(Int), though such offset axes are accepted by the public overload.
+maybe_intended: |
+  The returned range is empty and therefore cannot denote an occurrence of the
+  nonempty pattern. The byte-vector overload documents no axis restriction.
 reproducer: |
-  struct OffsetBytes <: AbstractVector{UInt8}
-      data::Vector{UInt8}
-      first::Int
-  end
-  Base.size(v::OffsetBytes) = (length(v.data),)
-  Base.axes(v::OffsetBytes) = (v.first:(v.first + length(v.data) - 1),)
-  Base.IndexStyle(::Type{OffsetBytes}) = IndexLinear()
-  Base.getindex(v::OffsetBytes, i::Int) = v.data[i - v.first + 1]
-  haystack = OffsetBytes(UInt8[0x40, 0x52, 0x62, 0x63], 10)
-  pattern = OffsetBytes(UInt8[0x52, 0x62], 5)
-  findnext(pattern, haystack, firstindex(haystack))
+  Stored at repro/stringscova-search-offset-pattern-range.jl.
 output:
   release: |
-    findnext(pattern, haystack, 10) = 11:16
-    findprev(pattern, haystack, 13) = 11:16
-    findfirst(pattern, haystack) = 11:16
-    findlast(pattern, haystack) = 11:16
-    expected = 11:12
+    findnext([0x41, 0x41], EdgeByte(typemin(Int)), typemin(Int)) = 9223372036854775807:9223372036854775806
     REPRODUCED stringscova-search-offset-pattern-range
   nightly: |
-    findnext(pattern, haystack, 10) = 11:16
-    findprev(pattern, haystack, 13) = 11:16
-    findfirst(pattern, haystack) = 11:16
-    findlast(pattern, haystack) = 11:16
-    expected = 11:12
+    findnext([0x41, 0x41], EdgeByte(typemin(Int)), typemin(Int)) = 9223372036854775807:9223372036854775806
     REPRODUCED stringscova-search-offset-pattern-range
 reproduced: {release: true, nightly: true}
 expected: |
-  Each search returns 11:12, the two indices in the haystack whose values equal
-  the two-byte pattern. The result range length must equal length(pattern).
+  nothing, because the two-byte pattern cannot occur in a one-byte haystack.
 promised_by: |
-  base/strings/search.jl:532-536 says findnext returns the occurrence range for a
-  byte-vector pattern, and its example returns a range with the pattern's length.
-  The findnext docstring at lines 488-492 also promises that indexing the searched
-  collection by the returned range yields the pattern.
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/strings/search.jl:323-340 and 532-536 say byte-vector search returns the
+  occurrence of the sequence. Lines 418-420 explicitly classify a pattern
+  longer than the haystack as not found.
 cause: |
-  base/strings/search.jl:468-479 constructs the result end as
-  `idx + lastindex(t) - 1`. For offset-indexed patterns, lastindex(t) is not the
-  pattern length. The same `_search` and `_rsearch` range construction feeds all
-  four public wrappers.
+  base/strings/search.jl:404 computes the not-found sentinel as
+  firstindex(s)-1. At typemin(Int), this wraps to typemax(Int). Lines 418-420
+  correctly select the not-found branch because m-n is negative, but return
+  that wrapped sentinel. _search at lines 468-478 mistakes typemax(Int) for a
+  valid match because it is numerically at least firstindex(s), then constructs
+  an empty UnitRange near typemax(Int).
 possible_fix: |
-  Construct the range end as `idx + length(t) - 1` in `_search` and `_rsearch`.
+  Represent failure as nothing rather than an arithmetic sentinel, or compare
+  the returned index with the sentinel before deciding that a match exists.
 duplicates:
   issues: []
-  queries: ["findnext offset array pattern", "findprev offset array pattern", "search AbstractVector lastindex pattern"]
+  prs: []
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "findnext byte vector typemin"'
+    - 'gh search issues --repo JuliaLang/julia "_searchindex overflow"'
+    - 'gh search prs --repo JuliaLang/julia "findnext byte vector typemin"'
+  notes: |
+    No direct duplicate was found. The pinned source
+    computes the range endpoint from lastindex-firstindex, so an ordinary offset
+    pattern such as one indexed at 5:6 gives a correct range. The typemin-axis
+    witness refutes the same returned-range contract through the same _search
+    wrapper.
 lean:
-  property: JuliaLean.StringsCovA.SearchRebuilt.OffsetPatternRangeProperty
-  theorem: JuliaLean.StringsCovA.SearchRebuilt.offsetPatternRange_refuted
+  property: JuliaLean.Proofs.base.strings.search.OffsetPatternRangeSpec
+  theorem: JuliaLean.Derived.Topic9.Group15.stringsOffsetPatternRange_refuted
+  notes: |
+    The Lean witness uses the singleton typemin(Int) source and two-byte
+    pattern now stored in the reproducer.

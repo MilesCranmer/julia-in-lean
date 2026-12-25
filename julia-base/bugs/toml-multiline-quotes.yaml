@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.MultilineQuotesBeforeDelimiter
   theorem: JuliaLean.Toml.multilineQuotesBeforeDelimiter_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.MultilineQuotesBeforeDelimiterReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

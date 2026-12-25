@@ -71,4 +71,4 @@ duplicates:
     - nth cycle
 lean:
   property: JuliaLean.Proofs.base.iterators.NthCycleCorrect
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsNthCycleOverflow_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsNthCycleOverflow_refuted

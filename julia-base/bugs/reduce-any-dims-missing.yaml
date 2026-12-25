@@ -61,3 +61,6 @@ duplicates:
 lean:
   property: JuliaLean.Reduce.AnyDimsSlices
   theorem: JuliaLean.Reduce.anyDimsSlices_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Reduce.AnyDimsSlicesReasonable_refuted (`JuliaLean/Proofs/base/reducedim.lean`)

@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.BigFloatWidth
   theorem: JuliaLean.Printf.bigFloatWidth_refuted
+  notes: |
+    JuliaLean.Printf.BigFloatWidthReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

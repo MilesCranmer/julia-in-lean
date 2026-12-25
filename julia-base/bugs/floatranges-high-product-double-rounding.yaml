@@ -1,0 +1,145 @@
+id: floatranges-high-product-double-rounding
+title: "Large Float64 ranges lose supplied endpoints when high-part multiplication rounds"
+priority: P1
+kind: wrong-result
+area: FloatRanges
+files:
+  - base/twiceprecision.jl
+  - base/range.jl
+functions:
+  - range_start_step_length(::Float64, ::Float64, ::Int64)
+  - range_step_stop_length(::Float64, ::Float64, ::Int64)
+  - unsafe_getindex(::StepRangeLen, ::Integer)
+  - nbitslen
+summary: |
+  With a = 1234567/1701, step = -37/10000001, and length = 2^28+1,
+  first(range(a; step, length)) is one ulp above a. The reversed stop/step
+  constructor similarly loses its supplied stop. The same rounded high-part
+  product makes (pi:0.1:5.3)[22] one ulp below the correctly rounded value.
+likelihood: |
+  The endpoint failure uses ordinary finite values and a large lazy range, which
+  real code can plausibly construct without allocating its 268435457 elements.
+  The element failure also occurs in a short decimal range.
+maybe_intended: |
+  The representation may choose an interior reference value for accuracy, but
+  the public constructor still identifies the supplied start or stop as an
+  endpoint. The source explicitly assumes the high-part product is exact.
+reproducer: |
+  a = 1_234_567 / 1_701
+  s = -37 / 10_000_001
+  n = 2^28 + 1
+  start_range = range(a; step=s, length=n)
+  stop_range = range(; stop=a, step=-s, length=n)
+  control_start = first(range(a; step=s, length=2^27))
+
+  println("a = ", repr(a), ", s = ", repr(s), ", n = ", n)
+  println("first(range(a; step=s, length=n)) = ", repr(first(start_range)))
+  println("first(start_range) == a = ", first(start_range) == a)
+  println("start_range[1] == a = ", start_range[1] == a)
+  println("last(range(; stop=a, step=-s, length=n)) = ", repr(last(stop_range)))
+  println("last(stop_range) == a = ", last(stop_range) == a)
+  println("offset = ", start_range.offset, ", ref = ", start_range.ref,
+          ", step = ", start_range.step)
+  println("control first(range(a; step=s, length=2^27)) == a = ",
+          control_start == a)
+
+  endpoint_bug =
+      first(start_range) != a && start_range[1] != a &&
+      last(stop_range) != a && control_start == a
+
+  start = Float64(pi)
+  step = 0.1
+  k = 22
+  colon_range = start:step:5.3
+  length_range = range(start; step=step, length=k)
+  want = setprecision(BigFloat, 256) do
+      Float64(BigFloat(start) + (k - 1) * BigFloat(step))
+  end
+  colon_got = colon_range[k]
+  length_got = length_range[k]
+
+  println("(pi:0.1:5.3)[22] = ", repr(colon_got))
+  println("range(pi; step=0.1, length=22)[22] = ", repr(length_got))
+  println("correctly rounded = ", repr(want))
+  println("colon step.hi = ", repr(colon_range.step.hi),
+          ", step.lo = ", repr(colon_range.step.lo),
+          ", offset = ", colon_range.offset)
+
+  index_bug =
+      colon_got == length_got && colon_got != want && nextfloat(colon_got) == want
+  endpoint_bug && index_bug &&
+      println("REPRODUCED floatranges-high-product-double-rounding")
+output:
+  release: |
+    a = 725.7889476778365, s = -3.699999630000037e-6, n = 268435457
+    first(range(a; step=s, length=n)) = 725.7889476778366
+    first(start_range) == a = false
+    start_range[1] == a = false
+    last(range(; stop=a, step=-s, length=n)) = 725.7889476778366
+    last(stop_range) == a = false
+    offset = 196159196, ref = Base.TwicePrecision{Float64}(-1.2432685411640336e-6, -1.210646163741203e-23), step = Base.TwicePrecision{Float64}(-3.6999995813857822e-6, -4.8614254778664106e-14)
+    control first(range(a; step=s, length=2^27)) == a = true
+    (pi:0.1:5.3)[22] = 5.241592653589793
+    range(pi; step=0.1, length=22)[22] = 5.241592653589793
+    correctly rounded = 5.241592653589794
+    colon step.hi = 0.1, step.lo = 0.0, offset = 1
+    REPRODUCED floatranges-high-product-double-rounding
+  nightly: |
+    a = 725.7889476778365, s = -3.699999630000037e-6, n = 268435457
+    first(range(a; step=s, length=n)) = 725.7889476778366
+    first(start_range) == a = false
+    start_range[1] == a = false
+    last(range(; stop=a, step=-s, length=n)) = 725.7889476778366
+    last(stop_range) == a = false
+    offset = 196159196, ref = Base.TwicePrecision{Float64}(-1.2432685411640336e-6, -1.210646163741203e-23), step = Base.TwicePrecision{Float64}(-3.6999995813857822e-6, -4.8614254778664106e-14)
+    control first(range(a; step=s, length=2^27)) == a = true
+    (pi:0.1:5.3)[22] = 5.241592653589793
+    range(pi; step=0.1, length=22)[22] = 5.241592653589793
+    correctly rounded = 5.241592653589794
+    colon step.hi = 0.1, step.lo = 0.0, offset = 1
+    REPRODUCED floatranges-high-product-double-rounding
+reproduced: {release: true, nightly: true}
+expected: |
+  The start/step constructor returns a range whose first element equals the
+  supplied start, and the step/stop constructor returns one whose last element
+  equals the supplied stop. Valid indexing should not add an avoidable product
+  rounding before the final element rounding.
+promised_by: |
+  The range docstring at base/range.jl:74-85 defines the result from its supplied
+  start, step, stop, and length. The StepRangeLen docstring at lines 516-520 says
+  its reference defaults to r[1] and may instead represent r[offset].
+  base/twiceprecision.jl:479 explicitly assumes that (0:len-1)*r.step.hi is exact.
+cause: |
+  nbitslen at base/twiceprecision.jl:251-256 caps the split at 27 bits. For the
+  2^28+1-element endpoint witnesses, (i-offset)*step.hi therefore rounds in
+  unsafe_getindex at lines 479-485. The fallback constructors at lines 422-435
+  and 450-465 use a zero-bit split, so the same premature product rounding
+  affects ordinary decimal elements such as index 22 of the pi ranges.
+possible_fix: |
+  Use an exact two-product for (i-offset)*step.hi in unsafe_getindex and combine
+  both product parts with the existing low terms before the final Float64
+  rounding.
+duplicates:
+  issues: []
+  queries:
+    - "StepRangeLen double rounding"
+    - "range element correctly rounded"
+    - "float range indexing precision"
+    - "float range endpoint large length"
+    - "range start step length endpoint"
+  notes: |
+    No direct Julia issue or pull request was found. The reports
+    floatranges-scalar-mul-broadcast and floatranges-colon-decimal-threshold
+    concern related unsplit products and rational fallback selection, but have
+    different constructors and fixes.
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.HighProductExact
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.highProductExact_refuted
+  notes: |
+    Compiled reasonable-input refutations, using the endpoint witnesses:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.startEndpointExactReasonable_refuted
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.stopEndpointExactReasonable_refuted
+covers:
+  - gaps-f64-high-product-exact
+  - gaps-f64-start-endpoint
+  - gaps-f64-stop-endpoint

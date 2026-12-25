@@ -1,0 +1,77 @@
+id: artifacts-with-directory-nesting
+title: "Nested with_artifacts_directory calls discard the outer artifact directory"
+priority: P2
+kind: wrong-result
+area: Artifacts
+files: [stdlib/Artifacts/src/Artifacts.jl]
+functions: ["with_artifacts_directory", "artifacts_dirs"]
+summary: |
+  with_artifacts_directory always resets ARTIFACTS_DIR_OVERRIDE to nothing when its callback
+  returns. If one temporary artifact directory is active and code enters a nested one, the
+  inner cleanup discards the outer directory. The rest of the outer callback unexpectedly
+  reads and writes artifacts through the ordinary depot paths.
+likelihood: |
+  Nested do-block helpers arise when package code that sets an isolated artifact directory
+  calls another helper or test that does the same. The wrong directory remains active for
+  the rest of the outer callback, so artifact lookup or installation can affect unrelated
+  depots.
+maybe_intended: |
+  The helper is internal to the Artifacts stdlib, but its dynamic-scope do-block interface
+  should restore the state that was active on entry, as its own name and docstring imply.
+reproducer: |
+  using Artifacts
+
+  original = Artifacts.ARTIFACTS_DIR_OVERRIDE[]
+  mktempdir() do outer
+      mktempdir() do inner
+          before, during, after = Artifacts.with_artifacts_directory(outer) do
+              before = only(Artifacts.artifacts_dirs())
+              during = Artifacts.with_artifacts_directory(inner) do
+                  only(Artifacts.artifacts_dirs())
+              end
+              after = only(Artifacts.artifacts_dirs())
+              (before, during, after)
+          end
+          println("outer active before nested call = ", before == outer)
+          println("inner active during nested call = ", during == inner)
+          println("outer restored after nested call = ", after == outer)
+          if before == outer && during == inner && after != outer
+              println("REPRODUCED artifacts-with-directory-nesting")
+          end
+      end
+  end
+  println("original restored after outer call = ", Artifacts.ARTIFACTS_DIR_OVERRIDE[] == original)
+output:
+  release: |
+    outer active before nested call = true
+    inner active during nested call = true
+    outer restored after nested call = false
+    REPRODUCED artifacts-with-directory-nesting
+    original restored after outer call = true
+  nightly: |
+    outer active before nested call = true
+    inner active during nested call = true
+    outer restored after nested call = false
+    REPRODUCED artifacts-with-directory-nesting
+    original restored after outer call = true
+reproduced: {release: true, nightly: true}
+expected: |
+  The inner call restores the outer artifact directory when it returns, and the outer call
+  restores the original setting when it returns.
+promised_by: |
+  stdlib/Artifacts/src/Artifacts.jl:41-47 describes the helper as temporarily changing the
+  artifact installation and search directory. A temporary dynamic setting must restore the
+  prior setting, including another temporary setting, rather than always choosing nothing.
+cause: |
+  stdlib/Artifacts/src/Artifacts.jl:49-55 stores the new path but does not save the old value.
+  Its finally block assigns nothing instead of restoring the value active on entry.
+possible_fix: |
+  Save ARTIFACTS_DIR_OVERRIDE[] before assignment and restore that saved value in finally.
+duplicates:
+  issues: []
+  prs: []
+  queries: ["with_artifacts_directory ARTIFACTS_DIR_OVERRIDE nested", "Artifacts directory override nesting", "with_artifacts_directory restore outer"]
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

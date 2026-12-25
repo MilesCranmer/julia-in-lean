@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.PrefixSyntacticReparses
   theorem: JuliaLean.Show.prefixSyntacticReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.PrefixSyntacticReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

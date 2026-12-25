@@ -1089,7 +1089,9 @@ def jintPromoteOps (t s : IntTy) : RatPromoteOps (JInt t) (JInt s) (JInt (t.prom
     let d ← JInt.convert ((t.promote s).name) (t.promote s) d.val
     pure (n, d)
   promote := promoteIntegerPair
-  checkedMulXP x y := checkedMul (JInt.wrap (t.promote s) x.val) y
+  checkedMulXP x y := do
+    let xp ← JInt.convert ((t.promote s).name) (t.promote s) x.val
+    checkedMul xp y
   checkedMulYP y x := checkedMul (JInt.wrap (t.promote s) y.val) x
   checkedMulPX x y := checkedMul x (JInt.wrap (t.promote s) y.val)
   checkedMulPY x y := checkedMul x (JInt.wrap (t.promote s) y.val)
@@ -3935,8 +3937,33 @@ def promoteSamePair {α : Type} (x y : α) : Jl (α × α) :=
 def cmpBitIntegers {s u : IntTy} (x : JInt s) (y : JInt u) : JInt .i64 :=
   JInt.lit .i64 (JuliaLean.base.operators.cmpInteger JuliaLean.base.int.lt JuliaLean.base.int.lt x y)
 
+/-- The 128-bit integer types widen their cross-products to `BigInt`. -/
+def rationalFloatBigCmp {t : IntTy} {f : JuliaLean.base.float.FTy}
+    (q : Rat t) (x : JuliaLean.base.float.FV f) : Int :=
+  let parts := JuliaLean.base.float.decompose x
+  let yn := parts.1.val
+  let yp := parts.2.1.val
+  let yd := parts.2.2.val
+  let xn := if q.den.val < 0 then (JuliaLean.base.int.neg q.num).val else q.num.val
+  let xd := if q.den.val < 0 then (JuliaLean.base.int.neg q.den).val else q.den.val
+  let yn' := if yd < 0 then -yn else yn
+  let yd' := if yd < 0 then -yd else yd
+  let a := xn * yd'
+  let b := yn' * xd
+  if a == 0 && b == 0 then intCmp xn yn'
+  else if yp < 0 then intCmp (a * (2 : Int)^(-yp).toNat) b
+  else intCmp a (b * (2 : Int)^yp.toNat)
+
+def rationalFloatUsesBigInt (t : IntTy) : Prop := t = .i128 ∨ t = .u128
+
+instance (t : IntTy) : Decidable (rationalFloatUsesBigInt t) :=
+  inferInstanceAs (Decidable (t = .i128 ∨ t = .u128))
+
 def cmpRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (q : Rat t) (x : JuliaLean.base.float.FV f) : Jl (JInt .i64) :=
+  if rationalFloatUsesBigInt t then
+    .ok (JInt.lit .i64 (if JuliaLean.base.float.isnan_IEEEFloat x then -1 else rationalFloatBigCmp q x))
+  else
   cmpRationalAbstractFloatSource
     (JInt.lit .i64 0) (JInt.lit .i64 1) (JInt.lit .i64 (-1)) (JInt.lit .i64 0)
     (fun _ => .ok false) (fun y => .ok (JuliaLean.base.float.isnan_IEEEFloat y))
@@ -3963,6 +3990,9 @@ def cmpRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
 
 def cmpFloatRatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (x : JuliaLean.base.float.FV f) (q : Rat t) : Jl (JInt .i64) :=
+  if rationalFloatUsesBigInt t then
+    .ok (JInt.lit .i64 (if JuliaLean.base.float.isnan_IEEEFloat x then 1 else -rationalFloatBigCmp q x))
+  else
   cmpAbstractFloatRationalSource
     (JInt.lit .i64 0) (JInt.lit .i64 1) (JInt.lit .i64 (-1)) (JInt.lit .i64 0)
     (fun a => .ok (JuliaLean.base.float.isnan_IEEEFloat a)) (fun _ => .ok false)
@@ -3989,6 +4019,9 @@ def cmpFloatRatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
 
 def ltRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (q : Rat t) (x : JuliaLean.base.float.FV f) : Jl Bool :=
+  if rationalFloatUsesBigInt t then
+    .ok (!JuliaLean.base.float.isnan_IEEEFloat x && decide (rationalFloatBigCmp q x < 0))
+  else
   ltRationalAbstractFloatSource
     (fun _ => .ok false) (fun y => .ok (JuliaLean.base.float.isnan_IEEEFloat y))
     (fun a => .ok (decomposeSource a)) (fun b => .ok (JuliaLean.base.float.decompose b))
@@ -4014,6 +4047,9 @@ def ltRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
 
 def ltFloatRatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (x : JuliaLean.base.float.FV f) (q : Rat t) : Jl Bool :=
+  if rationalFloatUsesBigInt t then
+    .ok (!JuliaLean.base.float.isnan_IEEEFloat x && decide (0 < rationalFloatBigCmp q x))
+  else
   ltAbstractFloatRationalSource
     (fun a => .ok (JuliaLean.base.float.isnan_IEEEFloat a)) (fun _ => .ok false)
     (fun a => .ok (JuliaLean.base.float.decompose a)) (fun b => .ok (decomposeSource b))
@@ -4039,6 +4075,9 @@ def ltFloatRatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
 
 def leRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (q : Rat t) (x : JuliaLean.base.float.FV f) : Jl Bool :=
+  if rationalFloatUsesBigInt t then
+    .ok (!JuliaLean.base.float.isnan_IEEEFloat x && decide (rationalFloatBigCmp q x ≤ 0))
+  else
   leRationalAbstractFloatSource
     (fun _ => .ok false) (fun y => .ok (JuliaLean.base.float.isnan_IEEEFloat y))
     (fun a => .ok (decomposeSource a)) (fun b => .ok (JuliaLean.base.float.decompose b))
@@ -4064,6 +4103,9 @@ def leRatFloatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
 
 def leFloatRatSource {t : IntTy} {f : JuliaLean.base.float.FTy}
     (x : JuliaLean.base.float.FV f) (q : Rat t) : Jl Bool :=
+  if rationalFloatUsesBigInt t then
+    .ok (!JuliaLean.base.float.isnan_IEEEFloat x && decide (0 ≤ rationalFloatBigCmp q x))
+  else
   leAbstractFloatRationalSource
     (fun a => .ok (JuliaLean.base.float.isnan_IEEEFloat a)) (fun _ => .ok false)
     (fun a => .ok (JuliaLean.base.float.decompose a)) (fun b => .ok (decomposeSource b))
@@ -4341,7 +4383,7 @@ existing integer promotion and concrete rational constructor. The real quotient
 is completed before evaluation of the imaginary quotient; the final complex
 constructor uses the existing same-type promotion implementation.
 Julia source: base/rational.jl:116-116 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027.
-The homogeneous proof-local Round4.cdiv remains unchanged. -/
+The homogeneous proof-local Layer4.cdiv remains unchanged. -/
 -- Source: base/rational.jl:116-116 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- //(x::Complex, y::Real) = complex(real(x)//y, imag(x)//y)
 -- /Source
@@ -4397,7 +4439,7 @@ def nativeRationalNegation {t : IntTy} (x : Rat t) : Jl (Rat t) :=
 /-- Homogeneous native rational addition dependency. Actual same-type promotion,
 Real infinity detection, component equality, native divgcd, checked arithmetic
 and the concrete normalizing constructor close every called operation.
-The existing proof-local Round4.add is not imported into the model.
+The existing proof-local Layer4.add is not imported into the model.
 Julia source: base/rational.jl:415-422 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 -- Source: base/rational.jl:415-422 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function +(x::Rational, y::Rational)
@@ -5173,7 +5215,7 @@ component types. The checked denominator product is formed first. The
 heterogeneous remainder retains its actual signedness, and only then does
 unsafe_rational promote it with the original denominator. The other
 generated members remain separate methods; the native + and - instances
-already exist in the frozen Round21 declarations.
+already exist in the Layer21 declarations.
 Julia source: base/rational.jl:460-466 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -/
 -- Source: base/rational.jl:460-466 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -5347,7 +5389,7 @@ def roundedIntegerRat {t s : IntTy} (x : JInt t) (y : Rat s)
 
 /-- Closed native binding of `div(::Rational, ::Rational, ::RoundingMode)`.
 The generic source body already exists as `divRationalRationalRoundedSource`;
-its frozen concrete proof-local instance cannot be imported by the model.
+its concrete proof-local instance cannot be imported by the model.
 This binding uses that existing body and actual native callees.
 Julia source: base/rational.jl:594-598 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 -- Source: base/rational.jl:594-598 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -6875,7 +6917,7 @@ and R can tag different constructor/quotient result types. The same parsePiece
 leaf handles both unchanged fragments. split's final argument is its limit
 keyword; chop's final arguments are its head and tail keywords in that order.
 Char represents the fixed source Unicode slash literal. Native constants
-use the packet's I64 convention. The context tag is caller metadata only.
+use the target's I64 convention. The context tag is caller metadata only.
 Source reference: base/rational.jl:175-187. -/
 -- Source: base/rational.jl:175-187 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function parse(::Type{Rational{T}}, s::AbstractString) where T<:Integer
@@ -7346,7 +7388,7 @@ structure RationalizeRealDefaultOps (m : Type → Type) (X Keywords R : Type) wh
 
 /-- Forward the original Real value and complete keyword payload to the
 distinct typed scalar method with Julia Int, represented by Int64 on the
-packet platform. Any selected tolerance/default evaluation, arithmetic,
+target platform. Any selected tolerance/default evaluation, arithmetic,
 allocation, error and result belongs to that callee and retains its effects.
 This body introduces no default tolerance or result assertion.
 Source reference: base/rational.jl:321. -/
@@ -7401,7 +7443,7 @@ end JuliaLean.base.rational.Models2Group10
 namespace JuliaLean.base.rational.Models2Group10
 
 /-- Default complex rationalization explicitly performs the two scalar
-calls with Julia Int (Int64 on the packet platform), retaining the original
+calls with Julia Int (Int64 on the target platform), retaining the original
 keyword bundle for each. It then calls selected Complex construction on
 the actual ordered results. It does not dispatch through the separate
 typed-Complex wrapper or insert defaults/assertions absent from source.

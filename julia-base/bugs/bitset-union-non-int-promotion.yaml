@@ -1,0 +1,100 @@
+id: bitset-union-non-int-promotion
+title: "union(::BitSet, sets...) throws MethodError/InexactError on non-Int collections instead of promoting via emptymutable like intersect and symdiff"
+priority: P1
+kind: wrong-exception
+area: BitSets
+files: [base/bitset.jl]
+functions:
+  - "union(s::BitSet, sets...)"
+summary: |
+  `base/bitset.jl:295` defines `union(s::BitSet, sets...) = union!(copy(s), sets...)`,
+  unconditionally keeping a `BitSet` (which can only store `Int` values) regardless of the
+  element types of `sets...`. As a result, `union(BitSet([1, 2]), [1.5, 2.0])`,
+  `union(BitSet([1, 2]), Set([1.5, 2.0]))`, and `union(BitSet([1, 2]), Any[1, "a"])` throw
+  `MethodError: no method matching push!(::BitSet, ...)`, `union(BitSet([1, 2]), [UInt(1) << 63])`
+  throws `InexactError: convert(Int64, ...)`, and `union(BitSet([1, 2]), UInt[2, 3])` returns
+  `BitSet` (eltype `Int`) without promoting to `UInt`. By contrast, swapping arguments
+  (`union(Set([1.5, 2.0]), BitSet([1, 2]))`), `intersect(BitSet([1, 2]), [1.5, 2.0])`, and
+  `symdiff(BitSet([1, 2]), [1.5, 2.0])` all promote via `emptymutable(s, promote_eltype(s, sets...))`
+  (`base/abstractset.jl:57, 176-178, 278`) and return `Set{Float64}`.
+likelihood: |
+  Common whenever a `BitSet` (an `AbstractSet{Int}`) is combined with another set or vector
+  whose elements are floats, `UInt`s, `Int128`s, or heterogeneous `Any` values: `intersect`
+  and `symdiff` seamlessly promote to `Set{T}`, while `union` crashes asymmetrically when
+  the `BitSet` is the first argument.
+maybe_intended: ""
+reproducer: |
+  bs = BitSet([1, 2])
+  union(bs, [1.5, 2.0])       # MethodError: no method matching push!(::BitSet, ::Float64)
+  union(bs, Set([1.5, 2.0]))  # MethodError: no method matching push!(::BitSet, ::Float64)
+  union(bs, Any[1, "a"])      # MethodError: no method matching push!(::BitSet, ::String)
+  union(bs, [UInt(1) << 63])  # InexactError: convert(Int64, 0x8000000000000000)
+  union(Set([1.5, 2.0]), bs)  # Set([2.0, 1.0, 1.5])
+  symdiff(bs, [1.5, 2.0])     # Set([1.0, 1.5])
+  intersect(bs, [1.5, 2.0])   # Set([2.0])
+output:
+  release: |
+    union(BitSet([1, 2]), [1.5, 2.0])      => MethodError: MethodError: no method matching push!(::BitSet, ::Float64)
+    union(BitSet([1, 2]), Set([1.5, 2.0])) => MethodError: MethodError: no method matching push!(::BitSet, ::Float64)
+    union(BitSet([1, 2]), Any[1, "a"])     => MethodError: MethodError: no method matching push!(::BitSet, ::String)
+    union(BitSet([1, 2]), [UInt(1) << 63]) => InexactError: InexactError: convert(Int64, 0x8000000000000000)
+    union(Set([1.5, 2.0]), BitSet([1, 2])) => Set([2.0, 1.0, 1.5])
+    symdiff(BitSet([1, 2]), [1.5, 2.0])    => Set([1.0, 1.5])
+    intersect(BitSet([1, 2]), [1.5, 2.0])  => Set([2.0])
+    union(BitSet([1, 2]), UInt[2, 3])      => BitSet BitSet([1, 2, 3])
+    REPRODUCED bitset-union-non-int-promotion
+  nightly: |
+    union(BitSet([1, 2]), [1.5, 2.0])      => MethodError: MethodError: no method matching push!(::BitSet, ::Float64)
+    union(BitSet([1, 2]), Set([1.5, 2.0])) => MethodError: MethodError: no method matching push!(::BitSet, ::Float64)
+    union(BitSet([1, 2]), Any[1, "a"])     => MethodError: MethodError: no method matching push!(::BitSet, ::String)
+    union(BitSet([1, 2]), [UInt(1) << 63]) => InexactError: InexactError: convert(Int64, 0x8000000000000000)
+    union(Set([1.5, 2.0]), BitSet([1, 2])) => Set([2.0, 1.0, 1.5])
+    symdiff(BitSet([1, 2]), [1.5, 2.0])    => Set([1.0, 1.5])
+    intersect(BitSet([1, 2]), [1.5, 2.0])  => Set([2.0])
+    union(BitSet([1, 2]), UInt[2, 3])      => BitSet BitSet([1, 2, 3])
+    REPRODUCED bitset-union-non-int-promotion
+reproduced: {release: true, nightly: true}
+expected: |
+  `union(BitSet([1, 2]), sets...)` should preserve `BitSet` when the promoted element type
+  is `Int` (e.g. `BitSet`s or `Vector{Int}`), and fall back to `Set{T}` via
+  `emptymutable(s, promote_eltype(s, sets...))` otherwise, matching `base/abstractset.jl:57`,
+  `intersect(BitSet(...), ...)`, and `symdiff(BitSet(...), ...)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/abstractset.jl:57` defines the generic contract
+  `union(s, sets...) = union!(emptymutable(s, promote_eltype(s, sets...)), s, sets...)`.
+  `base/bitset.jl:46` (`emptymutable(s::BitSet, ::Type{Int}=Int) = BitSet()`) and
+  `base/set.jl:71` (`emptymutable(s::AbstractSet{T}, ::Type{U}=T) = Set{U}()`) already
+  implement container promotion for `BitSet`, which is why `intersect` (`base/abstractset.jl:176-178`)
+  and `symdiff` (`base/abstractset.jl:278`) work on `BitSet` with non-`Int` collections.
+cause: |
+  `base/bitset.jl:295` defines:
+      union(s::BitSet, sets...) = union!(copy(s), sets...)
+  Unlike `intersect(s1::BitSet, s2::BitSet)` right below at `base/bitset.jl:298-299`, this
+  method does not restrict `sets...` to `BitSet` (or `promote_eltype(s, sets...) === Int`),
+  so it shadows the generic `AbstractSet` method at `base/abstractset.jl:57` and attempts
+  to `push!` arbitrary elements into a `BitSet`.
+possible_fix: |
+  Restrict the fast path to `BitSet` arguments (or `Int`-valued collections):
+      union(s::BitSet, sets::BitSet...) = union!(copy(s), sets...)
+  or check `T = promote_eltype(s, sets...)` and copy `s` only when `T === Int`, delegating
+  otherwise to `union!(emptymutable(s, T), s, sets...)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "BitSet union Float64 OR BitSet union MethodError OR BitSet union Set"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "in:title BitSet"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "in:title BitSet"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "BitSet union OR BitSet delete! OR BitSet setdiff"'
+  notes: |
+    No matching upstream issue or PR found. #45574/#45578 concerned repeated `union!(::BitSet, ::UnitRange{Int})`;
+    #64145/#64442 concerned duplicates in `symdiff!(::BitSet, itr)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetUnionNonIntPromotion.BitSetUnionMatchesAbstractSet
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetUnionNonIntPromotion.bitSetUnionMatchesAbstractSet_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetUnionNonIntPromotion.bitSetUnionMatchesAbstractSet_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetUnionNonIntPromotion.bitSetUnionMatchesAbstractSet_reasonable_refuted
+    Witness theorems: bitset_union_float_methoderror, bitset_union_any_methoderror,
+    bitset_union_uint_wrong_eltype in JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

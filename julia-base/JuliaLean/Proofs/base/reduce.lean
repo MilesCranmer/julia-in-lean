@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.Core
 import JuliaLean.base.int
 import JuliaLean.base.reduce
@@ -2429,7 +2430,7 @@ theorem searchMethodsSpec_proven : SearchMethodsSpec :=
 
 end JuliaLean.Proofs.base.reduce
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean.Proofs.base.reduce
 
 theorem floatEquivalent_of_no_less (a b : FloatValue)
@@ -2468,11 +2469,126 @@ theorem ReduceFindmaxAgree_proven : JuliaLean.Proofs.base.reduce.FindmaxAgreemen
     (fun a b c d hab hcd => (floatOrder_compatible a b c d hab hcd).2)
     floatMax_selection floatMin_law hp he hn
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 namespace JuliaLean.Proofs.base.reduce
 
 open JuliaLean.Registry
+
+section ReduceInputTiers
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.Reasonable
+
+def CountInitAgreesReasonable : Prop :=
+  (∀ (t : IntTy) (init : JInt t) (xs : List Bool),
+    ReasonableJInt init → ReasonableInt (xs.length : Int) →
+    _simple_count_bool_array integerCountAdd integerCountWord integerCountAdd
+      integerCountModulo ⟨xs⟩ ⟨t, init⟩ =
+      count (count_f (_simple_count (fun _ => .hasEltype)
+        (valueReducer integerCountAdd (fun b => integerFirstSum
+          ⟨.i8, JuliaLean.base.int.ofBool .i8 b⟩) _empty_reduce_error)))
+        id (.values xs) (.value ⟨t, init⟩)) ∧
+  (∀ (plus : JuliaLean.base.float.FV .f64 → Bool → JuliaLean.base.float.FV .f64)
+    (addWord : JuliaLean.base.float.FV .f64 → JInt .i64 → JuliaLean.base.float.FV .f64)
+    (first : Bool → JuliaLean.base.float.FV .f64)
+    (init : JuliaLean.base.float.FV .f64) (xs : List Bool),
+    ReasonableFl init → ReasonableInt (xs.length : Int) →
+    _simple_count_bool_array (add_sum_real plus) (add_sum_real addWord) (add_sum_real plus)
+      (fun _ => .error (.methodError "rem")) ⟨xs⟩ init =
+      count (count_f (_simple_count (fun _ => .hasEltype)
+        (valueReducer (add_sum_real plus) (reduce_first_add_sum first)
+          _empty_reduce_error))) id (.values xs) (.value init))
+
+theorem CountInitAgreesReasonable_weaken : CountInitAgrees → CountInitAgreesReasonable := by
+  intro h
+  apply And.intro
+  · intro t init xs _ _
+    apply h.1 t init xs
+  · intro plus addWord first init xs _ _
+    apply h.2 plus addWord first init xs
+
+theorem CountInitAgreesReasonable_refuted : ¬ CountInitAgreesReasonable := by
+  intro h
+  let zeroF := JuliaLean.base.float.zero_float .f64
+  let plusF : JuliaLean.base.float.FV .f64 → Bool → JuliaLean.base.float.FV .f64 := fun x _ => x
+  let wordF : JuliaLean.base.float.FV .f64 → JInt .i64 → JuliaLean.base.float.FV .f64 := fun x _ => x
+  let firstF : Bool → JuliaLean.base.float.FV .f64 := fun _ => zeroF
+  have hz : ReasonableFl zeroF := by
+    apply Or.inr
+    apply Or.inl
+    decide
+  have hn : ReasonableInt (([false, false] : List Bool).length : Int) := by decide
+  have hr := h.2 plusF wordF firstF zeroF [false, false] hz hn
+  unfold count count_f _simple_count sum_f mapreduce at hr
+  rw [mapfoldl_values] at hr
+  unfold _simple_count_bool_array gcPreserve lengthBoolArray sizeofUInt at hr
+  dsimp only at hr
+  rw [simpleCountChunkLoop, dif_neg (by decide)] at hr
+  dsimp only [bind, Except.bind] at hr
+  rw [simpleCountTailLoop, dif_pos (by decide)] at hr
+  dsimp only [bind, Except.bind] at hr
+  cases hr
+
+def ProdInitWidenedReasonable : Prop :=
+  ∀ (t s : IntTy), t.bits < 64 → s.bits < 64 →
+    ∃ w : IntTy,
+      (t.signed = s.signed → w = if t.signed then .i64 else .u64) ∧
+      ∀ (xs : List (JInt t)),
+        ReasonableInt (xs.length : Int) → (∀ x ∈ xs, ReasonableJInt x) →
+        xs ≠ [] →
+        prod (fun _ => .hasEltype) id
+          (valueReducer integerMulProd integerFirstProd _empty_reduce_error)
+          (.values (xs.map (fun x => (⟨t, x⟩ : IntegerAccumulator))))
+          (.value ⟨s, JuliaLean.base.int.lit s 1⟩) =
+          .ok ⟨w, JInt.wrap w ((xs.map (fun x => x.val)).prod)⟩
+
+theorem ProdInitWidenedReasonable_weaken : ProdInitWidened → ProdInitWidenedReasonable := by
+  intro h t s ht hs
+  apply Exists.elim (h t s ht hs)
+  intro w hw
+  apply Exists.intro w
+  apply And.intro
+  · apply hw.1
+  · intro xs _ _ hn
+    apply hw.2 xs hn
+
+theorem ProdInitWidenedReasonable_refuted : ¬ ProdInitWidenedReasonable := by
+  intro h
+  obtain ⟨w, _, hr⟩ := h .u8 .i8 (by decide) (by decide)
+  have hr1 := hr [JuliaLean.base.int.lit .u8 1] (by decide)
+    (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx;
+        cases hx; decide)
+    (by decide)
+  have hr2 := hr [JuliaLean.base.int.lit .u8 1, JuliaLean.base.int.lit .u8 1] (by decide)
+    (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx;
+        rcases hx with rfl | rfl <;> decide)
+    (by decide)
+  have ht1 : (Except.ok IntTy.u8 : Jl IntTy) = Except.ok w :=
+    congrArg (fun r : Jl IntegerAccumulator => r.map Sigma.fst) hr1
+  have ht2 : (Except.ok IntTy.u64 : Jl IntTy) = Except.ok w :=
+    congrArg (fun r : Jl IntegerAccumulator => r.map Sigma.fst) hr2
+  have hw1 : IntTy.u8 = w := Except.ok.inj ht1
+  have hw2 : IntTy.u64 = w := Except.ok.inj ht2
+  exact (by decide : IntTy.u8 ≠ IntTy.u64) (hw1.trans hw2.symm)
+
+/-- The scalar and operator are abstract carriers here. There are no exposed
+integer/float inputs or arithmetic fields to restrict; the Bool witness is 1. -/
+def ReduceNumberFirstReasonable : Prop := ReduceNumberFirst
+
+theorem ReduceNumberFirstReasonable_weaken : ReduceNumberFirst → ReduceNumberFirstReasonable := by
+  intro h
+  apply h
+
+theorem ReduceNumberFirstReasonable_refuted : ¬ ReduceNumberFirstReasonable := by
+  intro h
+  let op := valueReducer
+    (fun a b => JuliaLean.base.int.add a (JuliaLean.base.int.ofBool .i64 b))
+    (reduce_first_plus_bool (JuliaLean.base.int.ofBool .i64))
+    (reduce_empty_add_bool (fun _ => JuliaLean.base.int.lit .i64 0) (JInt .i64))
+  obtain ⟨same, _⟩ := h op true
+  exact bool_ne_jint64 same
+
+end ReduceInputTiers
 
 def entries : List JuliaLean.Registry.Entry := [
   { id := "reduce-mapped-empty-dispatch", juliaFile := "base/reduce.jl",
@@ -2495,7 +2611,7 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["findmax(itr)", "findmin(itr)", "argmax(itr)", "argmin(itr)", "maximum(itr)", "minimum(itr)"],
     statement := "For a nonempty Vector{Float64}, findmax and findmin return values equal to maximum and minimum, with an index holding that value.",
     source := "base/reduce.jl:855-878, 921-944 (findmax/findmin docstrings)", status := .proven,
-    prop := ``FindmaxAgreementSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.ReduceFindmaxAgree_proven },
+    prop := ``FindmaxAgreementSpec, thm := some ``JuliaLean.Derived.Topic4.Group14.ReduceFindmaxAgree_proven },
   { id := "reduce-fold-init", juliaFile := "base/reduce.jl",
     juliaFns := ["foldl(op, itr; init)", "foldr(op, itr; init)", "mapfoldl", "mapfoldr"],
     statement := "foldl and foldr with init are left and right folds starting from init, and use init exactly once.",
@@ -2522,18 +2638,30 @@ def entries : List JuliaLean.Registry.Entry := [
     source := "base/reduce.jl:317-356, 686-747 (empty reductions and maximum/minimum docstrings)", status := .proven,
     prop := ``EmptyAllSpec, thm := some ``emptyAllSpec_proven },
   { id := "reduce-count-init-float", juliaFile := "base/reduce.jl",
+    rprop := some ``JuliaLean.Proofs.base.reduce.CountInitAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.CountInitAgreesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.reduce.CountInitAgreesReasonable_refuted,
     juliaFns := ["count(A::Array{Bool}; init)", "_simple_count"],
     statement := "count(A; init) for integer or Float64 init agrees with counting the same Bool values as an iterator.",
     source := "base/reduce.jl:1067-1072 (count docstring: init determines the starting value and output type)", status := .refuted,
     prop := ``CountInitAgrees, thm := some ``countInitAgrees_refuted,
     issue := "#59869 (related)", notes := "Float64 init reaches an unavailable rem(value, Type) method; reproduced on release and target nightly." },
   { id := "reduce-prod-init-mixed-sign", juliaFile := "base/reduce.jl",
+    rprop := some ``JuliaLean.Proofs.base.reduce.ProdInitWidenedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.ProdInitWidenedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.reduce.ProdInitWidenedReasonable_refuted,
     juliaFns := ["prod(A; init)", "mul_prod"],
     statement := "For small integer element and init types, prod(A; init=one(S)) has a consistent return type (Int/UInt for same signedness, or a common promoted type) and wraps the exact product in that type.",
     source := "base/reduce.jl:578-590 (prod docstring: Int/UInt for small integers, or a common promoted return type)", status := .refuted,
     prop := ``ProdInitWidened, thm := some ``prodInitWidened_refuted,
     issue := "#58374 (related)", notes := "Mixed-sign small integers return UInt8 for length 1 and UInt64 for length 2, and overflow in UInt8 before widening; reproduced on release and target nightly." },
   { id := "reducecov-reduce-number", juliaFile := "base/reduce.jl",
+    rprop := some ``JuliaLean.Proofs.base.reduce.ReduceNumberFirstReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.ReduceNumberFirstReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.reduce.ReduceNumberFirstReasonable_refuted,
     juliaFns := ["reduce(::Any, ::Number)"],
     statement := "A single Number reduction equals reduce_first(op, x), as a one-element iterator reduction does.",
     source := "base/reduce.jl:503", status := .refuted,
@@ -4158,6 +4286,912 @@ def PairwiseDefaultObservation : Prop :=
     | some (answer, (after, events)) =>
         PairwiseDefaultDispatch ops f op array first last world events answer after ∧
         PairwiseObservationInvariant f op array world answer after events
+
+private abbrev PairwiseAuditState (W E V F O A : Type) :=
+  W × List (PairwiseEvent W E V F O A)
+
+private abbrev PairwiseAuditError (E : Type) := FoldError (JlError ⊕ E)
+
+private def pairwiseException {E B : Type} : Except (PairwiseAuditError E) B → Option (PairwiseAuditError E)
+  | .error error => some error
+  | .ok _ => none
+
+private def pairwiseEventException {E V : Type} :
+    Except (PairwiseAuditError E) (PairwiseReply V) → Option (PairwiseAuditError E)
+  | .ok (.condition (.inr _)) => some .typeError
+  | answer => pairwiseException answer
+
+private def PairwiseNeeds {W E V F O A : Type} (events : List (PairwiseEvent W E V F O A)) :
+    PairwiseAction V F O A → Prop
+  | .map _ value | .first _ _ value => PairwiseReadOrigin events value
+  | .reduce _ left right => PairwiseOperandOrigin events left ∧ PairwiseOperandOrigin events right
+  | _ => True
+
+private def PairwiseReductionOrigin {W E V F O A : Type} (value : PairwiseValue V)
+    (events : List (PairwiseEvent W E V F O A)) : Prop :=
+  PairwiseResultOrigin events (.ok value)
+
+private def PairwiseRecorded {W E V F O A : Type} (f : F) (op : O) (array : A) (start : W)
+    (state : PairwiseAuditState W E V F O A) (exception : Option (PairwiseAuditError E)) : Prop :=
+  (∀ event ∈ state.2, PairwiseIdentity f op array event.action) ∧
+    PairwiseDataFlow state.2 ∧ PairwiseWorlds start state.2 state.1 ∧
+    ∀ earlier event later error, state.2 = earlier ++ event :: later →
+      pairwiseEventException event.answer = some error → later = [] ∧ exception = some error
+
+private theorem pairwiseSplitSnoc {X : Type} {xs earlier later : List X} {event new : X}
+    (h : xs ++ [new] = earlier ++ event :: later) :
+    (earlier = xs ∧ event = new ∧ later = []) ∨
+      ∃ rest, xs = earlier ++ event :: rest ∧ later = rest ++ [new] := by
+  induction earlier generalizing xs with
+  | nil =>
+    cases xs with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at h
+      exact .inl ⟨rfl, h.1.symm, h.2.symm⟩
+    | cons head tail =>
+      simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+      exact .inr ⟨tail, by simp only [h.1, List.nil_append], h.2.symm⟩
+  | cons head tail ih =>
+    cases xs with
+    | nil => simp at h
+    | cons x xs =>
+      simp only [List.cons_append, List.cons.injEq] at h
+      rcases ih h.2 with ⟨hpre, hevent, hlater⟩ | ⟨rest, hpre, hlater⟩
+      · exact .inl ⟨by rw [h.1, hpre], hevent, hlater⟩
+      · exact .inr ⟨rest, by rw [h.1, hpre, List.cons_append], hlater⟩
+
+private theorem pairwiseWorldSnoc {W E V F O A : Type}
+    {events : List (PairwiseEvent W E V F O A)} {start before : W} {event : PairwiseEvent W E V F O A}
+    (h : PairwiseWorlds start events before) (he : event.before = before) :
+    PairwiseWorlds start (events ++ [event]) event.after := by
+  induction events generalizing start with
+  | nil => exact ⟨he.trans h, rfl⟩
+  | cons first rest ih => exact ⟨h.1, ih h.2⟩
+
+private theorem pairwiseRecorded_nil {W E V F O A : Type}
+    (f : F) (op : O) (array : A) (world : W) :
+    PairwiseRecorded (E := E) (V := V) f op array world (world, []) none := by
+  refine ⟨by simp, ?_, rfl, ?_⟩
+  · intro earlier event later h
+    cases earlier <;> simp at h
+  · intro earlier event later error h
+    cases earlier <;> simp at h
+
+private theorem pairwiseRecorded_snoc {W E V F O A : Type} {f : F} {op : O} {array : A}
+    {start before : W} {events : List (PairwiseEvent W E V F O A)} {event : PairwiseEvent W E V F O A}
+    {error : Option (PairwiseAuditError E)}
+    (h : PairwiseRecorded f op array start (before, events) none)
+    (he : event.before = before) (hi : PairwiseIdentity f op array event.action)
+    (hn : PairwiseNeeds events event.action)
+    (ht : ∀ e, pairwiseEventException event.answer = some e → error = some e) :
+    PairwiseRecorded f op array start (event.after, events ++ [event]) error := by
+  refine ⟨?_, ?_, pairwiseWorldSnoc h.2.2.1 he, ?_⟩
+  · intro call hc
+    rcases List.mem_append.mp hc with hp | hs
+    · exact h.1 call hp
+    · have : call = event := by simpa using hs
+      subst call
+      exact hi
+  · intro earlier call later hs
+    rcases pairwiseSplitSnoc hs with ⟨rfl, rfl, rfl⟩ | ⟨rest, hsplit, _⟩
+    · exact hn
+    · exact h.2.1 earlier call rest hsplit
+  · intro earlier call later e hs hexc
+    rcases pairwiseSplitSnoc hs with ⟨rfl, rfl, rfl⟩ | ⟨rest, hsplit, _⟩
+    · exact ⟨rfl, ht e hexc⟩
+    · cases (h.2.2.2 earlier call rest e hsplit hexc).2
+
+private theorem pairwiseRecorded_terminate {W E V F O A : Type}
+    {f : F} {op : O} {array : A} {world : W} {state : PairwiseAuditState W E V F O A}
+    (h : PairwiseRecorded f op array world state none) (error : Option (PairwiseAuditError E)) :
+    PairwiseRecorded f op array world state error := by
+  refine ⟨h.1, h.2.1, h.2.2.1, ?_⟩
+  intro earlier event later e hs he
+  cases (h.2.2.2 earlier event later e hs he).2
+
+private theorem pairwiseRecorded_observation {W E V F O A : Type} {f : F} {op : O} {array : A}
+    {world after : W} {events : List (PairwiseEvent W E V F O A)}
+    {answer : Except (PairwiseAuditError E) (PairwiseValue V)}
+    (h : PairwiseRecorded f op array world (after, events) (pairwiseException answer))
+    (hout : ∀ value, answer = .ok value → PairwiseReductionOrigin value events) :
+    PairwiseObservationInvariant f op array world answer after events := by
+  refine ⟨h.1, h.2.1, ?_, h.2.2.1, ?_, ?_⟩
+  · cases answer with
+    | error e => trivial
+    | ok v => exact hout v rfl
+  · intro earlier event later error hs he
+    obtain ⟨hr, hex⟩ := h.2.2.2 earlier event later error hs (by rw [he]; rfl)
+    exact ⟨hr, by cases answer <;> simp_all [pairwiseException]⟩
+  · intro earlier event later value hs he
+    obtain ⟨hr, hex⟩ := h.2.2.2 earlier event later .typeError hs (by rw [he]; rfl)
+    exact ⟨hr, by cases answer <;> simp_all [pairwiseException]⟩
+
+private theorem pairwiseNoBlock_append {W E V F O A : Type}
+    {xs ys : List (PairwiseEvent W E V F O A)} (hx : PairwiseNoBlockSize xs)
+    (hy : PairwiseNoBlockSize ys) : PairwiseNoBlockSize (xs ++ ys) := by
+  intro event hm
+  exact (List.mem_append.mp hm).elim (hx event) (hy event)
+
+private theorem pairwiseAudit_bind_run {W E B C : Type}
+    (call : PairwiseM W E B) (next : B → PairwiseM W E C) (state : W) :
+    (call >>= next) state = match call state with
+      | none => none
+      | some (.error error, after) => some (.error error, after)
+      | some (.ok value, after) => next value after := by
+  show (StateT.run (ExceptT.run (call >>= next)) state) = _
+  rw [ExceptT.run_bind, StateT.run_bind]
+  simp only [StateT.run, ExceptT.run]
+  cases call state with
+  | none => rfl
+  | some result =>
+    obtain ⟨answer, after⟩ := result
+    cases answer <;> rfl
+
+private theorem pairwiseObserve_run {W E V F O A B : Type} (call : PairwiseM W E B)
+    (action : PairwiseAction V F O A) (reply : B → PairwiseReply V)
+    (world : W) (events : List (PairwiseEvent W E V F O A)) :
+    observePairwiseCall call action reply (world, events) =
+      match call world with
+      | none => none
+      | some (answer, after) =>
+        some (answer, (after, events ++ [⟨action, world, answer.map reply, after⟩])) := by
+  change Option.bind (call world) (fun answer =>
+    some (answer.1, (answer.2, events ++ [⟨action, world, answer.1.map reply, answer.2⟩]))) = _
+  cases call world with
+  | none => rfl
+  | some result =>
+    cases result
+    rfl
+
+private def PairwiseAudit {W E V F O A B : Type} (f : F) (op : O) (array : A)
+    (computation : PairwiseM (PairwiseAuditState W E V F O A) E B)
+    (initial : PairwiseAuditState W E V F O A)
+    (post : B → List (PairwiseEvent W E V F O A) → Prop)
+    (suffixPost : List (PairwiseEvent W E V F O A) → Prop := fun _ => True) : Prop :=
+  ∀ result, computation initial = some result →
+    ∀ start, PairwiseRecorded f op array start initial none →
+      (∃ suffix, result.2.2 = initial.2 ++ suffix ∧ PairwiseNoBlockSize suffix ∧ suffixPost suffix) ∧
+      PairwiseRecorded f op array start result.2 (pairwiseException result.1) ∧
+      ∀ value, result.1 = .ok value → post value result.2.2
+
+private theorem pairwiseAudit_bind {W E V F O A B C : Type} {f : F} {op : O} {array : A}
+    {initial : PairwiseAuditState W E V F O A}
+    {call : PairwiseM (PairwiseAuditState W E V F O A) E B}
+    {next : B → PairwiseM (PairwiseAuditState W E V F O A) E C}
+    {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    {q : C → List (PairwiseEvent W E V F O A) → Prop}
+    {suffixPost : List (PairwiseEvent W E V F O A) → Prop}
+    (hcall : PairwiseAudit f op array call initial p suffixPost)
+    (hnext : ∀ value middle, (∃ suffix, middle.2 = initial.2 ++ suffix) →
+      p value middle.2 → PairwiseAudit f op array (next value) middle q)
+    (hpost : ∀ xs ys, suffixPost xs → suffixPost (xs ++ ys)) :
+    PairwiseAudit f op array (call >>= next) initial q suffixPost := by
+  intro result hrun start hstart
+  rw [pairwiseAudit_bind_run] at hrun
+  cases hc : call initial with
+  | none => simp [hc] at hrun
+  | some middle =>
+    obtain ⟨answer, middle⟩ := middle
+    obtain ⟨⟨xs, hx, hnx, hpx⟩, hrec, hsuccess⟩ := hcall _ hc start hstart
+    cases answer with
+    | error error =>
+      simp only [hc, Option.some.injEq] at hrun
+      subst result
+      exact ⟨⟨xs, hx, hnx, hpx⟩, hrec, fun _ he => nomatch he⟩
+    | ok value =>
+      simp only [hc] at hrun
+      obtain ⟨⟨ys, hy, hny, _⟩, hf, hs⟩ :=
+        hnext value middle ⟨xs, hx⟩ (hsuccess value rfl) _ hrun start hrec
+      exact ⟨⟨xs ++ ys, by rw [hy, hx, List.append_assoc],
+        pairwiseNoBlock_append hnx hny, hpost xs ys hpx⟩, hf, hs⟩
+
+private theorem pairwiseAudit_seq {W E V F O A B C : Type} {f : F} {op : O} {array : A}
+    {initial : PairwiseAuditState W E V F O A}
+    {call : PairwiseM (PairwiseAuditState W E V F O A) E B}
+    {next : B → PairwiseM (PairwiseAuditState W E V F O A) E C}
+    {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    {q : C → List (PairwiseEvent W E V F O A) → Prop}
+    (hcall : PairwiseAudit f op array call initial p)
+    (hnext : ∀ value middle, (∃ suffix, middle.2 = initial.2 ++ suffix) →
+      p value middle.2 → PairwiseAudit f op array (next value) middle q) :
+    PairwiseAudit f op array (call >>= next) initial q :=
+  pairwiseAudit_bind hcall hnext (fun _ _ _ => trivial)
+
+private theorem pairwiseAudit_pure {W E V F O A B : Type} {f : F} {op : O} {array : A}
+    {initial : PairwiseAuditState W E V F O A} {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    (value : B) (hp : p value initial.2) :
+    PairwiseAudit f op array (pure value) initial p := by
+  intro result h start ready
+  have hr : (Except.ok value, initial) = result := Option.some.inj h
+  subst result
+  refine ⟨⟨[], (List.append_nil _).symm, by simp [PairwiseNoBlockSize], trivial⟩, ready, ?_⟩
+  intro v hv
+  exact (Except.ok.inj hv) ▸ hp
+
+private theorem pairwiseAudit_throw {W E V F O A B : Type} {f : F} {op : O} {array : A}
+    {initial : PairwiseAuditState W E V F O A} {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    (error : PairwiseAuditError E) :
+    PairwiseAudit f op array (throw error) initial p := by
+  intro result h start ready
+  have hr : (Except.error error, initial) = result := Option.some.inj h
+  subst result
+  exact ⟨⟨[], (List.append_nil _).symm, by simp [PairwiseNoBlockSize], trivial⟩,
+    pairwiseRecorded_terminate ready _, fun _ h => nomatch h⟩
+
+private theorem pairwiseAudit_call {W E V F O A B : Type}
+    {f : F} {op : O} {array : A} {world : W} {events : List (PairwiseEvent W E V F O A)}
+    {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    (call : PairwiseM W E B) (action : PairwiseAction V F O A) (reply : B → PairwiseReply V)
+    (hi : PairwiseIdentity f op array action) (hn : PairwiseNeeds events action)
+    (hb : ∀ f op, action ≠ .blockSize f op)
+    (hr : ∀ value, pairwiseEventException (.ok (reply value) : Except (PairwiseAuditError E) _) = none)
+    (hp : ∀ value after, p value (events ++ [⟨action, world, .ok (reply value), after⟩])) :
+    PairwiseAudit f op array (observePairwiseCall call action reply) (world, events) p := by
+  intro result h start ready
+  rw [pairwiseObserve_run] at h
+  cases hc : call world with
+  | none => simp [hc] at h
+  | some result' =>
+    obtain ⟨answer, after⟩ := result'
+    simp only [hc, Option.some.injEq] at h
+    subst result
+    let event : PairwiseEvent W E V F O A := ⟨action, world, answer.map reply, after⟩
+    refine ⟨⟨[event], rfl, ?_, trivial⟩, pairwiseRecorded_snoc ready rfl hi hn ?_, ?_⟩
+    · intro event' hm
+      have : event' = event := by simpa using hm
+      subst event'
+      exact hb
+    · intro error he
+      cases answer with
+      | error e => exact he
+      | ok value =>
+        change pairwiseEventException (.ok (reply value)) = some error at he
+        rw [hr value] at he
+        cases he
+    · intro value hv
+      cases hv
+      exact hp value after
+
+private theorem pairwiseAudit_checked {W E V F O A : Type}
+    {f : F} {op : O} {array : A} {world : W} {events : List (PairwiseEvent W E V F O A)}
+    {suffixPost : List (PairwiseEvent W E V F O A) → Prop}
+    (call : PairwiseM W E (Bool ⊕ PairwiseValue V)) (action : PairwiseAction V F O A)
+    (hi : PairwiseIdentity f op array action) (hn : PairwiseNeeds events action)
+    (hb : ∀ f op, action ≠ .blockSize f op)
+    (hhead : ∀ (answer : Except (PairwiseAuditError E) (Bool ⊕ PairwiseValue V)) after,
+      suffixPost [⟨action, world, answer.map .condition, after⟩]) :
+    PairwiseAudit f op array (observePairwiseCall call action .condition >>= pairwiseAssertBool)
+      (world, events) (fun _ _ => True) suffixPost := by
+  intro result h start ready
+  rw [pairwiseAudit_bind_run, pairwiseObserve_run] at h
+  cases hc : call world with
+  | none => simp [hc] at h
+  | some result' =>
+    obtain ⟨answer, after⟩ := result'
+    let event : PairwiseEvent W E V F O A := ⟨action, world, answer.map .condition, after⟩
+    have hno : PairwiseNoBlockSize [event] := by
+      intro event' hm
+      have : event' = event := by simpa using hm
+      subst event'
+      exact hb
+    have hrecord {e : Option (PairwiseAuditError E)}
+        (he : pairwiseEventException event.answer = e) :
+        PairwiseRecorded f op array start (after, events ++ [event]) e :=
+      pairwiseRecorded_snoc ready rfl hi hn (fun _ h => he.symm.trans h)
+    cases answer with
+    | error error =>
+      simp only [hc, Option.some.injEq] at h
+      subst result
+      exact ⟨⟨[event], rfl, hno, hhead _ _⟩, hrecord rfl, fun _ _ => trivial⟩
+    | ok condition =>
+      cases condition with
+      | inl b =>
+        have he : (.ok b, (after, events ++ [event])) = result := by
+          simp only [hc, pairwiseAssertBool, JuliaLean.base.reduce.assertBool] at h
+          exact Option.some.inj h
+        subst result
+        exact ⟨⟨[event], rfl, hno, hhead _ _⟩, hrecord rfl, fun _ _ => trivial⟩
+      | inr other =>
+        have he : (.error .typeError, (after, events ++ [event])) = result := by
+          simp only [hc, pairwiseAssertBool, JuliaLean.base.reduce.assertBool] at h
+          exact Option.some.inj h
+        subst result
+        exact ⟨⟨[event], rfl, hno, hhead _ _⟩, hrecord rfl, fun _ _ => trivial⟩
+
+private theorem pairwiseAudit_if {W E V F O A B : Type}
+    {f : F} {op : O} {array : A} {initial : PairwiseAuditState W E V F O A}
+    {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    {suffixPost : List (PairwiseEvent W E V F O A) → Prop}
+    {call : PairwiseM (PairwiseAuditState W E V F O A) E (Bool ⊕ PairwiseValue V)}
+    {next : Bool → PairwiseM (PairwiseAuditState W E V F O A) E B}
+    (hc : PairwiseAudit f op array (call >>= pairwiseAssertBool) initial (fun _ _ => True) suffixPost)
+    (hn : ∀ b middle, (∃ suffix, middle.2 = initial.2 ++ suffix) →
+      PairwiseAudit f op array (next b) middle p)
+    (hs : ∀ xs ys, suffixPost xs → suffixPost (xs ++ ys)) :
+    PairwiseAudit f op array (call >>= fun condition => pairwiseAssertBool condition >>= next)
+      initial p suffixPost := by
+  rw [← bind_assoc]
+  exact pairwiseAudit_bind hc (fun b middle h _ => hn b middle h) hs
+
+private theorem pairwiseAudit_field {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (object : PairwiseValue V) (index : JInt .i64)
+    (state : PairwiseAuditState W E V F O A) :
+    PairwiseAudit f op array (pairwiseReadField (observedPairwiseOps ops) object index)
+      state (fun _ _ => True) := by
+  intro output h start ready
+  unfold pairwiseReadField at h
+  rw [pairwiseAudit_bind_run] at h
+  have hget : (get : PairwiseM (PairwiseAuditState W E V F O A) E
+      (PairwiseAuditState W E V F O A)) state = some (.ok state, state) := rfl
+  rw [hget] at h
+  dsimp only [observedPairwiseOps] at h
+  cases hf : foldFieldRead (E := JlError ⊕ E) (ops.fields state.1 object) index with
+  | ok value =>
+    simp only [hf] at h
+    exact pairwiseAudit_pure (p := fun _ _ => True) value trivial output h start ready
+  | error error =>
+    simp only [hf] at h
+    exact pairwiseAudit_throw (p := fun _ _ => True) error output h start ready
+
+private theorem pairwiseAudit_admissible {W E V F O A B : Type} (f : F) (op : O) (array : A)
+    (initial : PairwiseAuditState W E V F O A)
+    (post : B → List (PairwiseEvent W E V F O A) → Prop)
+    (suffixPost : List (PairwiseEvent W E V F O A) → Prop) :
+    Lean.Order.admissible (fun call => PairwiseAudit f op array call initial post suffixPost) := by
+  unfold PairwiseAudit
+  let Q (result : Except (PairwiseAuditError E) B × PairwiseAuditState W E V F O A) :=
+    ∀ start, PairwiseRecorded f op array start initial none →
+      (∃ suffix, result.2.2 = initial.2 ++ suffix ∧ PairwiseNoBlockSize suffix ∧ suffixPost suffix) ∧
+      PairwiseRecorded f op array start result.2 (pairwiseException result.1) ∧
+      ∀ value, result.1 = .ok value → post value result.2.2
+  exact Lean.Order.admissible_apply (fun _ output => ∀ result, output = some result → Q result) initial
+    (Lean.Order.admissible_pi _ (fun result => Lean.Order.Option.admissible_eq_some (Q result) result))
+
+private theorem pairwiseRead_mono {W E V F O A : Type}
+    {xs ys : List (PairwiseEvent W E V F O A)} {v : PairwiseValue V}
+    (h : PairwiseReadOrigin xs v) (he : ∃ suffix, ys = xs ++ suffix) : PairwiseReadOrigin ys v := by
+  obtain ⟨suffix, rfl⟩ := he
+  obtain ⟨event, hm, hi, hr⟩ := h
+  exact ⟨event, List.mem_append_left _ hm, hi, hr⟩
+
+private theorem pairwiseOperand_mono {W E V F O A : Type}
+    {xs ys : List (PairwiseEvent W E V F O A)} {v : PairwiseValue V}
+    (h : PairwiseOperandOrigin xs v) (he : ∃ suffix, ys = xs ++ suffix) : PairwiseOperandOrigin ys v := by
+  obtain ⟨suffix, rfl⟩ := he
+  obtain ⟨event, hm, hi, hr⟩ := h
+  exact ⟨event, List.mem_append_left _ hm, hi, hr⟩
+
+private theorem pairwiseReduction_mono {W E V F O A : Type}
+    {xs ys : List (PairwiseEvent W E V F O A)} {v : PairwiseValue V}
+    (h : PairwiseReductionOrigin v xs) (he : ∃ suffix, ys = xs ++ suffix) :
+    PairwiseReductionOrigin v ys := by
+  obtain ⟨suffix, rfl⟩ := he
+  obtain ⟨event, hm, hi, hr⟩ := h
+  exact ⟨event, List.mem_append_left _ hm, hi, hr⟩
+
+private theorem pairwiseReduction_operand {W E V F O A : Type}
+    {events : List (PairwiseEvent W E V F O A)} {value : PairwiseValue V}
+    (h : PairwiseReductionOrigin value events) : PairwiseOperandOrigin events value := by
+  obtain ⟨event, hm, hi, hr⟩ := h
+  refine ⟨event, hm, ?_, hr⟩
+  cases he : event.action <;> simp_all [PairwiseProducesOperand, PairwiseProducesReduction]
+
+private theorem pairwiseAudit_getindex {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (index : PairwiseValue V)
+    (state : PairwiseAuditState W E V F O A) :
+    PairwiseAudit f op array ((observedPairwiseOps ops).getindex array index true) state
+      (fun value events => PairwiseReadOrigin events value) := by
+  obtain ⟨world, events⟩ := state
+  apply pairwiseAudit_call _ (.getindex array index true) .value ⟨rfl, rfl⟩ trivial
+  · intro _ _ h
+    cases h
+  · intro _
+    rfl
+  · intro value after
+    exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), ⟨array, index, true, rfl⟩, rfl⟩
+
+private theorem pairwiseAudit_map {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (value : PairwiseValue V)
+    (state : PairwiseAuditState W E V F O A) (h : PairwiseReadOrigin state.2 value) :
+    PairwiseAudit f op array ((observedPairwiseOps ops).map f value) state
+      (fun value events => PairwiseOperandOrigin events value) := by
+  obtain ⟨world, events⟩ := state
+  apply pairwiseAudit_call _ (.map f value) .value rfl h
+  · intro _ _ he
+    cases he
+  · intro _
+    rfl
+  · intro value after
+    exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), trivial, rfl⟩
+
+private theorem pairwiseAudit_reduction {W E V F O A : Type}
+    {f : F} {op : O} {array : A} {state : PairwiseAuditState W E V F O A}
+    (call : PairwiseM W E (PairwiseValue V)) (action : PairwiseAction V F O A)
+    (hi : PairwiseIdentity f op array action) (hn : PairwiseNeeds state.2 action)
+    (hp : PairwiseProducesReduction action) :
+    PairwiseAudit f op array (observePairwiseCall call action .value) state PairwiseReductionOrigin := by
+  obtain ⟨world, events⟩ := state
+  apply pairwiseAudit_call call action .value hi hn
+  · intro _ _ he
+    rw [he] at hp
+    exact hp
+  · intro _
+    rfl
+  · intro value after
+    exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), hp, rfl⟩
+
+private theorem pairwiseAudit_step {W E V F O A B : Type}
+    {f : F} {op : O} {array : A} {state : PairwiseAuditState W E V F O A}
+    (call : PairwiseM W E B) (action : PairwiseAction V F O A) (reply : B → PairwiseReply V)
+    (hi : PairwiseIdentity f op array action) (hn : PairwiseNeeds state.2 action)
+    (hb : ∀ f op, action ≠ .blockSize f op)
+    (hr : ∀ value, pairwiseEventException (.ok (reply value) : Except (PairwiseAuditError E) _) = none) :
+    PairwiseAudit f op array (observePairwiseCall call action reply) state (fun _ _ => True) := by
+  obtain ⟨world, events⟩ := state
+  exact pairwiseAudit_call call action reply hi hn hb hr (fun _ _ => trivial)
+
+private theorem pairwiseAudit_value {W E V F O A : Type}
+    {f : F} {op : O} {array : A} {state : PairwiseAuditState W E V F O A}
+    (call : PairwiseM W E (PairwiseValue V)) (action : PairwiseAction V F O A)
+    (hi : PairwiseIdentity f op array action) (hn : PairwiseNeeds state.2 action)
+    (hb : ∀ f op, action ≠ .blockSize f op) :
+    PairwiseAudit f op array (observePairwiseCall call action .value) state (fun _ _ => True) :=
+  pairwiseAudit_step call action .value hi hn hb (fun _ => rfl)
+
+private theorem pairwiseStarts_append {W E V F O A : Type} {first last : PairwiseValue V} {world : W}
+    (xs ys : List (PairwiseEvent W E V F O A)) (h : PairwiseStartsAt first last world xs) :
+    PairwiseStartsAt first last world (xs ++ ys) := by
+  obtain ⟨event, rest, rfl, ha, hw⟩ := h
+  exact ⟨event, rest ++ ys, rfl, ha, hw⟩
+
+private theorem pairwiseAudit_inner {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (range outer n : PairwiseValue V) :
+    ∀ i value (state : PairwiseAuditState W E V F O A),
+      PairwiseReductionOrigin value state.2 →
+      PairwiseAudit f op array (pairwiseSimdInner (observedPairwiseOps ops) f op array range outer n i value)
+        state PairwiseReductionOrigin := by
+  apply pairwiseSimdInner.fixpoint_induct (observedPairwiseOps ops) f op array range outer n
+    (fun loop => ∀ i value (state : PairwiseAuditState W E V F O A),
+      PairwiseReductionOrigin value state.2 → PairwiseAudit f op array (loop i value) state PairwiseReductionOrigin)
+  · refine Lean.Order.admissible_pi_apply (fun (_ : PairwiseValue V)
+      (loop : PairwiseValue V → PairwiseM (PairwiseAuditState W E V F O A) E (PairwiseValue V)) =>
+      ∀ value (state : PairwiseAuditState W E V F O A), PairwiseReductionOrigin value state.2 →
+        PairwiseAudit f op array (loop value) state PairwiseReductionOrigin) ?_
+    intro _
+    refine Lean.Order.admissible_pi_apply (fun value call =>
+      ∀ (state : PairwiseAuditState W E V F O A), PairwiseReductionOrigin value state.2 →
+        PairwiseAudit f op array call state PairwiseReductionOrigin) ?_
+    intro value
+    exact Lean.Order.admissible_pi _ (fun state =>
+      Lean.Order.admissible_pi (β := PairwiseReductionOrigin value state.2) _
+        (fun _ => pairwiseAudit_admissible f op array state PairwiseReductionOrigin _))
+  · intro loop ih i value initial hvalue
+    obtain ⟨world, events⟩ := initial
+    apply pairwiseAudit_if (suffixPost := fun _ => True)
+      (pairwiseAudit_checked _ (.less i n) trivial trivial (by intro _ _ h; cases h) (fun _ _ => trivial))
+    · intro b state he
+      have hv := pairwiseReduction_mono hvalue he
+      cases b with
+      | false => exact pairwiseAudit_pure _ hv
+      | true =>
+        apply pairwiseAudit_seq (pairwiseAudit_value _ (.simdIndex range outer i)
+          trivial trivial (by intro _ _ h; cases h))
+        intro index state' he _
+        have hv := pairwiseReduction_mono hv he
+        apply pairwiseAudit_seq (pairwiseAudit_getindex ops f op array index state')
+        intro element state' he hread
+        have hv := pairwiseReduction_mono hv he
+        apply pairwiseAudit_seq (pairwiseAudit_map ops f op array element state' hread)
+        intro mapped state' he hmapped
+        have hv := pairwiseReduction_mono hv he
+        apply pairwiseAudit_seq (pairwiseAudit_reduction _ (.reduce op value mapped)
+          rfl ⟨pairwiseReduction_operand hv, hmapped⟩ trivial)
+        intro nextValue state' _ hnext
+        apply pairwiseAudit_seq (pairwiseAudit_value _ (.addLiteral i (JuliaLean.base.int.lit .i64 1))
+          (Or.inl rfl) trivial (by intro _ _ h; cases h))
+        intro nextIndex state' he _
+        exact ih nextIndex nextValue state' (pairwiseReduction_mono hnext he)
+    · intro _ _ _
+      trivial
+
+private theorem pairwiseAudit_outer {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (range outerRange : PairwiseValue V) :
+    ∀ value iteration (state : PairwiseAuditState W E V F O A),
+      PairwiseReductionOrigin value state.2 →
+      PairwiseAudit f op array
+        (pairwiseSimdOuter (observedPairwiseOps ops) f op array range outerRange value iteration)
+        state PairwiseReductionOrigin := by
+  apply pairwiseSimdOuter.fixpoint_induct (observedPairwiseOps ops) f op array range outerRange
+    (fun loop => ∀ value iteration (state : PairwiseAuditState W E V F O A),
+      PairwiseReductionOrigin value state.2 →
+      PairwiseAudit f op array (loop value iteration) state PairwiseReductionOrigin)
+  · refine Lean.Order.admissible_pi_apply (fun (value : PairwiseValue V)
+      (loop : Option (PairwiseValue V) → PairwiseM (PairwiseAuditState W E V F O A) E (PairwiseValue V)) =>
+      ∀ iteration (state : PairwiseAuditState W E V F O A), PairwiseReductionOrigin value state.2 →
+        PairwiseAudit f op array (loop iteration) state PairwiseReductionOrigin) ?_
+    intro value
+    refine Lean.Order.admissible_pi_apply (fun iteration call =>
+      ∀ (state : PairwiseAuditState W E V F O A), PairwiseReductionOrigin value state.2 →
+        PairwiseAudit f op array call state PairwiseReductionOrigin) ?_
+    intro iteration
+    exact Lean.Order.admissible_pi _ (fun state =>
+      Lean.Order.admissible_pi (β := PairwiseReductionOrigin value state.2) _
+        (fun _ => pairwiseAudit_admissible f op array state PairwiseReductionOrigin _))
+  · intro loop ih value iteration initial hvalue
+    apply pairwiseAudit_seq (pairwiseAudit_step _ (.iterate outerRange iteration) .iteration
+      trivial trivial (by intro _ _ h; cases h) (fun _ => rfl))
+    intro observed state he _
+    have hv := pairwiseReduction_mono hvalue he
+    cases observed with
+    | none => exact pairwiseAudit_pure _ hv
+    | some result =>
+      apply pairwiseAudit_seq (pairwiseAudit_field ops f op array result (JuliaLean.base.int.lit .i64 1) state)
+      intro outer state' he _
+      have hv := pairwiseReduction_mono hv he
+      apply pairwiseAudit_seq (pairwiseAudit_field ops f op array result (JuliaLean.base.int.lit .i64 2) state')
+      intro nextState state' he _
+      have hv := pairwiseReduction_mono hv he
+      apply pairwiseAudit_seq (pairwiseAudit_value _ (.innerLength range outer)
+        trivial trivial (by intro _ _ h; cases h))
+      intro n state' he _
+      have hv := pairwiseReduction_mono hv he
+      apply pairwiseAudit_seq (pairwiseAudit_value _ (.zero n)
+        trivial trivial (by intro _ _ h; cases h))
+      intro firstZero state' he _
+      have hv := pairwiseReduction_mono hv he
+      obtain ⟨world, events⟩ := state'
+      apply pairwiseAudit_if (suffixPost := fun _ => True)
+        (pairwiseAudit_checked _ (.less firstZero n) trivial trivial
+          (by intro _ _ h; cases h) (fun _ _ => trivial))
+      · intro b state' he
+        have hv := pairwiseReduction_mono hv he
+        cases b with
+        | false =>
+          simp only [Bool.false_eq_true, ite_false]
+          apply pairwiseAudit_seq (p := PairwiseReductionOrigin) (pairwiseAudit_pure value hv)
+          intro nextValue state' _ hnext
+          exact ih nextValue (some nextState) state' hnext
+        | true =>
+          simp only [ite_true]
+          apply pairwiseAudit_seq (pairwiseAudit_value _ (.zero n)
+            trivial trivial (by intro _ _ h; cases h))
+          intro initialIndex state' he _
+          apply pairwiseAudit_seq (pairwiseAudit_inner ops f op array range outer n initialIndex value state'
+            (pairwiseReduction_mono hv he))
+          intro nextValue state' _ hnext
+          exact ih nextValue (some nextState) state' hnext
+      · intro _ _ _
+        trivial
+
+private theorem pairwiseAudit_simd {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (range value : PairwiseValue V)
+    (state : PairwiseAuditState W E V F O A) (hv : PairwiseReductionOrigin value state.2) :
+    PairwiseAudit f op array (pairwiseSimd (observedPairwiseOps ops) f op array range value)
+      state PairwiseReductionOrigin := by
+  unfold pairwiseSimd
+  apply pairwiseAudit_seq (pairwiseAudit_value _ (.outerRange range)
+    trivial trivial (by intro _ _ h; cases h))
+  intro outerRange state' he _
+  exact pairwiseAudit_outer ops f op array range outerRange value none state' (pairwiseReduction_mono hv he)
+
+private theorem pairwiseAudit_forgetHead {W E V F O A B : Type} {f : F} {op : O} {array : A}
+    {c : PairwiseM (PairwiseAuditState W E V F O A) E B} {state : PairwiseAuditState W E V F O A}
+    {p : B → List (PairwiseEvent W E V F O A) → Prop}
+    {q : List (PairwiseEvent W E V F O A) → Prop}
+    (h : PairwiseAudit f op array c state p q) : PairwiseAudit f op array c state p := by
+  intro result hr start ready
+  obtain ⟨⟨suffix, he, hb, _⟩, hrest⟩ := h result hr start ready
+  exact ⟨⟨suffix, he, hb, trivial⟩, hrest⟩
+
+private def pairwiseDispatchError {E : Type} : PairwiseAuditError E :=
+  .dispatch (.inl (.methodError "mapreduce_impl"))
+
+private theorem pairwiseAudit_go {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (block : PairwiseValue V) :
+    ∀ redispatch first last (state : PairwiseAuditState W E V F O A),
+      PairwiseAudit f op array (pairwiseGo (observedPairwiseOps ops) redispatch f op array first last block)
+        state PairwiseReductionOrigin
+        (fun suffix => if redispatch then True else PairwiseStartsAt first last state.1 suffix) := by
+  apply pairwiseGo.fixpoint_induct (observedPairwiseOps ops) f op array block
+    (fun loop => ∀ redispatch first last (state : PairwiseAuditState W E V F O A),
+      PairwiseAudit f op array (loop redispatch first last) state PairwiseReductionOrigin
+        (fun suffix => if redispatch then True else PairwiseStartsAt first last state.1 suffix))
+  · refine Lean.Order.admissible_pi_apply (fun (redispatch : Bool)
+      (loop : PairwiseValue V → PairwiseValue V →
+        PairwiseM (PairwiseAuditState W E V F O A) E (PairwiseValue V)) =>
+      ∀ first last (state : PairwiseAuditState W E V F O A),
+        PairwiseAudit f op array (loop first last) state PairwiseReductionOrigin
+          (fun suffix => if redispatch then True else PairwiseStartsAt first last state.1 suffix)) ?_
+    intro redispatch
+    refine Lean.Order.admissible_pi_apply (fun (first : PairwiseValue V)
+      (loop : PairwiseValue V → PairwiseM (PairwiseAuditState W E V F O A) E (PairwiseValue V)) =>
+      ∀ last (state : PairwiseAuditState W E V F O A),
+        PairwiseAudit f op array (loop last) state PairwiseReductionOrigin
+          (fun suffix => if redispatch then True else PairwiseStartsAt first last state.1 suffix)) ?_
+    intro first
+    refine Lean.Order.admissible_pi_apply (fun last call =>
+      ∀ (state : PairwiseAuditState W E V F O A),
+        PairwiseAudit f op array call state PairwiseReductionOrigin
+          (fun suffix => if redispatch then True else PairwiseStartsAt first last state.1 suffix)) ?_
+    intro last
+    exact Lean.Order.admissible_pi _ (fun state => pairwiseAudit_admissible f op array state _ _)
+  · intro loop ih redispatch first last initial
+    cases redispatch with
+    | true =>
+      simp only [ite_true, observedPairwiseOps]
+      cases ops.target f op array first last block
+      · cases block with
+        | native block =>
+          by_cases hi : (first.isInteger && last.isInteger) = true
+          · simpa only [hi, ite_true] using pairwiseAudit_forgetHead (ih false first last initial)
+          · simpa only [hi, Bool.false_eq_true, ite_false, pairwiseDispatchError] using
+              (pairwiseAudit_throw (f := f) (op := op) (array := array)
+                (initial := initial) (p := PairwiseReductionOrigin) pairwiseDispatchError)
+        | integer v => exact pairwiseAudit_throw pairwiseDispatchError
+        | other v => exact pairwiseAudit_throw pairwiseDispatchError
+      · exact pairwiseAudit_reduction _ (.custom f op array first last block) ⟨rfl, rfl, rfl⟩ trivial trivial
+      · exact pairwiseAudit_throw pairwiseDispatchError
+    | false =>
+      simp only [Bool.false_eq_true, ite_false]
+      obtain ⟨world, events⟩ := initial
+      apply pairwiseAudit_if (pairwiseAudit_checked _ (.equal first last) trivial trivial
+        (by intro _ _ h; cases h) (fun answer after => ⟨_, [], rfl, rfl, rfl⟩))
+      · intro same state _
+        cases same with
+        | true =>
+          simp only [ite_true]
+          apply pairwiseAudit_seq (pairwiseAudit_getindex ops f op array first state)
+          intro element state' _ hread
+          exact pairwiseAudit_reduction _ (.first f op element) ⟨rfl, rfl⟩ hread trivial
+        | false =>
+          simp only [Bool.false_eq_true, ite_false]
+          apply pairwiseAudit_seq (pairwiseAudit_value _ (.subtract last first)
+            trivial trivial (by intro _ _ h; cases h))
+          intro distance state' _ _
+          obtain ⟨middleWorld, middleEvents⟩ := state'
+          apply pairwiseAudit_if (suffixPost := fun _ => True)
+            (pairwiseAudit_checked _ (.less distance block) trivial trivial
+              (by intro _ _ h; cases h) (fun _ _ => trivial))
+          · intro small state' _
+            cases small with
+            | true =>
+              simp only [ite_true]
+              apply pairwiseAudit_seq (pairwiseAudit_getindex ops f op array first state')
+              intro a₁ state' _ ha₁
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.addLiteral first (JuliaLean.base.int.lit .i64 1))
+                (Or.inl rfl) trivial (by intro _ _ h; cases h))
+              intro secondIndex state' he _
+              have ha₁ := pairwiseRead_mono ha₁ he
+              apply pairwiseAudit_seq (pairwiseAudit_getindex ops f op array secondIndex state')
+              intro a₂ state' he ha₂
+              have ha₁ := pairwiseRead_mono ha₁ he
+              apply pairwiseAudit_seq (pairwiseAudit_map ops f op array a₁ state' ha₁)
+              intro mapped₁ state' he hm₁
+              have ha₂ := pairwiseRead_mono ha₂ he
+              apply pairwiseAudit_seq (pairwiseAudit_map ops f op array a₂ state' ha₂)
+              intro mapped₂ state' he hm₂
+              have hm₁ := pairwiseOperand_mono hm₁ he
+              apply pairwiseAudit_seq (pairwiseAudit_reduction _ (.reduce op mapped₁ mapped₂)
+                rfl ⟨hm₁, hm₂⟩ trivial)
+              intro value state' _ hv
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.addLiteral first (JuliaLean.base.int.lit .i64 2))
+                (Or.inr rfl) trivial (by intro _ _ h; cases h))
+              intro beginIndex state' he _
+              have hv := pairwiseReduction_mono hv he
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.colon beginIndex last)
+                trivial trivial (by intro _ _ h; cases h))
+              intro range state' he _
+              exact pairwiseAudit_simd ops f op array range value state' (pairwiseReduction_mono hv he)
+            | false =>
+              simp only [Bool.false_eq_true, ite_false]
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.subtract last first)
+                trivial trivial (by intro _ _ h; cases h))
+              intro distance state' _ _
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.shiftRight distance (JuliaLean.base.int.lit .i64 1))
+                rfl trivial (by intro _ _ h; cases h))
+              intro half state' _ _
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.add first half)
+                trivial trivial (by intro _ _ h; cases h))
+              intro middle state' _ _
+              apply pairwiseAudit_seq (ih true first middle state')
+              intro left state' _ hleft
+              apply pairwiseAudit_seq (pairwiseAudit_value _ (.addLiteral middle (JuliaLean.base.int.lit .i64 1))
+                (Or.inl rfl) trivial (by intro _ _ h; cases h))
+              intro rightStart state' he _
+              have hleft := pairwiseReduction_mono hleft he
+              apply pairwiseAudit_seq (ih true rightStart last state')
+              intro right state' he hright
+              have hleft := pairwiseReduction_mono hleft he
+              exact pairwiseAudit_reduction _ (.reduce op left right) rfl
+                ⟨pairwiseReduction_operand hleft, pairwiseReduction_operand hright⟩ trivial
+          · intro _ _ _
+            trivial
+      · exact pairwiseStarts_append
+
+theorem pairwiseBodyObservation_proven : PairwiseBodyObservation := by
+  intro W E V F O A ops f op array first last block world
+  cases h : mapreduceImpl (observedPairwiseOps ops) f op array first last block (world, []) with
+  | none => trivial
+  | some result =>
+    obtain ⟨⟨suffix, he, hno, hfirst⟩, htrace, hresult⟩ :=
+      pairwiseAudit_go ops f op array (.native block) false first.val last.val (world, [])
+        result h world (pairwiseRecorded_nil f op array world)
+    obtain ⟨answer, after, events⟩ := result
+    change events = suffix at he
+    subst events
+    exact ⟨hfirst, hno, pairwiseRecorded_observation htrace hresult⟩
+
+private theorem pairwiseRedispatch {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V) (block : PairwiseValue V) :
+    pairwiseGo (observedPairwiseOps ops) true f op array first.val last.val block =
+      match ops.target f op array first.val last.val block with
+      | .generic =>
+        match block with
+        | .native n =>
+          pairwiseGo (observedPairwiseOps ops) false f op array first.val last.val (.native n)
+        | .integer _ | .other _ => throw (pairwiseDispatchError (E := E))
+      | .custom => (observedPairwiseOps ops).custom f op array first.val last.val block
+      | .missing => throw (pairwiseDispatchError (E := E)) := by
+  rw [pairwiseGo.eq_def, ite_eq_left (rfl : true = true)]
+  have htarget : (observedPairwiseOps ops).target f op array first.val last.val block =
+      ops.target f op array first.val last.val block := rfl
+  rw [htarget]
+  have hinteger : (first.val.isInteger && last.val.isInteger) = true := by
+    rw [first.property, last.property]
+    rfl
+  cases ops.target f op array first.val last.val block with
+  | generic =>
+    cases block with
+    | native n => exact ite_eq_left hinteger
+    | integer _ => rfl
+    | other _ => rfl
+  | custom => rfl
+  | missing => rfl
+
+private def pairwiseBlockEvent {W E V F O A : Type} (f : F) (op : O) (world : W)
+    (answer : Except (PairwiseAuditError E) (PairwiseValue V)) (after : W) :
+    PairwiseEvent W E V F O A :=
+  ⟨.blockSize f op, world, answer.map .value, after⟩
+
+private theorem pairwiseBlockEvent_recorded {W E V F O A : Type} (f : F) (op : O) (array : A)
+    (world : W) (answer : Except (PairwiseAuditError E) (PairwiseValue V)) (after : W) :
+    PairwiseRecorded f op array world (after, [pairwiseBlockEvent f op world answer after])
+      (pairwiseException answer) :=
+  pairwiseRecorded_snoc (pairwiseRecorded_nil f op array world) rfl ⟨rfl, rfl⟩ trivial
+    (by intro e he; cases answer <;> exact he)
+
+private def PairwiseDefaultRun {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V) (world : W)
+    (run : Option (Except (PairwiseAuditError E) (PairwiseValue V) × PairwiseAuditState W E V F O A)) :
+    Prop :=
+  match run with
+  | none => True
+  | some (answer, (after, events)) =>
+      PairwiseDefaultDispatch ops f op array first last world events answer after ∧
+      PairwiseObservationInvariant f op array world answer after events
+
+private theorem pairwiseDefault_failed {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V)
+    (world after : W) (block : PairwiseValue V)
+    (h : ops.target f op array first.val last.val block = .missing ∨
+      (ops.target f op array first.val last.val block = .generic ∧ ∀ n, block ≠ .native n)) :
+    PairwiseDefaultRun ops f op array first last world
+      (some (.error pairwiseDispatchError, (after, [pairwiseBlockEvent f op world (.ok block) after]))) := by
+  let call : PairwiseEvent W E V F O A := pairwiseBlockEvent f op world (.ok block) after
+  have hno : PairwiseNoBlockSize ([] : List (PairwiseEvent W E V F O A)) := by
+    simp [PairwiseNoBlockSize]
+  have hrecord := pairwiseBlockEvent_recorded (E := E) f op array world (.ok block) after
+  refine ⟨⟨call, [], rfl, rfl, rfl, hno, ?_⟩,
+    pairwiseRecorded_observation (pairwiseRecorded_terminate hrecord _) (fun _ he => nomatch he)⟩
+  rcases h with hm | ⟨hg, hn⟩
+  · simp [call, pairwiseBlockEvent, Except.map, hm, pairwiseDispatchError]
+  · cases block with
+    | native n => exact False.elim (hn n rfl)
+    | integer v => simp [call, pairwiseBlockEvent, Except.map, hg, pairwiseDispatchError]
+    | other v => simp [call, pairwiseBlockEvent, Except.map, hg, pairwiseDispatchError]
+
+private theorem pairwiseDefault_native {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V)
+    (world after : W) (block : JInt .i64)
+    (ht : ops.target f op array first.val last.val (.native block) = .generic) :
+    PairwiseDefaultRun ops f op array first last world
+      (pairwiseGo (observedPairwiseOps ops) false f op array first.val last.val (.native block)
+        (after, [pairwiseBlockEvent f op world (.ok (.native block)) after])) := by
+  let call : PairwiseEvent W E V F O A := pairwiseBlockEvent f op world (.ok (.native block)) after
+  change PairwiseDefaultRun ops f op array first last world
+    (pairwiseGo (observedPairwiseOps ops) false f op array first.val last.val (.native block) (after, [call]))
+  cases hr : pairwiseGo (observedPairwiseOps ops) false f op array first.val last.val
+      (.native block) (after, [call]) with
+  | none => trivial
+  | some result =>
+    obtain ⟨⟨suffix, he, hrest, hfirst⟩, htrace, hresult⟩ :=
+      pairwiseAudit_go ops f op array (.native block) false first.val last.val (after, [call])
+        result hr world (pairwiseBlockEvent_recorded f op array world (.ok (.native block)) after)
+    obtain ⟨answer, final, events⟩ := result
+    change events = call :: suffix at he
+    subst events
+    refine ⟨⟨call, suffix, rfl, rfl, rfl, hrest, ?_⟩, pairwiseRecorded_observation htrace hresult⟩
+    change (match ops.target f op array first.val last.val (.native block) with
+      | .missing => _
+      | .custom => _
+      | .generic => _)
+    rw [ht]
+    exact hfirst
+
+private theorem pairwiseDefault_custom {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V)
+    (world after : W) (block : PairwiseValue V)
+    (ht : ops.target f op array first.val last.val block = .custom) :
+    PairwiseDefaultRun ops f op array first last world
+      ((observedPairwiseOps ops).custom f op array first.val last.val block
+        (after, [pairwiseBlockEvent f op world (.ok block) after])) := by
+  let blockCall : PairwiseEvent W E V F O A := pairwiseBlockEvent f op world (.ok block) after
+  change PairwiseDefaultRun ops f op array first last world
+    (observePairwiseCall (ops.custom f op array first.val last.val block)
+      (.custom f op array first.val last.val block) .value (after, [blockCall]))
+  rw [pairwiseObserve_run]
+  cases ops.custom f op array first.val last.val block after with
+  | none => trivial
+  | some returned =>
+    obtain ⟨answer, final⟩ := returned
+    let call : PairwiseEvent W E V F O A :=
+      ⟨.custom f op array first.val last.val block, after, answer.map .value, final⟩
+    have htrace : PairwiseRecorded f op array world (final, [blockCall, call]) (pairwiseException answer) :=
+      pairwiseRecorded_snoc (pairwiseBlockEvent_recorded f op array world (.ok block) after)
+        rfl ⟨rfl, rfl, rfl⟩ trivial (by intro e he; cases answer <;> exact he)
+    have hrest : PairwiseNoBlockSize [call] := by
+      intro event hm _ _ hh
+      have he : event = call := by simpa using hm
+      subst event
+      cases hh
+    refine ⟨⟨blockCall, [call], rfl, rfl, rfl, hrest, ?_⟩,
+      pairwiseRecorded_observation htrace ?_⟩
+    · simp only [blockCall, pairwiseBlockEvent, Except.map, ht]
+      exact ⟨call, answer, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · intro value hv
+      cases hv
+      exact ⟨call, by change call ∈ [blockCall, call]; simp, trivial, rfl⟩
+
+private theorem pairwiseDefault_success {W E V F O A : Type} (ops : PairwiseOps W E V F O A)
+    (f : F) (op : O) (array : A) (first last : PairwiseIndex V)
+    (world after : W) (block : PairwiseValue V) :
+    PairwiseDefaultRun ops f op array first last world
+      (pairwiseGo (observedPairwiseOps ops) true f op array first.val last.val block
+        (after, [pairwiseBlockEvent f op world (.ok block) after])) := by
+  rw [pairwiseRedispatch]
+  cases ht : ops.target f op array first.val last.val block with
+  | missing => exact pairwiseDefault_failed ops f op array first last world after block (.inl ht)
+  | custom => exact pairwiseDefault_custom ops f op array first last world after block ht
+  | generic =>
+    cases block with
+    | native n => exact pairwiseDefault_native ops f op array first last world after n ht
+    | integer v =>
+      exact pairwiseDefault_failed ops f op array first last world after (.integer v)
+        (.inr ⟨ht, fun _ h => nomatch h⟩)
+    | other v =>
+      exact pairwiseDefault_failed ops f op array first last world after (.other v)
+        (.inr ⟨ht, fun _ h => nomatch h⟩)
+
+theorem pairwiseDefaultObservation_proven : PairwiseDefaultObservation := by
+  intro W E V F O A ops f op array first last world
+  change PairwiseDefaultRun ops f op array first last world
+    (mapreduceImplDefault (observedPairwiseOps ops) f op array first last (world, []))
+  have hb := pairwiseObserve_run (V := V) (A := A) (ops.blockSize f op) (.blockSize f op) .value world []
+  change (observedPairwiseOps ops).blockSize f op (world, []) = _ at hb
+  rw [mapreduceImplDefault, pairwiseAudit_bind_run, hb]
+  cases ops.blockSize f op world with
+  | none => trivial
+  | some returned =>
+    obtain ⟨answer, after⟩ := returned
+    cases answer with
+    | error error =>
+      let call : PairwiseEvent W E V F O A := pairwiseBlockEvent f op world (.error error) after
+      have hno : PairwiseNoBlockSize ([] : List (PairwiseEvent W E V F O A)) := by
+        simp [PairwiseNoBlockSize]
+      exact ⟨⟨call, [], rfl, rfl, rfl, hno, rfl, rfl, rfl⟩,
+        pairwiseRecorded_observation (pairwiseBlockEvent_recorded f op array world (.error error) after)
+          (fun _ h => nomatch h)⟩
+    | ok block => exact pairwiseDefault_success ops f op array first last world after block
 
 end JuliaLean.Proofs.base.reduce.Models2Group7
 
@@ -7874,6 +8908,4769 @@ theorem genericFoldObservation_proven : GenericFoldObservation := by
 
 end JuliaLean.Proofs.base.reduce.Models2Group7.GenericFoldCompletion
 
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.BootCov JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def keywordError {E B : Type} : Except (FoldError (KeywordFailure E)) B →
+    Option (FoldError (KeywordFailure E))
+  | .error error => some error
+  | .ok _ => none
+
+private def keywordPrefix {W E Atom A R : Type} (a : A) (kw : BoolKeywordPacket Atom)
+    (error : Option (FoldError (KeywordFailure E))) (after : W) :
+    W → List (KeywordEvent W E Atom A R) → Prop
+  | before, [] => after = before
+  | before, event :: rest =>
+      event.before = before ∧ event.originalArgs a kw ∧ event.terminal = none ∧
+      if event.badHint then
+        rest = [] ∧ error = some .typeError ∧ after = event.after
+      else match event.failure with
+      | some failure => rest = [] ∧ error = some failure ∧ after = event.after
+      | none => keywordPrefix a kw error after event.after rest
+
+private def keywordPrefixTrace {W E Atom A R B : Type} (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterTrace (KeywordEvent W E Atom A R) W (FoldError (KeywordFailure E)) B :=
+  fun before events answer after => keywordPrefix a kw (keywordError answer) after before events
+
+private theorem keywordPrefix_append {W E Atom A R : Type}
+    {a : A} {kw : BoolKeywordPacket Atom}
+    {prior suffix : List (KeywordEvent W E Atom A R)} {before middle after : W}
+    {error : Option (FoldError (KeywordFailure E))}
+    (hp : keywordPrefix a kw none middle before prior)
+    (hs : keywordPrefix a kw error after middle suffix) :
+    keywordPrefix a kw error after before (prior ++ suffix) := by
+  induction prior generalizing before with
+  | nil =>
+      change middle = before at hp
+      subst before
+      exact hs
+  | cons event rest ih =>
+      obtain ⟨hb, ha, ht, hp⟩ := hp
+      refine ⟨hb, ha, ht, ?_⟩
+      cases hbad : event.badHint with
+      | true =>
+          simp only [hbad, ite_true] at hp
+          cases hp.2.1
+      | false =>
+          simp only [hbad, Bool.false_eq_true, ite_false] at hp ⊢
+          cases hf : event.failure with
+          | some failure =>
+              simp only [hf] at hp
+              cases hp.2.1
+          | none =>
+              simp only [hf] at hp ⊢
+              exact ih hp
+
+private theorem keywordPrefix_satisfies_pure {W E Atom A R B : Type}
+    (a : A) (kw : BoolKeywordPacket Atom) (value : B) :
+    AdapterSatisfies (keywordPrefixTrace (W := W) (E := E) (R := R) a kw) (pure value) := by
+  apply (adapterSatisfies_pure value).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  rfl
+
+private theorem keywordPrefix_satisfies_error {W E Atom A R B : Type}
+    (a : A) (kw : BoolKeywordPacket Atom) (error : FoldError (KeywordFailure E)) :
+    AdapterSatisfies (keywordPrefixTrace (W := W) (R := R) (B := B) a kw) (throw error) := by
+  apply (adapterSatisfies_error error).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  rfl
+
+private theorem keywordPrefix_satisfies_lift {W E Atom A R B : Type}
+    (a : A) (kw : BoolKeywordPacket Atom) (answer : Except (FoldError (KeywordFailure E)) B) :
+    AdapterSatisfies (keywordPrefixTrace (W := W) (E := E) (R := R) a kw)
+      (liftExcept answer : KeywordM (W × List (KeywordEvent W E Atom A R)) E B) := by
+  cases answer with
+  | ok value => exact keywordPrefix_satisfies_pure a kw value
+  | error error => exact keywordPrefix_satisfies_error a kw error
+
+private theorem keywordPrefix_satisfies_bind {W E Atom A R B C : Type}
+    {a : A} {kw : BoolKeywordPacket Atom}
+    {call : KeywordM (W × List (KeywordEvent W E Atom A R)) E B}
+    {next : B → KeywordM (W × List (KeywordEvent W E Atom A R)) E C}
+    (hc : AdapterSatisfies (keywordPrefixTrace a kw) call)
+    (hn : ∀ value, AdapterSatisfies (keywordPrefixTrace a kw) (next value)) :
+    AdapterSatisfies (keywordPrefixTrace a kw) (call >>= next) := by
+  apply (adapterSatisfies_bind hc hn).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, result, middle, rfl, hp, hs⟩ := h
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hs
+      simpa only [List.append_nil, keywordPrefixTrace, keywordError] using hp
+  | ok value => exact keywordPrefix_append hp hs
+
+private theorem keywordPrefix_satisfies_call {Args W E Atom A R B : Type}
+    (a : A) (kw : BoolKeywordPacket Atom) (call : KeywordM W E B) (args : Args)
+    (tag : AdapterCall Args B W (FoldError (KeywordFailure E)) → KeywordEvent W E Atom A R)
+    (hbefore : ∀ w answer last, (tag ⟨args, w, answer, last⟩).before = w)
+    (hafter : ∀ w answer last, (tag ⟨args, w, answer, last⟩).after = last)
+    (hargs : ∀ w answer last, (tag ⟨args, w, answer, last⟩).originalArgs a kw)
+    (hterminal : ∀ w answer last, (tag ⟨args, w, answer, last⟩).terminal = none)
+    (hbad : ∀ w answer last, (tag ⟨args, w, answer, last⟩).badHint = false)
+    (hfailure : ∀ w answer last, (tag ⟨args, w, answer, last⟩).failure = keywordError answer) :
+    AdapterSatisfies (keywordPrefixTrace a kw) (observeAdapterEffect call args tag) := by
+  intro before prior answer after events h
+  dsimp only [observeAdapterEffect, ExceptT.mk] at h
+  cases hc : call before with
+  | none => simp [hc] at h
+  | some result =>
+      obtain ⟨result, last⟩ := result
+      simp [hc] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      refine ⟨_, rfl, hbefore _ _ _, hargs _ _ _, hterminal _ _ _, ?_⟩
+      simp only [hbad, Bool.false_eq_true, ite_false, hfailure]
+      cases result with
+      | error error => exact ⟨trivial, rfl, (hafter _ _ _).symm⟩
+      | ok value => exact (hafter _ _ _).symm
+
+private theorem keywordPrefix_satisfies_field {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (object : KeywordValue Atom) (index : JInt .i64) (position : Nat)
+    (hi : index.val = (position : Int) + 1) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (flatteningGetfield (keywordInstrument ops).raw object index) := by
+  apply (fieldRead_satisfies ops.raw.fields object index position hi).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, _⟩ := h
+  rfl
+
+private theorem keywordPrefix_satisfies_destructure {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (value : FlattenTransformResult (KeywordValue Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (flatteningDestructure (keywordInstrument ops).raw value) := by
+  cases value with
+  | pair first second => exact keywordPrefix_satisfies_pure a kw (first, second)
+  | custom object =>
+      apply keywordPrefix_satisfies_bind
+      · apply keywordPrefix_satisfies_call
+        all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+      · intro first
+        apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_field ops a kw first _ 0 rfl)
+        intro key
+        apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_field ops a kw first _ 1 rfl)
+        intro state
+        apply keywordPrefix_satisfies_bind
+        · apply keywordPrefix_satisfies_call
+          all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+        · intro second
+          apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_field ops a kw second _ 0 rfl)
+          intro value
+          exact keywordPrefix_satisfies_pure a kw (key, value)
+
+private theorem keywordPrefix_satisfies_keys {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw) (boolKeywordKeys (keywordInstrument ops) kw) := by
+  cases hk : ops.keysPairs with
+  | custom call =>
+      simp only [boolKeywordKeys, keywordInstrument, keywordObserveSelection, hk]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      cases hn : ops.keysNamedTuple with
+      | custom call =>
+          simp only [boolKeywordKeys, keywordInstrument, keywordObserveSelection, hk, hn]
+          apply keywordPrefix_satisfies_call
+          all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+      | base =>
+          simp only [boolKeywordKeys, keywordInstrument, keywordObserveSelection, hk, hn]
+          apply keywordPrefix_satisfies_pure
+
+private theorem keywordPrefix_satisfies_get {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) (key : KeywordValue Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw) (boolKeywordGet (keywordInstrument ops) kw key) := by
+  cases hg : ops.getindexNamedTuple with
+  | custom call =>
+      simp only [boolKeywordGet, keywordInstrument, keywordObserveSelection, hg]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      simp only [boolKeywordGet, keywordInstrument, keywordObserveSelection, hg]
+      cases key with
+      | native index => apply keywordPrefix_satisfies_lift
+      | atom value =>
+          cases value with
+          | inl name =>
+              cases hf : kw.entries.find? (fun entry => entry.fst == name) <;>
+                simp only [hf] <;> first | apply keywordPrefix_satisfies_pure | apply keywordPrefix_satisfies_error
+          | inr object =>
+              apply keywordPrefix_satisfies_call
+              all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+      | pair first second =>
+          apply keywordPrefix_satisfies_call
+          all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+
+private theorem keywordPrefix_satisfies_element {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) (key : KeywordValue Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw) (boolKeywordElement (keywordInstrument ops) kw key) := by
+  cases hp : ops.pairsElement with
+  | custom call =>
+      simp only [boolKeywordElement, keywordInstrument, keywordObserveSelection, hp]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      simp only [boolKeywordElement, keywordInstrument, keywordObserveSelection, hp]
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_get ops a kw key)
+      intro value
+      cases key with
+      | native index => apply keywordPrefix_satisfies_error
+      | pair first second => apply keywordPrefix_satisfies_error
+      | atom atom =>
+          cases atom with
+          | inr object => apply keywordPrefix_satisfies_error
+          | inl name =>
+              dsimp only
+              split
+              · apply keywordPrefix_satisfies_pure
+              · apply keywordPrefix_satisfies_error
+
+private theorem keywordExactLift {W E Event B : Type}
+    (answer : Except E B) :
+    AdapterSatisfies (fun before events result after =>
+      events = [] ∧ result = answer ∧ after = before)
+      (liftExcept answer : AdapterEval (W × List Event) E B) := by
+  cases answer with
+  | error error => exact adapterSatisfies_error error
+  | ok value => exact adapterSatisfies_pure value
+
+private theorem keywordPrefix_satisfies_checkedCall {Args W E Atom A R B C : Type}
+    (a : A) (kw : BoolKeywordPacket Atom) (call : KeywordM W E B) (args : Args)
+    (tag : AdapterCall Args B W (FoldError (KeywordFailure E)) → KeywordEvent W E Atom A R)
+    (check : B → Except (FoldError (KeywordFailure E)) C)
+    (hbefore : ∀ w answer last, (tag ⟨args, w, answer, last⟩).before = w)
+    (hafter : ∀ w answer last, (tag ⟨args, w, answer, last⟩).after = last)
+    (hargs : ∀ w answer last, (tag ⟨args, w, answer, last⟩).originalArgs a kw)
+    (hterminal : ∀ w answer last, (tag ⟨args, w, answer, last⟩).terminal = none)
+    (herrorBad : ∀ w error last, (tag ⟨args, w, .error error, last⟩).badHint = false)
+    (hfailure : ∀ w answer last, (tag ⟨args, w, answer, last⟩).failure = keywordError answer)
+    (hchecked : ∀ w value last, (tag ⟨args, w, .ok value, last⟩).badHint = true →
+      check value = .error .typeError) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (observeAdapterEffect call args tag >>= fun value => liftExcept (check value)) := by
+  apply (adapterSatisfies_bind (adapterSatisfies_call call args tag)
+    (fun value => keywordExactLift (check value))).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, firstAnswer, middle, rfl, hc, hn⟩ := h
+  obtain ⟨⟨actual, start, result, last⟩, rfl, ha, hb, hr, hm⟩ := hc
+  dsimp only at ha hb hr hm
+  subst actual
+  subst start
+  subst firstAnswer
+  subst middle
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hn
+      simp only [List.append_nil, keywordPrefixTrace, keywordPrefix, herrorBad,
+        Bool.false_eq_true, ite_false, hfailure, keywordError]
+      exact ⟨hbefore _ _ _, hargs _ _ _, hterminal _ _ _, trivial, trivial,
+        (hafter _ _ _).symm⟩
+  | ok value =>
+      obtain ⟨rfl, rfl, hworld⟩ := hn
+      subst after
+      simp only [List.append_nil, keywordPrefixTrace, keywordPrefix]
+      refine ⟨hbefore _ _ _, hargs _ _ _, hterminal _ _ _, ?_⟩
+      cases hbad : (tag ⟨args, before, .ok value, last⟩).badHint with
+      | false =>
+          simpa only [hbad, Bool.false_eq_true, ite_false, hfailure, keywordError, keywordPrefix] using
+            (hafter before (.ok value) last).symm
+      | true =>
+          simp only [hbad, ite_true, hchecked _ _ _ hbad, keywordError]
+          exact ⟨trivial, trivial, (hafter _ _ _).symm⟩
+
+private theorem keywordTupleBool_eq {W E Atom : Type} (value : Bool ⊕ KeywordValue Atom) :
+    (tupleFullBool value : KeywordM W E Bool) =
+      liftExcept ((assertBool value).mapError fun _ => (FoldError.typeError : FoldError (KeywordFailure E))) := by
+  cases value <;> rfl
+
+private theorem keywordPrefix_satisfies_compare {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (value : KeywordValue Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      ((keywordInstrument ops).keyTupleCompare (.native (JuliaLean.base.int.lit .i64 1)) value >>=
+        tupleFullBool) := by
+  simp only [show (tupleFullBool : Bool ⊕ KeywordValue Atom → KeywordM _ E Bool) = _ from
+    funext keywordTupleBool_eq]
+  change AdapterSatisfies _
+    (observeAdapterEffect (ops.keyTupleCompare (.native (JuliaLean.base.int.lit .i64 1)) value)
+      ((.native (JuliaLean.base.int.lit .i64 1)), value) KeywordEvent.keyTupleCompare >>=
+      fun result => liftExcept ((assertBool result).mapError fun _ => FoldError.typeError))
+  apply keywordPrefix_satisfies_checkedCall
+  all_goals first
+    | (intros; rfl)
+    | (intro _ answer _; cases answer <;> rfl)
+    | (intro w result last h; cases result <;> simp_all [KeywordEvent.badHint, assertBool, Except.mapError])
+
+private theorem keywordPrefix_satisfies_tupleLength {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (tuple : FoldTuple (String ⊕ Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (tupleFullLength (boolKeywordTupleOps (keywordInstrument ops)) tuple) := by
+  cases hl : ops.keyTupleLength with
+  | base =>
+      simp only [tupleFullLength, boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hl]
+      apply keywordPrefix_satisfies_pure
+  | custom call =>
+      simp only [tupleFullLength, boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hl]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+
+private theorem keywordPrefix_satisfies_tupleIndex {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (tuple : FoldTuple (String ⊕ Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (tupleFullIndex (boolKeywordTupleOps (keywordInstrument ops)) tuple
+        (.native (JuliaLean.base.int.lit .i64 1))) := by
+  cases hi : ops.keyTupleIndex with
+  | base =>
+      simp only [tupleFullIndex, boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hi]
+      apply keywordPrefix_satisfies_lift
+  | custom call =>
+      simp only [tupleFullIndex, boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hi]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+
+private def tupleSlowBody {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (index : JInt .i64) : FoldEval W (FoldError E) (Option (TupleFoldValue A)) := do
+  if !(JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1) index) then return none
+  let len ← tupleFullLength ops tuple
+  let within ← match len with
+    | .native n => pure (JuliaLean.base.int.le index n)
+    | other => tupleFullBool (← ops.lessEqual (.native index) other)
+  if !within then return none
+  let value ← tupleFullIndex ops tuple (.native index)
+  pure (some (.pair value (.native (JuliaLean.base.int.add index (JuliaLean.base.int.lit .i64 1)))))
+
+private theorem tupleIterate_selected {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (index : JInt .i64)
+    (h : ops.selectedLength tuple ≠ none ∨ ops.selectedTupleIndex tuple (.native index) ≠ none) :
+    tupleFullTupleIterate ops tuple index = tupleSlowBody ops tuple index := by
+  cases hl : ops.selectedLength tuple <;> cases hi : ops.selectedTupleIndex tuple (.native index)
+  · rcases h with h | h
+    · exact False.elim (h hl)
+    · exact False.elim (h hi)
+  all_goals simp only [tupleFullTupleIterate, hl, hi, tupleSlowBody] <;> rfl
+
+private theorem keywordPrefix_satisfies_tupleSlow {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (tuple : FoldTuple (String ⊕ Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (tupleSlowBody (boolKeywordTupleOps (keywordInstrument ops)) tuple (JuliaLean.base.int.lit .i64 1)) := by
+  have hone : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1)
+      (JuliaLean.base.int.lit .i64 1) = true := by decide
+  simp only [tupleSlowBody, hone, Bool.not_true, Bool.false_eq_true, if_false]
+  apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_tupleLength ops a kw tuple)
+  intro len
+  cases len with
+  | native n =>
+    apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_pure a kw _)
+    intro within
+    cases within
+    · apply keywordPrefix_satisfies_pure
+    · apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_tupleIndex ops a kw tuple)
+      intro value
+      apply keywordPrefix_satisfies_pure
+  | atom value =>
+    dsimp only
+    simp only [← bind_assoc]
+    apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_compare ops a kw (.atom value))
+    intro within
+    cases within
+    · apply keywordPrefix_satisfies_pure
+    · apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_tupleIndex ops a kw tuple)
+      intro value
+      apply keywordPrefix_satisfies_pure
+  | pair x y =>
+    dsimp only
+    simp only [← bind_assoc]
+    apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_compare ops a kw (.pair x y))
+    intro within
+    cases within
+    · apply keywordPrefix_satisfies_pure
+    · apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_tupleIndex ops a kw tuple)
+      intro value
+      apply keywordPrefix_satisfies_pure
+
+private theorem keywordPrefix_satisfies_tupleBody {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (tuple : FoldTuple (String ⊕ Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (tupleFullTupleIterate (boolKeywordTupleOps (keywordInstrument ops)) tuple
+        (JuliaLean.base.int.lit .i64 1)) := by
+  have hone : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1)
+      (JuliaLean.base.int.lit .i64 1) = true := by decide
+  cases hl : ops.keyTupleLength with
+  | custom call =>
+      rw [tupleIterate_selected _ _ _ (Or.inl (by
+        simp [boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hl]))]
+      exact keywordPrefix_satisfies_tupleSlow ops a kw tuple
+  | base =>
+      cases hi : ops.keyTupleIndex with
+      | custom call =>
+          rw [tupleIterate_selected _ _ _ (Or.inr (by
+            simp [boolKeywordTupleOps, keywordInstrument, keywordObserveSelection, hi]))]
+          exact keywordPrefix_satisfies_tupleSlow ops a kw tuple
+      | base =>
+          simp only [tupleFullTupleIterate, boolKeywordTupleOps, keywordInstrument,
+            keywordObserveSelection, hl, hi, iterateFoldTuple, hone, Bool.true_and]
+          split
+          · apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_lift a kw _)
+            intro value
+            apply keywordPrefix_satisfies_pure
+          · apply keywordPrefix_satisfies_pure
+
+private theorem keywordPrefix_satisfies_tupleIterate {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (tuple : FoldTuple (String ⊕ Atom)) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (boolKeywordTupleIterate (keywordInstrument ops) tuple) := by
+  cases hb : ops.keyTupleBinary with
+  | custom call =>
+      simp only [boolKeywordTupleIterate, keywordInstrument, keywordObserveSelection, hb]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      simp only [boolKeywordTupleIterate, keywordInstrument, keywordObserveSelection, hb]
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_tupleBody ops a kw tuple)
+      intro result
+      cases result with
+      | none => apply keywordPrefix_satisfies_pure
+      | some value => cases value <;> apply keywordPrefix_satisfies_pure
+
+private theorem keywordPrefix_satisfies_iterateKeys {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom)
+    (keys : KeywordKeys Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (boolKeywordIterateKeys (keywordInstrument ops) keys) := by
+  cases hi : ops.iterateKeys with
+  | custom call =>
+      simp only [boolKeywordIterateKeys, keywordInstrument, keywordObserveSelection, hi]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      simp only [boolKeywordIterateKeys, keywordInstrument, keywordObserveSelection, hi]
+      cases keys with
+      | tuple tuple kind => exact keywordPrefix_satisfies_tupleIterate ops a kw tuple
+      | custom object =>
+          apply keywordPrefix_satisfies_call
+          all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+
+private theorem keywordPrefix_satisfies_iterate {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (boolKeywordIterate (keywordInstrument ops) kw) := by
+  cases hi : ops.iteratePairs with
+  | custom call =>
+      simp only [boolKeywordIterate, keywordInstrument, keywordObserveSelection, hi]
+      apply keywordPrefix_satisfies_call
+      all_goals first | (intros; rfl) | (intros; trivial) | (intros; exact Or.inl rfl) | (intros; exact Or.inr rfl) | (intro _ answer _; cases answer <;> rfl)
+  | base =>
+      simp only [boolKeywordIterate, keywordInstrument, keywordObserveSelection, hi]
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_keys ops a kw)
+      intro keys
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_iterateKeys ops a kw keys)
+      intro result
+      cases result with
+      | none => apply keywordPrefix_satisfies_pure
+      | some raw =>
+          apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_destructure ops a kw raw)
+          intro pair
+          apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_element ops a kw pair.1)
+          intro _
+          apply keywordPrefix_satisfies_pure
+
+private def keywordBoolCheck {E : Type} : JVal → Except (FoldError (KeywordFailure E)) Bool
+  | .bool b => .ok b
+  | _ => .error .typeError
+
+private def keywordDoneCheck {E : Type} : JVal → Except (FoldError (KeywordFailure E)) (Option Bool)
+  | .bool b => .ok (some b)
+  | .obj "Missing" [] => .ok none
+  | _ => .error .typeError
+
+private theorem keywordDoneCheck_bad {W E Atom A R : Type}
+    (kw : BoolKeywordPacket Atom) (before after : W) (value : JVal)
+    (h : (KeywordEvent.donePairs (W := W) (E := E) (Atom := Atom) (A := A) (R := R)
+      ⟨kw, before, .ok value, after⟩).badHint = true) :
+    keywordDoneCheck (E := E) value = .error .typeError := by
+  cases value <;> try { simp_all [KeywordEvent.badHint, keywordDoneCheck] }
+  all_goals
+    rename_i name fields
+    by_cases hn : name = "Missing"
+    · subst name
+      cases fields <;> simp_all [KeywordEvent.badHint, keywordDoneCheck]
+    · simp_all [KeywordEvent.badHint, keywordDoneCheck, hn]
+
+private theorem keywordDoneKeysCheck_bad {W E Atom A R : Type}
+    (keys : KeywordKeys Atom) (before after : W) (value : JVal)
+    (h : (KeywordEvent.doneKeys (W := W) (E := E) (Atom := Atom) (A := A) (R := R)
+      ⟨keys, before, .ok value, after⟩).badHint = true) :
+    keywordDoneCheck (E := E) value = .error .typeError := by
+  cases value <;> try { simp_all [KeywordEvent.badHint, keywordDoneCheck] }
+  all_goals
+    rename_i name fields
+    by_cases hn : name = "Missing"
+    · subst name
+      cases fields <;> simp_all [KeywordEvent.badHint, keywordDoneCheck]
+    · simp_all [KeywordEvent.badHint, keywordDoneCheck, hn]
+
+private theorem keywordPrefix_satisfies_done {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (boolKeywordDone (keywordInstrument ops) kw >>= fun hint => liftExcept (keywordDoneCheck (E := E) hint)) := by
+  cases hd : ops.donePairs with
+  | custom call =>
+      simp only [boolKeywordDone, keywordInstrument, keywordObserveSelection, hd]
+      apply keywordPrefix_satisfies_checkedCall
+      all_goals first
+        | (intros; rfl)
+        | (intro _ answer _; cases answer <;> rfl)
+        | (intro before value after h; exact keywordDoneCheck_bad kw before after value h)
+  | base =>
+      simp only [boolKeywordDone, keywordInstrument, keywordObserveSelection, hd, bind_assoc]
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_keys ops a kw)
+      intro keys
+      cases hk : ops.doneKeys with
+      | custom call =>
+          simp only [keywordObserveSelection, hk]
+          apply keywordPrefix_satisfies_checkedCall
+          all_goals first
+            | (intros; rfl)
+            | (intros; trivial)
+            | (intro _ answer _; cases answer <;> rfl)
+            | (intro before value after h; exact keywordDoneKeysCheck_bad keys before after value h)
+      | base =>
+          simp only [keywordObserveSelection, hk]
+          exact keywordPrefix_satisfies_pure a kw (none : Option Bool)
+
+private theorem keywordPrefix_append_chain {W E Atom A R : Type}
+    {a : A} {kw : BoolKeywordPacket Atom}
+    {prior suffix : List (KeywordEvent W E Atom A R)} {before middle after : W}
+    {answer : Except (FoldError (KeywordFailure E)) R}
+    (hp : keywordPrefix a kw none middle before prior)
+    (hs : keywordEventChain a kw answer after middle suffix) :
+    keywordEventChain a kw answer after before (prior ++ suffix) := by
+  induction prior generalizing before with
+  | nil =>
+      change middle = before at hp
+      subst before
+      exact hs
+  | cons event rest ih =>
+      obtain ⟨hb, ha, ht, hp⟩ := hp
+      refine ⟨hb, ha, ?_⟩
+      simp only [ht]
+      cases hbad : event.badHint with
+      | true =>
+          simp only [hbad, ite_true] at hp
+          cases hp.2.1
+      | false =>
+          simp only [hbad, Bool.false_eq_true, ite_false] at hp ⊢
+          cases hf : event.failure with
+          | some failure =>
+              simp only [hf] at hp
+              cases hp.2.1
+          | none =>
+              simp only [hf] at hp ⊢
+              exact ih hp
+
+private theorem keywordPrefix_error_chain {W E Atom A R : Type}
+    {a : A} {kw : BoolKeywordPacket Atom} {before after : W}
+    {events : List (KeywordEvent W E Atom A R)} {error : FoldError (KeywordFailure E)}
+    (h : keywordPrefix a kw (some error) after before events) :
+    keywordEventChain a kw (.error error) after before events := by
+  induction events generalizing before with
+  | nil => exact ⟨h, error, rfl⟩
+  | cons event rest ih =>
+      obtain ⟨hb, ha, ht, h⟩ := h
+      refine ⟨hb, ha, ?_⟩
+      simp only [ht]
+      cases hbad : event.badHint with
+      | true =>
+          simp only [hbad, ite_true] at h ⊢
+          exact ⟨h.1, congrArg Except.error (Option.some.inj h.2.1), h.2.2⟩
+      | false =>
+          simp only [hbad, Bool.false_eq_true, ite_false] at h ⊢
+          cases hf : event.failure with
+          | some failure =>
+              simp only [hf] at h ⊢
+              exact ⟨h.1, congrArg Except.error (Option.some.inj h.2.1), h.2.2⟩
+          | none =>
+              simp only [hf] at h ⊢
+              exact ih h
+
+private theorem keywordTerminal_count {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (fun before events answer after =>
+      keywordEventChain a kw answer after before events)
+      ((keywordInstrument ops).count a) := by
+  apply (adapterSatisfies_call (ops.count a) a KeywordEvent.count).mono
+  intro before events answer after h
+  obtain ⟨call, rfl, ha, hb, hr, ht⟩ := h
+  exact ⟨hb, ha, rfl, hr, ht⟩
+
+private theorem keywordTerminal_reduce {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (fun before events answer after =>
+      keywordEventChain a kw answer after before events)
+      ((keywordInstrument ops).reduce .addSum a kw) := by
+  apply (adapterSatisfies_call (ops.reduce .addSum a kw) (.addSum, a, kw) KeywordEvent.reduce).mono
+  intro before events answer after h
+  obtain ⟨call, rfl, ha, hb, hr, ht⟩ := h
+  exact ⟨hb, ha, rfl, hr, ht⟩
+
+private theorem keywordPrefix_then_terminal {W E Atom A R B : Type}
+    {a : A} {kw : BoolKeywordPacket Atom}
+    {call : KeywordM (W × List (KeywordEvent W E Atom A R)) E B}
+    {next : B → KeywordM (W × List (KeywordEvent W E Atom A R)) E R}
+    (hc : AdapterSatisfies (keywordPrefixTrace a kw) call)
+    (hn : ∀ value, AdapterSatisfies (fun before events answer after =>
+      keywordEventChain a kw answer after before events) (next value)) :
+    AdapterSatisfies (fun before events answer after =>
+      keywordEventChain a kw answer after before events) (call >>= next) := by
+  apply (adapterSatisfies_bind hc hn).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, result, middle, rfl, hp, hn⟩ := h
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hn
+      simpa only [List.append_nil] using keywordPrefix_error_chain hp
+  | ok value => exact keywordPrefix_append_chain hp hn
+
+private theorem keywordEmpty_checked_eq {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (kw : BoolKeywordPacket Atom) :
+    (boolKeywordEmpty ops kw >>= fun hint => liftExcept (keywordBoolCheck (E := E) hint)) =
+      (match ops.empty with
+       | .custom call => call kw >>= fun hint => liftExcept (keywordBoolCheck (E := E) hint)
+       | .base => do
+           let done ← boolKeywordDone ops kw >>= fun hint => liftExcept (keywordDoneCheck (E := E) hint)
+           match done with
+           | some b => pure b
+           | none =>
+               let result ← boolKeywordIterate ops kw
+               pure result.isNone) := by
+  cases he : ops.empty with
+  | custom call => simp only [boolKeywordEmpty, he]
+  | base =>
+      simp only [boolKeywordEmpty, he,
+        JuliaLean.base.essentials.Models1Group18.isemptyAtBoundary, bind_assoc]
+      apply congrArg (fun next => boolKeywordDone ops kw >>= next)
+      funext hint
+      cases hint <;> try rfl
+      all_goals
+        rename_i name fields
+        by_cases hn : name = "Missing"
+        · subst name
+          cases fields with
+          | nil =>
+              simp only [keywordDoneCheck, keywordBoolCheck, liftExcept, pure_bind, bind_assoc,
+                JuliaLean.base.essentials.Models1Group18.isemptyMissingHint,
+                Bool.not_true, Bool.false_eq_true, if_false]
+              apply congrArg (fun next => boolKeywordIterate ops kw >>= next)
+              funext result
+              cases result <;> rfl
+          | cons first rest => simp [keywordDoneCheck, keywordBoolCheck, JuliaLean.base.essentials.Models1Group18.isemptyMissingHint] <;> rfl
+        · simp [keywordDoneCheck, keywordBoolCheck, hn, JuliaLean.base.essentials.Models1Group18.isemptyMissingHint] <;> rfl
+
+private theorem keywordPrefix_satisfies_empty {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (keywordPrefixTrace a kw)
+      (boolKeywordEmpty (keywordInstrument ops) kw >>= fun hint => liftExcept (keywordBoolCheck (E := E) hint)) := by
+  rw [keywordEmpty_checked_eq]
+  cases he : ops.empty with
+  | custom call =>
+      simp only [keywordInstrument, keywordObserveSelection, he]
+      apply keywordPrefix_satisfies_checkedCall
+      all_goals first
+        | (intros; rfl)
+        | (intro _ answer _; cases answer <;> rfl)
+        | (intro before value after h; cases value <;>
+            simp_all [keywordBoolCheck, KeywordEvent.badHint])
+  | base =>
+      simp only [keywordInstrument, keywordObserveSelection, he]
+      apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_done ops a kw)
+      intro result
+      cases result with
+      | some value => apply keywordPrefix_satisfies_pure
+      | none =>
+          apply keywordPrefix_satisfies_bind (keywordPrefix_satisfies_iterate ops a kw)
+          intro value
+          apply keywordPrefix_satisfies_pure
+
+private theorem keywordSum_checked_eq {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    sumBoolArray ops a kw =
+      ((boolKeywordEmpty ops kw >>= fun hint => liftExcept (keywordBoolCheck (E := E) hint)) >>=
+        fun empty => if empty then ops.count a else ops.reduce .addSum a kw) := by
+  simp only [sumBoolArray, bind_assoc]
+  apply congrArg (fun next => boolKeywordEmpty ops kw >>= next)
+  funext hint
+  cases hint <;> rfl
+
+private theorem keywordSum_chain {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) :
+    AdapterSatisfies (fun before events answer after =>
+      keywordEventChain a kw answer after before events)
+      (sumBoolArray (keywordInstrument ops) a kw) := by
+  rw [keywordSum_checked_eq]
+  apply keywordPrefix_then_terminal (keywordPrefix_satisfies_empty ops a kw)
+  intro empty
+  cases empty
+  · exact keywordTerminal_reduce ops a kw
+  · exact keywordTerminal_count ops a kw
+
+private theorem keywordNativeLe (left right : JInt .i64) :
+    JuliaLean.base.int.le left right = decide (left.val ≤ right.val) := by
+  exact JuliaLean.Proofs.base.int.le_eq left right
+
+private theorem keywordTupleLength_value {Atom : Type} (tuple : FoldTuple Atom) :
+    (foldTupleLength tuple).val = (tuple.values.length : Int) := by
+  change wrapInt .i64 (tuple.values.length : Int) = _
+  apply wrapInt_of_inRange
+  have hfits := tuple.fits
+  change tuple.values.length ≤ 9223372036854775807 at hfits
+  change -9223372036854775808 ≤ (tuple.values.length : Int) ∧
+    (tuple.values.length : Int) ≤ 9223372036854775807
+  omega
+
+private theorem keywordPairDestructure {W E Atom : Type}
+    (ops : FlatteningAdapterOps W E (KeywordValue Atom)) (first second : KeywordValue Atom) :
+    flatteningDestructure ops (.pair first second) = pure (first, second) := by
+  rfl
+
+private theorem keywordBase_empty {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (kw : BoolKeywordPacket Atom) :
+    boolKeywordEmpty (keywordInstrument (keywordBaseSelections ops)) kw =
+      pure (.bool kw.entries.isEmpty) := by
+  have hone : (JuliaLean.base.int.lit .i64 1).val = 1 := rfl
+  cases he : kw.entries with
+  | nil =>
+      simp [boolKeywordEmpty, keywordInstrument, keywordBaseSelections,
+        keywordObserveSelection, JuliaLean.base.essentials.Models1Group18.isemptyAtBoundary,
+        boolKeywordDone, boolKeywordKeys, JuliaLean.base.essentials.isdoneDefault,
+        JuliaLean.base.essentials.Models1Group18.isemptyMissingHint, JuliaLean.base.essentials.missingV,
+        boolKeywordIterate, boolKeywordIterateKeys, boolKeywordTupleIterate,
+        tupleFullTupleIterate, boolKeywordTupleOps, iterateFoldTuple,
+        keywordNativeLe, keywordTupleLength_value, he, hone]
+  | cons entry rest =>
+      have htype : kw.valueType entry.2 = true := kw.storedTypes entry (by simp [he])
+      simp [boolKeywordEmpty, keywordInstrument, keywordBaseSelections,
+        keywordObserveSelection, JuliaLean.base.essentials.Models1Group18.isemptyAtBoundary,
+        boolKeywordDone, boolKeywordKeys, JuliaLean.base.essentials.isdoneDefault,
+        boolKeywordIterate, boolKeywordIterateKeys, boolKeywordTupleIterate,
+        tupleFullTupleIterate, boolKeywordTupleOps, iterateFoldTuple,
+        keywordNativeLe, keywordTupleLength_value, foldTupleGet, foldTupleView,
+        foldFieldRead, keywordPairDestructure, boolKeywordElement, boolKeywordGet,
+        JuliaLean.base.essentials.Models1Group18.isemptyMissingHint, JuliaLean.base.essentials.missingV,
+        List.find?_cons, he, hone, htype, liftExcept, show (1 : Int) ≤ (rest.length : Int) + 1 by omega]
+
+private theorem keywordBase_observed {W E Atom A R : Type}
+    (ops : BoolSumOps W E Atom A R) (a : A) (kw : BoolKeywordPacket Atom) (world : W) :
+    AdapterObserved
+      (if kw.entries.isEmpty then adapterCallTrace a KeywordEvent.count
+       else adapterCallTrace (.addSum, a, kw) KeywordEvent.reduce)
+      world (sumBoolArray (keywordInstrument (keywordBaseSelections ops)) a kw (world, [])) := by
+  rw [keywordSum_checked_eq, keywordBase_empty]
+  simp only [pure_bind, keywordBoolCheck]
+  cases he : kw.entries.isEmpty
+  · simp only [he, Bool.false_eq_true, ite_false]
+    apply adapterSatisfies_observed
+    apply adapterSatisfies_call
+  · simp only [he, ite_true]
+    apply adapterSatisfies_observed
+    apply adapterSatisfies_call
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def tupleBaseOps {W E A O : Type} (ops : TupleFullOps W E A O) : TupleFullOps W E A O :=
+  { ops with
+    selectedLength := fun _ => none
+    selectedAfoldl := fun _ _ _ => none
+    selectedInvoke := fun _ _ _ => none
+    selectedIterate := fun _ _ => none
+    selectedTupleIndex := fun _ _ => none
+    selectedResultIndex := fun _ _ => none
+    selectedRest := fun _ _ => none
+    selectedRestConstructor := fun _ _ => none
+    selectedRestIterate := fun _ _ => none
+    selectedRestIteratorProperty := fun _ => none
+    selectedRestStateProperty := fun _ => none }
+
+private theorem tupleNatIndex_value (n : Nat) (h : n ≤ 2147483649) :
+    (JuliaLean.base.int.lit .i64 n).val = (n : Int) := by
+  change wrapInt .i64 (n : Int) = _
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ (n : Int) ∧ (n : Int) ≤ 9223372036854775807
+  omega
+
+private theorem tupleNatIndex_next (n : Int) :
+    JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 n) (JuliaLean.base.int.lit .i64 1) =
+      JuliaLean.base.int.lit .i64 (n + 1) := by
+  apply Subtype.ext
+  rw [JuliaLean.base.int.add, JuliaLean.Proofs.base.int.add_int_val]
+  change wrapInt .i64 (wrapInt .i64 n + 1) = wrapInt .i64 (n + 1)
+  rw [JuliaLean.Proofs.base.int.wrapInt_add_left]
+  all_goals rfl
+
+private theorem tuplePrefix_field {A : Type} (before : List A) (value : A) (after : List A) :
+    ((before ++ value :: after).map some)[before.length]? = some (some value) := by
+  induction before <;> simp_all
+
+private theorem tupleBase_field {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (before after : List (TupleFoldValue A)) (value : TupleFoldValue A)
+    (hvalues : tuple.values = before ++ value :: after)
+    (hlen : tuple.values.length ≤ 2147483648) :
+    foldTupleGet (E := E) tuple (JuliaLean.base.int.lit .i64 (before.length + 1)) = .ok value := by
+  have hi : before.length + 1 ≤ 2147483649 := by
+    simp only [hvalues, List.length_append, List.length_cons] at hlen
+    omega
+  have hindex := tupleNatIndex_value (before.length + 1) hi
+  simp only [Int.natCast_add, Int.natCast_one] at hindex
+  have hpos : ¬ (JuliaLean.base.int.lit .i64 (before.length + 1)).val < 1 := by
+    rw [hindex]
+    omega
+  have hnat : ((JuliaLean.base.int.lit .i64 (before.length + 1)).val - 1).toNat = before.length := by
+    rw [hindex]
+    omega
+  simp only [foldTupleGet, foldTupleView, foldFieldRead, hpos, ite_false, hnat, hvalues,
+    tuplePrefix_field]
+
+private theorem tupleNativeIteration_value {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (index : JInt .i64) (value : TupleFoldValue A)
+    (hlo : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1) index = true)
+    (hhi : JuliaLean.base.int.le index (foldTupleLength tuple) = true)
+    (hdone : JuliaLean.base.int.lt (foldTupleLength tuple) index = false)
+    (hfield : foldTupleGet (E := E) tuple index = .ok value) :
+    tupleFullIterate (tupleBaseOps ops) tuple (some (.native index)) =
+      pure (some (.pair value (.native (JuliaLean.base.int.add index (JuliaLean.base.int.lit .i64 1))))) := by
+  rw [tupleFullIterate.eq_def]
+  cases hk : tuple.kind <;>
+    simp only [tupleBaseOps, hk, tupleFullTupleIterate, tupleFullNamedIterate,
+      iterateFoldTuple, iterateFoldNamedTuple, hlo, hhi, hdone, Bool.true_and,
+      Bool.false_eq_true, ite_true, ite_false, hfield, liftExcept, pure_bind]
+
+private theorem tupleBase_iterate_step {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (before after : List (TupleFoldValue A)) (value : TupleFoldValue A)
+    (hvalues : tuple.values = before ++ value :: after)
+    (hlen : tuple.values.length ≤ 2147483648) :
+    tupleFullIterate (tupleBaseOps ops) tuple
+      (some (.native (JuliaLean.base.int.lit .i64 (before.length + 1)))) =
+      pure (some (.pair value (.native (JuliaLean.base.int.lit .i64 (before.length + 2))))) := by
+  have hi : before.length + 1 ≤ 2147483649 := by
+    simp only [hvalues, List.length_append, List.length_cons] at hlen
+    omega
+  have hindex := tupleNatIndex_value (before.length + 1) hi
+  simp only [Int.natCast_add, Int.natCast_one] at hindex
+  have hlo : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1)
+      (JuliaLean.base.int.lit .i64 (before.length + 1)) = true := by
+    rw [keywordNativeLe, hindex, show (JuliaLean.base.int.lit .i64 1).val = 1 from rfl]
+    simp only [decide_eq_true_eq]
+    omega
+  have hhi : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 (before.length + 1))
+      (foldTupleLength tuple) = true := by
+    rw [keywordNativeLe, hindex, keywordTupleLength_value]
+    simp only [decide_eq_true_eq]
+    simp only [hvalues, List.length_append, List.length_cons]
+    omega
+  have hdone : JuliaLean.base.int.lt (foldTupleLength tuple)
+      (JuliaLean.base.int.lit .i64 (before.length + 1)) = false := by
+    rw [JuliaLean.Proofs.base.int.lt_eq, keywordTupleLength_value, hindex]
+    apply decide_eq_false
+    simp only [hvalues, List.length_append, List.length_cons]
+    omega
+  rw [tupleNativeIteration_value ops tuple _ value hlo hhi hdone
+    (tupleBase_field ops tuple before after value hvalues hlen)]
+  simp only [tupleNatIndex_next, Int.add_assoc, show (1 : Int) + 1 = 2 from rfl]
+
+private theorem tupleBase_iterate_done {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (hlen : tuple.values.length ≤ 2147483648) :
+    tupleFullIterate (tupleBaseOps ops) tuple
+      (some (.native (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)))) = pure none := by
+  have hindex := tupleNatIndex_value (tuple.values.length + 1) (by omega)
+  simp only [Int.natCast_add, Int.natCast_one] at hindex
+  have hhi : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 (tuple.values.length + 1))
+      (foldTupleLength tuple) = false := by
+    rw [keywordNativeLe, hindex, keywordTupleLength_value]
+    apply decide_eq_false
+    omega
+  have hdone : JuliaLean.base.int.lt (foldTupleLength tuple)
+      (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)) = true := by
+    rw [JuliaLean.Proofs.base.int.lt_eq, keywordTupleLength_value, hindex]
+    simp only [decide_eq_true_eq]
+    omega
+  rw [tupleFullIterate]
+  cases hk : tuple.kind <;>
+    simp only [tupleBaseOps, hk, tupleFullTupleIterate, tupleFullNamedIterate,
+      iterateFoldTuple, iterateFoldNamedTuple, hhi, hdone, Bool.and_false,
+      Bool.false_eq_true, ite_true, ite_false]
+
+private theorem tupleBase_rest_some {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (stored state : TupleFoldValue A) :
+    foldIterate (tupleFullProtocol (tupleBaseOps ops))
+      (.knownRest (.ordinary (.inl tuple)) stored) (some state) =
+      tupleFullIterate (tupleBaseOps ops) tuple (some state) := by
+  rw [foldIterate]
+  simp only [tupleFullProtocol, tupleBaseOps, foldRestItr, pure_bind]
+  rw [foldIterate]
+  all_goals rfl
+
+private theorem tupleBase_rest_none {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (stored : TupleFoldValue A) :
+    foldIterate (tupleFullProtocol (tupleBaseOps ops))
+      (.knownRest (.ordinary (.inl tuple)) stored) none =
+      tupleFullIterate (tupleBaseOps ops) tuple (some stored) := by
+  rw [foldIterate]
+  simp only [tupleFullProtocol, tupleBaseOps, foldRestState, pure_bind]
+  exact tupleBase_rest_some ops tuple stored stored
+
+private theorem tupleBase_core_first {W E A O : Type} (ops : TupleFullOps W E A O)
+    (first second : TupleFoldValue A) :
+    foldGetfield (tupleFullProtocol (tupleBaseOps ops)) (.pair first second)
+      (JuliaLean.base.int.lit .i64 1) = pure first := by rfl
+
+private theorem tupleBase_core_second {W E A O : Type} (ops : TupleFullOps W E A O)
+    (first second : TupleFoldValue A) :
+    foldGetfield (tupleFullProtocol (tupleBaseOps ops)) (.pair first second)
+      (JuliaLean.base.int.lit .i64 2) = pure second := by rfl
+
+private theorem tupleBase_tail {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (stored : TupleFoldValue A)
+    (after : List (TupleFoldValue A)) :
+    ∀ (before : List (TupleFoldValue A)) (acc : TupleFoldValue A),
+      tuple.values = before ++ after → tuple.values.length ≤ 2147483648 →
+      foldTail (tupleFullProtocol (tupleBaseOps ops)) op
+        (.knownRest (.ordinary (.inl tuple)) stored) acc
+        (some (.native (JuliaLean.base.int.lit .i64 (before.length + 1)))) =
+      after.foldlM (ops.apply op) acc := by
+  induction after with
+  | nil =>
+      intro before acc hvalues hlen
+      have he : before = tuple.values := by simpa using hvalues.symm
+      subst before
+      rw [foldTail, tupleBase_rest_some, tupleBase_iterate_done ops tuple hlen]
+      simp only [pure_bind, List.foldlM_nil]
+  | cons value after ih =>
+      intro before acc hvalues hlen
+      rw [foldTail, tupleBase_rest_some,
+        tupleBase_iterate_step ops tuple before after value hvalues hlen]
+      simp only [pure_bind, tupleBase_core_first, tupleBase_core_second, List.foldlM_cons]
+      apply congrArg (fun next => ops.apply op acc value >>= next)
+      funext next
+      have hnext : tuple.values = (before ++ [value]) ++ after := by
+        simpa only [List.append_assoc, List.singleton_append] using hvalues
+      have htail := ih (before ++ [value]) next hnext hlen
+      simpa only [List.length_append, List.length_singleton, Int.natCast_add,
+        Int.natCast_one, Int.add_assoc, show (1 : Int) + 1 = 2 from rfl] using htail
+
+private theorem tupleBase_tail_none {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (stored acc : TupleFoldValue A) :
+    foldTail (tupleFullProtocol (tupleBaseOps ops)) op
+      (.knownRest (.ordinary (.inl tuple)) stored) acc none =
+    foldTail (tupleFullProtocol (tupleBaseOps ops)) op
+      (.knownRest (.ordinary (.inl tuple)) stored) acc (some stored) := by
+  conv =>
+    lhs
+    rw [foldTail, tupleBase_rest_none]
+  conv =>
+    rhs
+    rw [foldTail, tupleBase_rest_some]
+  all_goals rfl
+
+private theorem tupleBase_getindex_first {W E A O : Type} (ops : TupleFullOps W E A O)
+    (first second : TupleFoldValue A) :
+    (tupleFullProtocol (tupleBaseOps ops)).getindex (.pair first second)
+      (JuliaLean.base.int.lit .i64 1) = pure first := by rfl
+
+private theorem tupleBase_getindex_second {W E A O : Type} (ops : TupleFullOps W E A O)
+    (first second : TupleFoldValue A) :
+    (tupleFullProtocol (tupleBaseOps ops)).getindex (.pair first second)
+      (JuliaLean.base.int.lit .i64 2) = pure second := by rfl
+
+private theorem tupleBase_rest_construct {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (state : TupleFoldValue A) :
+    foldRest (tupleFullProtocol (tupleBaseOps ops)) (.ordinary (.inl tuple)) state =
+      pure (.knownRest (.ordinary (.inl tuple)) state) := by rfl
+
+private theorem tupleBase_initial {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) :
+    foldIterate (tupleFullProtocol (tupleBaseOps ops)) (.ordinary (.inl tuple)) none =
+      tupleFullIterate (tupleBaseOps ops) tuple
+        (some (.native (JuliaLean.base.int.lit .i64 1))) := by
+  rw [foldIterate]
+  change tupleFullIterate (tupleBaseOps ops) tuple none = _
+  rw [tupleFullIterate]
+  all_goals rfl
+
+private theorem tupleBase_generic {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A)
+    (hlen : tuple.values.length ≤ 2147483648) :
+    foldlGeneric (tupleFullProtocol (tupleBaseOps ops)) op init (.ordinary (.inl tuple)) =
+      tuple.values.foldlM (ops.apply op) init := by
+  rw [foldlGeneric, tupleBase_initial]
+  cases hvalues : tuple.values with
+  | nil =>
+      have hit := tupleBase_iterate_done ops tuple hlen
+      simp only [hvalues, List.length_nil, Nat.zero_add, Int.ofNat_zero, Int.zero_add] at hit
+      rw [hit]
+      simp only [pure_bind, hvalues, List.foldlM_nil]
+  | cons value rest =>
+      have hit := tupleBase_iterate_step ops tuple [] rest value hvalues hlen
+      simp only [List.length_nil, Nat.zero_add, Int.ofNat_zero, Int.zero_add] at hit
+      rw [hit]
+      simp only [pure_bind, tupleBase_getindex_first, tupleBase_getindex_second,
+        tupleBase_rest_construct, hvalues, List.foldlM_cons]
+      apply congrArg (fun next => ops.apply op init value >>= next)
+      funext acc
+      rw [tupleBase_tail_none]
+      exact tupleBase_tail ops tuple op (.native (JuliaLean.base.int.lit .i64 2))
+        rest [value] acc hvalues hlen
+
+private theorem tupleBase_tail32 {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (acc : TupleFoldValue A) :
+    tupleFullAfoldlTail ops op tuple
+      (.native (tupleRangeConstruct (JuliaLean.base.int.lit .i64 32)
+        (JuliaLean.base.int.lit .i64 32))) acc =
+      (do
+        let value ← tupleFullIndex ops tuple (.native (JuliaLean.base.int.lit .i64 32))
+        ops.apply op acc value) := by
+  let range := tupleRangeConstruct (JuliaLean.base.int.lit .i64 32)
+    (JuliaLean.base.int.lit .i64 32)
+  have hstart : tupleNativeRangeStep range none =
+      some (JuliaLean.base.int.lit .i64 32, JuliaLean.base.int.lit .i64 32) := by rfl
+  have hlast : tupleNativeRangeStep range (some (JuliaLean.base.int.lit .i64 32)) = none := by rfl
+  have hstop : ∀ value, tupleFullNativeTail ops op tuple range
+      (some (JuliaLean.base.int.lit .i64 32)) value = pure value := by
+    intro value
+    rw [tupleFullNativeTail.eq_def, hlast]
+  change tupleFullAfoldlTail ops op tuple (.native range) acc = _
+  unfold tupleFullAfoldlTail
+  have step := tupleFullNativeTail.eq_def ops op tuple range none acc
+  rw [hstart] at step
+  simpa only [hstop, bind_pure] using step
+
+private def tupleUnrolled {W E A O : Type} (ops : TupleFullOps W E A O) (op : O)
+    (tuple : FoldTuple A) (length : TupleFoldValue A) :
+    Nat → Nat → TupleFoldValue A → FoldEval W (FoldError E) (TupleFoldValue A)
+  | 0, n, acc => do
+    let index := JuliaLean.base.int.lit .i64 n
+    if ← tupleFullEqual ops length index then return acc
+    let start := JuliaLean.base.int.add index (JuliaLean.base.int.lit .i64 1)
+    let range ← match length with
+      | .native stop => pure (.native (tupleRangeConstruct start stop))
+      | other => ops.colon start other
+    tupleFullAfoldlTail ops op tuple range acc
+  | fuel + 1, n, acc => do
+    if ← tupleFullEqual ops length (JuliaLean.base.int.lit .i64 n) then return acc
+    let value ← tupleFullIndex ops tuple (.native (JuliaLean.base.int.lit .i64 (n + 1)))
+    let next ← ops.apply op acc value
+    tupleUnrolled ops op tuple length fuel (n + 1) next
+
+private theorem tupleUnrolled_test {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (n : Nat) (hn : n ≤ 32) : tupleFullEqual (tupleBaseOps ops)
+      (.native (foldTupleLength tuple)) (JuliaLean.base.int.lit .i64 n) =
+        pure (decide (tuple.values.length = n)) := by
+  simp only [tupleFullEqual, JuliaLean.Proofs.base.int.eq_eq, keywordTupleLength_value,
+    tupleNatIndex_value n (by omega), Int.ofNat_inj]
+
+private theorem tupleUnrolled_fetch {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (hlen : tuple.values.length ≤ 32)
+    (before rest : List (TupleFoldValue A)) (value : TupleFoldValue A)
+    (hvalues : tuple.values = before ++ value :: rest) :
+    tupleFullIndex (tupleBaseOps ops) tuple
+      (.native (JuliaLean.base.int.lit .i64 (before.length + 1))) = pure value := by
+  have hlen' : tuple.values.length ≤ 2147483648 := Nat.le_trans hlen (by decide)
+  have hread := tupleBase_field ops tuple before rest value hvalues hlen'
+  simp only [tupleFullIndex, tupleBaseOps]
+  rw [hread]
+  rfl
+
+
+private theorem tupleUnrolledBase {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (hlen : tuple.values.length ≤ 32) (fuel : Nat) :
+    ∀ (before after : List (TupleFoldValue A)) (acc : TupleFoldValue A),
+      tuple.values = before ++ after → before.length + fuel = 31 →
+      tupleUnrolled (tupleBaseOps ops) op tuple (.native (foldTupleLength tuple))
+        fuel before.length acc = after.foldlM (ops.apply op) acc := by
+  induction fuel with
+  | zero =>
+    as_aux_lemma =>
+      intro before after acc hvalues hi
+      have hb : before.length = 31 := by omega
+      rw [tupleUnrolled, tupleUnrolled_test ops tuple _ (by omega)]
+      cases after with
+      | nil => simp only [hvalues, List.append_nil, decide_true, pure_bind, if_true, List.foldlM_nil]
+      | cons value rest =>
+        have hlen' : tuple.values.length = before.length + 1 + rest.length := by
+          simp only [hvalues, List.length_append, List.length_cons]; omega
+        have hrest : rest = [] := List.length_eq_zero_iff.mp (by omega)
+        subst rest
+        have hne : tuple.values.length ≠ before.length := by omega
+        have hstop : foldTupleLength tuple = JuliaLean.base.int.lit .i64 32 := by
+          apply Subtype.ext
+          rw [keywordTupleLength_value, show tuple.values.length = 32 by omega]
+          rfl
+        have hstart : JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 before.length)
+            (JuliaLean.base.int.lit .i64 1) = JuliaLean.base.int.lit .i64 32 := by
+          rw [hb]
+          rfl
+        have hfetch : tupleFullIndex (tupleBaseOps ops) tuple
+            (.native (JuliaLean.base.int.lit .i64 32)) = pure value := by
+          simpa only [hb, show ((31 : Nat) : Int) + 1 = 32 from rfl] using tupleUnrolled_fetch ops tuple hlen before [] value hvalues
+        simp only [hne, decide_false, pure_bind, Bool.false_eq_true, if_false, hstop, hstart,
+          tupleBase_tail32, hfetch, List.foldlM_cons, List.foldlM_nil, bind_pure]
+        rfl
+  | succ fuel ih =>
+    as_aux_lemma =>
+      intro before after acc hvalues hi
+      rw [tupleUnrolled, tupleUnrolled_test ops tuple _ (by omega)]
+      cases after with
+      | nil => simp only [hvalues, List.append_nil, decide_true, pure_bind, if_true, List.foldlM_nil]
+      | cons value rest =>
+        have hne : tuple.values.length ≠ before.length := by
+          simp only [hvalues, List.length_append, List.length_cons]; omega
+        simp only [hne, decide_false, pure_bind, Bool.false_eq_true, if_false,
+          Int.natCast_add, Int.natCast_one, tupleUnrolled_fetch ops tuple hlen before rest value hvalues,
+          List.foldlM_cons]
+        apply congrArg (fun next => ops.apply op acc value >>= next)
+        funext next
+        have hvalues' : tuple.values = (before ++ [value]) ++ rest := by
+          simpa only [List.append_assoc, List.singleton_append] using hvalues
+        have hi' : (before ++ [value]).length + fuel = 31 := by
+          simp only [List.length_append, List.length_singleton]; omega
+        simpa only [List.length_append, List.length_singleton] using
+          ih (before ++ [value]) rest next hvalues' hi'
+
+private theorem tupleAfoldlMany_unrolled {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A) :
+    tupleFullAfoldlMany ops op init tuple =
+      (tupleFullLength ops tuple >>= fun length => tupleUnrolled ops op tuple length 31 0 init) := by
+  unfold tupleFullAfoldlMany
+  apply congrArg (fun body => tupleFullLength ops tuple >>= body)
+  funext length
+  simp only [tupleUnrolled, Nat.reduceAdd, Int.natCast_add, Int.natCast_one] <;> rfl
+
+private theorem tupleBase_short {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A)
+    (hlen : tuple.values.length ≤ 32) :
+    tupleFullAfoldlMany (tupleBaseOps ops) op init tuple =
+      tuple.values.foldlM (ops.apply op) init := by
+  rw [tupleAfoldlMany_unrolled]
+  simp only [tupleFullLength, tupleBaseOps, pure_bind]
+  exact tupleUnrolledBase ops tuple op hlen 31 [] tuple.values init (List.nil_append _).symm rfl
+
+
+private theorem tupleBase_fold {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A)
+    (hlen : tuple.values.length ≤ 2147483648) :
+    foldlTuple (tupleBaseOps ops) op init tuple = tuple.values.foldlM (ops.apply op) init := by
+  unfold foldlTuple
+  simp only [tupleFullLength, tupleBaseOps, pure_bind]
+  by_cases hshort : tuple.values.length ≤ 32
+  · have hbranch : JuliaLean.base.int.le (foldTupleLength tuple)
+        (JuliaLean.base.int.lit .i64 32) = true := by
+      rw [keywordNativeLe, keywordTupleLength_value]
+      change decide ((tuple.values.length : Int) ≤ 32) = true
+      simp only [decide_eq_true_eq]
+      omega
+    rw [hbranch]
+    simp only [ite_true]
+    by_cases hvalues : tuple.values = []
+    · simp only [tupleAfoldlOne, hvalues, List.foldlM_nil]
+    · rcases List.exists_cons_of_ne_nil hvalues with ⟨value, rest, hcons⟩
+      simpa only [hcons, tupleBaseOps] using tupleBase_short ops
+        ({ kind := .tuple, values := tuple.values, fits := tuple.fits } : FoldTuple A)
+        op init hshort
+  · have hbranch : JuliaLean.base.int.le (foldTupleLength tuple)
+        (JuliaLean.base.int.lit .i64 32) = false := by
+      rw [keywordNativeLe, keywordTupleLength_value]
+      change decide ((tuple.values.length : Int) ≤ 32) = false
+      exact decide_eq_false (by omega)
+    rw [hbranch]
+    simp only [Bool.false_eq_true, ite_false]
+    exact tupleBase_generic ops tuple op init hlen
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private theorem tupleFullIndex_value (n : Nat) (h : n ≤ 9223372036854775807) :
+    (JuliaLean.base.int.lit .i64 n).val = (n : Int) := by
+  change wrapInt .i64 (n : Int) = _
+  exact wrapInt_of_inRange .i64 _ (by
+    change -9223372036854775808 ≤ (n : Int) ∧ (n : Int) ≤ 9223372036854775807
+    omega)
+
+private theorem tupleFull_field {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (before after : List (TupleFoldValue A)) (value : TupleFoldValue A)
+    (hvalues : tuple.values = before ++ value :: after) :
+    foldTupleGet (E := E) tuple (JuliaLean.base.int.lit .i64 (before.length + 1)) = .ok value := by
+  have hlen := tuple.fits
+  change tuple.values.length ≤ 9223372036854775807 at hlen
+  have hi : before.length + 1 ≤ 9223372036854775807 := by
+    simp only [hvalues, List.length_append, List.length_cons] at hlen
+    omega
+  have hindex := tupleFullIndex_value (before.length + 1) hi
+  simp only [Int.natCast_add, Int.natCast_one] at hindex
+  have hpos : ¬ (JuliaLean.base.int.lit .i64 (before.length + 1)).val < 1 := by
+    rw [hindex]
+    omega
+  have hnat : ((JuliaLean.base.int.lit .i64 (before.length + 1)).val - 1).toNat = before.length := by
+    rw [hindex]
+    omega
+  simp only [foldTupleGet, foldTupleView, foldFieldRead, hpos, ite_false, hnat, hvalues,
+    tuplePrefix_field]
+
+private theorem tupleFull_iterate_step {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (before after : List (TupleFoldValue A)) (value : TupleFoldValue A)
+    (hvalues : tuple.values = before ++ value :: after) :
+    tupleFullIterate (tupleBaseOps ops) tuple
+      (some (.native (JuliaLean.base.int.lit .i64 (before.length + 1)))) =
+      pure (some (.pair value (.native (JuliaLean.base.int.lit .i64 (before.length + 2))))) := by
+  have hlen := tuple.fits
+  change tuple.values.length ≤ 9223372036854775807 at hlen
+  have hi : before.length + 1 ≤ 9223372036854775807 := by
+    simp only [hvalues, List.length_append, List.length_cons] at hlen
+    omega
+  have hindex := tupleFullIndex_value (before.length + 1) hi
+  simp only [Int.natCast_add, Int.natCast_one] at hindex
+  have hlo : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1)
+      (JuliaLean.base.int.lit .i64 (before.length + 1)) = true := by
+    rw [keywordNativeLe, hindex]
+    change decide ((1 : Int) ≤ ((before.length + 1 : Nat) : Int)) = true
+    simp only [decide_eq_true_eq]
+    omega
+  have hhi : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 (before.length + 1))
+      (foldTupleLength tuple) = true := by
+    rw [keywordNativeLe, hindex, keywordTupleLength_value]
+    simp only [decide_eq_true_eq]
+    simp only [hvalues, List.length_append, List.length_cons]
+    omega
+  have hdone : JuliaLean.base.int.lt (foldTupleLength tuple)
+      (JuliaLean.base.int.lit .i64 (before.length + 1)) = false := by
+    rw [JuliaLean.Proofs.base.int.lt_eq, keywordTupleLength_value, hindex]
+    apply decide_eq_false
+    simp only [hvalues, List.length_append, List.length_cons]
+    omega
+  rw [tupleNativeIteration_value ops tuple _ value hlo hhi hdone
+    (tupleFull_field ops tuple before after value hvalues)]
+  simp only [tupleNatIndex_next, Int.add_assoc, show (1 : Int) + 1 = 2 from rfl]
+
+private theorem tupleNativeBoundary_value :
+    (JuliaLean.base.int.lit .i64 (IntTy.i64.max.toNat + 1)).val = -9223372036854775808 := by
+  rfl
+
+private theorem tupleThrow_bind {W E R S : Type} (error : FoldError E)
+    (next : R → FoldEval W (FoldError E) S) :
+    (throw error >>= next) = (throw error : FoldEval W (FoldError E) S) := rfl
+
+private theorem tupleNativeIteration_bounds {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (index : JInt .i64)
+    (hlo : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1) index = false)
+    (hdone : JuliaLean.base.int.lt (foldTupleLength tuple) index = false)
+    (hread : foldTupleGet (E := E) tuple index = .error .boundsError) :
+    tupleFullIterate (tupleBaseOps ops) tuple (some (.native index)) =
+      (if tuple.kind = .namedTuple then throw .boundsError else pure none) := by
+  rw [tupleFullIterate.eq_def]
+  cases hk : tuple.kind <;>
+    simp only [tupleBaseOps, hk, tupleFullTupleIterate, tupleFullNamedIterate,
+      iterateFoldTuple, iterateFoldNamedTuple, hlo, hdone, Bool.false_and,
+      Bool.false_eq_true, ite_true, ite_false, hread, reduceCtorEq, liftExcept, tupleThrow_bind]
+
+private theorem tupleNativeIteration_past {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (index : JInt .i64)
+    (hhi : JuliaLean.base.int.le index (foldTupleLength tuple) = false)
+    (hdone : JuliaLean.base.int.lt (foldTupleLength tuple) index = true) :
+    tupleFullIterate (tupleBaseOps ops) tuple (some (.native index)) = pure none := by
+  rw [tupleFullIterate.eq_def]
+  cases hk : tuple.kind <;>
+    simp only [tupleBaseOps, hk, tupleFullTupleIterate, tupleFullNamedIterate,
+      iterateFoldTuple, iterateFoldNamedTuple, hhi, hdone, Bool.and_false,
+      Bool.false_eq_true, ite_true, ite_false]
+
+
+private theorem tupleFull_iterate_done {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) :
+    tupleFullIterate (tupleBaseOps ops) tuple
+      (some (.native (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)))) =
+      (if tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat
+       then throw .boundsError else pure none) := by
+  by_cases hmax : tuple.values.length = IntTy.i64.max.toNat
+  · have hindex : (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)).val =
+        -9223372036854775808 := by rw [hmax] <;> exact tupleNativeBoundary_value
+    have hlo : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1)
+        (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)) = false := by
+      rw [keywordNativeLe, hindex]
+      all_goals exact decide_eq_false (by decide)
+    have hdone : JuliaLean.base.int.lt (foldTupleLength tuple)
+        (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)) = false := by
+      rw [JuliaLean.Proofs.base.int.lt_eq, keywordTupleLength_value, hindex]
+      exact decide_eq_false (by omega)
+    have hread : foldTupleGet (E := E) tuple
+        (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)) = .error .boundsError := by
+      simp only [foldTupleGet, foldTupleView, foldFieldRead, hindex,
+        show (-9223372036854775808 : Int) < 1 by omega, ite_true]
+    rw [tupleNativeIteration_bounds ops tuple _ hlo hdone hread]
+    simp only [hmax, and_true]
+  · have hlen := tuple.fits
+    change tuple.values.length ≤ 9223372036854775807 at hlen
+    have hindex := tupleFullIndex_value (tuple.values.length + 1) (by
+      change tuple.values.length ≠ 9223372036854775807 at hmax
+      omega)
+    simp only [Int.natCast_add, Int.natCast_one] at hindex
+    have hhi : JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 (tuple.values.length + 1))
+        (foldTupleLength tuple) = false := by
+      rw [keywordNativeLe, hindex, keywordTupleLength_value]
+      exact decide_eq_false (by omega)
+    have hdone : JuliaLean.base.int.lt (foldTupleLength tuple)
+        (JuliaLean.base.int.lit .i64 (tuple.values.length + 1)) = true := by
+      rw [JuliaLean.Proofs.base.int.lt_eq, keywordTupleLength_value, hindex]
+      simp only [decide_eq_true_eq]
+      omega
+    rw [tupleNativeIteration_past ops tuple _ hhi hdone]
+    simp only [hmax, and_false, ite_false]
+
+private def tupleFinish {W E A : Type} (tuple : FoldTuple A) (value : TupleFoldValue A) :
+    FoldEval W (FoldError E) (TupleFoldValue A) :=
+  if tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat
+  then throw .boundsError else pure value
+
+private theorem tupleFull_tail {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (stored : TupleFoldValue A)
+    (after : List (TupleFoldValue A)) :
+    ∀ (before : List (TupleFoldValue A)) (acc : TupleFoldValue A),
+      tuple.values = before ++ after →
+      foldTail (tupleFullProtocol (tupleBaseOps ops)) op
+        (.knownRest (.ordinary (.inl tuple)) stored) acc
+        (some (.native (JuliaLean.base.int.lit .i64 (before.length + 1)))) =
+      (after.foldlM (ops.apply op) acc >>= tupleFinish tuple) := by
+  induction after with
+  | nil =>
+      intro before acc hvalues
+      have he : before = tuple.values := by simpa using hvalues.symm
+      subst before
+      rw [foldTail, tupleBase_rest_some, tupleFull_iterate_done]
+      by_cases hc : tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat
+      · simp only [hc, ite_true, tupleFinish, List.foldlM_nil, pure_bind]
+        all_goals rfl
+      · simp only [hc, ite_false, tupleFinish, List.foldlM_nil, pure_bind]
+  | cons value after ih =>
+      intro before acc hvalues
+      rw [foldTail, tupleBase_rest_some,
+        tupleFull_iterate_step ops tuple before after value hvalues]
+      simp only [pure_bind, tupleBase_core_first, tupleBase_core_second, List.foldlM_cons, bind_assoc]
+      apply congrArg (fun next => ops.apply op acc value >>= next)
+      funext next
+      have hnext : tuple.values = (before ++ [value]) ++ after := by
+        simpa only [List.append_assoc, List.singleton_append] using hvalues
+      have htail := ih (before ++ [value]) next hnext
+      simpa only [List.length_append, List.length_singleton, Int.natCast_add,
+        Int.natCast_one, Int.add_assoc, show (1 : Int) + 1 = 2 from rfl] using htail
+
+private theorem tupleFull_generic {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A) :
+    foldlGeneric (tupleFullProtocol (tupleBaseOps ops)) op init (.ordinary (.inl tuple)) =
+      (tuple.values.foldlM (ops.apply op) init >>= tupleFinish tuple) := by
+  rw [foldlGeneric, tupleBase_initial]
+  cases hvalues : tuple.values with
+  | nil =>
+      have hit := tupleFull_iterate_done ops tuple
+      simp only [hvalues, List.length_nil, Nat.zero_add, Int.ofNat_zero, Int.zero_add] at hit
+      rw [hit]
+      have hmax : tuple.values.length ≠ IntTy.i64.max.toNat := by
+        rw [hvalues]
+        exact (by decide : (0 : Nat) ≠ 9223372036854775807)
+      have hn : (0 : Nat) ≠ IntTy.i64.max.toNat := by decide
+      simp only [tupleFinish, hvalues, List.length_nil, List.foldlM_nil,
+        hn, and_false, ite_false, pure_bind]
+  | cons value rest =>
+      have hit := tupleFull_iterate_step ops tuple [] rest value hvalues
+      simp only [List.length_nil, Nat.zero_add, Int.ofNat_zero, Int.zero_add] at hit
+      rw [hit]
+      simp only [pure_bind, tupleBase_getindex_first, tupleBase_getindex_second,
+        tupleBase_rest_construct, hvalues, List.foldlM_cons, bind_assoc]
+      apply congrArg (fun next => ops.apply op init value >>= next)
+      funext acc
+      rw [tupleBase_tail_none]
+      exact tupleFull_tail ops tuple op (.native (JuliaLean.base.int.lit .i64 2))
+        rest [value] acc hvalues
+
+private theorem tupleFull_fold {W E A O : Type} (ops : TupleFullOps W E A O)
+    (tuple : FoldTuple A) (op : O) (init : TupleFoldValue A) :
+    foldlTuple (tupleBaseOps ops) op init tuple =
+      (tuple.values.foldlM (ops.apply op) init >>= tupleFinish tuple) := by
+  by_cases hshort : tuple.values.length ≤ 32
+  · have hmax : tuple.values.length ≠ IntTy.i64.max.toNat := by
+      change tuple.values.length ≠ 9223372036854775807
+      omega
+    rw [tupleBase_fold ops tuple op init (by omega)]
+    have hfinish : (tupleFinish tuple : TupleFoldValue A → FoldEval W (FoldError E) (TupleFoldValue A)) = pure := by
+      funext value
+      simp only [tupleFinish, hmax, and_false, ite_false]
+    rw [hfinish, bind_pure]
+  · unfold foldlTuple
+    simp only [tupleFullLength, tupleBaseOps, pure_bind]
+    have hbranch : JuliaLean.base.int.le (foldTupleLength tuple)
+        (JuliaLean.base.int.lit .i64 32) = false := by
+      rw [keywordNativeLe, keywordTupleLength_value]
+      change decide ((tuple.values.length : Int) ≤ 32) = false
+      exact decide_eq_false (by omega)
+    rw [hbranch]
+    simp only [Bool.false_eq_true, ite_false]
+    exact tupleFull_generic ops tuple op init
+
+private theorem tupleFinish_run {W E A : Type} (tuple : FoldTuple A)
+    (call : FoldEval W (FoldError E) (TupleFoldValue A)) (world : W) :
+    (call >>= tupleFinish tuple).run world =
+      (if tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat then
+        (call.run world).map fun (result, finalWorld) =>
+          (match result with
+           | .error error => .error error
+           | .ok _ => .error .boundsError, finalWorld)
+       else call.run world) := by
+  simp only [bind, ExceptT.bind, ExceptT.run, ExceptT.mk, StateT.bind]
+  cases hc : call world with
+  | none =>
+    by_cases h : tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat <;>
+      simp only [hc, Option.bind_none, Option.map_none, h, if_true, if_false] <;> rfl
+  | some result =>
+    rcases result with ⟨answer, finalWorld⟩
+    by_cases h : tuple.kind = .namedTuple ∧ tuple.values.length = IntTy.i64.max.toNat <;>
+      cases answer <;> simp only [hc, Option.bind_some, Option.map_some, ExceptT.bindCont,
+        tupleFinish, h, if_true, if_false] <;> rfl
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7 JuliaLean.Reasonable
+
+private def reasonableTupleValue {A : Type} : TupleFoldValue A → Prop
+  | .atom _ => True
+  | .native value => ReasonableJInt value
+  | .pair first second => reasonableTupleValue first ∧ reasonableTupleValue second
+
+private def reasonableFoldTuple {A : Type} (t : FoldTuple A) : Prop :=
+  ReasonableInt (t.values.length : Int) ∧ ∀ value ∈ t.values, reasonableTupleValue value
+
+private def reasonableKeywordPacket {A : Type} (kw : BoolKeywordPacket A) : Prop :=
+  ReasonableInt (kw.entries.length : Int) ∧
+  ∀ entry ∈ kw.entries, reasonableTupleValue entry.2
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def dispatchForward {A O : Type} : TupleDispatchAction A O → Bool
+  | .afoldl _ _ _ | .invoke _ _ _ => true
+  | _ => false
+
+private def dispatchErrors {W E A O R : Type}
+    (events : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R) : Prop :=
+  ∀ earlier event later error, events = earlier ++ event :: later → event.error = some error →
+    later = [] ∧ answer = .error error
+
+private def dispatchConditions {W E A O R : Type}
+    (events : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R) : Prop :=
+  ∀ earlier event later value, events = earlier ++ event :: later →
+    event.condition = some (.inr value) → later = [] ∧ answer = .error .typeError
+
+private def dispatchCoreError {E : Type} (error : FoldError E) : Prop :=
+  error = .boundsError ∨ error = .undefRefError ∨ error = .typeError ∨ error = .fieldError
+
+private def dispatchErrorOrigin {W E A O R : Type}
+    (events : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R) : Prop :=
+  ∀ error, answer = .error error → dispatchCoreError error ∨
+    ∃ earlier event, events = earlier ++ [event] ∧ event.error = some error
+
+private def dispatchOrigin {W E A O R : Type} (initial : TupleFoldValue A)
+    (events : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R)
+    (value : R → TupleFoldValue A) : Prop :=
+  ∀ result, answer = .ok result →
+    (value result = initial ∧ ∀ event ∈ events, tupleDispatchProduces event.action = false) ∨
+    ∃ earlier event later, events = earlier ++ event :: later ∧
+      tupleDispatchProduces event.action = true ∧ event.value = some (value result) ∧
+      ∀ next ∈ later, tupleDispatchProduces next.action = false
+
+private def dispatchFacts {W E A O R : Type} (op : O) (initial : TupleFoldValue A)
+    (tuple : FoldTuple A) (current : TupleFoldValue A) (value : R → TupleFoldValue A)
+    (budget : Nat) : AdapterTrace (TupleDispatchEvent W E A O) W (FoldError E) R :=
+  fun before events answer after =>
+    TupleDispatchWorlds before events after ∧
+    (∀ event ∈ events, TupleDispatchArguments op initial tuple event.action) ∧
+    events.countP (fun event => dispatchForward event.action) ≤ budget ∧
+    dispatchErrors events answer ∧ dispatchConditions events answer ∧
+    dispatchErrorOrigin events answer ∧ dispatchOrigin current events answer value
+
+private def dispatchClean {W E A O : Type} : List (TupleDispatchEvent W E A O) → Prop
+  | [] => True
+  | event :: rest => event.error = none ∧
+      (∀ value, event.condition ≠ some (.inr value)) ∧ dispatchClean rest
+
+private theorem dispatchErrorsTail {W E A O R : Type}
+    (event : TupleDispatchEvent W E A O) (events : List (TupleDispatchEvent W E A O))
+    (answer : Except (FoldError E) R) (h : dispatchErrors (event :: events) answer) :
+    dispatchErrors events answer := by
+  intro earlier next later error he hn
+  apply h (event :: earlier) next later error
+  · rw [List.cons_append, he]
+  · exact hn
+
+private theorem dispatchConditionsTail {W E A O R : Type}
+    (event : TupleDispatchEvent W E A O) (events : List (TupleDispatchEvent W E A O))
+    (answer : Except (FoldError E) R) (h : dispatchConditions (event :: events) answer) :
+    dispatchConditions events answer := by
+  intro earlier next later value he hn
+  apply h (event :: earlier) next later value
+  · rw [List.cons_append, he]
+  · exact hn
+
+private theorem dispatchSuccessClean {W E A O R : Type}
+    (events : List (TupleDispatchEvent W E A O)) (result : R)
+    (he : dispatchErrors events (.ok result))
+    (hc : dispatchConditions events (.ok result)) : dispatchClean events := by
+  induction events with
+  | nil => trivial
+  | cons event events ih =>
+    refine ⟨?_, ?_, ih (dispatchErrorsTail _ _ _ he) (dispatchConditionsTail _ _ _ hc)⟩
+    · cases herr : event.error with
+      | none => rfl
+      | some error =>
+        have impossible := (he [] event events error rfl herr).2
+        cases impossible
+    · intro value hcondition
+      have impossible := (hc [] event events value rfl hcondition).2
+      cases impossible
+
+private theorem dispatchErrorsCons {W E A O R : Type}
+    (event : TupleDispatchEvent W E A O) (events : List (TupleDispatchEvent W E A O))
+    (answer : Except (FoldError E) R) (herror : event.error = none)
+    (h : dispatchErrors events answer) : dispatchErrors (event :: events) answer := by
+  intro earlier next later error he hn
+  cases earlier with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at he
+    rcases he with ⟨rfl, rfl⟩
+    rw [herror] at hn
+    cases hn
+  | cons first earlier =>
+    simp only [List.cons_append, List.cons.injEq] at he
+    exact h earlier next later error he.2 hn
+
+private theorem dispatchConditionsCons {W E A O R : Type}
+    (event : TupleDispatchEvent W E A O) (events : List (TupleDispatchEvent W E A O))
+    (answer : Except (FoldError E) R)
+    (hcondition : ∀ value, event.condition ≠ some (.inr value))
+    (h : dispatchConditions events answer) : dispatchConditions (event :: events) answer := by
+  intro earlier next later value he hn
+  cases earlier with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at he
+    rcases he with ⟨rfl, rfl⟩
+    exact False.elim (hcondition value hn)
+  | cons first earlier =>
+    simp only [List.cons_append, List.cons.injEq] at he
+    exact h earlier next later value he.2 hn
+
+private theorem dispatchErrorsAppend {W E A O R : Type}
+    (earlier later : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R)
+    (he : dispatchClean earlier) (hl : dispatchErrors later answer) :
+    dispatchErrors (earlier ++ later) answer := by
+  induction earlier with
+  | nil => exact hl
+  | cons event earlier ih =>
+    exact dispatchErrorsCons _ _ _ he.1 (ih he.2.2)
+
+private theorem dispatchConditionsAppend {W E A O R : Type}
+    (earlier later : List (TupleDispatchEvent W E A O)) (answer : Except (FoldError E) R)
+    (he : dispatchClean earlier) (hl : dispatchConditions later answer) :
+    dispatchConditions (earlier ++ later) answer := by
+  induction earlier with
+  | nil => exact hl
+  | cons event earlier ih =>
+    exact dispatchConditionsCons _ _ _ he.2.1 (ih he.2.2)
+
+private theorem dispatchWorldsAppend {W E A O : Type}
+    (earlier later : List (TupleDispatchEvent W E A O)) (before middle after : W)
+    (he : TupleDispatchWorlds before earlier middle)
+    (hl : TupleDispatchWorlds middle later after) :
+    TupleDispatchWorlds before (earlier ++ later) after := by
+  induction earlier generalizing before with
+  | nil =>
+    change middle = before at he
+    subst middle
+    exact hl
+  | cons event earlier ih => exact ⟨he.1, ih event.after he.2⟩
+
+private theorem dispatchOriginAppend {W E A O R S : Type}
+    (initial : TupleFoldValue A) (value : R → TupleFoldValue A) (nextValue : S → TupleFoldValue A)
+    (earlier later : List (TupleDispatchEvent W E A O)) (result : R)
+    (answer : Except (FoldError E) S)
+    (he : dispatchOrigin initial earlier (.ok result) value)
+    (hl : dispatchOrigin (value result) later answer nextValue) :
+    dispatchOrigin initial (earlier ++ later) answer nextValue := by
+  intro final hfinal
+  rcases hl final hfinal with hlast | ⟨pre, event, post, htrace, hp, hv, hrest⟩
+  · rcases he result rfl with hfirst | ⟨pre, event, post, htrace, hp, hv, hrest⟩
+    · apply Or.inl
+      refine ⟨hlast.1.trans hfirst.1, ?_⟩
+      intro event hm
+      simp only [List.mem_append] at hm
+      rcases hm with hm | hm
+      · exact hfirst.2 event hm
+      · exact hlast.2 event hm
+    · apply Or.inr
+      refine ⟨pre, event, post ++ later, ?_, hp, ?_, ?_⟩
+      · rw [htrace, List.append_assoc, List.cons_append]
+      · rw [hlast.1]
+        exact hv
+      · intro next hm
+        simp only [List.mem_append] at hm
+        rcases hm with hm | hm
+        · exact hrest next hm
+        · exact hlast.2 next hm
+  · apply Or.inr
+    refine ⟨earlier ++ pre, event, post, ?_, hp, hv, hrest⟩
+    rw [htrace, List.append_assoc]
+
+private theorem dispatchFactsBind {W E A O R S : Type}
+    (op : O) (initial : TupleFoldValue A) (tuple : FoldTuple A)
+    (current : TupleFoldValue A) (value : R → TupleFoldValue A) (nextValue : S → TupleFoldValue A)
+    (firstBudget nextBudget : Nat)
+    (before : W) (events : List (TupleDispatchEvent W E A O))
+    (answer : Except (FoldError E) S) (after : W)
+    (h : adapterThenTrace (dispatchFacts op initial tuple current value firstBudget)
+      (fun result => dispatchFacts op initial tuple (value result) nextValue nextBudget)
+      before events answer after) :
+    dispatchFacts op initial tuple current nextValue (firstBudget + nextBudget)
+      before events answer after := by
+  rcases h with ⟨earlier, later, firstAnswer, middle, rfl, hf, hn⟩
+  rcases hf with ⟨hw, ha, hb, he, hc, ho, hv⟩
+  cases firstAnswer with
+  | error error =>
+    rcases hn with ⟨rfl, rfl, rfl⟩
+    simp only [List.append_nil]
+    refine ⟨hw, ha, by omega, ?_, ?_, ?_, ?_⟩
+    · intro pre event post err htrace herr
+      obtain ⟨hpost, hans⟩ := he pre event post err htrace herr
+      cases hans
+      exact ⟨hpost, rfl⟩
+    · intro pre event post value htrace hcond
+      obtain ⟨hpost, hans⟩ := hc pre event post value htrace hcond
+      cases hans
+      exact ⟨hpost, rfl⟩
+    · intro err herr
+      cases herr
+      exact ho error rfl
+    · intro result hresult
+      cases hresult
+  | ok result =>
+    rcases hn with ⟨hw', ha', hb', he', hc', ho', hv'⟩
+    have hclean := dispatchSuccessClean earlier result he hc
+    refine ⟨dispatchWorldsAppend earlier later before middle after hw hw', ?_, ?_,
+      dispatchErrorsAppend _ _ _ hclean he', dispatchConditionsAppend _ _ _ hclean hc',
+      ?_, dispatchOriginAppend current value nextValue earlier later result answer hv hv'⟩
+    · intro event hm
+      simp only [List.mem_append] at hm
+      rcases hm with hm | hm
+      · exact ha event hm
+      · exact ha' event hm
+    · rw [List.countP_append]
+      omega
+    · intro error herr
+      rcases ho' error herr with hcore | ⟨pre, event, htrace, hevent⟩
+      · exact Or.inl hcore
+      · apply Or.inr
+        refine ⟨earlier ++ pre, event, ?_, hevent⟩
+        rw [htrace, List.append_assoc]
+
+private theorem dispatchBind {W E A O R S : Type}
+    {op : O} {initial current : TupleFoldValue A} {tuple : FoldTuple A}
+    {value : R → TupleFoldValue A} {nextValue : S → TupleFoldValue A}
+    {firstBudget nextBudget : Nat}
+    {call : FoldEval (W × List (TupleDispatchEvent W E A O)) (FoldError E) R}
+    {cont : R → FoldEval (W × List (TupleDispatchEvent W E A O)) (FoldError E) S}
+    (hf : AdapterSatisfies (dispatchFacts op initial tuple current value firstBudget) call)
+    (hn : ∀ result, AdapterSatisfies
+      (dispatchFacts op initial tuple (value result) nextValue nextBudget) (cont result)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current nextValue (firstBudget + nextBudget))
+      (call >>= cont) := by
+  apply (adapterSatisfies_bind hf hn).mono
+  exact dispatchFactsBind op initial tuple current value nextValue firstBudget nextBudget
+
+private theorem dispatchPure {W E A O R : Type}
+    (op : O) (initial : TupleFoldValue A) (tuple : FoldTuple A)
+    (result : R) (value : R → TupleFoldValue A) (budget : Nat) :
+    AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple
+      (value result) value budget) (pure result) := by
+  apply (adapterSatisfies_pure result).mono
+  intro before events answer after h
+  rcases h with ⟨rfl, rfl, rfl⟩
+  refine ⟨rfl, by simp, by simp, ?_, ?_, ?_, ?_⟩
+  · intro pre event post error htrace _
+    have hh := congrArg List.length htrace
+    simp only [List.length_nil, List.length_append, List.length_cons] at hh
+    omega
+  · intro pre event post value htrace _
+    have hh := congrArg List.length htrace
+    simp only [List.length_nil, List.length_append, List.length_cons] at hh
+    omega
+  · intro error herror
+    cases herror
+  · intro value hvalue
+    cases hvalue
+    exact Or.inl ⟨rfl, by simp⟩
+
+private theorem dispatchThrow {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (value : R → TupleFoldValue A) (budget : Nat) (error : FoldError E)
+    (herror : dispatchCoreError error) :
+    AdapterSatisfies (dispatchFacts (W := W) op initial tuple current value budget)
+      (throw error) := by
+  intro world priorEvents answer after events h
+  change some (.error error, world, priorEvents) = some (answer, after, events) at h
+  cases h
+  refine ⟨[], by simp, rfl, by simp, by simp, ?_, ?_, ?_, ?_⟩
+  · intro pre event post error htrace _
+    have hh := congrArg List.length htrace
+    simp only [List.length_nil, List.length_append, List.length_cons] at hh
+    omega
+  · intro pre event post value htrace _
+    have hh := congrArg List.length htrace
+    simp only [List.length_nil, List.length_append, List.length_cons] at hh
+    omega
+  · intro other hother
+    cases hother
+    exact Or.inl herror
+  · intro result hresult
+    cases hresult
+
+private theorem dispatchSingletonParts {X : Type} (event next : X) (pre post : List X)
+    (h : [event] = pre ++ next :: post) : pre = [] ∧ next = event ∧ post = [] := by
+  cases pre with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at h
+    exact ⟨rfl, h.1.symm, h.2.symm⟩
+  | cons first pre =>
+    have hh := congrArg List.length h
+    simp only [List.length_cons, List.length_nil, List.length_append] at hh
+    omega
+
+private theorem dispatchSingleError {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (value : R → TupleFoldValue A) (budget : Nat)
+    (action : TupleDispatchAction A O) (before after : W) (error : FoldError E)
+    (ha : TupleDispatchArguments op initial tuple action)
+    (hb : (if dispatchForward action then 1 else 0) ≤ budget) :
+    dispatchFacts op initial tuple current value budget before
+      [⟨action, before, after, some error, none, none⟩] (.error error) after := by
+  refine ⟨⟨rfl, rfl⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro event hm
+    simp only [List.mem_singleton] at hm
+    subst event
+    exact ha
+  · simpa using hb
+  · intro pre event post other htrace herr
+    obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+    cases herr
+    exact ⟨rfl, rfl⟩
+  · intro pre event post other htrace hcond
+    obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+    cases hcond
+  · intro other hother
+    cases hother
+    exact Or.inr ⟨[], _, rfl, rfl⟩
+  · intro result hresult
+    cases hresult
+
+private theorem dispatchSingleValue {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (value : R → TupleFoldValue A) (budget : Nat)
+    (action : TupleDispatchAction A O) (before after : W) (result : R)
+    (recorded : Option (TupleFoldValue A))
+    (ha : TupleDispatchArguments op initial tuple action)
+    (hb : (if dispatchForward action then 1 else 0) ≤ budget)
+    (hv : (tupleDispatchProduces action = false ∧ value result = current) ∨
+      (tupleDispatchProduces action = true ∧ recorded = some (value result))) :
+    dispatchFacts (E := E) op initial tuple current value budget before
+      [⟨action, before, after, none, recorded, none⟩] (.ok result) after := by
+  refine ⟨⟨rfl, rfl⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro event hm
+    simp only [List.mem_singleton] at hm
+    subst event
+    exact ha
+  · simpa using hb
+  · intro pre event post error htrace herr
+    obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+    cases herr
+  · intro pre event post other htrace hcond
+    obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+    cases hcond
+  · intro error herror
+    cases herror
+  · intro other hother
+    cases hother
+    rcases hv with ⟨hn, hv⟩ | ⟨hy, hv⟩
+    · apply Or.inl
+      refine ⟨hv, ?_⟩
+      intro event hm
+      simp only [List.mem_singleton] at hm
+      subst event
+      exact hn
+    · exact Or.inr ⟨[], _, [], rfl, hy, hv, by simp⟩
+
+private theorem dispatchObserved {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (value : R → TupleFoldValue A) (budget : Nat)
+    (action : TupleDispatchAction A O) (call : FoldEval W (FoldError E) R)
+    (recorded : R → Option (TupleFoldValue A))
+    (ha : TupleDispatchArguments op initial tuple action)
+    (hb : (if dispatchForward action then 1 else 0) ≤ budget)
+    (hv : ∀ result, (tupleDispatchProduces action = false ∧ value result = current) ∨
+      (tupleDispatchProduces action = true ∧ recorded result = some (value result))) :
+    AdapterSatisfies (dispatchFacts op initial tuple current value budget)
+      (observeTupleDispatch action call recorded) := by
+  intro world priorEvents answer after events h
+  dsimp only [observeTupleDispatch, ExceptT.mk] at h
+  cases hc : call.run world with
+  | none => simp [hc] at h
+  | some result =>
+    obtain ⟨result, next⟩ := result
+    cases result with
+    | error error =>
+      simp [hc] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨_, rfl, dispatchSingleError op initial current tuple value budget action world next
+        error ha hb⟩
+    | ok result =>
+      simp [hc] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨_, rfl, dispatchSingleValue op initial current tuple value budget action world next
+        result (recorded result) ha hb (hv result)⟩
+
+private theorem dispatchPassive {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (tag : Nat) (call : FoldEval W (FoldError E) R)
+    (recorded : R → Option (TupleFoldValue A) := fun _ => none) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (observeTupleDispatch (.interior tag) call recorded) := by
+  apply dispatchObserved op initial current tuple (fun _ => current) 0 _ call recorded
+  · trivial
+  · simp [dispatchForward]
+  · intro result
+    exact Or.inl ⟨rfl, rfl⟩
+
+private theorem dispatchApply {W E A O : Type}
+    (op : O) (initial current operand : TupleFoldValue A) (tuple : FoldTuple A)
+    (call : FoldEval W (FoldError E) (TupleFoldValue A)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (observeTupleDispatch (.apply op current operand) call some) := by
+  apply dispatchObserved op initial current tuple id 0 _ call some
+  · rfl
+  · simp [dispatchForward]
+  · intro result
+    exact Or.inr ⟨rfl, rfl⟩
+
+private theorem dispatchGuard {W E A O : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (tag : Nat) (call : FoldEval W (FoldError E) (Bool ⊕ TupleFoldValue A)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (do tupleFullBool (← observeTupleDispatch (.interior tag) call (condition := some))) := by
+  intro world priorEvents answer after events h
+  dsimp only [observeTupleDispatch, ExceptT.mk, bind, ExceptT.bind,
+    StateT.bind, ExceptT.bindCont, ExceptT.run] at h
+  cases hc : call world with
+  | none => simp [ExceptT.run, hc] at h
+  | some result =>
+    obtain ⟨result, next⟩ := result
+    cases result with
+    | error error =>
+      simp [ExceptT.run, hc] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨_, rfl, dispatchSingleError op initial current tuple (fun _ => current) 0
+        (.interior tag) world _ error True.intro (by simp [dispatchForward])⟩
+    | ok result =>
+      cases result with
+      | inl decision =>
+        simp [ExceptT.run, hc, tupleFullBool, JuliaLean.base.reduce.assertBool] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        refine ⟨_, rfl, ⟨rfl, rfl⟩, ?_, by simp [dispatchForward], ?_, ?_, ?_, ?_⟩
+        · intro event hm
+          simp only [List.mem_singleton] at hm
+          subst event
+          trivial
+        · intro pre event post error htrace herr
+          obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+          cases herr
+        · intro pre event post value htrace hcond
+          obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+          cases hcond
+        · intro error herr
+          cases herr
+        · intro value hvalue
+          cases hvalue
+          exact Or.inl ⟨rfl, by simp [tupleDispatchProduces]⟩
+      | inr invalid =>
+        simp [ExceptT.run, hc, tupleFullBool, JuliaLean.base.reduce.assertBool] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        refine ⟨_, rfl, ⟨rfl, rfl⟩, ?_, by simp [dispatchForward], ?_, ?_, ?_, ?_⟩
+        · intro event hm
+          simp only [List.mem_singleton] at hm
+          subst event
+          trivial
+        · intro pre event post error htrace herr
+          obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+          cases herr
+        · intro pre event post value htrace hcond
+          obtain ⟨rfl, rfl, rfl⟩ := dispatchSingletonParts _ _ _ _ htrace
+          exact ⟨rfl, rfl⟩
+        · intro error herr
+          cases herr
+          exact Or.inl (Or.inr (Or.inr (Or.inl rfl)))
+        · intro value hvalue
+          cases hvalue
+
+private theorem dispatchLift {W E A O R : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A)
+    (result : Except (FoldError E) R)
+    (he : ∀ error, result = .error error → dispatchCoreError error) :
+    AdapterSatisfies (dispatchFacts (W := W) op initial tuple current (fun _ => current) 0)
+      (liftExcept result : FoldEval (W × List (TupleDispatchEvent W E A O)) (FoldError E) R) := by
+  cases result with
+  | ok result => exact dispatchPure op initial tuple result (fun _ => current) 0
+  | error error =>
+    exact dispatchThrow op initial current tuple (fun _ => current) 0 error (he error rfl)
+
+private theorem dispatchFieldError {E V : Type} (fields : FoldObjectView V)
+    (index : JInt .i64) (error : FoldError E)
+    (h : foldFieldRead fields index = .error error) : dispatchCoreError error := by
+  cases fields with
+  | module => cases h; exact Or.inr (Or.inr (Or.inl rfl))
+  | fields fields fits =>
+    change (if index.val < 1 then Except.error .boundsError else
+      match fields[(index.val - 1).toNat]? with
+      | none => Except.error .boundsError
+      | some none => Except.error .undefRefError
+      | some (some value) => Except.ok value) = .error error at h
+    split at h
+    · cases h
+      exact Or.inl rfl
+    · cases he : fields[(index.val - 1).toNat]? with
+      | none => rw [he] at h; cases h; exact Or.inl rfl
+      | some value =>
+        rw [he] at h
+        cases value with
+        | none => cases h; exact Or.inr (Or.inl rfl)
+        | some value => cases h
+
+private theorem dispatchTupleGet {W E A O : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple target : FoldTuple A)
+    (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple current (fun _ => current) 0)
+      (liftExcept (foldTupleGet (E := E) target index)) :=
+  dispatchLift op initial current tuple _ (dispatchFieldError _ index)
+
+private theorem dispatchLength {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullLength (observedTupleDispatchOps ops) target) := by
+  cases h : ops.selectedLength target with
+  | none =>
+    simpa only [tupleFullLength, observedTupleDispatchOps, h, Option.map_none] using
+      dispatchPure (W := W) (E := E) op initial tuple
+        (TupleFoldValue.native (foldTupleLength target)) (fun _ => current) 0
+  | some call =>
+    simpa only [tupleFullLength, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 2 call some
+
+private theorem dispatchIndex {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (index : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullIndex (observedTupleDispatchOps ops) target index) := by
+  cases h : ops.selectedTupleIndex target index with
+  | some call =>
+    simpa only [tupleFullIndex, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 5 call some
+  | none =>
+    simp only [tupleFullIndex, observedTupleDispatchOps, h, Option.map_none]
+    cases index with
+    | native index => exact dispatchTupleGet op initial current tuple target index
+    | atom atom =>
+      exact dispatchPassive op initial current tuple 11 (ops.nonNativeTupleIndex target (.atom atom)) some
+    | pair first second =>
+      exact dispatchPassive op initial current tuple 11 (ops.nonNativeTupleIndex target (.pair first second)) some
+
+private theorem dispatchEqual {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A) (length : TupleFoldValue A) (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullEqual (observedTupleDispatchOps ops) length index) := by
+  cases length with
+  | native length =>
+    exact dispatchPure op initial tuple (JuliaLean.base.int.eq length index) (fun _ => current) 0
+  | atom atom =>
+    exact dispatchGuard op initial current tuple 10 (ops.equalLength (.atom atom) index)
+  | pair first second =>
+    exact dispatchGuard op initial current tuple 10 (ops.equalLength (.pair first second) index)
+
+private theorem dispatchNamedField {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (index : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullNamedField (observedTupleDispatchOps ops) target index) := by
+  cases index with
+  | native index => exact dispatchTupleGet op initial current tuple target index
+  | pair first second =>
+    exact dispatchThrow op initial current tuple (fun _ => current) 0 .typeError (Or.inr (Or.inr (Or.inl rfl)))
+  | atom atom =>
+    simp only [tupleFullNamedField, observedTupleDispatchOps]
+    cases hs : ops.symbolView atom with
+    | none =>
+      exact dispatchThrow op initial current tuple (fun _ => current) 0 .typeError (Or.inr (Or.inr (Or.inl rfl)))
+    | some name =>
+      cases hi : (ops.namedFieldNames target).val.idxOf? name with
+      | none =>
+        simpa only [hs, hi] using
+          dispatchThrow (W := W) (E := E) (R := TupleFoldValue A) op initial current tuple (fun _ => current) 0 .fieldError (Or.inr (Or.inr (Or.inr rfl)))
+      | some index =>
+        cases hv : target.values[index]? with
+        | none =>
+          simpa only [hs, hi, hv] using
+            dispatchThrow (W := W) (E := E) (R := TupleFoldValue A) op initial current tuple (fun _ => current) 0 .boundsError (Or.inl rfl)
+        | some value =>
+          simpa only [hs, hi, hv] using
+            dispatchPure (W := W) (E := E) op initial tuple value (fun _ => current) 0
+
+private theorem dispatchNativeTupleIteration {W E A O : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple target : FoldTuple A)
+    (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple current (fun _ => current) 0)
+      (iterateFoldTuple target index) := by
+  unfold iterateFoldTuple
+  split
+  · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchTupleGet op initial current tuple target index
+    · intro value
+      exact dispatchPure op initial tuple _ (fun _ => current) 0
+  · exact dispatchPure op initial tuple none (fun _ => current) 0
+
+private theorem dispatchNativeNamedIteration {W E A O : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple target : FoldTuple A)
+    (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple current (fun _ => current) 0)
+      (iterateFoldNamedTuple target index) := by
+  unfold iterateFoldNamedTuple
+  split
+  · exact dispatchPure op initial tuple none (fun _ => current) 0
+  · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchTupleGet op initial current tuple target index
+    · intro value
+      exact dispatchPure op initial tuple _ (fun _ => current) 0
+
+private theorem dispatchNamedIteration {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (index : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullNamedIterate (observedTupleDispatchOps ops) target index) := by
+  cases index with
+  | native index => exact dispatchNativeNamedIteration op initial current tuple target index
+  | atom atom =>
+    unfold tupleFullNamedIterate
+    dsimp only
+    simp only [← bind_assoc]
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchGuard op initial current tuple 8 (ops.greater (.atom atom) (foldTupleLength target))
+    · intro done
+      cases done
+      · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchNamedField ops op initial current tuple target (.atom atom)
+        · intro value
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchPassive op initial current tuple 9 (ops.addOne (.atom atom)) some
+          · intro next
+            exact dispatchPure op initial tuple _ (fun _ => current) 0
+      · exact dispatchPure op initial tuple none (fun _ => current) 0
+  | pair first second =>
+    unfold tupleFullNamedIterate
+    dsimp only
+    simp only [← bind_assoc]
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchGuard op initial current tuple 8
+        (ops.greater (.pair first second) (foldTupleLength target))
+    · intro done
+      cases done
+      · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchNamedField ops op initial current tuple target (.pair first second)
+        · intro value
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchPassive op initial current tuple 9 (ops.addOne (.pair first second)) some
+          · intro next
+            exact dispatchPure op initial tuple _ (fun _ => current) 0
+      · exact dispatchPure op initial tuple none (fun _ => current) 0
+
+private theorem dispatchTupleIterationSlow {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (do
+        if !(JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1) index) then return none
+        let len ← tupleFullLength (observedTupleDispatchOps ops) target
+        let within ← match len with
+          | .native n => pure (JuliaLean.base.int.le index n)
+          | other => do
+            let result ← (observedTupleDispatchOps ops).lessEqual (.native index) other
+            tupleFullBool result
+        if !within then return none
+        let value ← tupleFullIndex (observedTupleDispatchOps ops) target (.native index)
+        pure (some (TupleFoldValue.pair value (.native
+          (JuliaLean.base.int.add index (JuliaLean.base.int.lit .i64 1)))))) := by
+  split
+  · exact dispatchPure op initial tuple none (fun _ => current) 0
+  · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchLength ops op initial current tuple target
+    · intro len
+      have finish : ∀ within : Bool,
+          AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple current (fun _ => current) 0)
+            (if !within then pure none else do
+              let value ← tupleFullIndex (observedTupleDispatchOps ops) target (.native index)
+              pure (some (TupleFoldValue.pair value (.native
+                (JuliaLean.base.int.add index (JuliaLean.base.int.lit .i64 1)))))) := by
+        intro within
+        cases within
+        · exact dispatchPure op initial tuple none (fun _ => current) 0
+        · apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchIndex ops op initial current tuple target (.native index)
+          · intro value
+            exact dispatchPure op initial tuple _ (fun _ => current) 0
+      cases len with
+      | native n => simpa only [pure_bind] using finish (JuliaLean.base.int.le index n)
+      | atom atom =>
+        dsimp only
+        simp only [← bind_assoc]
+        exact dispatchBind (firstBudget := 0) (nextBudget := 0)
+          (dispatchGuard op initial current tuple 7 (ops.lessEqual (.native index) (.atom atom))) finish
+      | pair first second =>
+        dsimp only
+        simp only [← bind_assoc]
+        exact dispatchBind (firstBudget := 0) (nextBudget := 0)
+          (dispatchGuard op initial current tuple 7 (ops.lessEqual (.native index) (.pair first second))) finish
+
+private theorem dispatchTupleIteration {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullTupleIterate (observedTupleDispatchOps ops) target index) := by
+  cases hl : ops.selectedLength target <;>
+    cases hi : ops.selectedTupleIndex target (.native index) <;>
+    simp only [tupleFullTupleIterate, observedTupleDispatchOps, hl, hi, Option.map_none,
+      Option.map_some]
+  · exact dispatchNativeTupleIteration op initial current tuple target index
+  all_goals exact dispatchTupleIterationSlow ops op initial current tuple target index
+
+private theorem dispatchIterateSome {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (state : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullIterate (observedTupleDispatchOps ops) target (some state)) := by
+  rw [tupleFullIterate.eq_def]
+  cases h : ops.selectedIterate target (some state) with
+  | some call =>
+    simpa only [observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 4 call
+  | none =>
+    simp only [observedTupleDispatchOps, h, Option.map_none]
+    cases hk : target.kind with
+    | namedTuple => exact dispatchNamedIteration ops op initial current tuple target state
+    | tuple =>
+      cases state with
+      | native index => exact dispatchTupleIteration ops op initial current tuple target index
+      | atom atom =>
+        exact dispatchPassive op initial current tuple 1 (ops.nonNativeIterate target (.atom atom))
+      | pair first second =>
+        exact dispatchPassive op initial current tuple 1 (ops.nonNativeIterate target (.pair first second))
+
+private theorem dispatchTupleIterate {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (state : Option (TupleFoldValue A)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (tupleFullIterate (observedTupleDispatchOps ops) target state) := by
+  cases state with
+  | some state => exact dispatchIterateSome ops op initial current tuple target state
+  | none =>
+    rw [tupleFullIterate.eq_def]
+    cases h : ops.selectedIterate target none with
+    | some call =>
+      simpa only [observedTupleDispatchOps, h, Option.map_some] using
+        dispatchPassive op initial current tuple 4 call
+    | none =>
+      simpa only [observedTupleDispatchOps, h, Option.map_none] using
+        dispatchIterateSome ops op initial current tuple target
+          (.native (JuliaLean.base.int.lit .i64 1))
+
+private theorem dispatchGet {W E A O : Type}
+    (op : O) (initial current : TupleFoldValue A) (tuple : FoldTuple A) :
+    AdapterSatisfies (dispatchFacts (W := W) (E := E) op initial tuple current
+      (fun _ : W × List (TupleDispatchEvent W E A O) => current) 0) get := by
+  intro world priorEvents answer after events h
+  change some (.ok (world, priorEvents), world, priorEvents) = some (answer, after, events) at h
+  exact dispatchPure op initial tuple (world, priorEvents) (fun _ => current) 0
+    world priorEvents answer after events h
+
+private theorem dispatchField {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A) (object : TupleFoldValue A) (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldGetfield (tupleFullProtocol (observedTupleDispatchOps ops)) object index) := by
+  unfold foldGetfield
+  apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+  · exact dispatchGet op initial current tuple
+  · intro state
+    let fields := ((tupleFullProtocol (observedTupleDispatchOps ops)).fields state object)
+    cases hr : foldFieldRead (E := E) fields index with
+    | ok value =>
+        simpa only [fields] using (dispatchPure (W := W) (E := E) op initial tuple value (fun _ => current) 0)
+    | error error =>
+        exact dispatchThrow op initial current tuple (fun _ => current) 0 error
+          (dispatchFieldError fields index error hr)
+
+private theorem dispatchResultIndex {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A) (object : TupleFoldValue A) (index : JInt .i64) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      ((tupleFullProtocol (observedTupleDispatchOps ops)).getindex object index) := by
+  cases h : ops.selectedResultIndex object index with
+  | some call =>
+    simpa only [tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 6 call some
+  | none =>
+    simp only [tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none]
+    cases object with
+    | atom atom => exact dispatchPassive op initial current tuple 0 (ops.atomGetindex atom index) some
+    | pair first second =>
+      exact dispatchLift op initial current tuple _ (dispatchFieldError _ index)
+    | native number =>
+      unfold tupleProtocolGetindex
+      cases hn : JuliaLean.base.number.getindexOne
+          (fun j => .ok (JuliaLean.base.int.eq j (JuliaLean.base.int.lit .i64 1))) number index with
+      | ok result =>
+        simpa only [hn] using dispatchPure (W := W) (E := E) op initial tuple (TupleFoldValue.native result) (fun _ => current) 0
+      | error error =>
+        simpa only [hn] using dispatchThrow (W := W) (E := E) (R := TupleFoldValue A) op initial current tuple (fun _ => current) 0 .boundsError (Or.inl rfl)
+
+private theorem dispatchRestItr {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A)
+    (inner : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) (stored : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldRestItr (tupleFullProtocol (observedTupleDispatchOps ops)) inner stored) := by
+  cases h : ops.selectedRestIteratorProperty (.knownRest inner stored) with
+  | none =>
+    simpa only [foldRestItr, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none] using
+      dispatchPure (W := W) (E := E) op initial tuple inner (fun _ => current) 0
+  | some call =>
+    simpa only [foldRestItr, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 19 call
+
+private theorem dispatchRestState {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A)
+    (inner : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) (stored : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldRestState (tupleFullProtocol (observedTupleDispatchOps ops)) inner stored) := by
+  cases h : ops.selectedRestStateProperty (.knownRest inner stored) with
+  | none =>
+    simpa only [foldRestState, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none] using
+      dispatchPure (W := W) (E := E) op initial tuple stored (fun _ => current) 0
+  | some call =>
+    simpa only [foldRestState, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 20 call some
+
+private theorem dispatchRestConstructor {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A)
+    (inner : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) (state : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldRestConstruct (tupleFullProtocol (observedTupleDispatchOps ops)) inner state) := by
+  cases h : ops.selectedRestConstructor inner state with
+  | none =>
+    simpa only [foldRestConstruct, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none] using
+      dispatchPure (W := W) (E := E) op initial tuple (FoldIterator.knownRest inner state)
+        (fun _ => current) 0
+  | some call =>
+    simpa only [foldRestConstruct, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 17 call
+
+private theorem dispatchRest {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A)
+    (iterator : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) (state : TupleFoldValue A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldRest (tupleFullProtocol (observedTupleDispatchOps ops)) iterator state) := by
+  cases h : ops.selectedRest iterator state with
+  | some call =>
+    simpa only [foldRest, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+      dispatchPassive op initial current tuple 16 call
+  | none =>
+    simp only [foldRest, tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none]
+    cases iterator with
+    | ordinary handle => exact dispatchRestConstructor ops op initial current tuple (.ordinary handle) state
+    | knownRest inner stored =>
+      apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+      · exact dispatchRestItr ops op initial current tuple inner stored
+      · intro observed
+        exact dispatchRestConstructor ops op initial current tuple observed state
+    | customRest handle =>
+      cases handle with
+      | inl target =>
+        exact dispatchPure op initial tuple
+          (FoldIterator.knownRest (.ordinary (Sum.inl target) :
+            FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) state) (fun _ => current) 0
+      | inr object => exact dispatchPassive op initial current tuple 15 (ops.customRest object state)
+
+private theorem dispatchRestIteration {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A) :
+    ∀ (iterator : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A))
+      (state : Option (TupleFoldValue A)),
+    AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+      (foldIterate (tupleFullProtocol (observedTupleDispatchOps ops)) iterator state) := by
+  apply foldIterate.fixpoint_induct (tupleFullProtocol (observedTupleDispatchOps ops))
+    (fun loop => ∀ iterator state,
+      AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+        (loop iterator state))
+  · refine Lean.Order.admissible_pi_apply
+      (fun (iterator : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A))
+        (output : Option (TupleFoldValue A) → FoldEval
+          (W × List (TupleDispatchEvent W E A O)) (FoldError E) (Option (TupleFoldValue A))) =>
+        ∀ state, AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0)
+          (output state)) ?_
+    intro iterator
+    refine Lean.Order.admissible_pi_apply
+      (fun (state : Option (TupleFoldValue A))
+        (output : FoldEval (W × List (TupleDispatchEvent W E A O))
+          (FoldError E) (Option (TupleFoldValue A))) =>
+        AdapterSatisfies (dispatchFacts op initial tuple current (fun _ => current) 0) output) ?_
+    intro state
+    exact adapterSatisfies_admissible _
+  · intro loop ih iterator state
+    cases iterator with
+    | ordinary handle =>
+      cases handle with
+      | inl target => exact dispatchTupleIterate ops op initial current tuple target state
+      | inr object => exact dispatchPassive op initial current tuple 14 (ops.otherIterate object state)
+    | customRest handle =>
+      cases handle with
+      | inl target => exact dispatchTupleIterate ops op initial current tuple target state
+      | inr object => exact dispatchPassive op initial current tuple 14 (ops.otherIterate object state)
+    | knownRest inner stored =>
+      cases h : ops.selectedRestIterate (.knownRest inner stored) state with
+      | some call =>
+        simpa only [tupleFullProtocol, observedTupleDispatchOps, h, Option.map_some] using
+          dispatchPassive op initial current tuple 18 call
+      | none =>
+        simp only [tupleFullProtocol, observedTupleDispatchOps, h, Option.map_none]
+        cases state with
+        | none =>
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchRestState ops op initial current tuple inner stored
+          · intro observed
+            exact ih (.knownRest inner stored) (some observed)
+        | some explicit =>
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchRestItr ops op initial current tuple inner stored
+          · intro observed
+            exact ih observed (some explicit)
+
+private theorem dispatchNativeTail {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple target : FoldTuple A) (range : JuliaLean.base.range.UnitRange (JInt .i64)) :
+    ∀ (state : Option (JInt .i64)) (current : TupleFoldValue A),
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (tupleFullNativeTail (observedTupleDispatchOps ops) op target range state current) := by
+  apply tupleFullNativeTail.fixpoint_induct (observedTupleDispatchOps ops) op target range
+    (fun loop => ∀ state current,
+      AdapterSatisfies (dispatchFacts op initial tuple current id 0) (loop state current))
+  · refine Lean.Order.admissible_pi_apply
+      (fun (state : Option (JInt .i64))
+        (output : TupleFoldValue A → FoldEval
+          (W × List (TupleDispatchEvent W E A O)) (FoldError E) (TupleFoldValue A)) =>
+        ∀ current, AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+          (output current)) ?_
+    intro state
+    refine Lean.Order.admissible_pi_apply
+      (fun (current : TupleFoldValue A)
+        (output : FoldEval (W × List (TupleDispatchEvent W E A O))
+          (FoldError E) (TupleFoldValue A)) =>
+        AdapterSatisfies (dispatchFacts op initial tuple current id 0) output) ?_
+    intro current
+    exact adapterSatisfies_admissible _
+  · intro loop ih state current
+    dsimp only
+    cases h : tupleNativeRangeStep range state with
+    | none => simpa only [h, id] using dispatchPure (W := W) (E := E) op initial tuple current id 0
+    | some pair =>
+      simp only [h]
+      apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+      · exact dispatchIndex ops op initial current tuple target (.native pair.1)
+      · intro value
+        apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchApply op initial current value tuple (ops.apply op current value)
+        · intro next
+          exact ih (some pair.2) next
+
+private theorem dispatchDynamicTail {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple target : FoldTuple A) (range : TupleFoldValue A) :
+    ∀ (state : Option (TupleFoldValue A)) (current : TupleFoldValue A),
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (tupleFullDynamicTail (observedTupleDispatchOps ops) op target range state current) := by
+  apply tupleFullDynamicTail.fixpoint_induct (observedTupleDispatchOps ops) op target range
+    (fun loop => ∀ state current,
+      AdapterSatisfies (dispatchFacts op initial tuple current id 0) (loop state current))
+  · refine Lean.Order.admissible_pi_apply
+      (fun (state : Option (TupleFoldValue A))
+        (output : TupleFoldValue A → FoldEval
+          (W × List (TupleDispatchEvent W E A O)) (FoldError E) (TupleFoldValue A)) =>
+        ∀ current, AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+          (output current)) ?_
+    intro state
+    refine Lean.Order.admissible_pi_apply
+      (fun (current : TupleFoldValue A)
+        (output : FoldEval (W × List (TupleDispatchEvent W E A O))
+          (FoldError E) (TupleFoldValue A)) =>
+        AdapterSatisfies (dispatchFacts op initial tuple current id 0) output) ?_
+    intro current
+    exact adapterSatisfies_admissible _
+  · intro loop ih state current
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchPassive op initial current tuple 13 (ops.rangeIterate range state)
+    · intro result
+      cases result with
+      | none => exact dispatchPure op initial tuple current id 0
+      | some result =>
+        apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchField ops op initial current tuple result (JuliaLean.base.int.lit .i64 1)
+        · intro index
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchField ops op initial current tuple result (JuliaLean.base.int.lit .i64 2)
+          · intro state
+            apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+            · exact dispatchIndex ops op initial current tuple target index
+            · intro value
+              apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+              · exact dispatchApply op initial current value tuple (ops.apply op current value)
+              · intro next
+                exact ih (some state) next
+
+private theorem dispatchAfoldlTail {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) (range : TupleDynamicRange A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (tupleFullAfoldlTail (observedTupleDispatchOps ops) op target range current) := by
+  cases range with
+  | native range => exact dispatchNativeTail ops op initial tuple target range none current
+  | other range => exact dispatchDynamicTail ops op initial tuple target range none current
+
+private theorem dispatchGenericTail {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple : FoldTuple A) (iterator : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) :
+    ∀ (current : TupleFoldValue A) (state : Option (TupleFoldValue A)),
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (foldTail (tupleFullProtocol (observedTupleDispatchOps ops)) op iterator current state) := by
+  apply foldTail.fixpoint_induct (tupleFullProtocol (observedTupleDispatchOps ops)) op iterator
+    (fun loop => ∀ current state,
+      AdapterSatisfies (dispatchFacts op initial tuple current id 0) (loop current state))
+  · refine Lean.Order.admissible_pi_apply
+      (fun (current : TupleFoldValue A)
+        (output : Option (TupleFoldValue A) → FoldEval
+          (W × List (TupleDispatchEvent W E A O)) (FoldError E) (TupleFoldValue A)) =>
+        ∀ state, AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+          (output state)) ?_
+    intro current
+    refine Lean.Order.admissible_pi_apply
+      (fun (state : Option (TupleFoldValue A))
+        (output : FoldEval (W × List (TupleDispatchEvent W E A O))
+          (FoldError E) (TupleFoldValue A)) =>
+        AdapterSatisfies (dispatchFacts op initial tuple current id 0) output) ?_
+    intro state
+    exact adapterSatisfies_admissible _
+  · intro loop ih current state
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchRestIteration ops op initial current tuple iterator state
+    · intro result
+      cases result with
+      | none => exact dispatchPure op initial tuple current id 0
+      | some result =>
+        apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchField ops op initial current tuple result (JuliaLean.base.int.lit .i64 1)
+        · intro item
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchField ops op initial current tuple result (JuliaLean.base.int.lit .i64 2)
+          · intro nextState
+            apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+            · exact dispatchApply op initial current item tuple (ops.apply op current item)
+            · intro nextValue
+              exact ih nextValue (some nextState)
+
+private theorem dispatchGeneric {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple : FoldTuple A) (iterator : FoldIterator (FoldTuple A ⊕ A) (TupleFoldValue A)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (foldlGeneric (tupleFullProtocol (observedTupleDispatchOps ops)) op current iterator) := by
+  unfold foldlGeneric
+  apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+  · exact dispatchRestIteration ops op initial current tuple iterator none
+  · intro result
+    cases result with
+    | none => exact dispatchPure op initial tuple current id 0
+    | some result =>
+      apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+      · exact dispatchResultIndex ops op initial current tuple result (JuliaLean.base.int.lit .i64 1)
+      · intro item
+        apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+        · exact dispatchApply op initial current item tuple (ops.apply op current item)
+        · intro nextValue
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchResultIndex ops op initial nextValue tuple result (JuliaLean.base.int.lit .i64 2)
+          · intro state
+            apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+            · exact dispatchRest ops op initial nextValue tuple iterator state
+            · intro rest
+              exact dispatchGenericTail ops op initial tuple rest nextValue none
+
+private theorem dispatchAfoldlStage {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple target : FoldTuple A) (length : TupleFoldValue A)
+    (index : JInt .i64) (current : TupleFoldValue A)
+    (cont : TupleFoldValue A → FoldEval
+      (W × List (TupleDispatchEvent W E A O)) (FoldError E) (TupleFoldValue A))
+    (hc : ∀ next, AdapterSatisfies (dispatchFacts op initial tuple next id 0) (cont next)) :
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (do
+        let value ← tupleFullIndex (observedTupleDispatchOps ops) target (.native index)
+        let next ← (observedTupleDispatchOps ops).apply op current value
+        if ← tupleFullEqual (observedTupleDispatchOps ops) length index then return next
+        cont next) := by
+  apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+  · exact dispatchIndex ops op initial current tuple target (.native index)
+  · intro value
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchApply op initial current value tuple (ops.apply op current value)
+    · intro next
+      apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+      · exact dispatchEqual ops op initial next tuple length index
+      · intro finished
+        cases finished
+        · exact hc next
+        · exact dispatchPure op initial tuple next id 0
+
+private theorem dispatchAfoldlMany {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial current : TupleFoldValue A)
+    (tuple target : FoldTuple A) :
+    AdapterSatisfies (dispatchFacts op initial tuple current id 0)
+      (tupleFullAfoldlMany (observedTupleDispatchOps ops) op current target) := by
+  unfold tupleFullAfoldlMany
+  apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+  · exact dispatchLength ops op initial current tuple target
+  · intro length
+    apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+    · exact dispatchEqual ops op initial current tuple length (JuliaLean.base.int.lit .i64 0)
+    · intro empty
+      cases empty with
+      | true => exact dispatchPure op initial tuple current id 0
+      | false =>
+        repeat' (apply dispatchAfoldlStage ops op initial tuple target length; intro current)
+        cases length with
+        | native stop =>
+          dsimp only
+          simp only [pure_bind]
+          exact dispatchAfoldlTail ops op initial current tuple target _
+        | atom atom =>
+          dsimp only
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchPassive op initial current tuple 12
+              (ops.colon (JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 31)
+                (JuliaLean.base.int.lit .i64 1)) (.atom atom))
+          · intro range
+            exact dispatchAfoldlTail ops op initial current tuple target range
+        | pair first second =>
+          dsimp only
+          apply dispatchBind (firstBudget := 0) (nextBudget := 0)
+          · exact dispatchPassive op initial current tuple 12
+              (ops.colon (JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 31)
+                (JuliaLean.base.int.lit .i64 1)) (.pair first second))
+          · intro range
+            exact dispatchAfoldlTail ops op initial current tuple target range
+
+private theorem dispatchBudget {W E A O R : Type}
+    {op : O} {initial current : TupleFoldValue A} {tuple : FoldTuple A}
+    {value : R → TupleFoldValue A} {firstBudget nextBudget : Nat}
+    {call : FoldEval (W × List (TupleDispatchEvent W E A O)) (FoldError E) R}
+    (h : AdapterSatisfies (dispatchFacts op initial tuple current value firstBudget) call)
+    (hb : firstBudget ≤ nextBudget) :
+    AdapterSatisfies (dispatchFacts op initial tuple current value nextBudget) call := by
+  apply h.mono
+  intro before events answer after hf
+  exact ⟨hf.1, hf.2.1, Nat.le_trans hf.2.2.1 hb, hf.2.2.2⟩
+
+private theorem dispatchTuple {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple : FoldTuple A) :
+    AdapterSatisfies (dispatchFacts op initial tuple initial id 1)
+      (foldlTuple (observedTupleDispatchOps ops) op initial tuple) := by
+  unfold foldlTuple
+  apply dispatchBind (firstBudget := 0) (nextBudget := 1)
+  · exact dispatchLength ops op initial initial tuple tuple
+  · intro length
+    cases length
+    case' native n =>
+      dsimp only
+      simp only [pure_bind]
+      generalize JuliaLean.base.int.le n (JuliaLean.base.int.lit .i64 32) = short
+    case' atom atom =>
+      dsimp only
+      simp only [← bind_assoc]
+      apply dispatchBind (firstBudget := 0) (nextBudget := 1)
+        (dispatchGuard op initial initial tuple 3
+          (ops.compareLength (.atom atom) (JuliaLean.base.int.lit .i64 32)))
+      intro short
+    case' pair first second =>
+      dsimp only
+      simp only [← bind_assoc]
+      apply dispatchBind (firstBudget := 0) (nextBudget := 1)
+        (dispatchGuard op initial initial tuple 3
+          (ops.compareLength (.pair first second) (JuliaLean.base.int.lit .i64 32)))
+      intro short
+    all_goals
+      cases short with
+      | true =>
+        cases h : ops.selectedAfoldl op initial ⟨tuple.values, tuple.fits⟩ with
+        | some call =>
+          simp only [observedTupleDispatchOps, h, Option.map_some]
+          apply dispatchObserved op initial initial tuple id 1 _ call some
+          · exact ⟨rfl, rfl, rfl⟩
+          · simp [dispatchForward]
+          · intro result
+            exact Or.inr ⟨rfl, rfl⟩
+        | none =>
+          simp only [observedTupleDispatchOps, h, Option.map_none]
+          by_cases hv : tuple.values = []
+          · simp only [hv]
+            exact dispatchPure op initial tuple initial id 1
+          · obtain ⟨first, rest, hcons⟩ := List.exists_cons_of_ne_nil hv
+            simp only [hcons]
+            apply dispatchBudget (nextBudget := 1)
+            · exact dispatchAfoldlMany ops op initial initial tuple _
+            · omega
+      | false =>
+        cases h : ops.selectedInvoke op initial tuple with
+        | some call =>
+          simp only [observedTupleDispatchOps, h, Option.map_some]
+          apply dispatchObserved op initial initial tuple id 1 _ call some
+          · exact ⟨rfl, rfl, rfl⟩
+          · simp [dispatchForward]
+          · intro result
+            exact Or.inr ⟨rfl, rfl⟩
+        | none =>
+          simp only [observedTupleDispatchOps, h, Option.map_none]
+          apply dispatchBudget (nextBudget := 1)
+          · exact dispatchGeneric ops op initial initial tuple (.ordinary (.inl tuple))
+          · simp [dispatchForward]
+
+private theorem dispatchConclusion {W E A O : Type}
+    (ops : TupleFullOps W E A O) (op : O) (initial : TupleFoldValue A)
+    (tuple : FoldTuple A) (world after : W) (answer : Except (FoldError E) (TupleFoldValue A))
+    (events : List (TupleDispatchEvent W E A O))
+    (h : (foldlTuple (observedTupleDispatchOps ops) op initial tuple).run (world, []) =
+      some (answer, after, events)) :
+    TupleDispatchWorlds world events after ∧
+    (∀ event ∈ events, TupleDispatchArguments op initial tuple event.action) ∧
+    (events.countP (fun e => match e.action with | .afoldl _ _ _ | .invoke _ _ _ => true | _ => false)) ≤ 1 ∧
+    (∀ earlier event later error, events = earlier ++ event :: later → event.error = some error →
+      later = [] ∧ answer = .error error) ∧
+    (∀ earlier event later value, events = earlier ++ event :: later → event.condition = some (.inr value) →
+      later = [] ∧ answer = .error .typeError) ∧
+    (∀ error, answer = .error error →
+      error = .boundsError ∨ error = .undefRefError ∨ error = .typeError ∨ error = .fieldError ∨
+      ∃ earlier event, events = earlier ++ [event] ∧ event.error = some error) ∧
+    (∀ value, answer = .ok value →
+      (value = initial ∧ ∀ event ∈ events, tupleDispatchProduces event.action = false) ∨
+      ∃ earlier event later, events = earlier ++ event :: later ∧
+        tupleDispatchProduces event.action = true ∧ event.value = some value ∧
+        ∀ next ∈ later, tupleDispatchProduces next.action = false) := by
+  obtain ⟨suffix, hevents, hf⟩ := dispatchTuple ops op initial tuple world [] answer after events h
+  simp only [List.nil_append] at hevents
+  subst events
+  refine ⟨hf.1, hf.2.1, hf.2.2.1, hf.2.2.2.1, hf.2.2.2.2.1, ?_, hf.2.2.2.2.2.2⟩
+  intro error herror
+  simpa only [dispatchCoreError, or_assoc] using hf.2.2.2.2.2.1 error herror
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private theorem linearWorld_append {W E V C F O A I T : Type}
+    {first second : List (LinearEvent W E V C F O A I T)} {before middle after : W}
+    (hf : LinearWorldChain before first middle) (hs : LinearWorldChain middle second after) :
+    LinearWorldChain before (first ++ second) after := by
+  induction first generalizing before with
+  | nil =>
+    change middle = before at hf
+    subst middle
+    exact hs
+  | cons event rest ih => exact ⟨hf.1, ih hf.2⟩
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def linearAnswerError {E B : Type} : Except (FoldError E) B → Option (FoldError E)
+  | .error error => some error
+  | .ok _ => none
+
+private def linearReplyError {E V C I T : Type} : LinearReply V C I T → Option (FoldError E)
+  | .condition (.inr _) => some .typeError
+  | _ => none
+
+private def linearEventError {W E V C F O A I T : Type}
+    (event : LinearEvent W E V C F O A I T) : Option (FoldError E) :=
+  match event.answer with
+  | .error error => some error
+  | .ok reply => linearReplyError reply
+
+private def linearErrorChain {W E V C F O A I T : Type} (error : Option (FoldError E)) :
+    List (LinearEvent W E V C F O A I T) → Prop
+  | [] => error = none
+  | event :: rest => match linearEventError event with
+    | none => linearErrorChain error rest
+    | some failure => rest = [] ∧ error = some failure
+
+private def linearErrorTrace {W E V C F O A I T B : Type} :
+    AdapterTrace (LinearEvent W E V C F O A I T) W (FoldError E) B :=
+  fun _ events answer _ => linearErrorChain (linearAnswerError answer) events
+
+private theorem linearErrorChain_append {W E V C F O A I T : Type}
+    {first second : List (LinearEvent W E V C F O A I T)} {error : Option (FoldError E)}
+    (hf : linearErrorChain none first) (hs : linearErrorChain error second) :
+    linearErrorChain error (first ++ second) := by
+  induction first with
+  | nil => exact hs
+  | cons event rest ih =>
+      cases he : linearEventError event with
+      | none =>
+          simp only [List.cons_append, linearErrorChain, he] at hf ⊢
+          exact ih hf
+      | some failure =>
+          simp only [linearErrorChain, he] at hf
+          cases hf.2
+
+private theorem linearError_pure {W E V C F O A I T B : Type} (value : B) :
+    AdapterSatisfies (linearErrorTrace (W := W) (E := E) (V := V) (C := C)
+      (F := F) (O := O) (A := A) (I := I) (T := T)) (pure value) := by
+  apply (adapterSatisfies_pure value).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  rfl
+
+private theorem linearError_bind {W E V C F O A I T B D : Type}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    {next : B → FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) D}
+    (hc : AdapterSatisfies linearErrorTrace call)
+    (hn : ∀ value, AdapterSatisfies linearErrorTrace (next value)) :
+    AdapterSatisfies linearErrorTrace (call >>= next) := by
+  apply (adapterSatisfies_bind hc hn).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, result, middle, rfl, hp, hs⟩ := h
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hs
+      simpa only [List.append_nil, linearErrorTrace, linearAnswerError] using hp
+  | ok value => exact linearErrorChain_append hp hs
+
+private theorem linearObserve_exact {W E V C F O A I T B : Type}
+    (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T) :
+    AdapterSatisfies (fun before events answer after =>
+      events = [⟨action, before, answer.map reply, after⟩])
+      (observeLinearCall call action reply) := by
+  intro before prior answer after events h
+  dsimp only [observeLinearCall, ExceptT.mk] at h
+  cases hc : call.run before with
+  | none => simp [hc] at h
+  | some result =>
+      obtain ⟨result, last⟩ := result
+      simp [hc] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ⟨_, rfl, rfl⟩
+
+private theorem linearError_call {W E V C F O A I T B : Type}
+    (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T)
+    (hreply : ∀ value, linearReplyError (E := E) (reply value) = none) :
+    AdapterSatisfies linearErrorTrace (observeLinearCall call action reply) := by
+  apply (linearObserve_exact call action reply).mono
+  intro before events answer after h
+  subst events
+  cases answer with
+  | error error => exact ⟨rfl, rfl⟩
+  | ok value =>
+      simp only [linearErrorTrace, linearErrorChain, linearEventError, linearAnswerError,
+        Except.map, hreply]
+
+private theorem linearAssert_exact {W E V C F O A I T : Type} (condition : Bool ⊕ C) :
+    AdapterSatisfies (fun before events answer after =>
+      events = [] ∧ answer = (match condition with
+        | .inl value => .ok value | .inr _ => .error .typeError) ∧ after = before)
+      (linearAssertBool (W := W × List (LinearEvent W E V C F O A I T)) (E := E) condition) := by
+  cases condition with
+  | inl value => exact adapterSatisfies_pure value
+  | inr value => exact adapterSatisfies_error (FoldError.typeError : FoldError E)
+
+private theorem linearError_checked {W E V C F O A I T : Type}
+    (call : FoldEval W (FoldError E) (Bool ⊕ C)) (action : LinearAction V F O A I T) :
+    AdapterSatisfies linearErrorTrace
+      (observeLinearCall call action .condition >>= linearAssertBool) := by
+  apply (adapterSatisfies_bind (linearObserve_exact call action .condition)
+    (fun condition => linearAssert_exact condition)).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, result, middle, rfl, hp, hs⟩ := h
+  subst prior
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hs
+      exact ⟨rfl, rfl⟩
+  | ok condition =>
+      cases condition with
+      | inl value =>
+          obtain ⟨rfl, rfl, rfl⟩ := hs
+          rfl
+      | inr value =>
+          obtain ⟨rfl, rfl, rfl⟩ := hs
+          exact ⟨rfl, rfl⟩
+
+private theorem linearError_equal {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (value : LinearValue V) (literal : JInt .i64) :
+    AdapterSatisfies linearErrorTrace
+      (linearEqualLiteral (observedLinearOps ops) value literal) := by
+  cases value with
+  | native value => exact linearError_pure _
+  | other value => exact linearError_checked _ _
+
+private theorem linearError_lessLiteral {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (value : LinearValue V) (literal : JInt .i64) :
+    AdapterSatisfies linearErrorTrace
+      (linearLessLiteral (observedLinearOps ops) value literal) := by
+  cases value with
+  | native value => exact linearError_pure _
+  | other value => exact linearError_checked _ _
+
+private theorem linearError_less {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (left right : LinearValue V) :
+    AdapterSatisfies linearErrorTrace
+      (linearLess (observedLinearOps ops) left right) := by
+  cases left <;> cases right
+  all_goals first | exact linearError_pure _ | exact linearError_checked _ _
+
+private theorem linearError_increment {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (index : LinearValue V) :
+    AdapterSatisfies linearErrorTrace (linearIncrement (observedLinearOps ops) index) := by
+  cases index with
+  | native index => exact linearError_pure _
+  | other index => exact linearError_call _ _ _ (fun _ => rfl)
+
+private theorem linearError_loop {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    ∀ index value, AdapterSatisfies linearErrorTrace
+      (mapreduceLinearWhile (observedLinearOps ops) f op array indices index value) := by
+  apply mapreduceLinearWhile.fixpoint_induct (observedLinearOps ops) f op array indices
+    (fun loop => ∀ index value, AdapterSatisfies linearErrorTrace (loop index value))
+  · refine Lean.Order.admissible_pi_apply (fun (_ : LinearValue V)
+      (loop : LinearValue V → FoldEval
+        (W × List (LinearEvent W E V C F O A I T)) (FoldError E) (LinearValue V)) =>
+      ∀ value, AdapterSatisfies linearErrorTrace (loop value)) ?_
+    intro index
+    refine Lean.Order.admissible_pi_apply (fun (_ : LinearValue V) call =>
+      AdapterSatisfies linearErrorTrace call) ?_
+    intro value
+    exact adapterSatisfies_admissible _
+  · intro loop ih index value
+    apply linearError_bind
+    · exact linearError_call _ _ _ (fun _ => rfl)
+    · intro last
+      apply linearError_bind (linearError_less ops index last)
+      intro condition
+      cases condition with
+      | false => exact linearError_pure value
+      | true =>
+          apply linearError_bind (linearError_increment ops index)
+          intro nextIndex
+          apply linearError_bind
+          · exact linearError_call _ _ _ (fun _ => rfl)
+          · intro element
+            apply linearError_bind
+            · exact linearError_call _ _ _ (fun _ => rfl)
+            · intro mapped
+              apply linearError_bind
+              · exact linearError_call _ _ _ (fun _ => rfl)
+              · intro nextValue
+                exact ih nextIndex nextValue
+
+private theorem linearError_full {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) :
+    AdapterSatisfies linearErrorTrace (mapreduceLinear (observedLinearOps ops) f op array) := by
+  unfold mapreduceLinear
+  apply linearError_bind
+  · exact linearError_call _ _ _ (fun _ => rfl)
+  · intro indices
+    apply linearError_bind
+    · exact linearError_call _ _ _ (fun _ => rfl)
+    · intro n
+      apply linearError_bind (linearError_equal ops n _)
+      intro zero
+      cases zero with
+      | true =>
+          apply linearError_bind
+          · exact linearError_call _ _ _ (fun _ => rfl)
+          · intro trait
+            exact linearError_call _ _ _ (fun _ => rfl)
+      | false =>
+          apply linearError_bind (linearError_equal ops n _)
+          intro one
+          cases one with
+          | true =>
+              apply linearError_bind
+              · exact linearError_call _ _ _ (fun _ => rfl)
+              · intro index
+                apply linearError_bind
+                · exact linearError_call _ _ _ (fun _ => rfl)
+                · intro element
+                  exact linearError_call _ _ _ (fun _ => rfl)
+          | false =>
+              apply linearError_bind (linearError_lessLiteral ops n _)
+              intro short
+              cases short with
+              | false =>
+                  apply linearError_bind
+                  · exact linearError_call _ _ _ (fun _ => rfl)
+                  · intro first
+                    apply linearError_bind
+                    · exact linearError_call _ _ _ (fun _ => rfl)
+                    · intro last
+                      exact linearError_call _ _ _ (fun _ => rfl)
+              | true =>
+                  apply linearError_bind
+                  · exact linearError_call _ _ _ (fun _ => rfl)
+                  · intro index
+                    apply linearError_bind
+                    · exact linearError_call _ _ _ (fun _ => rfl)
+                    · intro first
+                      apply linearError_bind (linearError_increment ops index)
+                      intro nextIndex
+                      apply linearError_bind
+                      · exact linearError_call _ _ _ (fun _ => rfl)
+                      · intro second
+                        apply linearError_bind
+                        · exact linearError_call _ _ _ (fun _ => rfl)
+                        · intro mappedFirst
+                          apply linearError_bind
+                          · exact linearError_call _ _ _ (fun _ => rfl)
+                          · intro mappedSecond
+                            apply linearError_bind
+                            · exact linearError_call _ _ _ (fun _ => rfl)
+                            · intro value
+                              exact linearError_loop ops f op array indices nextIndex value
+
+private theorem linearErrorChain_at {W E V C F O A I T : Type}
+    {events earlier later : List (LinearEvent W E V C F O A I T)}
+    {event : LinearEvent W E V C F O A I T} {error failure : FoldError E}
+    (h : linearErrorChain (some error) events)
+    (hs : events = earlier ++ event :: later)
+    (he : linearEventError event = some failure) :
+    later = [] ∧ error = failure := by
+  subst events
+  induction earlier with
+  | nil =>
+      simp only [List.nil_append, linearErrorChain, he, Option.some.injEq] at h
+      exact h
+  | cons first rest ih =>
+      cases hf : linearEventError first with
+      | none =>
+          simp only [List.cons_append, linearErrorChain, hf] at h
+          exact ih h
+      | some previous =>
+          simp only [List.cons_append, linearErrorChain, hf] at h
+          have hn : rest ++ event :: later ≠ [] := by simp
+          exact False.elim (hn h.1)
+
+private theorem linearErrorChain_at_any {W E V C F O A I T B : Type}
+    {events earlier later : List (LinearEvent W E V C F O A I T)}
+    {event : LinearEvent W E V C F O A I T} {answer : Except (FoldError E) B}
+    {failure : FoldError E}
+    (h : linearErrorChain (linearAnswerError answer) events)
+    (hs : events = earlier ++ event :: later)
+    (he : linearEventError event = some failure) :
+    later = [] ∧ answer = .error failure := by
+  cases answer with
+  | error error =>
+      obtain ⟨rfl, rfl⟩ := linearErrorChain_at h hs he
+      exact ⟨rfl, rfl⟩
+  | ok value =>
+      subst events
+      induction earlier with
+      | nil =>
+          simp only [List.nil_append, linearErrorChain, linearAnswerError, he] at h
+          cases h.2
+      | cons first rest ih =>
+          cases hf : linearEventError first with
+          | none =>
+              simp only [List.cons_append, linearErrorChain, hf] at h
+              exact ih h
+          | some previous =>
+              simp only [List.cons_append, linearErrorChain, linearAnswerError, hf] at h
+              cases h.2
+
+private theorem linearErrorChain_origin {W E V C F O A I T : Type}
+    {events : List (LinearEvent W E V C F O A I T)} {error : FoldError E}
+    (h : linearErrorChain (some error) events) :
+    ∃ earlier event, events = earlier ++ [event] ∧
+      (event.answer = .error error ∨
+        (error = .typeError ∧ ∃ nonBool, event.answer = .ok (.condition (.inr nonBool)))) := by
+  induction events with
+  | nil => cases h
+  | cons event rest ih =>
+      cases he : linearEventError event with
+      | none =>
+          obtain ⟨earlier, last, hs, herr⟩ := ih (by simpa only [linearErrorChain, he] using h)
+          exact ⟨event :: earlier, last, by simp only [List.cons_append, hs], herr⟩
+      | some failure =>
+          simp only [linearErrorChain, he, Option.some.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          refine ⟨[], event, rfl, ?_⟩
+          cases ha : event.answer with
+          | error actual =>
+              have hh : actual = error := by
+                simpa only [linearEventError, ha, Option.some.injEq] using he
+              exact Or.inl (by simpa only [hh] using ha)
+          | ok reply =>
+              cases reply with
+              | value value => simp [linearEventError, ha, linearReplyError] at he
+              | indices indices => simp [linearEventError, ha, linearReplyError] at he
+              | trait trait => simp [linearEventError, ha, linearReplyError] at he
+              | condition condition =>
+                  cases condition with
+                  | inl value => simp [linearEventError, ha, linearReplyError] at he
+                  | inr value =>
+                      have hh : FoldError.typeError = error := by
+                        simpa only [linearEventError, ha, linearReplyError, Option.some.injEq] using he
+                      exact Or.inr ⟨hh.symm, value, rfl⟩
+
+private theorem linearError_frozen {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (world : W)
+    (answer : Except (FoldError E) (LinearValue V)) (after : W)
+    (events : List (LinearEvent W E V C F O A I T))
+    (h : (mapreduceLinear (observedLinearOps ops) f op array).run (world, []) =
+      some (answer, (after, events))) :
+    (∀ earlier event later error, events = earlier ++ event :: later → event.answer = .error error →
+      later = [] ∧ answer = .error error) ∧
+    (∀ earlier event later nonBool, events = earlier ++ event :: later →
+      event.answer = .ok (.condition (.inr nonBool)) → later = [] ∧ answer = .error .typeError) ∧
+    (∀ error, answer = .error error →
+      ∃ earlier event, events = earlier ++ [event] ∧
+        (event.answer = .error error ∨
+          (error = .typeError ∧ ∃ nonBool, event.answer = .ok (.condition (.inr nonBool))))) := by
+  have hc := adapterSatisfies_observed (linearError_full ops f op array) world
+  have hr : mapreduceLinear (observedLinearOps ops) f op array (world, []) =
+      some (answer, after, events) := h
+  rw [hr] at hc
+  change linearErrorChain (linearAnswerError answer) events at hc
+  refine ⟨?_, ?_, ?_⟩
+  · intro earlier event later error hs he
+    exact linearErrorChain_at_any hc hs (by simp only [linearEventError, he])
+  · intro earlier event later nonBool hs he
+    exact linearErrorChain_at_any hc hs (by simp only [linearEventError, he, linearReplyError])
+  · intro error he
+    subst answer
+    exact linearErrorChain_origin hc
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def linearIndexIdentity {V F O A I T : Type} (indices : I) :
+    LinearAction V F O A I T → Prop
+  | .length actual | .firstIndex actual _ | .lastIndex actual _ => actual = indices
+  | _ => True
+
+private def linearObjectIdentity {V F O A I T : Type} (f : F) (op : O) (array : A) (indices : I)
+    (action : LinearAction V F O A I T) : Prop :=
+  LinearActionIdentity f op array action ∧ linearIndexIdentity indices action
+
+private def linearOrdered {W E V C F O A I T : Type}
+    (first second : LinearEvent W E V C F O A I T) : Prop :=
+  linearActionPhase first.action ≤ linearActionPhase second.action ∧
+    (linearActionTag first.action < 7 → linearActionTag second.action < 7 →
+      linearActionTag first.action < linearActionTag second.action)
+
+private def linearFrame {W E V C F O A I T B : Type}
+    (P : LinearAction V F O A I T → Prop) (low high start stop : Nat) :
+    AdapterTrace (LinearEvent W E V C F O A I T) W (FoldError E) B :=
+  fun before events _ after =>
+    LinearWorldChain before events after ∧
+    (∀ event ∈ events, P event.action) ∧
+    (∀ event ∈ events, low ≤ linearActionPhase event.action ∧ linearActionPhase event.action ≤ high) ∧
+    (∀ event ∈ events, linearActionTag event.action < 7 →
+      start ≤ linearActionTag event.action ∧ linearActionTag event.action < stop) ∧
+    events.Pairwise linearOrdered
+
+private theorem linearOrdered_append {W E V C F O A I T : Type}
+    {first second : List (LinearEvent W E V C F O A I T)}
+    (hf : first.Pairwise linearOrdered) (hs : second.Pairwise linearOrdered)
+    (hcross : ∀ left ∈ first, ∀ right ∈ second, linearOrdered left right) :
+    (first ++ second).Pairwise linearOrdered := by
+  induction first with
+  | nil => exact hs
+  | cons event rest ih =>
+      cases hf with
+      | cons hhead htail =>
+          apply List.Pairwise.cons
+          · intro next hn
+            rcases List.mem_append.mp hn with hn | hn
+            · exact hhead next hn
+            · exact hcross event (by simp) next hn
+          · exact ih htail (fun left hl right hr => hcross left (by simp [hl]) right hr)
+
+private theorem linearFrame_pure {W E V C F O A I T B : Type}
+    (P : LinearAction V F O A I T → Prop) (low high start stop : Nat) (value : B) :
+    AdapterSatisfies (linearFrame (W := W) (E := E) (C := C) P low high start stop) (pure value) := by
+  apply (adapterSatisfies_pure value).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  exact ⟨rfl, by simp, by simp, by simp, .nil⟩
+
+private theorem linearFrame_error {W E V C F O A I T B : Type}
+    (P : LinearAction V F O A I T → Prop) (low high start stop : Nat) (error : FoldError E) :
+    AdapterSatisfies (linearFrame (W := W) (C := C) (B := B) P low high start stop) (throw error) := by
+  apply (adapterSatisfies_error error).mono
+  intro before events answer after h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  exact ⟨rfl, by simp, by simp, by simp, .nil⟩
+
+private theorem linearFrame_mono {W E V C F O A I T B : Type}
+    {P Q : LinearAction V F O A I T → Prop} {low high start stop low' high' start' stop' : Nat}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    (h : AdapterSatisfies (linearFrame P low high start stop) call)
+    (hp : ∀ action, P action → Q action)
+    (hlow : low' ≤ low) (hhigh : high ≤ high')
+    (hstart : start' ≤ start) (hstop : stop ≤ stop') :
+    AdapterSatisfies (linearFrame Q low' high' start' stop') call := by
+  apply h.mono
+  intro before events answer after h
+  refine ⟨h.1, ?_, ?_, ?_, h.2.2.2.2⟩
+  · intro event he
+    exact hp _ (h.2.1 event he)
+  · intro event he
+    have hh := h.2.2.1 event he
+    omega
+  · intro event he ht
+    have hh := h.2.2.2.1 event he ht
+    omega
+
+private theorem linearFrame_append {W E V C F O A I T B D : Type}
+    {P : LinearAction V F O A I T → Prop}
+    {low mid high start cut stop : Nat}
+    (hlow : low ≤ mid) (hhigh : mid ≤ high) (hstart : start ≤ cut) (hstop : cut ≤ stop)
+    {before middle after : W} {first second : List (LinearEvent W E V C F O A I T)}
+    {answer : Except (FoldError E) B} {result : Except (FoldError E) D}
+    (hf : linearFrame P low mid start cut before first answer middle)
+    (hs : linearFrame P mid high cut stop middle second result after) :
+    linearFrame P low high start stop before (first ++ second) result after := by
+  refine ⟨linearWorld_append hf.1 hs.1, ?_, ?_, ?_, ?_⟩
+  · intro event he
+    exact (List.mem_append.mp he).elim (hf.2.1 event) (hs.2.1 event)
+  · intro event he
+    rcases List.mem_append.mp he with he | he
+    · have hh := hf.2.2.1 event he; omega
+    · have hh := hs.2.2.1 event he; omega
+  · intro event he ht
+    rcases List.mem_append.mp he with he | he
+    · have hh := hf.2.2.2.1 event he ht; omega
+    · have hh := hs.2.2.2.1 event he ht; omega
+  · apply linearOrdered_append hf.2.2.2.2 hs.2.2.2.2
+    intro left hl right hr
+    refine ⟨?_, ?_⟩
+    · have hleft := hf.2.2.1 left hl
+      have hright := hs.2.2.1 right hr
+      omega
+    · intro hlt hrt
+      have hleft := hf.2.2.2.1 left hl hlt
+      have hright := hs.2.2.2.1 right hr hrt
+      omega
+
+private theorem linearFrame_bind {W E V C F O A I T B D : Type}
+    {P : LinearAction V F O A I T → Prop}
+    {low mid high start cut stop : Nat}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    {next : B → FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) D}
+    (hlow : low ≤ mid) (hhigh : mid ≤ high) (hstart : start ≤ cut) (hstop : cut ≤ stop)
+    (hc : AdapterSatisfies (linearFrame P low mid start cut) call)
+    (hn : ∀ value, AdapterSatisfies (linearFrame P mid high cut stop) (next value)) :
+    AdapterSatisfies (linearFrame P low high start stop) (call >>= next) := by
+  apply (adapterSatisfies_bind hc hn).mono
+  intro before events answer after h
+  obtain ⟨prior, suffix, result, middle, rfl, hp, hs⟩ := h
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hs
+      simp only [List.append_nil]
+      refine ⟨hp.1, hp.2.1, ?_, ?_, hp.2.2.2.2⟩
+      · intro event he
+        have hh := hp.2.2.1 event he
+        omega
+      · intro event he ht
+        have hh := hp.2.2.2.1 event he ht
+        omega
+  | ok value => exact linearFrame_append hlow hhigh hstart hstop hp hs
+
+private theorem linearFrame_call {W E V C F O A I T B : Type}
+    (P : LinearAction V F O A I T → Prop) (low high start stop : Nat)
+    (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T)
+    (hp : P action) (hphase : low ≤ linearActionPhase action ∧ linearActionPhase action ≤ high)
+    (htag : linearActionTag action < 7 → start ≤ linearActionTag action ∧ linearActionTag action < stop) :
+    AdapterSatisfies (linearFrame P low high start stop) (observeLinearCall call action reply) := by
+  apply (linearObserve_exact call action reply).mono
+  intro before events answer after h
+  subst events
+  refine ⟨⟨rfl, rfl⟩, ?_, ?_, ?_, .cons (by simp) .nil⟩
+  · intro event he
+    have heq : event = ⟨action, before, answer.map reply, after⟩ := by simpa using he
+    subst event
+    exact hp
+  · intro event he
+    have heq : event = ⟨action, before, answer.map reply, after⟩ := by simpa using he
+    subst event
+    exact hphase
+  · intro event he ht
+    have heq : event = ⟨action, before, answer.map reply, after⟩ := by simpa using he
+    subst event
+    exact htag ht
+
+private theorem linearFrame_bool {W E V C F O A I T : Type}
+    (P : LinearAction V F O A I T → Prop) (low high start stop : Nat) (condition : Bool ⊕ C) :
+    AdapterSatisfies (linearFrame P low high start stop)
+      (linearAssertBool (W := W × List (LinearEvent W E V C F O A I T)) (E := E) condition) := by
+  cases condition with
+  | inl value => exact linearFrame_pure _ _ _ _ _ value
+  | inr value => exact linearFrame_error _ _ _ _ _ .typeError
+
+private theorem linearFrame_checked {W E V C F O A I T : Type}
+    (P : LinearAction V F O A I T → Prop) (phase slot : Nat)
+    (call : FoldEval W (FoldError E) (Bool ⊕ C)) (action : LinearAction V F O A I T)
+    (hp : P action) (hphase : linearActionPhase action = phase) (htag : linearActionTag action = 7) :
+    AdapterSatisfies (linearFrame P phase phase slot slot)
+      (observeLinearCall call action .condition >>= linearAssertBool) := by
+  apply linearFrame_bind (mid := phase) (cut := slot) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · exact hp
+    · simp [hphase]
+    · simp [htag]
+  · intro condition
+    exact linearFrame_bool _ _ _ _ _ condition
+
+private def linearRouteAllowed {V F O A I T : Type} (route : Nat) : LinearAction V F O A I T → Prop :=
+  match route with
+  | 0 => fun action => match action with
+    | .iteratorEltype _ | .empty _ _ _ _ => True | _ => False
+  | 1 => fun action => match action with
+    | .firstIndex _ true | .getindex _ _ true | .single _ _ _ => True | _ => False
+  | 2 => fun action => match action with
+    | .firstIndex _ true | .getindex _ _ true | .addLiteral _ _ true
+      | .lastIndex _ false | .less _ _ | .map _ _ | .reduce _ _ _ => True
+    | _ => False
+  | _ => fun action => match action with
+    | .firstIndex _ false | .lastIndex _ false | .impl _ _ _ _ _ => True | _ => False
+
+private def linearRouteIdentity {V F O A I T : Type} (f : F) (op : O) (array : A) (indices : I)
+    (route : Nat) (action : LinearAction V F O A I T) : Prop :=
+  linearObjectIdentity f op array indices action ∧ linearRouteAllowed route action
+
+private theorem linearFrame_loopLess {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I)
+    (left right : LinearValue V) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3)
+      (linearLess (observedLinearOps ops) left right) := by
+  cases left with
+  | native left =>
+      cases right with
+      | native right => exact linearFrame_pure _ _ _ _ _ _
+      | other right =>
+          apply linearFrame_checked
+          · exact ⟨⟨trivial, trivial⟩, trivial⟩
+          · rfl
+          · rfl
+  | other left =>
+      cases right <;> apply linearFrame_checked
+      all_goals first | exact ⟨⟨trivial, trivial⟩, trivial⟩ | rfl
+
+private theorem linearFrame_increment {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I)
+    (index : LinearValue V) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3)
+      (linearIncrement (observedLinearOps ops) index) := by
+  cases index with
+  | native index => exact linearFrame_pure _ _ _ _ _ _
+  | other index =>
+      apply linearFrame_call
+      · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+
+private theorem linearFrame_loop {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    ∀ index value, AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3)
+      (mapreduceLinearWhile (observedLinearOps ops) f op array indices index value) := by
+  apply mapreduceLinearWhile.fixpoint_induct (observedLinearOps ops) f op array indices
+    (fun loop => ∀ index value, AdapterSatisfies
+      (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3) (loop index value))
+  · refine Lean.Order.admissible_pi_apply (fun (_ : LinearValue V)
+      (loop : LinearValue V → FoldEval
+        (W × List (LinearEvent W E V C F O A I T)) (FoldError E) (LinearValue V)) =>
+      ∀ value, AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3)
+        (loop value)) ?_
+    intro index
+    refine Lean.Order.admissible_pi_apply (fun (_ : LinearValue V) call =>
+      AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 3 3 3) call) ?_
+    intro value
+    exact adapterSatisfies_admissible _
+  · intro loop ih index value
+    apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+    · apply linearFrame_call
+      · exact ⟨⟨rfl, rfl⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+    · intro last
+      apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+        (linearFrame_loopLess ops f op array indices index last)
+      intro condition
+      cases condition with
+      | false => exact linearFrame_pure _ _ _ _ _ value
+      | true =>
+          apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+            (linearFrame_increment ops f op array indices index)
+          intro nextIndex
+          apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+          · apply linearFrame_call
+            · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+            · simp [linearActionPhase, linearActionTag] <;> omega
+            · simp [linearActionPhase, linearActionTag] <;> omega
+          · intro element
+            apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+            · apply linearFrame_call
+              · exact ⟨⟨rfl, trivial⟩, trivial⟩
+              · simp [linearActionPhase, linearActionTag] <;> omega
+              · simp [linearActionPhase, linearActionTag] <;> omega
+            · intro mapped
+              apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+              · apply linearFrame_call
+                · exact ⟨⟨rfl, trivial⟩, trivial⟩
+                · simp [linearActionPhase, linearActionTag] <;> omega
+                · simp [linearActionPhase, linearActionTag] <;> omega
+              · intro nextValue
+                exact ih nextIndex nextValue
+
+private def linearBody {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A)
+    (indices : I) (n : LinearValue V) : FoldEval W (FoldError E) (LinearValue V) := do
+  if ← linearEqualLiteral ops n (JuliaLean.base.int.lit .i64 0) then
+    let trait ← ops.iteratorEltype array
+    ops.empty f op array trait
+  else if ← linearEqualLiteral ops n (JuliaLean.base.int.lit .i64 1) then
+    let index ← ops.firstIndex indices true
+    let element ← ops.getindex array index true
+    ops.single f op element
+  else if ← linearLessLiteral ops n (JuliaLean.base.int.lit .i64 16) then
+    let index ← ops.firstIndex indices true
+    let a1 ← ops.getindex array index true
+    let index ← linearIncrement ops index
+    let a2 ← ops.getindex array index true
+    let mapped1 ← ops.map f a1
+    let mapped2 ← ops.map f a2
+    let value ← ops.reduce op mapped1 mapped2
+    mapreduceLinearWhile ops f op array indices index value
+  else
+    let first ← ops.firstIndex indices false
+    let last ← ops.lastIndex indices false
+    ops.impl f op array first last
+
+private theorem linearFrame_zero {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 0) 3 4 2 7) (do
+      let trait ← (observedLinearOps ops).iteratorEltype array
+      (observedLinearOps ops).empty f op array trait) := by
+  apply linearFrame_bind (mid := 3) (cut := 4) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · exact ⟨⟨rfl, trivial⟩, trivial⟩
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+  · intro trait
+    apply linearFrame_call
+    · exact ⟨⟨⟨rfl, rfl, rfl⟩, trivial⟩, trivial⟩
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+
+private theorem linearFrame_one {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 1) 3 4 2 7) (do
+      let index ← (observedLinearOps ops).firstIndex indices true
+      let element ← (observedLinearOps ops).getindex array index true
+      (observedLinearOps ops).single f op element) := by
+  apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · exact ⟨⟨trivial, rfl⟩, trivial⟩
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+  · intro index
+    apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+    · apply linearFrame_call
+      · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+    · intro element
+      apply linearFrame_call
+      · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+
+private theorem linearFrame_short {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 2) 3 4 2 7) (do
+      let index ← (observedLinearOps ops).firstIndex indices true
+      let first ← (observedLinearOps ops).getindex array index true
+      let index ← linearIncrement (observedLinearOps ops) index
+      let second ← (observedLinearOps ops).getindex array index true
+      let mappedFirst ← (observedLinearOps ops).map f first
+      let mappedSecond ← (observedLinearOps ops).map f second
+      let value ← (observedLinearOps ops).reduce op mappedFirst mappedSecond
+      mapreduceLinearWhile (observedLinearOps ops) f op array indices index value) := by
+  apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · exact ⟨⟨trivial, rfl⟩, trivial⟩
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+  · intro index
+    apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+    · apply linearFrame_call
+      · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+    · intro first
+      apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+        (linearFrame_increment ops f op array indices index)
+      intro nextIndex
+      apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+      · apply linearFrame_call
+        · exact ⟨⟨⟨rfl, rfl⟩, trivial⟩, trivial⟩
+        · simp [linearActionPhase, linearActionTag] <;> omega
+        · simp [linearActionPhase, linearActionTag] <;> omega
+      · intro second
+        apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+        · apply linearFrame_call
+          · exact ⟨⟨rfl, trivial⟩, trivial⟩
+          · simp [linearActionPhase, linearActionTag] <;> omega
+          · simp [linearActionPhase, linearActionTag] <;> omega
+        · intro mappedFirst
+          apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+          · apply linearFrame_call
+            · exact ⟨⟨rfl, trivial⟩, trivial⟩
+            · simp [linearActionPhase, linearActionTag] <;> omega
+            · simp [linearActionPhase, linearActionTag] <;> omega
+          · intro mappedSecond
+            apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+            · apply linearFrame_call
+              · exact ⟨⟨rfl, trivial⟩, trivial⟩
+              · simp [linearActionPhase, linearActionTag] <;> omega
+              · simp [linearActionPhase, linearActionTag] <;> omega
+            · intro value
+              exact linearFrame_mono (linearFrame_loop ops f op array indices nextIndex value)
+                (fun _ h => h) (by omega) (by omega) (by omega) (by omega)
+
+private theorem linearFrame_large {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    AdapterSatisfies (linearFrame (linearRouteIdentity f op array indices 3) 3 4 2 7) (do
+      let first ← (observedLinearOps ops).firstIndex indices false
+      let last ← (observedLinearOps ops).lastIndex indices false
+      (observedLinearOps ops).impl f op array first last) := by
+  apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · exact ⟨⟨trivial, rfl⟩, trivial⟩
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+  · intro first
+    apply linearFrame_bind (mid := 3) (cut := 3) (by omega) (by omega) (by omega) (by omega)
+    · apply linearFrame_call
+      · exact ⟨⟨rfl, rfl⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+    · intro last
+      apply linearFrame_call
+      · exact ⟨⟨⟨rfl, rfl, rfl⟩, trivial⟩, trivial⟩
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+
+private theorem linearFrame_equal {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I)
+    (value : LinearValue V) (literal : JInt .i64) (hlit : literal.val = 0 ∨ literal.val = 1) :
+    AdapterSatisfies (linearFrame (linearObjectIdentity f op array indices) 2 2 2 2)
+      (linearEqualLiteral (observedLinearOps ops) value literal) := by
+  cases value with
+  | native value => exact linearFrame_pure _ _ _ _ _ _
+  | other value =>
+      apply linearFrame_checked
+      · exact ⟨hlit, trivial⟩
+      · rfl
+      · rfl
+
+private theorem linearFrame_lessLiteral {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I)
+    (value : LinearValue V) :
+    AdapterSatisfies (linearFrame (linearObjectIdentity f op array indices) 2 2 2 2)
+      (linearLessLiteral (observedLinearOps ops) value (JuliaLean.base.int.lit .i64 16)) := by
+  cases value with
+  | native value => exact linearFrame_pure _ _ _ _ _ _
+  | other value =>
+      apply linearFrame_checked
+      · exact ⟨rfl, trivial⟩
+      · rfl
+      · rfl
+
+private theorem linearFrame_body {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A)
+    (indices : I) (n : LinearValue V) :
+    AdapterSatisfies (linearFrame (linearObjectIdentity f op array indices) 2 4 2 7)
+      (linearBody (observedLinearOps ops) f op array indices n) := by
+  unfold linearBody
+  apply linearFrame_bind (mid := 2) (cut := 2) (by omega) (by omega) (by omega) (by omega)
+    (linearFrame_equal ops f op array indices n _ (Or.inl rfl))
+  intro zero
+  cases zero with
+  | true =>
+      exact linearFrame_mono (linearFrame_zero ops f op array indices)
+        (fun _ h => h.1) (by omega) (by omega) (by omega) (by omega)
+  | false =>
+      apply linearFrame_bind (mid := 2) (cut := 2) (by omega) (by omega) (by omega) (by omega)
+        (linearFrame_equal ops f op array indices n _ (Or.inr rfl))
+      intro one
+      cases one with
+      | true =>
+          exact linearFrame_mono (linearFrame_one ops f op array indices)
+            (fun _ h => h.1) (by omega) (by omega) (by omega) (by omega)
+      | false =>
+          apply linearFrame_bind (mid := 2) (cut := 2) (by omega) (by omega) (by omega) (by omega)
+            (linearFrame_lessLiteral ops f op array indices n)
+          intro short
+          cases short with
+          | true =>
+              exact linearFrame_mono (linearFrame_short ops f op array indices)
+                (fun _ h => h.1) (by omega) (by omega) (by omega) (by omega)
+          | false =>
+              exact linearFrame_mono (linearFrame_large ops f op array indices)
+                (fun _ h => h.1) (by omega) (by omega) (by omega) (by omega)
+
+private theorem linearFrame_full {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) :
+    AdapterSatisfies (linearFrame (LinearActionIdentity f op array) 0 4 0 7)
+      (mapreduceLinear (observedLinearOps ops) f op array) := by
+  change AdapterSatisfies _ (do
+    let indices ← (observedLinearOps ops).indices array
+    let n ← (observedLinearOps ops).length indices
+    linearBody (observedLinearOps ops) f op array indices n)
+  apply linearFrame_bind (mid := 1) (cut := 1) (by omega) (by omega) (by omega) (by omega)
+  · apply linearFrame_call
+    · rfl
+    · simp [linearActionPhase, linearActionTag] <;> omega
+    · simp [linearActionPhase, linearActionTag] <;> omega
+  · intro indices
+    apply linearFrame_bind (mid := 2) (cut := 2) (by omega) (by omega) (by omega) (by omega)
+    · apply linearFrame_call
+      · trivial
+      · simp [linearActionPhase, linearActionTag] <;> omega
+      · simp [linearActionPhase, linearActionTag] <;> omega
+    · intro n
+      exact linearFrame_mono (linearFrame_body ops f op array indices n)
+        (fun _ h => h.1) (by omega) (by omega) (by omega) (by omega)
+
+private theorem linearNativeEq (left right : JInt .i64) :
+    JuliaLean.base.int.eq left right = decide (left.val = right.val) := by
+  exact JuliaLean.Proofs.base.int.eq_eq left right
+
+private theorem linearNative_body {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A)
+    (indices : I) (n : JInt .i64) :
+    AdapterSatisfies (fun _ events _ _ => ∀ event ∈ events, LinearNativeAllowed n event.action)
+      (linearBody (observedLinearOps ops) f op array indices (.native n)) := by
+  have hz : JuliaLean.base.int.eq n (JuliaLean.base.int.lit .i64 0) = decide (n.val = 0) := by
+    rw [linearNativeEq]
+    all_goals rfl
+  have ho : JuliaLean.base.int.eq n (JuliaLean.base.int.lit .i64 1) = decide (n.val = 1) := by
+    rw [linearNativeEq]
+    all_goals rfl
+  have hs : JuliaLean.base.int.lt n (JuliaLean.base.int.lit .i64 16) = decide (n.val < 16) := by
+    rw [JuliaLean.Proofs.base.int.lt_eq]
+    all_goals rfl
+  simp only [linearBody, linearEqualLiteral, linearLessLiteral, pure_bind, hz, ho, hs]
+  by_cases hzero : n.val = 0
+  · simp only [hzero, decide_true, ite_true]
+    apply (linearFrame_zero ops f op array indices).mono
+    intro before events answer after h event he
+    simpa only [LinearNativeAllowed, hzero, ite_true, linearRouteAllowed] using (h.2.1 event he).2
+  · simp only [hzero, decide_false, Bool.false_eq_true, ite_false]
+    by_cases hone : n.val = 1
+    · simp only [hone, decide_true, ite_true]
+      apply (linearFrame_one ops f op array indices).mono
+      intro before events answer after h event he
+      simpa only [show (1 : Int) ≠ 0 by decide, LinearNativeAllowed, hzero, hone, ite_false, ite_true, linearRouteAllowed]
+        using (h.2.1 event he).2
+    · simp only [hone, decide_false, Bool.false_eq_true, ite_false]
+      by_cases hshort : n.val < 16
+      · simp only [hshort, decide_true, ite_true]
+        apply (linearFrame_short ops f op array indices).mono
+        intro before events answer after h event he
+        simpa only [LinearNativeAllowed, hzero, hone, hshort, ite_false, ite_true, linearRouteAllowed]
+          using (h.2.1 event he).2
+      · simp only [hshort, decide_false, Bool.false_eq_true, ite_false]
+        apply (linearFrame_large ops f op array indices).mono
+        intro before events answer after h event he
+        simpa only [LinearNativeAllowed, hzero, hone, hshort, ite_false, linearRouteAllowed]
+          using (h.2.1 event he).2
+
+private theorem linearSatisfies_and {W E Event B : Type}
+    {first second : AdapterTrace Event W E B}
+    {call : AdapterEval (W × List Event) E B}
+    (hf : AdapterSatisfies first call) (hs : AdapterSatisfies second call) :
+    AdapterSatisfies (fun before events answer after =>
+      first before events answer after ∧ second before events answer after) call := by
+  intro before prior answer after events h
+  obtain ⟨xs, hx, hp⟩ := hf before prior answer after events h
+  obtain ⟨ys, hy, hq⟩ := hs before prior answer after events h
+  have he : xs = ys := List.append_cancel_left (hx.symm.trans hy)
+  subst ys
+  exact ⟨xs, hx, hp, hq⟩
+
+private def linearBodyTrace {W E V C F O A I T : Type}
+    (f : F) (op : O) (array : A) (indices : I) (n : LinearValue V) :
+    AdapterTrace (LinearEvent W E V C F O A I T) W (FoldError E) (LinearValue V) :=
+  fun before events answer after =>
+    linearFrame (linearObjectIdentity f op array indices) 2 4 2 7 before events answer after ∧
+    match n with
+    | .native n => ∀ event ∈ events, LinearNativeAllowed n event.action
+    | .other _ => True
+
+private theorem linearBody_satisfies {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A)
+    (indices : I) (n : LinearValue V) :
+    AdapterSatisfies (linearBodyTrace f op array indices n)
+      (linearBody (observedLinearOps ops) f op array indices n) := by
+  cases n with
+  | native n =>
+    exact linearSatisfies_and (linearFrame_body ops f op array indices (.native n))
+      (linearNative_body ops f op array indices n)
+  | other n =>
+      apply (linearFrame_body ops f op array indices (.other n)).mono
+      intro before events answer after h
+      exact ⟨h, trivial⟩
+
+private theorem linearLength_location {W E V C F O A I T : Type}
+    {first second event : LinearEvent W E V C F O A I T}
+    {rest earlier later : List (LinearEvent W E V C F O A I T)}
+    {array : A} {indices actual : I}
+    (hfirst : first.action = .indices array) (hsecond : second.action = .length indices)
+    (hrest : ∀ next ∈ rest, ∀ other, next.action ≠ .length other)
+    (hs : first :: second :: rest = earlier ++ event :: later)
+    (he : event.action = .length actual) : event = second ∧ later = rest := by
+  cases earlier with
+  | nil =>
+      have hh : first = event := (List.cons.inj hs).1
+      rw [← hh, hfirst] at he
+      cases he
+  | cons head tail =>
+      have ht : second :: rest = tail ++ event :: later := (List.cons.inj hs).2
+      cases tail with
+      | nil =>
+          exact ⟨(List.cons.inj ht).1.symm, (List.cons.inj ht).2.symm⟩
+      | cons next rest' =>
+          have hr : rest = rest' ++ event :: later := (List.cons.inj ht).2
+          have hm : event ∈ rest := by rw [hr]; simp
+          exact False.elim (hrest event hm actual he)
+
+private theorem linearPrelude_native {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) :
+    AdapterSatisfies (fun _ events _ _ =>
+      LinearPrelude array events ∧
+      (∀ earlier event later indices n, events = earlier ++ event :: later →
+        event.action = .length indices → event.answer = .ok (.value (.native n)) →
+        ∀ next ∈ later, LinearNativeAllowed n next.action))
+      (mapreduceLinear (observedLinearOps ops) f op array) := by
+  change AdapterSatisfies _ (do
+    let indices ← (observedLinearOps ops).indices array
+    let n ← (observedLinearOps ops).length indices
+    linearBody (observedLinearOps ops) f op array indices n)
+  apply (adapterSatisfies_bind (linearObserve_exact _ _ _) (fun indices =>
+    adapterSatisfies_bind (linearObserve_exact _ _ _)
+      (fun n => linearBody_satisfies ops f op array indices n))).mono
+  intro before events answer after h
+  obtain ⟨pre, rest, result, middle, rfl, hp, hs⟩ := h
+  subst pre
+  cases result with
+  | error error =>
+      obtain ⟨rfl, rfl, rfl⟩ := hs
+      refine ⟨⟨_, [], rfl, rfl, rfl⟩, ?_⟩
+      intro earlier event later indices n he ha hv
+      have hm : event ∈ [⟨.indices array, before, .error error, after⟩] := by
+        simp only [Except.map, List.append_nil] at he
+        rw [he]
+        simp
+      have hh : event = ⟨.indices array, before, .error error, after⟩ := by simpa using hm
+      subst event
+      cases ha
+  | ok indices =>
+      obtain ⟨pre, tail, nresult, nextWorld, rfl, hl, hb⟩ := hs
+      subst pre
+      cases nresult with
+      | error error =>
+          obtain ⟨rfl, rfl, rfl⟩ := hb
+          refine ⟨?_, ?_⟩
+          · refine ⟨_, _, rfl, rfl, _, [], rfl, rfl, ?_⟩
+            intro event he
+            have hh := List.mem_singleton.mp he
+            subst event
+            rfl
+          · intro earlier event later actual n he ha hv
+            obtain ⟨hevent, _⟩ := linearLength_location rfl rfl (by simp) he ha
+            subst event
+            cases hv
+      | ok n =>
+          have hnolength : ∀ next ∈ tail, ∀ other, next.action ≠ .length other := by
+            intro next he other ha
+            have hp := (hb.1.2.2.1 next he).1
+            rw [ha] at hp
+            change 2 ≤ 1 at hp
+            omega
+          refine ⟨?_, ?_⟩
+          · refine ⟨_, _, rfl, rfl, _, tail, rfl, rfl, ?_⟩
+            intro event he
+            rcases List.mem_cons.mp he with he | he
+            · subst event
+              rfl
+            · exact (hb.1.2.1 event he).2
+          · intro earlier event later actual native he ha hv
+            obtain ⟨hevent, hlater⟩ := linearLength_location rfl rfl hnolength he ha
+            subst event
+            subst later
+            have hn : n = .native native := LinearReply.value.inj (Except.ok.inj hv)
+            subst n
+            exact hb.2
+
+private theorem linearOrdered_phases {W E V C F O A I T : Type}
+    {events : List (LinearEvent W E V C F O A I T)}
+    (h : events.Pairwise linearOrdered) :
+    events.Pairwise (fun first second => linearActionPhase first.action ≤ linearActionPhase second.action) := by
+  induction h with
+  | nil => exact .nil
+  | cons hhead htail ih => exact .cons (fun next hn => (hhead next hn).1) ih
+
+private theorem linearNoTag_count {W E V C F O A I T : Type}
+    (events : List (LinearEvent W E V C F O A I T)) (tag : Nat)
+    (h : ∀ event ∈ events, linearActionTag event.action ≠ tag) :
+    events.countP (fun event => linearActionTag event.action == tag) = 0 := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih =>
+      have he := h event (by simp)
+      have hr := ih (fun next hn => h next (by simp [hn]))
+      simp [List.countP_cons, he, hr]
+
+private theorem linearOrdered_count {W E V C F O A I T : Type}
+    {events : List (LinearEvent W E V C F O A I T)}
+    (h : events.Pairwise linearOrdered) (tag : Nat) (htag : tag < 7) :
+    events.countP (fun event => linearActionTag event.action == tag) ≤ 1 := by
+  induction events with
+  | nil => simp
+  | cons event rest ih =>
+      cases h with
+      | cons hhead htail =>
+          by_cases he : linearActionTag event.action = tag
+          · have hz := linearNoTag_count rest tag (by
+              intro next hn hh
+              have hs := (hhead next hn).2 (by omega) (by omega)
+              omega)
+            simp [List.countP_cons, he, hz]
+          · have hr := ih htail
+            simpa [List.countP_cons, he] using hr
+
+private theorem linearShape_frozen {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (world : W)
+    (answer : Except (FoldError E) (LinearValue V)) (after : W)
+    (events : List (LinearEvent W E V C F O A I T))
+    (h : (mapreduceLinear (observedLinearOps ops) f op array).run (world, []) =
+      some (answer, (after, events))) :
+    LinearWorldChain world events after ∧ LinearPrelude array events ∧
+    (∀ event ∈ events, LinearActionIdentity f op array event.action) ∧
+    events.Pairwise (fun x y => linearActionPhase x.action ≤ linearActionPhase y.action) ∧
+    (∀ tag, tag < 7 → (events.countP (fun event => linearActionTag event.action == tag)) ≤ 1) ∧
+    (∀ earlier event later indices n, events = earlier ++ event :: later →
+      event.action = .length indices → event.answer = .ok (.value (.native n)) →
+      ∀ next ∈ later, LinearNativeAllowed n next.action) := by
+  have hf := adapterSatisfies_observed (linearFrame_full ops f op array) world
+  have hp := adapterSatisfies_observed (linearPrelude_native ops f op array) world
+  have hr : mapreduceLinear (observedLinearOps ops) f op array (world, []) =
+      some (answer, after, events) := h
+  rw [hr] at hf hp
+  exact ⟨hf.1, hp.1, hf.2.1, linearOrdered_phases hf.2.2.2.2,
+    linearOrdered_count hf.2.2.2.2, hp.2⟩
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private def linearReductionHistory {W E V C F O A I T : Type} (op : O)
+    (events : List (LinearEvent W E V C F O A I T)) : Prop :=
+  ∀ earlier event later left right, events = earlier ++ event :: later →
+    event.action = .reduce op left right →
+    let mapped := linearMappedValues earlier
+    let reduced := linearReducedValues earlier
+    mapped.length = reduced.length + 2 ∧ mapped.getLast? = some right ∧
+      (match reduced.getLast? with
+       | none => mapped.head? = some left
+       | some previous => previous.2.2 = some left)
+
+private def linearFlowHistory {W E V C F O A I T : Type} (op : O)
+    (events : List (LinearEvent W E V C F O A I T)) : Prop :=
+  (∃ suffix, linearReadValues events = linearMappedInputs events ++ suffix) ∧
+    linearReductionHistory op events
+
+private theorem linearFlowHistory_nil {W E V C F O A I T : Type} (op : O) :
+    linearFlowHistory (W := W) (E := E) (V := V) (C := C) (F := F) (A := A) (I := I) (T := T)
+      op [] := by
+  refine ⟨⟨[], rfl⟩, ?_⟩
+  intro earlier event later left right h
+  cases earlier <;> simp at h
+
+private theorem linearFlowHistory_snoc {W E V C F O A I T : Type} {op : O}
+    {events : List (LinearEvent W E V C F O A I T)} {event : LinearEvent W E V C F O A I T}
+    (h : linearFlowHistory op events)
+    (hreads : ∃ suffix, linearReadValues (events ++ [event]) =
+      linearMappedInputs (events ++ [event]) ++ suffix)
+    (hreduce : ∀ left right, event.action = .reduce op left right →
+      (linearMappedValues events).length = (linearReducedValues events).length + 2 ∧
+      (linearMappedValues events).getLast? = some right ∧
+      (match (linearReducedValues events).getLast? with
+       | none => (linearMappedValues events).head? = some left
+       | some previous => previous.2.2 = some left)) :
+    linearFlowHistory op (events ++ [event]) := by
+  refine ⟨hreads, ?_⟩
+  intro earlier call later left right hs hr
+  rcases pairwiseSplitSnoc hs with ⟨rfl, rfl, rfl⟩ | ⟨rest, hsplit, _⟩
+  · exact hreduce left right hr
+  · exact h.2 earlier call rest left right hsplit hr
+
+private def linearFlowAudit {W E V C F O A I T B : Type} (op : O)
+    (call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B)
+    (initial : W × List (LinearEvent W E V C F O A I T))
+    (post : B → List (LinearEvent W E V C F O A I T) → Prop) : Prop :=
+  ∀ result, call initial = some result → linearFlowHistory op initial.2 →
+    (∃ suffix, result.2.2 = initial.2 ++ suffix) ∧
+      linearFlowHistory op result.2.2 ∧
+      ∀ value, result.1 = .ok value → post value result.2.2
+
+private theorem linearFlow_bind_run {W E B D : Type}
+    (call : FoldEval W E B) (next : B → FoldEval W E D) (state : W) :
+    (call >>= next) state = match call state with
+      | none => none
+      | some (.error error, after) => some (.error error, after)
+      | some (.ok value, after) => next value after := by
+  simp only [bind, ExceptT.bind, ExceptT.mk, StateT.bind, Option.bind]
+  cases call state with
+  | none => rfl
+  | some result =>
+    obtain ⟨answer, after⟩ := result
+    cases answer <;> rfl
+
+private theorem linearFlow_bind {W E V C F O A I T B D : Type} {op : O}
+    {initial : W × List (LinearEvent W E V C F O A I T)}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    {next : B → FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) D}
+    {p : B → List (LinearEvent W E V C F O A I T) → Prop}
+    {q : D → List (LinearEvent W E V C F O A I T) → Prop}
+    (hc : linearFlowAudit op call initial p)
+    (hn : ∀ value middle, (∃ suffix, middle.2 = initial.2 ++ suffix) →
+      p value middle.2 → linearFlowAudit op (next value) middle q) :
+    linearFlowAudit op (call >>= next) initial q := by
+  intro result hrun hstart
+  rw [linearFlow_bind_run] at hrun
+  cases hcall : call initial with
+  | none => simp [hcall] at hrun
+  | some middle =>
+    obtain ⟨answer, middle⟩ := middle
+    obtain ⟨⟨xs, hx⟩, hhistory, hsuccess⟩ := hc _ hcall hstart
+    cases answer with
+    | error error =>
+      simp only [hcall, Option.some.injEq] at hrun
+      subst result
+      exact ⟨⟨xs, hx⟩, hhistory, fun _ he => nomatch he⟩
+    | ok value =>
+      simp only [hcall] at hrun
+      obtain ⟨⟨ys, hy⟩, hhistory', hsuccess'⟩ :=
+        hn value middle ⟨xs, hx⟩ (hsuccess value rfl) _ hrun hhistory
+      exact ⟨⟨xs ++ ys, by rw [hy, hx, List.append_assoc]⟩, hhistory', hsuccess'⟩
+
+private theorem linearFlow_pure {W E V C F O A I T B : Type} {op : O}
+    {initial : W × List (LinearEvent W E V C F O A I T)}
+    {post : B → List (LinearEvent W E V C F O A I T) → Prop}
+    (value : B) (hp : post value initial.2) : linearFlowAudit op (pure value) initial post := by
+  intro result h hhistory
+  have hr : (Except.ok value, initial) = result := Option.some.inj h
+  subst result
+  refine ⟨⟨[], (List.append_nil _).symm⟩, hhistory, ?_⟩
+  intro other ho
+  exact (Except.ok.inj ho) ▸ hp
+
+private theorem linearFlow_error {W E V C F O A I T B : Type} {op : O}
+    {initial : W × List (LinearEvent W E V C F O A I T)}
+    {post : B → List (LinearEvent W E V C F O A I T) → Prop}
+    (error : FoldError E) : linearFlowAudit op (throw error) initial post := by
+  intro result h hhistory
+  have hr : (Except.error error, initial) = result := Option.some.inj h
+  subst result
+  exact ⟨⟨[], (List.append_nil _).symm⟩, hhistory, fun _ h => nomatch h⟩
+
+private theorem linearFlow_observe_run {W E V C F O A I T B : Type}
+    (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T) (world : W)
+    (events : List (LinearEvent W E V C F O A I T)) :
+    observeLinearCall call action reply (world, events) =
+      match call world with
+      | none => none
+      | some (answer, after) =>
+        some (answer, (after, events ++ [⟨action, world, answer.map reply, after⟩])) := by
+  change Option.bind (call world) (fun (result : Except (FoldError E) B × W) =>
+    some (result.1, (result.2, events ++ [⟨action, world, result.1.map reply, result.2⟩]))) = _
+  cases call world with
+  | none => rfl
+  | some result => cases result; rfl
+
+private theorem linearFlow_call {W E V C F O A I T B : Type} {op : O}
+    {world : W} {events : List (LinearEvent W E V C F O A I T)}
+    {post : B → List (LinearEvent W E V C F O A I T) → Prop}
+    (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T)
+    (hhistory : ∀ (answer : Except (FoldError E) B) after, linearFlowHistory op events →
+      linearFlowHistory op (events ++ [⟨action, world, answer.map reply, after⟩]))
+    (hp : ∀ value after, post value (events ++ [⟨action, world, .ok (reply value), after⟩])) :
+    linearFlowAudit op (observeLinearCall call action reply) (world, events) post := by
+  intro result h hstart
+  rw [linearFlow_observe_run] at h
+  cases hc : call world with
+  | none => simp [hc] at h
+  | some result' =>
+    obtain ⟨answer, after⟩ := result'
+    simp only [hc, Option.some.injEq] at h
+    subst result
+    refine ⟨⟨_, rfl⟩, hhistory answer after hstart, ?_⟩
+    intro value hv
+    cases hv
+    exact hp value after
+
+private theorem linearFlow_admissible {W E V C F O A I T B : Type}
+    (op : O) (initial : W × List (LinearEvent W E V C F O A I T))
+    (post : B → List (LinearEvent W E V C F O A I T) → Prop) :
+    Lean.Order.admissible (fun call => linearFlowAudit op call initial post) := by
+  unfold linearFlowAudit
+  let Q (result : Except (FoldError E) B × (W × List (LinearEvent W E V C F O A I T))) :=
+    linearFlowHistory op initial.2 →
+      (∃ suffix, result.2.2 = initial.2 ++ suffix) ∧ linearFlowHistory op result.2.2 ∧
+        ∀ value, result.1 = .ok value → post value result.2.2
+  exact Lean.Order.admissible_apply (fun _ output => ∀ result, output = some result → Q result) initial
+    (Lean.Order.admissible_pi _ (fun result => Lean.Order.Option.admissible_eq_some (Q result) result))
+
+private theorem linearFlow_getindex {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O) (array : A) (index : LinearValue V)
+    (world : W) (events : List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op ((observedLinearOps ops).getindex array index true) (world, events)
+      (fun value out => linearReadValues out = linearReadValues events ++ [value] ∧
+        linearMappedInputs out = linearMappedInputs events ∧
+        linearMappedValues out = linearMappedValues events ∧
+        linearReducedValues out = linearReducedValues events) := by
+  apply linearFlow_call
+  · intro answer after h
+    apply linearFlowHistory_snoc h
+    · obtain ⟨suffix, hs⟩ := h.1
+      cases answer with
+      | error error =>
+        exact ⟨suffix, by simpa only [linearReadValues, linearMappedInputs,
+          List.filterMap_append, List.filterMap_cons, List.filterMap_nil, Except.map,
+          List.append_nil] using hs⟩
+      | ok value =>
+        refine ⟨suffix ++ [value], ?_⟩
+        simpa only [linearReadValues, linearMappedInputs, List.filterMap_append,
+          List.filterMap_cons, List.filterMap_nil, Except.map, List.append_nil,
+          List.append_assoc] using congrArg (· ++ [value]) hs
+    · intro left right haction
+      cases haction
+  · intro value after
+    simp only [linearReadValues, linearMappedInputs, linearMappedValues, linearReducedValues,
+      List.filterMap_append, List.filterMap_cons, List.filterMap_nil, List.append_nil, and_self]
+
+private theorem linearFlow_map {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (value : LinearValue V)
+    (world : W) (events : List (LinearEvent W E V C F O A I T)) (remaining : List (LinearValue V))
+    (hnext : linearReadValues events = linearMappedInputs events ++ value :: remaining) :
+    linearFlowAudit op ((observedLinearOps ops).map f value) (world, events)
+      (fun mapped out => linearReadValues out = linearReadValues events ∧
+        linearMappedInputs out = linearMappedInputs events ++ [value] ∧
+        linearMappedValues out = linearMappedValues events ++ [mapped] ∧
+        linearReducedValues out = linearReducedValues events) := by
+  apply linearFlow_call
+  · intro answer after h
+    apply linearFlowHistory_snoc h
+    · refine ⟨remaining, ?_⟩
+      simpa only [linearReadValues, linearMappedInputs, List.filterMap_append,
+        List.filterMap_cons, List.filterMap_nil, List.append_nil,
+        List.append_assoc, List.singleton_append] using hnext
+    · intro left right haction
+      cases haction
+  · intro mapped after
+    simp only [linearReadValues, linearMappedInputs, linearMappedValues, linearReducedValues,
+      List.filterMap_append, List.filterMap_cons, List.filterMap_nil, List.append_nil, and_self]
+
+private def linearOrigin {W E V C F O A I T : Type} (value : LinearValue V)
+    (events : List (LinearEvent W E V C F O A I T)) : Prop :=
+  ∃ earlier event later, events = earlier ++ event :: later ∧
+    linearValueProducer event.action = true ∧ event.answer = .ok (.value value) ∧
+    ∀ next ∈ later, linearValueProducer next.action = false
+
+private theorem linearOrigin_snoc {W E V C F O A I T : Type}
+    {value : LinearValue V} {events : List (LinearEvent W E V C F O A I T)}
+    (h : linearOrigin value events) (next : LinearEvent W E V C F O A I T)
+    (hn : linearValueProducer next.action = false) : linearOrigin value (events ++ [next]) := by
+  obtain ⟨earlier, event, later, he, hp, ha, ht⟩ := h
+  refine ⟨earlier, event, later ++ [next], ?_, hp, ha, ?_⟩
+  · rw [he, List.append_assoc, List.cons_append]
+  · intro call hc
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ht call hc
+    · have heq : call = next := by simpa using hc
+      subst call
+      exact hn
+
+private def linearUnchanged {W E V C F O A I T : Type}
+    (before after : List (LinearEvent W E V C F O A I T)) : Prop :=
+  linearReadValues after = linearReadValues before ∧
+    linearMappedInputs after = linearMappedInputs before ∧
+    linearMappedValues after = linearMappedValues before ∧
+    linearReducedValues after = linearReducedValues before ∧
+    ∀ value, linearOrigin value before → linearOrigin value after
+
+private theorem linearUnchanged_refl {W E V C F O A I T : Type}
+    (events : List (LinearEvent W E V C F O A I T)) : linearUnchanged events events :=
+  ⟨rfl, rfl, rfl, rfl, fun _ h => h⟩
+
+private theorem linearUnchanged_trans {W E V C F O A I T : Type}
+    {first second third : List (LinearEvent W E V C F O A I T)}
+    (hf : linearUnchanged first second) (hs : linearUnchanged second third) :
+    linearUnchanged first third :=
+  ⟨hs.1.trans hf.1, hs.2.1.trans hf.2.1, hs.2.2.1.trans hf.2.2.1,
+    hs.2.2.2.1.trans hf.2.2.2.1, fun value h => hs.2.2.2.2 value (hf.2.2.2.2 value h)⟩
+
+private def linearFlowInert {V F O A I T : Type} : LinearAction V F O A I T → Prop
+  | .getindex .. | .map .. | .reduce .. | .empty .. | .single .. | .impl .. => False
+  | _ => True
+
+private theorem linearInertFilters {W E V C F O A I T : Type}
+    (events : List (LinearEvent W E V C F O A I T)) (event : LinearEvent W E V C F O A I T)
+    (h : linearFlowInert event.action) : linearUnchanged events (events ++ [event]) := by
+  have hp : linearValueProducer event.action = false := by
+    cases ha : event.action <;> simp_all [linearFlowInert, linearValueProducer]
+  refine ⟨?_, ?_, ?_, ?_, fun value ho => linearOrigin_snoc ho event hp⟩
+  all_goals
+    cases ha : event.action <;>
+      simp_all [linearFlowInert, linearReadValues, linearMappedInputs, linearMappedValues,
+        linearReducedValues, List.filterMap_append, List.filterMap_cons, List.filterMap_nil]
+
+private theorem linearFlow_inert_call {W E V C F O A I T B : Type}
+    (op : O) (call : FoldEval W (FoldError E) B) (action : LinearAction V F O A I T)
+    (reply : B → LinearReply V C I T) (world : W)
+    (events : List (LinearEvent W E V C F O A I T)) (hi : linearFlowInert action) :
+    linearFlowAudit op (observeLinearCall call action reply) (world, events)
+      (fun _ out => linearUnchanged events out) := by
+  apply linearFlow_call
+  · intro answer after h
+    have he := linearInertFilters events ⟨action, world, answer.map reply, after⟩ hi
+    apply linearFlowHistory_snoc h
+    · simpa only [he.1, he.2.1] using h.1
+    · intro left right ha
+      cases ha
+      exact False.elim hi
+  · intro value after
+    exact linearInertFilters events ⟨action, world, .ok (reply value), after⟩ hi
+
+private theorem linearFlow_mono {W E V C F O A I T B : Type} {op : O}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    {initial : W × List (LinearEvent W E V C F O A I T)}
+    {p q : B → List (LinearEvent W E V C F O A I T) → Prop}
+    (h : linearFlowAudit op call initial p) (hp : ∀ value events, p value events → q value events) :
+    linearFlowAudit op call initial q := by
+  intro result hr hh
+  obtain ⟨he, hf, hs⟩ := h result hr hh
+  exact ⟨he, hf, fun value hv => hp value _ (hs value hv)⟩
+
+private theorem linearFlow_inert_bind {W E V C F O A I T B D : Type} {op : O}
+    {initial : W × List (LinearEvent W E V C F O A I T)}
+    {call : FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) B}
+    {next : B → FoldEval (W × List (LinearEvent W E V C F O A I T)) (FoldError E) D}
+    (hc : linearFlowAudit op call initial (fun _ events => linearUnchanged initial.2 events))
+    (hn : ∀ value middle, linearFlowAudit op (next value) middle
+      (fun _ events => linearUnchanged middle.2 events)) :
+    linearFlowAudit op (call >>= next) initial (fun _ events => linearUnchanged initial.2 events) := by
+  apply linearFlow_bind hc
+  intro value middle _ hprevious
+  exact linearFlow_mono (hn value middle) (fun _ _ h => linearUnchanged_trans hprevious h)
+
+private theorem linearFlow_check {W E V C F O A I T : Type} (op : O)
+    (condition : Bool ⊕ C) (initial : W × List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op (linearAssertBool condition) initial
+      (fun _ events => linearUnchanged initial.2 events) := by
+  cases condition with
+  | inl value => exact linearFlow_pure value (linearUnchanged_refl _)
+  | inr value => exact linearFlow_error .typeError
+
+private theorem linearFlow_equal {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O) (value : LinearValue V)
+    (literal : JInt .i64) (initial : W × List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op (linearEqualLiteral (observedLinearOps ops) value literal) initial
+      (fun _ events => linearUnchanged initial.2 events) := by
+  cases value with
+  | native value => exact linearFlow_pure _ (linearUnchanged_refl _)
+  | other value =>
+    apply linearFlow_inert_bind
+    · exact linearFlow_inert_call op _ (.equalLiteral value literal) .condition initial.1 initial.2 trivial
+    · intro condition state
+      exact linearFlow_check op condition state
+
+private theorem linearFlow_lessLiteral {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O) (value : LinearValue V)
+    (literal : JInt .i64) (initial : W × List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op (linearLessLiteral (observedLinearOps ops) value literal) initial
+      (fun _ events => linearUnchanged initial.2 events) := by
+  cases value with
+  | native value => exact linearFlow_pure _ (linearUnchanged_refl _)
+  | other value =>
+    apply linearFlow_inert_bind
+    · exact linearFlow_inert_call op _ (.lessLiteral value literal) .condition initial.1 initial.2 trivial
+    · intro condition state
+      exact linearFlow_check op condition state
+
+private theorem linearFlow_less {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O)
+    (left right : LinearValue V) (initial : W × List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op (linearLess (observedLinearOps ops) left right) initial
+      (fun _ events => linearUnchanged initial.2 events) := by
+  cases left with
+  | native left =>
+    cases right with
+    | native right => exact linearFlow_pure _ (linearUnchanged_refl _)
+    | other right =>
+      apply linearFlow_inert_bind
+      · exact linearFlow_inert_call op _ (.less (.native left) (.other right)) .condition
+          initial.1 initial.2 trivial
+      · intro condition state
+        exact linearFlow_check op condition state
+  | other left =>
+    cases right with
+    | native right =>
+      apply linearFlow_inert_bind
+      · exact linearFlow_inert_call op _ (.less (.other left) (.native right)) .condition
+          initial.1 initial.2 trivial
+      · intro condition state
+        exact linearFlow_check op condition state
+    | other right =>
+      apply linearFlow_inert_bind
+      · exact linearFlow_inert_call op _ (.less (.other left) (.other right)) .condition
+          initial.1 initial.2 trivial
+      · intro condition state
+        exact linearFlow_check op condition state
+
+private theorem linearFlow_increment {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O) (index : LinearValue V)
+    (initial : W × List (LinearEvent W E V C F O A I T)) :
+    linearFlowAudit op (linearIncrement (observedLinearOps ops) index) initial
+      (fun _ events => linearUnchanged initial.2 events) := by
+  cases index with
+  | native index => exact linearFlow_pure _ (linearUnchanged_refl _)
+  | other index =>
+    exact linearFlow_inert_call op _ (.addLiteral index (JuliaLean.base.int.lit .i64 1) true)
+      .value initial.1 initial.2 trivial
+
+private theorem linearLast_snoc {α : Type} (values : List α) (value : α) :
+    (values ++ [value]).getLast? = some value := by
+  induction values with
+  | nil => rfl
+  | cons first rest ih =>
+    cases rest with
+    | nil => rfl
+    | cons second rest => exact ih
+
+private def linearCarry {W E V C F O A I T : Type} (value : LinearValue V)
+    (events : List (LinearEvent W E V C F O A I T)) : Prop :=
+  linearReadValues events = linearMappedInputs events ∧
+    (linearMappedValues events).length = (linearReducedValues events).length + 1 ∧
+    (∃ previous, (linearReducedValues events).getLast? = some previous ∧ previous.2.2 = some value) ∧
+    linearOrigin value events
+
+private theorem linearCarry_unchanged {W E V C F O A I T : Type}
+    {value : LinearValue V} {first second : List (LinearEvent W E V C F O A I T)}
+    (h : linearCarry value first) (he : linearUnchanged first second) : linearCarry value second := by
+  refine ⟨?_, ?_, ?_, he.2.2.2.2 value h.2.2.2⟩
+  · rw [he.1, he.2.1]
+    exact h.1
+  · rw [he.2.2.1, he.2.2.2.1]
+    exact h.2.1
+  · rw [he.2.2.2.1]
+    exact h.2.2.1
+
+private theorem linearFlow_reduce {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (op : O) (left right : LinearValue V)
+    (world : W) (events : List (LinearEvent W E V C F O A I T))
+    (hread : linearReadValues events = linearMappedInputs events)
+    (hlen : (linearMappedValues events).length = (linearReducedValues events).length + 2)
+    (hright : (linearMappedValues events).getLast? = some right)
+    (hleft : match (linearReducedValues events).getLast? with
+      | none => (linearMappedValues events).head? = some left
+      | some previous => previous.2.2 = some left) :
+    linearFlowAudit op ((observedLinearOps ops).reduce op left right) (world, events)
+      (fun value out => linearCarry value out) := by
+  apply linearFlow_call
+  · intro answer after h
+    apply linearFlowHistory_snoc h
+    · refine ⟨[], ?_⟩
+      simpa only [linearReadValues, linearMappedInputs, List.filterMap_append,
+        List.filterMap_cons, List.filterMap_nil, List.append_nil] using hread
+    · intro left' right' ha
+      cases ha
+      exact ⟨hlen, hright, hleft⟩
+  · intro value after
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simpa only [linearReadValues, linearMappedInputs, List.filterMap_append,
+        List.filterMap_cons, List.filterMap_nil, List.append_nil] using hread
+    · simpa only [linearMappedValues, linearReducedValues, List.filterMap_append,
+        List.filterMap_cons, List.filterMap_nil, List.append_nil, List.length_append,
+        List.length_cons, List.length_nil, Nat.add_zero, Nat.add_assoc] using hlen
+    · refine ⟨(left, right, some value), ?_, rfl⟩
+      simpa only [linearReducedValues, List.filterMap_append,
+        List.filterMap_cons, List.filterMap_nil] using
+        linearLast_snoc (linearReducedValues events) (left, right, some value)
+    · exact ⟨events, ⟨.reduce op left right, world, .ok (.value value), after⟩, [],
+        rfl, rfl, rfl, by simp⟩
+
+private theorem linearFlow_loop {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I) :
+    ∀ index value initial, linearCarry value initial.2 →
+      linearFlowAudit op (mapreduceLinearWhile (observedLinearOps ops) f op array indices index value)
+        initial (fun answer events => linearCarry answer events) := by
+  apply mapreduceLinearWhile.fixpoint_induct (observedLinearOps ops) f op array indices
+    (fun loop => ∀ index value initial, linearCarry value initial.2 →
+      linearFlowAudit op (loop index value) initial (fun answer events => linearCarry answer events))
+  · refine Lean.Order.admissible_pi_apply (fun (_ : LinearValue V)
+      (loop : LinearValue V → FoldEval
+        (W × List (LinearEvent W E V C F O A I T)) (FoldError E) (LinearValue V)) =>
+      ∀ value initial, linearCarry value initial.2 →
+        linearFlowAudit op (loop value) initial (fun answer events => linearCarry answer events)) ?_
+    intro index
+    refine Lean.Order.admissible_pi_apply (fun value call =>
+      ∀ initial, linearCarry value initial.2 →
+        linearFlowAudit op call initial (fun answer events => linearCarry answer events)) ?_
+    intro value
+    exact Lean.Order.admissible_pi _ (fun initial =>
+      Lean.Order.admissible_pi (β := linearCarry value initial.2) _
+        (fun _ => linearFlow_admissible op initial _))
+  · intro loop ih index value initial hvalue
+    apply linearFlow_bind (linearFlow_inert_call op _ (.lastIndex indices false) .value
+      initial.1 initial.2 trivial)
+    intro last state _ he
+    have hc := linearCarry_unchanged hvalue he
+    apply linearFlow_bind (linearFlow_less ops op index last state)
+    intro condition state' _ he
+    have hc := linearCarry_unchanged hc he
+    cases condition with
+    | false => exact linearFlow_pure value hc
+    | true =>
+      apply linearFlow_bind (linearFlow_increment ops op index state')
+      intro nextIndex state'' _ he
+      have hc := linearCarry_unchanged hc he
+      apply linearFlow_bind (linearFlow_getindex ops op array nextIndex state''.1 state''.2)
+      intro element readState _ hr
+      have hnext : linearReadValues readState.2 =
+          linearMappedInputs readState.2 ++ element :: [] := by
+        rw [hr.1, hc.1, hr.2.1]
+      apply linearFlow_bind (linearFlow_map ops f op element readState.1 readState.2 [] hnext)
+      intro mapped mappedState _ hm
+      have hread : linearReadValues mappedState.2 = linearMappedInputs mappedState.2 := by
+        rw [hm.1, hm.2.1]
+        exact hnext
+      have hlen : (linearMappedValues mappedState.2).length =
+          (linearReducedValues mappedState.2).length + 2 := by
+        rw [hm.2.2.1, hm.2.2.2, hr.2.2.1, hr.2.2.2]
+        simp only [List.length_append, List.length_cons, List.length_nil, Nat.add_zero]
+        have hlength := hc.2.1
+        omega
+      have hright : (linearMappedValues mappedState.2).getLast? = some mapped := by
+        rw [hm.2.2.1]
+        exact linearLast_snoc _ _
+      have hleft : match (linearReducedValues mappedState.2).getLast? with
+        | none => (linearMappedValues mappedState.2).head? = some value
+        | some previous => previous.2.2 = some value := by
+        rw [hm.2.2.2, hr.2.2.2]
+        obtain ⟨previous, hp, hv⟩ := hc.2.2.1
+        rw [hp]
+        exact hv
+      apply linearFlow_bind (linearFlow_reduce ops op value mapped mappedState.1 mappedState.2
+        hread hlen hright hleft)
+      intro nextValue reducedState _ hcarry
+      exact ih nextIndex nextValue reducedState hcarry
+
+private def linearTerminal {W E V C F O A I T : Type} (value : LinearValue V)
+    (events : List (LinearEvent W E V C F O A I T)) : Prop :=
+  ∃ earlier event later, events = earlier ++ event :: later ∧
+    linearValueProducer event.action = true ∧ event.answer = .ok (.value value) ∧
+    (∀ next ∈ later, linearValueProducer next.action = false) ∧
+    (match event.action with
+     | .reduce _ _ _ => linearMappedInputs events = linearReadValues events
+     | _ => True)
+
+private theorem linearCarry_terminal {W E V C F O A I T : Type}
+    {value : LinearValue V} {events : List (LinearEvent W E V C F O A I T)}
+    (h : linearCarry value events) : linearTerminal value events := by
+  obtain ⟨earlier, event, later, he, hp, ha, hn⟩ := h.2.2.2
+  refine ⟨earlier, event, later, he, hp, ha, hn, ?_⟩
+  cases event.action <;> first | exact h.1.symm | trivial
+
+private def linearFinalAction {V F O A I T : Type} : LinearAction V F O A I T → Prop
+  | .empty .. | .single .. | .impl .. => True
+  | _ => False
+
+private theorem linearFlow_final {W E V C F O A I T : Type}
+    (op : O) (call : FoldEval W (FoldError E) (LinearValue V))
+    (action : LinearAction V F O A I T) (initial : W × List (LinearEvent W E V C F O A I T))
+    (hf : linearFinalAction action) :
+    linearFlowAudit op (observeLinearCall call action .value) initial
+      (fun value events => linearTerminal value events) := by
+  apply linearFlow_call
+  · intro answer after h
+    apply linearFlowHistory_snoc h
+    · obtain ⟨suffix, hs⟩ := h.1
+      refine ⟨suffix, ?_⟩
+      cases action <;>
+        simp_all [linearFinalAction, linearReadValues, linearMappedInputs,
+          List.filterMap_append, List.filterMap_cons, List.filterMap_nil]
+    · intro left right ha
+      cases ha
+      exact False.elim hf
+  · intro value after
+    refine ⟨initial.2, ⟨action, initial.1, .ok (.value value), after⟩, [], rfl, ?_, rfl,
+      by simp, ?_⟩
+    · cases action <;> simp_all [linearFinalAction, linearValueProducer]
+    · cases action <;> simp_all [linearFinalAction]
+
+private def linearValuesState {W E V C F O A I T : Type}
+    (events : List (LinearEvent W E V C F O A I T))
+    (reads inputs mapped : List (LinearValue V))
+    (reduced : List (LinearValue V × LinearValue V × Option (LinearValue V))) : Prop :=
+  linearReadValues events = reads ∧ linearMappedInputs events = inputs ∧
+    linearMappedValues events = mapped ∧ linearReducedValues events = reduced
+
+private theorem linearValues_unchanged {W E V C F O A I T : Type}
+    {before after : List (LinearEvent W E V C F O A I T)}
+    {reads inputs mapped : List (LinearValue V)}
+    {reduced : List (LinearValue V × LinearValue V × Option (LinearValue V))}
+    (h : linearValuesState before reads inputs mapped reduced) (he : linearUnchanged before after) :
+    linearValuesState after reads inputs mapped reduced :=
+  ⟨he.1.trans h.1, he.2.1.trans h.2.1, he.2.2.1.trans h.2.2.1, he.2.2.2.1.trans h.2.2.2⟩
+
+private theorem linearValues_get {W E V C F O A I T : Type}
+    {before after : List (LinearEvent W E V C F O A I T)} {value : LinearValue V}
+    {reads inputs mapped : List (LinearValue V)}
+    {reduced : List (LinearValue V × LinearValue V × Option (LinearValue V))}
+    (h : linearValuesState before reads inputs mapped reduced)
+    (he : linearReadValues after = linearReadValues before ++ [value] ∧
+      linearMappedInputs after = linearMappedInputs before ∧
+      linearMappedValues after = linearMappedValues before ∧
+      linearReducedValues after = linearReducedValues before) :
+    linearValuesState after (reads ++ [value]) inputs mapped reduced := by
+  refine ⟨?_, he.2.1.trans h.2.1, he.2.2.1.trans h.2.2.1, he.2.2.2.trans h.2.2.2⟩
+  rw [he.1, h.1]
+
+private theorem linearValues_map {W E V C F O A I T : Type}
+    {before after : List (LinearEvent W E V C F O A I T)} {value answer : LinearValue V}
+    {reads inputs mapped : List (LinearValue V)}
+    {reduced : List (LinearValue V × LinearValue V × Option (LinearValue V))}
+    (h : linearValuesState before reads inputs mapped reduced)
+    (he : linearReadValues after = linearReadValues before ∧
+      linearMappedInputs after = linearMappedInputs before ++ [value] ∧
+      linearMappedValues after = linearMappedValues before ++ [answer] ∧
+      linearReducedValues after = linearReducedValues before) :
+    linearValuesState after reads (inputs ++ [value]) (mapped ++ [answer]) reduced := by
+  refine ⟨he.1.trans h.1, ?_, ?_, he.2.2.2.trans h.2.2.2⟩
+  · rw [he.2.1, h.2.1]
+  · rw [he.2.2.1, h.2.2.1]
+
+private theorem linearFlow_small {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (indices : I)
+    (initial : W × List (LinearEvent W E V C F O A I T))
+    (hzero : linearValuesState initial.2 [] [] [] []) :
+    linearFlowAudit op (do
+      let index ← (observedLinearOps ops).firstIndex indices true
+      let a1 ← (observedLinearOps ops).getindex array index true
+      let index ← linearIncrement (observedLinearOps ops) index
+      let a2 ← (observedLinearOps ops).getindex array index true
+      let mapped1 ← (observedLinearOps ops).map f a1
+      let mapped2 ← (observedLinearOps ops).map f a2
+      let value ← (observedLinearOps ops).reduce op mapped1 mapped2
+      mapreduceLinearWhile (observedLinearOps ops) f op array indices index value)
+      initial (fun value events => linearTerminal value events) := by
+  apply linearFlow_bind (linearFlow_inert_call op _ (.firstIndex indices true) .value
+    initial.1 initial.2 trivial)
+  intro index state _ he
+  have hz := linearValues_unchanged hzero he
+  apply linearFlow_bind (linearFlow_getindex ops op array index state.1 state.2)
+  intro a1 firstState _ hfirst
+  have hs1 := linearValues_get hz hfirst
+  apply linearFlow_bind (linearFlow_increment ops op index firstState)
+  intro nextIndex nextState _ he
+  have hs1 := linearValues_unchanged hs1 he
+  apply linearFlow_bind (linearFlow_getindex ops op array nextIndex nextState.1 nextState.2)
+  intro a2 secondState _ hsecond
+  have hs2 := linearValues_get hs1 hsecond
+  have hnext1 : linearReadValues secondState.2 =
+      linearMappedInputs secondState.2 ++ a1 :: [a2] := by
+    rw [hs2.1, hs2.2.1]
+    all_goals rfl
+  apply linearFlow_bind (linearFlow_map ops f op a1 secondState.1 secondState.2 [a2] hnext1)
+  intro mapped1 firstMapState _ hm1
+  have hm1s := linearValues_map hs2 hm1
+  have hnext2 : linearReadValues firstMapState.2 =
+      linearMappedInputs firstMapState.2 ++ a2 :: [] := by
+    rw [hm1s.1, hm1s.2.1]
+    all_goals rfl
+  apply linearFlow_bind (linearFlow_map ops f op a2 firstMapState.1 firstMapState.2 [] hnext2)
+  intro mapped2 secondMapState _ hm2
+  have hm2s := linearValues_map hm1s hm2
+  have hreads : linearReadValues secondMapState.2 = linearMappedInputs secondMapState.2 := by
+    rw [hm2s.1, hm2s.2.1]
+  have hlength : (linearMappedValues secondMapState.2).length =
+      (linearReducedValues secondMapState.2).length + 2 := by
+    rw [hm2s.2.2.1, hm2s.2.2.2]
+    rfl
+  have hright : (linearMappedValues secondMapState.2).getLast? = some mapped2 := by
+    rw [hm2s.2.2.1]
+    rfl
+  have hleft : match (linearReducedValues secondMapState.2).getLast? with
+    | none => (linearMappedValues secondMapState.2).head? = some mapped1
+    | some previous => previous.2.2 = some mapped1 := by
+    rw [hm2s.2.2.2, hm2s.2.2.1]
+    all_goals rfl
+  apply linearFlow_bind (linearFlow_reduce ops op mapped1 mapped2 secondMapState.1 secondMapState.2
+    hreads hlength hright hleft)
+  intro value reducedState _ hc
+  exact linearFlow_mono (linearFlow_loop ops f op array indices nextIndex value reducedState hc)
+    (fun _ _ h => linearCarry_terminal h)
+
+private theorem linearFlow_body {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A)
+    (initial : W × List (LinearEvent W E V C F O A I T))
+    (hzero : linearValuesState initial.2 [] [] [] []) :
+    linearFlowAudit op (mapreduceLinear (observedLinearOps ops) f op array) initial
+      (fun value events => linearTerminal value events) := by
+  unfold mapreduceLinear
+  apply linearFlow_bind (linearFlow_inert_call op _ (.indices array) .indices initial.1 initial.2 trivial)
+  intro indices indicesState _ he
+  have hz := linearValues_unchanged hzero he
+  apply linearFlow_bind (linearFlow_inert_call op _ (.length indices) .value
+    indicesState.1 indicesState.2 trivial)
+  intro n lengthState _ he
+  have hz := linearValues_unchanged hz he
+  apply linearFlow_bind (linearFlow_equal ops op n (JuliaLean.base.int.lit .i64 0) lengthState)
+  intro zero zeroState _ he
+  have hz := linearValues_unchanged hz he
+  cases zero with
+  | true =>
+    apply linearFlow_bind (linearFlow_inert_call op _ (.iteratorEltype array) .trait
+      zeroState.1 zeroState.2 trivial)
+    intro trait emptyState _ _
+    exact linearFlow_final op _ (.empty f op array trait) emptyState trivial
+  | false =>
+    apply linearFlow_bind (linearFlow_equal ops op n (JuliaLean.base.int.lit .i64 1) zeroState)
+    intro one oneState _ he
+    have hz := linearValues_unchanged hz he
+    cases one with
+    | true =>
+      apply linearFlow_bind (linearFlow_inert_call op _ (.firstIndex indices true) .value
+        oneState.1 oneState.2 trivial)
+      intro index indexState _ _
+      apply linearFlow_bind (linearFlow_getindex ops op array index indexState.1 indexState.2)
+      intro element elementState _ _
+      exact linearFlow_final op _ (.single f op element) elementState trivial
+    | false =>
+      apply linearFlow_bind (linearFlow_lessLiteral ops op n (JuliaLean.base.int.lit .i64 16) oneState)
+      intro small smallState _ he
+      have hz := linearValues_unchanged hz he
+      cases small with
+      | true => exact linearFlow_small ops f op array indices smallState hz
+      | false =>
+        apply linearFlow_bind (linearFlow_inert_call op _ (.firstIndex indices false) .value
+          smallState.1 smallState.2 trivial)
+        intro first firstState _ _
+        apply linearFlow_bind (linearFlow_inert_call op _ (.lastIndex indices false) .value
+          firstState.1 firstState.2 trivial)
+        intro last lastState _ _
+        exact linearFlow_final op _ (.impl f op array first last) lastState trivial
+
+private theorem linearFlow_complete {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (world : W) :
+    match ((mapreduceLinear (observedLinearOps ops) f op array).run (world, [])) with
+    | none => True
+    | some (answer, after, events) => LinearDataflow op events answer := by
+  cases hr : (mapreduceLinear (observedLinearOps ops) f op array).run (world, []) with
+  | none => trivial
+  | some result =>
+    obtain ⟨answer, after, events⟩ := result
+    have hz : linearValuesState ([] : List (LinearEvent W E V C F O A I T)) [] [] [] [] :=
+      ⟨rfl, rfl, rfl, rfl⟩
+    obtain ⟨_, hflow, hsuccess⟩ := linearFlow_body ops f op array (world, []) hz
+      (answer, after, events) hr (linearFlowHistory_nil op)
+    exact ⟨hflow.1, hflow.2, hsuccess⟩
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7
+
+private theorem linearObservation_complete {W E V C F O A I T : Type}
+    (ops : LinearMapreduceOps W E V C F O A I T) (f : F) (op : O) (array : A) (world : W) :
+    LinearObservationInvariant f op array world
+      ((mapreduceLinear (observedLinearOps ops) f op array).run (world, [])) := by
+  cases h : (mapreduceLinear (observedLinearOps ops) f op array).run (world, []) with
+  | none => trivial
+  | some result =>
+    obtain ⟨answer, after, events⟩ := result
+    have hs := linearShape_frozen ops f op array world answer after events h
+    have he := linearError_frozen ops f op array world answer after events h
+    have hf := linearFlow_complete ops f op array world
+    rw [h] at hf
+    exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1,
+      he.1, he.2.1, he.2.2, hs.2.2.2.2.2, hf⟩
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
+namespace JuliaLean.Proofs.base.reduce.Models2Group7
+
+open JuliaLean JuliaLean.base.reduce JuliaLean.base.reduce.Models2Group7 JuliaLean.Reasonable
+
+def TupleFoldContentsReasonable : Prop :=
+  ∀ (W E Atom O : Type) (ops : TupleFullOps W E Atom O)
+    (op : O) (init : TupleFoldValue Atom) (t : FoldTuple Atom) (world : W),
+    reasonableTupleValue init → reasonableFoldTuple t →
+    let baseOps := { ops with
+      selectedLength := fun _ => none
+      selectedAfoldl := fun _ _ _ => none
+      selectedInvoke := fun _ _ _ => none
+      selectedIterate := fun _ _ => none
+      selectedTupleIndex := fun _ _ => none
+      selectedResultIndex := fun _ _ => none
+      selectedRest := fun _ _ => none
+      selectedRestConstructor := fun _ _ => none
+      selectedRestIterate := fun _ _ => none
+      selectedRestIteratorProperty := fun _ => none
+      selectedRestStateProperty := fun _ => none }
+    let folded := (t.values.foldlM (ops.apply op) init).run world
+    let expected :=
+      if t.kind = .namedTuple ∧ t.values.length = IntTy.i64.max.toNat then
+        folded.map fun (result, finalWorld) =>
+          (match result with
+           | .error error => .error error
+           | .ok _ => .error .boundsError, finalWorld)
+      else folded
+    (foldlTuple baseOps op init t).run world = expected
+
+theorem TupleFoldContentsReasonable_weaken : TupleFoldContents → TupleFoldContentsReasonable := by
+  intro h W E A O ops op init t world _ _
+  apply h W E A O ops op init t world
+
+theorem TupleFoldContentsReasonable_proven : TupleFoldContentsReasonable := by
+  intro W E A O ops op init tuple world _ htuple
+  have hlen : tuple.values.length ≤ 2147483648 := by
+    have hn := htuple.1
+    change tuple.values.length ≤ 2147483648 at hn
+    exact hn
+  have hmax : tuple.values.length ≠ IntTy.i64.max.toNat := by
+    change tuple.values.length ≠ 9223372036854775807
+    omega
+  change (foldlTuple (tupleBaseOps ops) op init tuple).run world = _
+  rw [tupleBase_fold ops tuple op init hlen]
+  simp only [hmax, and_false, ite_false]
+
+
+def TupleDispatchObservationReasonable : Prop :=
+  ∀ (W E A O : Type) (ops : TupleFullOps W E A O)
+    (op : O) (init : TupleFoldValue A) (t : FoldTuple A) (world : W),
+    reasonableTupleValue init → reasonableFoldTuple t →
+    match (foldlTuple (observedTupleDispatchOps ops) op init t).run (world, []) with
+    | none => True
+    | some (answer, after, events) =>
+        TupleDispatchWorlds world events after ∧
+        (∀ event ∈ events, TupleDispatchArguments op init t event.action) ∧
+        (events.countP (fun e => match e.action with | .afoldl _ _ _ | .invoke _ _ _ => true | _ => false)) ≤ 1 ∧
+        (∀ earlier event later error, events = earlier ++ event :: later → event.error = some error →
+          later = [] ∧ answer = .error error) ∧
+        (∀ earlier event later value, events = earlier ++ event :: later → event.condition = some (.inr value) →
+          later = [] ∧ answer = .error .typeError) ∧
+        (∀ error, answer = .error error →
+          error = .boundsError ∨ error = .undefRefError ∨ error = .typeError ∨ error = .fieldError ∨
+          ∃ earlier event, events = earlier ++ [event] ∧ event.error = some error) ∧
+        (∀ value, answer = .ok value →
+          (value = init ∧ ∀ event ∈ events, tupleDispatchProduces event.action = false) ∨
+          ∃ earlier event later, events = earlier ++ event :: later ∧
+            tupleDispatchProduces event.action = true ∧ event.value = some value ∧
+            ∀ next ∈ later, tupleDispatchProduces next.action = false)
+
+theorem TupleDispatchObservationReasonable_weaken : TupleDispatchObservation → TupleDispatchObservationReasonable := by
+  intro h W E A O ops op init t world _ _
+  apply h W E A O ops op init t world
+
+/-- All lengths, indices and numeric elements in this abstract-array contract
+are selected-call outputs. They remain unrestricted in the reasonable tier. -/
+def LinearMapreduceObservationReasonable : Prop := LinearMapreduceObservation
+
+theorem LinearMapreduceObservationReasonable_weaken :
+    LinearMapreduceObservation → LinearMapreduceObservationReasonable := by
+  intro h
+  apply h
+
+def BoolSumObservationReasonable : Prop :=
+  (∀ (W E Atom A R : Type) (ops : BoolSumOps W E Atom A R)
+      (a : A) (kw : BoolKeywordPacket Atom) (world : W),
+    reasonableKeywordPacket kw →
+    match sumBoolArray (keywordInstrument ops) a kw (world, []) with
+    | none => True
+    | some (answer, (after, events)) => keywordEventChain a kw answer after world events) ∧
+  (∀ (W E Atom A R : Type) (ops : BoolSumOps W E Atom A R)
+      (a : A) (kw : BoolKeywordPacket Atom) (world : W),
+    reasonableKeywordPacket kw →
+    AdapterObserved
+      (if kw.entries.isEmpty then adapterCallTrace a KeywordEvent.count
+       else adapterCallTrace (.addSum, a, kw) KeywordEvent.reduce)
+      world (sumBoolArray (keywordInstrument (keywordBaseSelections ops)) a kw (world, [])))
+
+theorem BoolSumObservationReasonable_proven : BoolSumObservationReasonable := by
+  unfold BoolSumObservationReasonable
+  apply And.intro
+  · intro W E Atom A R ops a kw world _
+    have observed := adapterSatisfies_observed (keywordSum_chain ops a kw) world
+    cases h : sumBoolArray (keywordInstrument ops) a kw (world, []) with
+    | none => trivial
+    | some result =>
+      obtain ⟨answer, after, events⟩ := result
+      simpa only [AdapterObserved, h] using observed
+  · intro W E Atom A R ops a kw world _
+    rw [keywordSum_checked_eq, keywordBase_empty]
+    simp only [pure_bind, keywordBoolCheck]
+    cases he : kw.entries.isEmpty
+    · simp only [he, Bool.false_eq_true, ite_false]
+      apply adapterSatisfies_observed
+      apply adapterSatisfies_call
+    · simp only [he, ite_true]
+      apply adapterSatisfies_observed
+      apply adapterSatisfies_call
+
+theorem BoolSumObservationReasonable_weaken (_ : BoolSumObservation) : BoolSumObservationReasonable :=
+  BoolSumObservationReasonable_proven
+
+/-- The reasonable tier, with every selected route left unrestricted. -/
+theorem TupleDispatchObservationReasonable_proven : TupleDispatchObservationReasonable := by
+  intro W E A O ops op initial tuple world _ _
+  cases h : (foldlTuple (observedTupleDispatchOps ops) op initial tuple).run (world, []) with
+  | none => trivial
+  | some result =>
+    obtain ⟨answer, after, events⟩ := result
+    exact dispatchConclusion ops op initial tuple world after answer events h
+
+/-- Every reasonable input has the full observed control and dataflow invariant. -/
+theorem LinearMapreduceObservationReasonable_proven : LinearMapreduceObservationReasonable := by
+  intro W E V C F O A I T ops f op array world
+  exact linearObservation_complete ops f op array world
+
+theorem TupleFoldContents_proven : TupleFoldContents := by
+  intro W E A O ops op init tuple world
+  change (foldlTuple (tupleBaseOps ops) op init tuple).run world = _
+  rw [tupleFull_fold ops tuple op init, tupleFinish_run]
+
+theorem TupleDispatchObservation_proven : TupleDispatchObservation := by
+  intro W E A O ops op initial tuple world
+  cases h : (foldlTuple (observedTupleDispatchOps ops) op initial tuple).run (world, []) with
+  | none => trivial
+  | some result =>
+    obtain ⟨answer, after, events⟩ := result
+    exact dispatchConclusion ops op initial tuple world after answer events h
+
+theorem LinearMapreduceObservation_proven : LinearMapreduceObservation :=
+  LinearMapreduceObservationReasonable_proven
+
+theorem BoolSumObservation_proven : BoolSumObservation := by
+  unfold BoolSumObservation
+  apply And.intro
+  · intro W E Atom A R ops a kw world
+    have observed := adapterSatisfies_observed (keywordSum_chain ops a kw) world
+    cases h : sumBoolArray (keywordInstrument ops) a kw (world, []) with
+    | none => trivial
+    | some result =>
+      obtain ⟨answer, after, events⟩ := result
+      simpa only [AdapterObserved, h] using observed
+  · intro W E Atom A R ops a kw world
+    rw [keywordSum_checked_eq, keywordBase_empty]
+    simp only [pure_bind, keywordBoolCheck]
+    cases he : kw.entries.isEmpty
+    · simp only [he, Bool.false_eq_true, ite_false]
+      apply adapterSatisfies_observed
+      apply adapterSatisfies_call
+    · simp only [he, ite_true]
+      apply adapterSatisfies_observed
+      apply adapterSatisfies_call
+
+
+end JuliaLean.Proofs.base.reduce.Models2Group7
+
 namespace JuliaLean.Proofs.base.reduce
 
 open JuliaLean.Registry
@@ -8003,22 +13800,30 @@ def entriesModels2Group7 : List Entry := [
     thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.restIterationObservation_proven,
     notes := "Necessary dependency of reduce51. Covers actual fixed-point foldIterate and foldRestState/foldRestItr. Independent finite observation derivations constrain stored-field and call dataflow; none includes nontermination without fuel or a success premise." },
   { id := "reduce-tuple-fold-contents",
+    rprop := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleFoldContentsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleFoldContentsReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleFoldContentsReasonable_proven,
     juliaFile := "base/reduce.jl",
     juliaFns := ["_foldl_impl(op, init, itr::Union{Tuple,NamedTuple})"],
     statement := "Under the explicit concrete Base length/index/iteration/Rest/afoldl/invoke selections, Tuple/NamedTuple folding equals an independent mathematical left fold over every stored field for all native-bounded arities and arbitrary stateful, throwing or divergent operators. At maximal native arity, NamedTuple iteration raises BoundsError after the last successful reduction because the next native index wraps.",
     source := "base/reduce.jl:65-68,175-180; base/operators.jl:622-663; base/tuple.jl:69-73; base/namedtuple.jl:159-160",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleFoldContents,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleFoldContents_proven,
     notes := "This property explicitly selects the concrete Base routes. The separate universal TupleDispatchObservation covers every alternative dispatch route without callee laws. The model implements actual unrolling and generic/Rest loops. The native range constructor, initial iterator and next iterator reuse installed range models closed over native primitives." },
   { id := "reduce-tuple-fold-dispatch",
+    rprop := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleDispatchObservationReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleDispatchObservationReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleDispatchObservationReasonable_proven,
     juliaFile := "base/reduce.jl",
     juliaFns := ["_foldl_impl(op, init, itr::Union{Tuple,NamedTuple})"],
     statement := "For arbitrary selected length/comparison, afoldl, invoke, tuple/pair indexing, unary/binary iteration, nonnative states, dynamic colon/range iteration and Rest routes, every terminating tuple-fold observation preserves the mutable world chain, original reducer identity and forwarded/splatted arguments. Selected errors and non-Bool conditions terminate immediately; a successful result is the last produced accumulator or the unchanged initial value when no producer ran. Concrete Core errors retain their bounds/undefined/type/field class.",
     source := "base/reduce.jl:65-68; base/operators.jl:622-663; base/tuple.jl:28,33,69-73; base/namedtuple.jl:159-160; base/iterators.jl:669-673,696-697,732; src/builtins.c:939-951",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleDispatchObservation,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.TupleDispatchObservation_proven,
     notes := "Universal over full TupleFullOps without callback correctness or termination assumptions; divergence has no terminating observation. Actual Base afoldl interior dispatch and dynamic for-loop remain explicit. Core._apply_iterate has a fixed field-copy fastpath for both actual Tuple and NamedTuple, so this splat does not use an arbitrary-iterator approximation. Pure symbol/name/storage views are runtime representation metadata." },
   { id := "reduce-selected-property-observation",
     juliaFile := "base/Base_compiler.jl",
@@ -8150,18 +13955,18 @@ def entriesModels2Group7 : List Entry := [
     juliaFns := ["mapreduce_impl(f, op, A::AbstractArrayOrBroadcasted, ifirst::Integer, ilast::Integer, blksize::Int)"],
     statement := "For every represented Integer interval, native block size and arbitrary effectful selected dispatch, every terminating generic pairwise computation compares the original ends first, preserves array/mapper/reducer identities and inbounds context, uses exact native literals, derives mapped elements and reducer operands from observed earlier reads/results, retains a real reduction result, threads worlds, and immediately propagates callback or non-Bool-condition errors. It never recomputes pairwise_blocksize.",
     source := "base/reduce.jl:245-274; base/simdloop.jl:67-87; doc/src/manual/mathematical-operations.md:481-484",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.PairwiseBodyObservation,
-    thm := none,
+    thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.pairwiseBodyObservation_proven,
     notes := "Narrow independent internal invariant, not an algebraic reduction claim or memory-safety theorem. Full generic recursion and expanded SIMD loops are real fixed points. All selected leaves have no correctness/termination laws. Covers mapreduceImpl, pairwiseGo, pairwiseSimd, pairwiseSimdOuter, pairwiseSimdInner, pairwiseReadField and pairwiseAssertBool." },
   { id := "reduce-pairwise-default-observation",
     juliaFile := "base/reduce.jl",
     juliaFns := ["mapreduce_impl(f, op, A::AbstractArrayOrBroadcasted, ifirst::Integer, ilast::Integer)"],
     statement := "The default wrapper calls pairwise_blocksize exactly once with original function/operator before other calls and passes its exact result to six-argument dispatch. A selected custom method receives all original arguments and that result, a selected generic native-block method starts the actual body, and missing or incompatible generic dispatch raises MethodError. Observed results, errors and mutated worlds are preserved, with divergence included.",
     source := "base/reduce.jl:276-277",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.PairwiseDefaultObservation,
-    thm := none,
+    thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.pairwiseDefaultObservation_proven,
     notes := "No assumption that custom pairwise_blocksize returns Int, no callee correctness law, and no callback replaces the generic six-argument body." },
   { id := "reduce-mapreduce-public-forwarding",
     juliaFile := "base/reduce.jl",
@@ -8293,13 +14098,17 @@ def entriesModels2Group7 : List Entry := [
     thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.arrayMapreduceDispatchObservation_proven,
     notes := "All selected calls are unrestricted; no callee correctness or termination law is assumed." },
   { id := "reduce-linear-mapreduce-observation",
+    rprop := some ``JuliaLean.Proofs.base.reduce.Models2Group7.LinearMapreduceObservationReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.Models2Group7.LinearMapreduceObservationReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.LinearMapreduceObservationReasonable_proven,
     juliaFile := "base/reduce.jl",
     juliaFns := ["_mapreduce(f, op, ::IndexLinear, A::AbstractArrayOrBroadcasted)"],
     statement := "All IndexLinear executions preserve native/custom branch behavior, source call order, original object identities, exact inbounds contexts, error/world provenance, ordered reads/maps and left-reduction dataflow. last is freshly called at each actual while guard. Arbitrary lengths, indices, mutations, non-Bool results, errors and divergence are included without laws.",
     source := "base/reduce.jl:439-460",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.LinearMapreduceObservation,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.LinearMapreduceObservation_proven,
     notes := "Full own algorithm with partial_fixpoint while; no positive-length, finite-loop, integer-index or interval assumption. Native Int64 equality/less/add reuse installed integer models. Other arithmetic can change type. Initial reads precede both mappings and large-branch first precedes last." },
   { id := "reduce-number-mapreduce-forwarding",
     juliaFile := "base/reduce.jl",
@@ -8336,7 +14145,7 @@ def entriesModels2Group7 : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.ReduceNumberIdentity,
     thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.reduceNumberIdentity_proven,
-    notes := "Baseline reduce_number restricts its ignored operator to Reducer. The additive full-domain wrapper reuses baseline reduce_first identity body, with arbitrary ignored operator type. Existing frozen contradictory reduce-first property remains unchanged." },
+    notes := "Baseline reduce_number restricts its ignored operator to Reducer. The additive full-domain wrapper reuses baseline reduce_first identity body, with arbitrary ignored operator type. Existing contradictory reduce-first property remains unchanged." },
   { id := "reduce-reduction-public-forwarding",
     juliaFile := "base/reduce.jl",
     juliaFns := ["sum", "prod", "maximum", "minimum", "extrema"],
@@ -8346,13 +14155,17 @@ def entriesModels2Group7 : List Entry := [
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.ReductionPublicForwarding,
     thm := ``JuliaLean.Proofs.base.reduce.Models2Group7.reductionPublicForwarding_proven },
   { id := "reduce-bool-sum-observation",
+    rprop := some ``JuliaLean.Proofs.base.reduce.Models2Group7.BoolSumObservationReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.reduce.Models2Group7.BoolSumObservationReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.BoolSumObservationReasonable_proven,
     juliaFile := "base/reduce.jl",
     juliaFns := ["sum(a::AbstractArray{Bool}; kw...)"],
     statement := "For arbitrary arrays, machine-valid unique keyword packets and unrestricted selected methods, every terminating call preserves original objects, native destructuring and keys-Tuple indices, sequential worlds, callback errors, non-Bool conditional TypeError, and the exact terminal count/reduce outcome. This includes unary-to-binary Tuple iteration selection, selected length/index/upper comparison and _pairs_elt. With concrete Base keyword methods, the sole selected call is count exactly for an empty keyword NamedTuple; otherwise it is reduce(add_sum,array,original keywords). Divergence is included without a successful-run premise.",
     source := "base/reduce.jl:576-577; base/essentials.jl:1235-1239,1601; base/iterators.jl:298-307,316,327; base/namedtuple.jl:165-166,382; base/tuple.jl:69-73",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.reduce.Models2Group7.BoolSumObservation,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.reduce.Models2Group7.BoolSumObservation_proven,
     notes := "Narrow independent trace plus concrete Base branch invariant. Covers sumBoolArray and all boolKeyword* helpers, KeywordSelection, checked keyword Tuple storage/type representation, installed isemptyAtBoundary/isdoneDefault, shared tupleFullTupleIterate/iterateFoldTuple and flatteningDestructure. The keyword Tuple adapter supplies concrete defaults and arbitrary genuinely selected routes at every reachable call; its unrelated required TupleFullOps fields are unreachable. All selected keyword routes, including interior Tuple and _pairs_elt, are reset for the concrete-default conjunct. No callee correctness laws; no free hasKeywords flag." },
   { id := "reduce-extrema-public-observation",
     juliaFile := "base/reduce.jl",

@@ -1,0 +1,96 @@
+id: linearalgebra-empty-logabsdet
+title: "logabsdet throws ArgumentError on empty Diagonal, Symmetric, Hermitian, and SymTridiagonal matrices"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/diagonal.jl, stdlib/LinearAlgebra/src/symmetric.jl, stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["logabsdet(A::Diagonal)", "logabsdet(A::RealHermSymComplexHerm)", "logabsdet(A::Symmetric)", "logabsdet(A::SymTridiagonal; shift)"]
+summary: |
+  Calling logabsdet on a 0x0 Diagonal, Symmetric, Hermitian, or SymTridiagonal
+  matrix throws ArgumentError("reducing over an empty collection is not allowed;
+  consider supplying `init` to the reducer"). By contrast, logabsdet(zeros(0, 0)),
+  logabsdet(UpperTriangular(zeros(0, 0))), logabsdet(LowerTriangular(zeros(0, 0))),
+  logabsdet(Bidiagonal(Float64[], Float64[], :U)),
+  logabsdet(Tridiagonal(Float64[], Float64[], Float64[])), and
+  logabsdet(UpperHessenberg(zeros(0, 0))) all succeed and return (0.0, 1.0).
+  logabsdet(::Diagonal) calls mapreduce without an init argument; empty
+  Symmetric and Hermitian delegate via _factorize to Diagonal and hit the same
+  error, and empty SymTridiagonal hits the same empty-reduction error via ldlt.
+likelihood: |
+  Any dimension-generic linear algebra or statistical likelihood computation
+  calling logabsdet on Diagonal, Symmetric, Hermitian, or SymTridiagonal
+  matrices crashes on the 0x0 edge case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  logabsdet(zeros(0, 0))                         # (0.0, 1.0)
+  logabsdet(Diagonal(Float64[]))                 # ArgumentError
+  logabsdet(Symmetric(zeros(0, 0)))              # ArgumentError
+  logabsdet(Hermitian(zeros(0, 0)))              # ArgumentError
+  logabsdet(SymTridiagonal(Float64[], Float64[])) # ArgumentError
+output:
+  release: |
+    logabsdet(zeros(0, 0))                         = (0.0, 1.0)
+    logabsdet(Diagonal(Float64[]))                 = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(Symmetric(zeros(0, 0)))              = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(Hermitian(zeros(0, 0)))              = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(SymTridiagonal(Float64[], Float64[])) = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    REPRODUCED linearalgebra-empty-logabsdet
+  nightly: |
+    logabsdet(zeros(0, 0))                         = (0.0, 1.0)
+    logabsdet(Diagonal(Float64[]))                 = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(Symmetric(zeros(0, 0)))              = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(Hermitian(zeros(0, 0)))              = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    logabsdet(SymTridiagonal(Float64[], Float64[])) = ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    REPRODUCED linearalgebra-empty-logabsdet
+reproduced: {release: true, nightly: true}
+expected: |
+  logabsdet(A) should return (0.0, 1.0) (with appropriate promoted float/sign
+  types) for empty 0x0 Diagonal, Symmetric, Hermitian, and SymTridiagonal
+  matrices, matching logabsdet(Matrix(A)) and det(A) == 1.0.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  stdlib/LinearAlgebra/src/generic.jl:1985-2005 documents logabsdet(M) as
+  returning (log(abs(det(M))), sign(det(M))), and returns (0.0, 1.0) for
+  zeros(0, 0) as well as empty triangular, bidiagonal, tridiagonal, and
+  Hessenberg matrices.
+cause: |
+  stdlib/LinearAlgebra/src/diagonal.jl:1286-1289 defines:
+      function logabsdet(A::Diagonal)
+          mapreduce(x -> (log(abs(x)), sign(x)),
+                    ((d1, s1), (d2, s2)) -> (d1 + d2, s1 * s2),
+                    A.diag)
+      end
+  Because no `init` argument is supplied to `mapreduce`, an empty `A.diag`
+  hits `Base.mapreduce_empty` (`base/reduce.jl:318-320`) and throws
+  `ArgumentError`. For 0x0 `Symmetric` and `Hermitian` (`symmetric.jl:824-826`),
+  `_factorize(A; check=false)` sees `isdiag(A) == true` and returns `Diagonal`,
+  hitting the same `Diagonal` method. `SymTridiagonal` (`tridiag.jl:490`)
+  delegates to `logabsdet(ldlt(A))`, which calls `sum(log∘abs, ...)` without
+  `init`.
+possible_fix: |
+  Supply the monoid identity `(zero(log(abs(one(eltype(A))))), one(sign(one(eltype(A)))))`
+  as `init` in `logabsdet(A::Diagonal)` (and `init=zero(...)` in
+  `logabsdet(::LDLt)`), matching `logabsdet(zeros(0, 0))`.
+duplicates:
+  issues:
+    - {number: 1707, state: closed, relation: related}
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "logabsdet"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "logabsdet Diagonal OR logabsdet empty OR logdet Diagonal"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "logabsdet empty OR logabsdet Diagonal OR 1707"'
+  notes: |
+    No matching upstream issue or PR found. Closed LinearAlgebra.jl#1707 and
+    merged PR #1716 fixed only `tr` and `det` on empty `Diagonal` matrices and
+    did not touch `logabsdet` on `Diagonal`, `Symmetric`, `Hermitian`, or
+    `SymTridiagonal`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.DiagonalEmptyLogabsdet.LogabsdetDiagonalMatchesDense
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.DiagonalEmptyLogabsdet.logabsdetDiagonalMatchesDense_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.DiagonalEmptyLogabsdet.logabsdetDiagonalMatchesDense_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.DiagonalEmptyLogabsdet.logabsdetDiagonalMatchesDense_reasonable_refuted
+    Sanity & witness theorems: logabsdetDiagonal_nonempty_ok,
+    logabsdetDiagonal_empty_fails in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

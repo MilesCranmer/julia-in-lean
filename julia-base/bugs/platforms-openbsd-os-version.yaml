@@ -66,3 +66,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.ParseTripletParse
   theorem: JuliaLean.Platforms.parseTripletParse_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.ParseTripletParseReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

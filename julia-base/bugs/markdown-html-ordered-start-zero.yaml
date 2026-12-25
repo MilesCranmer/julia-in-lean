@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.HtmlOrderedStart
   theorem: JuliaLean.Markdown.htmlOrderedStart_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.HtmlOrderedStartReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

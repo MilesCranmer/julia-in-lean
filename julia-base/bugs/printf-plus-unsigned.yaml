@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.PlusUnsigned
   theorem: JuliaLean.Printf.plusUnsigned_refuted
+  notes: |
+    JuliaLean.Printf.PlusUnsignedReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

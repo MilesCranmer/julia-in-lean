@@ -7,5 +7,6 @@ catch e
 end
 println(s)
 if length(f) == 4 && !isassigned(f, 4)
+    @assert Base.include(Module(gensym(:Repro)), joinpath(@__DIR__, "bitarray-split-rest-u64-partition.jl"))
     println("REPRODUCED tuples-split-rest-negative")
 end

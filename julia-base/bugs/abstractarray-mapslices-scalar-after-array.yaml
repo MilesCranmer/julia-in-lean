@@ -1,0 +1,71 @@
+id: abstractarray-mapslices-scalar-after-array
+title: "mapslices leaves uninitialized output when f returns an array for the first slice and a scalar later"
+priority: P2
+kind: wrong-result
+area: AbstractArray
+files: [base/abstractarray.jl]
+functions: ["mapslices(f, A::AbstractArray; dims)", "_inner_mapslices!(R, indices, f, A, dim_mask, Aslice, safe_for_reuse)"]
+summary: |
+  `_inner_mapslices!` computes `must_extend = any(dim_mask .& size(R) .> 1)`.
+  `.&` binds tighter than `.>`, so this is `(dim_mask .& size(R)) .> 1`: a
+  `Bool` and-ed with a size is 0 or 1, never greater than 1, so `must_extend`
+  is always false. When the first slice result is a vector and a later one is
+  a scalar, the slice-reuse path (strided input, numeric results) writes the
+  scalar only to the first element of its output slice and returns the rest of
+  that slice uninitialized. The non-reuse path fills the whole slice.
+likelihood: |
+  Needs an `f` whose result switches from an array to a scalar between slices,
+  for example a function that returns a summary value for degenerate slices.
+  The result then silently contains arbitrary memory contents.
+maybe_intended: |
+  The `must_extend` variable exists to send exactly this case through the
+  whole-slice assignment, so the parse is not what the code means.
+reproducer: |
+  A = [1 2; 3 4]
+  mapslices(x -> x[1] == 1 ? [7, 7] : 98765432123, A; dims=1)
+  # 2×2 Matrix{Int64}: [7 98765432123; 7 <garbage>]
+  mapslices(x -> x[1] == 1 ? ["a", "a"] : "b", A; dims=1)
+  # ["a" "b"; "a" "b"]
+output:
+  release: |
+    dim_mask .& size(R) .> 1 for mask (true, true), size (2, 3): (false, false)
+    non-reuse path (String results): ["a" "b"; "a" "b"]
+    reuse path (Int results): R[:, 2] = [98765432123, 4382228488]; R[2, 2] was never written
+    REPRODUCED abstractarray-mapslices-scalar-after-array
+  nightly: |
+    dim_mask .& size(R) .> 1 for mask (true, true), size (2, 3): (false, false)
+    non-reuse path (String results): ["a" "b"; "a" "b"]
+    reuse path (Int results): R[:, 2] = [98765432123, 4417878128]; R[2, 2] was never written
+    REPRODUCED abstractarray-mapslices-scalar-after-array
+reproduced: {release: true, nightly: true}
+expected: |
+  Both paths should treat a scalar result the same way: fill the output slice
+  (as `concatenate_setindex!` does) or throw. Neither path should return
+  unwritten elements.
+promised_by: |
+  The `must_extend` branch of `_inner_mapslices!` (base/abstractarray.jl:3451,
+  3459) and the non-reuse path (base/abstractarray.jl:3472) both assign a
+  result to its whole output slice.
+cause: |
+  base/abstractarray.jl:3451 parses as `any((dim_mask .& size(R)) .> 1)`.
+possible_fix: |
+  `must_extend = any(dim_mask .& (size(R) .> 1))`. With that parse the reuse
+  path assigns a scalar to a whole slice with `R[ridx...] = r`, which throws
+  an ArgumentError; using `concatenate_setindex!(R, r, ridx...)` there would
+  match the non-reuse path.
+duplicates:
+  issues:
+    - {number: 26232, state: open, relation: related}
+  prs: []
+  search_notes: |
+    Issue #26232 is about mapslices with type-unstable functions failing to
+    widen the element type; it does not cover the shape change or the
+    uninitialized output. `must_extend` was introduced by PR #40996.
+  queries: ["gh search issues mapslices --repo JuliaLang/julia --limit 60", "mapslices must_extend", "mapslices undef", "mapslices uninitialized", "mapslices type unstable", "mapslices scalar array mixed"]
+lean:
+  property: JuliaLean.Proofs.base.abstractarray.MapslicesMustExtendWideSlice
+  theorem: JuliaLean.Proofs.base.abstractarray.mapslicesMustExtendWideSlice_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.MapslicesMustExtendWideSliceReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+covers: []

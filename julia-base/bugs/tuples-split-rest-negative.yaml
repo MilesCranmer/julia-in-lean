@@ -23,6 +23,8 @@ reproducer: |
   isassigned(f, 4)     # false
   Base.split_rest([1, 2, 3], -1)   # ([1, 2, 3, <garbage>], Int64[])
   Base.split_rest("abc", -1)       # ArgumentError("n cannot be negative: -1")
+  # The script also runs repro/bitarray-split-rest-u64-partition.jl, which checks
+  # the same defect on an empty Vector{UInt64}.
 output:
   release: |
     4 0 false
@@ -53,3 +55,10 @@ duplicates:
 lean:
   property: JuliaLean.Tuples.SplitRestPartition
   theorem: JuliaLean.Tuples.splitRestPartition_refuted
+covers:
+  - bitarray-split-rest-u64-partition
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  output: |
+    REPRODUCED bitarray-split-rest-u64-partition

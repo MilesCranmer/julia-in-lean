@@ -9,10 +9,129 @@ import JuliaLean.Proofs.base.threads_overloads.concurrency
 import JuliaLean.Proofs.base.timing.properties
 import JuliaLean.Proofs.base.logging.ConsoleLogger.LoggingCov
 import JuliaLean.Proofs.base.threadingconstructs.method_entries
+import JuliaLean.Reasonable
+
+namespace JuliaLean.ConcurrencyCov.Threads
+
+open JuliaLean JuliaLean.ConcurrencyCov JuliaLean.Reasonable
+
+private theorem reasonableForeignThreadDescription :
+    threadpooldescription (i64 (3 : Nat)) (twoPools 2 1 1 1 0) =
+      .ok "foreign: gc" := by
+  rfl
+
+/-- Add the reasonable bound to every numeric runtime input and the queried id.
+The existing validity hypotheses and conclusion are unchanged. -/
+def ThreadpoolDescriptionGcReasonable : Prop :=
+  ∀ (cur ni nd nf ngc t : Nat),
+    ReasonableInt (cur : Int) → ReasonableInt (ni : Int) →
+    ReasonableInt (nd : Int) → ReasonableInt (nf : Int) →
+    ReasonableInt (ngc : Int) → ReasonableInt (t : Int) →
+    ngc ≤ nf → ni + nd + nf < 2 ^ 15 → 1 ≤ t → t ≤ ni + nd + nf →
+    (threadpooldescription (i64 t) (twoPools cur ni nd nf ngc) = .ok "foreign: gc" ↔
+      (ni + nd < t ∧ t ≤ ni + nd + ngc))
+
+theorem ThreadpoolDescriptionGcReasonable_weaken :
+    ThreadpoolDescriptionGc → ThreadpoolDescriptionGcReasonable := by
+  intro h cur ni nd nf ngc t _ _ _ _ _ _ hgc htotal hlo hhi
+  apply h cur ni nd nf ngc t hgc htotal hlo hhi
+
+theorem ThreadpoolDescriptionGcReasonable_refuted :
+    ¬ ThreadpoolDescriptionGcReasonable := by
+  intro h
+  have hb :=
+    (h 2 1 1 1 0 3 (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+      (by omega) (by omega) (by omega) (by omega)).mp
+        reasonableForeignThreadDescription
+  omega
+
+end JuliaLean.ConcurrencyCov.Threads
 
 namespace JuliaLean.ConcurrencyCov
 
 open JuliaLean.Registry
+
+namespace Threadcall
+open JuliaLean.Reasonable
+
+def ThreadcallPoolFollowsEnvironmentReasonable : Prop :=
+  ∀ sysimageValue processEnvironment : Nat, ReasonableInt (sysimageValue : Int) →
+    ReasonableInt (processEnvironment : Int) → 1 ≤ processEnvironment →
+    limiterSize sysimageValue processEnvironment = processEnvironment
+
+theorem ThreadcallPoolFollowsEnvironmentReasonable_weaken (h : ThreadcallPoolFollowsEnvironment) :
+    ThreadcallPoolFollowsEnvironmentReasonable := fun a b _ _ => h a b
+
+theorem ThreadcallPoolFollowsEnvironmentReasonable_refuted :
+    ¬ ThreadcallPoolFollowsEnvironmentReasonable := by
+  intro h
+  have bad := h 4 8 (by decide) (by decide) (by decide)
+  contradiction
+
+end Threadcall
+
+namespace ChannelsCov
+open JuliaLean.Reasonable
+
+private def reasonableFloatSize : FloatSize → Prop
+  | .integral n => ReasonableInt n
+  | _ => True
+
+def FloatSizeArgumentErrorReasonable : Prop :=
+  ∀ s, reasonableFloatSize s → s ∈ [FloatSize.negativeInf, .nan, .fractional] →
+    channelFloat s = .error (.argumentError sizeError)
+
+theorem FloatSizeArgumentErrorReasonable_weaken (h : FloatSizeArgumentError) :
+    FloatSizeArgumentErrorReasonable := fun s _ hs => h s hs
+
+theorem FloatSizeArgumentErrorReasonable_refuted : ¬ FloatSizeArgumentErrorReasonable := by
+  intro h
+  have bad := h .negativeInf trivial (by simp)
+  cases bad
+
+end ChannelsCov
+
+namespace Timing
+open JuliaLean.Float JuliaLean.Reasonable
+
+private abbrev reasonableGcDiff (diff : GcDiff) : Prop :=
+  ReasonableJInt diff.allocd ∧ ReasonableJInt diff.malloc ∧ ReasonableJInt diff.realloc ∧
+  ReasonableJInt diff.poolalloc ∧ ReasonableJInt diff.bigalloc ∧ ReasonableJInt diff.freecall ∧
+  ReasonableJInt diff.total_time ∧ ReasonableJInt diff.pause ∧ ReasonableJInt diff.full_sweep
+
+private abbrev reasonableTimev (e : F64) (diff : GcDiff) (lc : I64)
+    (ct : F64 × F64) (msg : Option String) : Prop :=
+  ReasonableF64 e ∧ reasonableGcDiff diff ∧ ReasonableJInt lc ∧
+  ReasonableF64 ct.1 ∧ ReasonableF64 ct.2 ∧ ReasonableInt ((msg.getD "").utf8ByteSize : Int)
+
+def TimevElapsedIntegerReasonable : Prop :=
+  ∀ e diff lc ct msg, reasonableTimev e diff lc ct msg →
+    elapsedInteger (timevPrint e diff lc ct msg) = true
+
+theorem TimevElapsedIntegerReasonable_weaken (h : TimevElapsedInteger) :
+    TimevElapsedIntegerReasonable := fun e diff lc ct msg _ => h e diff lc ct msg
+
+theorem TimevElapsedIntegerReasonable_refuted : ¬ TimevElapsedIntegerReasonable := by
+  intro h
+  have bad := h oneMicro zeroDiff (i64 0) (F64.zero, F64.zero) none (by decide +kernel)
+  revert bad
+  decide +kernel
+
+def TimevNonzeroCountersReasonable : Prop :=
+  ∀ e diff lc ct msg, reasonableTimev e diff lc ct msg →
+    countersNonzero (timevPrint e diff lc ct msg) = true
+
+theorem TimevNonzeroCountersReasonable_weaken (h : TimevNonzeroCounters) :
+    TimevNonzeroCountersReasonable := fun e diff lc ct msg _ => h e diff lc ct msg
+
+theorem TimevNonzeroCountersReasonable_refuted : ¬ TimevNonzeroCountersReasonable := by
+  intro h
+  have bad := h oneMicro zeroDiff (i64 0) (F64.zero, F64.zero) none (by decide +kernel)
+  revert bad
+  decide +kernel
+
+end Timing
 
 /-- Registry entries for concurrency, GC wrappers, timing, and logging coverage. -/
 def entries : List Entry := [
@@ -27,6 +146,10 @@ def entries : List Entry := [
     statement := "threadpooldescription labels exactly the GC-thread ids in the foreign pool as foreign: gc."
     source := "base/threadingconstructs.jl:106-117,169", status := .refuted
     prop := ``Threads.ThreadpoolDescriptionGc, thm := some ``Threads.threadpoolDescriptionGc_refuted
+    rprop := some ``Threads.ThreadpoolDescriptionGcReasonable
+    rweaken := some ``Threads.ThreadpoolDescriptionGcReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``Threads.ThreadpoolDescriptionGcReasonable_refuted
     issue := "none found (queries: threadpooldescription; ngcthreads foreign)"
     notes := "ngcthreads includes the mutator thread, so the first adopted foreign thread is mislabeled. P3." },
   { id := "concurrencycov-threads-macros", juliaFile := "base/threadingconstructs.jl"
@@ -89,6 +212,9 @@ def entries : List Entry := [
     statement := "Every Float64 size outside 0, positive integers, and positive infinity throws the constructor size ArgumentError."
     source := "base/channels.jl:13-27,43-57", status := .refuted
     prop := ``ChannelsCov.FloatSizeArgumentError, thm := some ``ChannelsCov.floatSizeArgumentError_refuted
+    rprop := some ``ChannelsCov.FloatSizeArgumentErrorReasonable
+    rweaken := some ``ChannelsCov.FloatSizeArgumentErrorReasonable_weaken
+    rstatus := .refuted, rthm := some ``ChannelsCov.FloatSizeArgumentErrorReasonable_refuted
     issue := "none found (queries: Channel InexactError size; Channel Inf size float; Channel size NaN)"
     notes := "Negative infinity, NaN, and fractional values reach convert(Int, sz) first and throw InexactError. P3." },
   { id := "concurrencycov-channel-wrappers", juliaFile := "base/channels.jl"
@@ -115,6 +241,9 @@ def entries : List Entry := [
     source := "base/threadcall.jl:7-15,18-109", status := .refuted
     prop := ``Threadcall.ThreadcallPoolFollowsEnvironment,
     thm := some ``Threadcall.threadcallPoolFollowsEnvironment_refuted
+    rprop := some ``Threadcall.ThreadcallPoolFollowsEnvironmentReasonable
+    rweaken := some ``Threadcall.ThreadcallPoolFollowsEnvironmentReasonable_weaken
+    rstatus := .refuted, rthm := some ``Threadcall.ThreadcallPoolFollowsEnvironmentReasonable_refuted
     issue := "none found (queries: UV_THREADPOOL_SIZE threadcall; threadcall thread pool size; max_ccall_threads sysimage)"
     notes := "The constant is serialized into the system image at 4; a process restarted with UV_THREADPOOL_SIZE=8 still admits four calls. P3." },
 
@@ -164,6 +293,8 @@ def entries : List Entry := [
     statement := "The timev elapsed-time counter is printed as an integer nanosecond count."
     source := "base/timing.jl:307-324,435-481", status := .refuted
     prop := ``Timing.TimevElapsedInteger, thm := some ``Timing.timevElapsedInteger_refuted
+    rprop := some ``Timing.TimevElapsedIntegerReasonable, rweaken := some ``Timing.TimevElapsedIntegerReasonable_weaken
+    rstatus := .refuted, rthm := some ``Timing.TimevElapsedIntegerReasonable_refuted
     issue := "none found (queries: timev elapsed time; timev output; padded_nonzero_print)"
     notes := "timev multiplies seconds by 1e9 and prints a Float64. P3." },
   { id := "concurrencycov-timev-zero-counters", juliaFile := "base/timing.jl"
@@ -171,6 +302,8 @@ def entries : List Entry := [
     statement := "Every counter line printed after the elapsed time by timev has a nonzero value."
     source := "base/timing.jl:307-324,435-481", status := .refuted
     prop := ``Timing.TimevNonzeroCounters, thm := some ``Timing.timevNonzeroCounters_refuted
+    rprop := some ``Timing.TimevNonzeroCountersReasonable, rweaken := some ``Timing.TimevNonzeroCountersReasonable_weaken
+    rstatus := .refuted, rthm := some ``Timing.TimevNonzeroCountersReasonable_refuted
     issue := "none found (queries: timev output; padded_nonzero_print; timev elapsed time)"
     notes := "timev_print forces seven zero-valued counters despite the docstring. P3." },
   { id := "concurrencycov-timing-measure", juliaFile := "base/timing.jl"

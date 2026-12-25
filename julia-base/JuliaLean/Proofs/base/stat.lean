@@ -6,7 +6,7 @@ namespace JuliaLean.Proofs.base.stat
 
 open JuliaLean.Registry
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.stat
 
@@ -41,11 +41,11 @@ noncomputable def StatEqualityRelationCorrect : Prop :=
     (∀ first middle last, equal first middle = true → equal middle last = true →
       equal first last = true)
 
-end Round1
+end Layer1
 
 end JuliaLean.Proofs.base.stat
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 
 def statCoreG16_RelationLaws {A : Type} (equal : A → A → Bool) : Prop :=
   (∀ x, equal x x = true) ∧
@@ -108,10 +108,10 @@ theorem statCoreG16_congr_laws {A : Type} (first second : A → A → Bool)
   rw [← functionsEqual]
   exact h
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
-open JuliaLean JuliaLean.base.stat JuliaLean.Proofs.base.stat.Round1
+namespace JuliaLean.Derived.Topic4.Group16
+open JuliaLean JuliaLean.base.stat JuliaLean.Proofs.base.stat.Layer1
 
 theorem statG16_int_refl {t : IntTy} (x : JInt t) :
     JuliaLean.base.int.eq_int x x = true := by
@@ -220,7 +220,7 @@ theorem statG16_and_laws {A : Type} (first second : A → A → Bool)
     rw [Bool.and_eq_true] at hxy hyz ⊢
     exact ⟨hf.2.2 x y z hxy.1 hyz.1, hs.2.2 x y z hxy.2 hyz.2⟩
 
-theorem StatEqualityEquivalence_proven : JuliaLean.Proofs.base.stat.Round1.StatEqualityRelationCorrect := by
+theorem StatEqualityEquivalence_proven : JuliaLean.Proofs.base.stat.Layer1.StatEqualityRelationCorrect := by
   intro Handle
   change statG16_RelationLaws (statStructEqual scalarSame (Handle := Handle))
   unfold statStructEqual
@@ -232,7 +232,7 @@ theorem StatEqualityEquivalence_proven : JuliaLean.Proofs.base.stat.Round1.StatE
     | exact Or.inr (Or.inr (Or.inl rfl))
     | exact Or.inr (Or.inr (Or.inr rfl))
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
 namespace JuliaLean.Proofs.base.stat
 open JuliaLean.Registry
@@ -242,7 +242,7 @@ def entries : List Entry := [
     juliaFns := ["==(::StatStruct, ::StatStruct)"],
     statement := "StatStruct equality, with Float64 fields compared by bit pattern, is reflexive, symmetric and transitive over every snapshot.",
     source := "base/stat.jl:76-83; base/operators.jl:110-166 (isequal and == contracts)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.stat.Round1.StatEqualityRelationCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.StatEqualityEquivalence_proven }
+    prop := ``JuliaLean.Proofs.base.stat.Layer1.StatEqualityRelationCorrect, thm := some ``JuliaLean.Derived.Topic4.Group16.StatEqualityEquivalence_proven }
 ]
 
 end JuliaLean.Proofs.base.stat

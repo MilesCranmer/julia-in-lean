@@ -7,6 +7,7 @@ import JuliaLean.base.iterators
 import JuliaLean.base.essentials
 import JuliaLean.base.operators
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Specifications of `base/missing.jl`
@@ -1146,12 +1147,80 @@ Nothing to promise: round(::Type{T}, x::Rational{Bool}, ::RoundingMode) where T>
 Nothing to promise: skipmissing@231: constructs the wrapper around the input iterator.
 -/
 
+/-! ## Reasonable-input tier -/
+
+section ReasonableTier
+open JuliaLean.Reasonable
+
+def FloatArrayElementwiseReasonable : Prop :=
+  ∀ xs : List (Option AbstractNumber),
+    ReasonableInt (xs.length : Int) →
+    floatArrayMissing (ArrayLike := List) (T := AbstractNumber) (U := FloatNumber)
+      (fun _ => .ordinary) floatAbstractNumber (fun _ => ⟨()⟩) floatAbstractArray xs =
+        xs.map (Option.map floatAbstractNumber)
+
+theorem floatArrayElementwiseReasonable_weaken :
+    FloatArrayElementwise → FloatArrayElementwiseReasonable := by
+  intro h xs _
+  exact h xs
+
+theorem floatArrayElementwiseReasonable_refuted : ¬ FloatArrayElementwiseReasonable := by
+  intro h
+  have hbig := h [some .bigFloat] (by decide)
+  simp [floatArrayMissing, floatAbstractNumber, floatAbstractArray, Id.run] at hbig
+
+def SkipMissingGetindexNoMissingReasonable : Prop :=
+  ∀ (xs : List (Option Unit)) (indices : List Nat) (values : List (Option Unit)),
+    ReasonableInt (xs.length : Int) → ReasonableInt (indices.length : Int) →
+    (∀ i ∈ indices, ReasonableInt (i : Int)) →
+    getindexSkipMissing arrayGetindexVector Option.isNone (fun _ => "missing")
+        (skipmissing xs) indices = .ok (some values) →
+    ∀ value ∈ values, value.isSome
+
+theorem skipMissingGetindexNoMissingReasonable_weaken :
+    SkipMissingGetindexNoMissing → SkipMissingGetindexNoMissingReasonable := by
+  intro h xs indices values _ _ _
+  exact h xs indices values
+
+theorem skipMissingGetindexNoMissingReasonable_refuted :
+    ¬ SkipMissingGetindexNoMissingReasonable := by
+  intro h
+  have hresult := h [some (), none] [2] [none] (by decide) (by decide) (by decide) (by rfl)
+  have hmissing := hresult none (by simp)
+  simp at hmissing
+
+def SkipMissingFindLastReasonable : Prop :=
+  ∀ {α : Type} (xs : List (Option α)) (predicate : α → Bool),
+    ReasonableInt (xs.length : Int) →
+    JuliaLean.base.array.findlast (m := JuliaLean.Jl) skipMissingReversePairs
+      (fun value => pure (predicate value)) (skipMissingPairs xs) =
+        .ok (lastMatchingIndex predicate (skipMissingPairs xs))
+
+theorem skipMissingFindLastReasonable_weaken :
+    SkipMissingFindLast → SkipMissingFindLastReasonable := by
+  intro h α xs predicate _
+  exact h xs predicate
+
+theorem skipMissingFindLastReasonable_refuted : ¬ SkipMissingFindLastReasonable := by
+  intro h
+  have hresult := h [some ()] (fun _ => true) (by decide)
+  simp [JuliaLean.base.array.findlast, skipMissingReversePairsError,
+    skipMissingReversePairs, JuliaLean.base.iterators.reverseZipModel,
+    JuliaLean.base.iterators.zipLengthsFiniteEqualOn, skipMissingPairIteratorSizes,
+    skipMissingIteratorSizeTag, unknownSizeIterator,
+    JuliaLean.base.iterators.filterIteratorSize,
+    JuliaLean.base.missing.iteratorSizeSkipMissing,
+    lastMatchingIndex, Bind.bind, Pure.pure, Except.bind, Except.pure] at hresult
+
+end ReasonableTier
+
 /-! ## Registry -/
 
 private def entry (id : String) (fns : List String) (statement source : String)
-    (prop thm : Lean.Name) (status : Status := .proven) (issue : String := "") : Entry :=
+    (prop thm : Lean.Name) (status : Status := .proven) (issue : String := "")
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
   { id, juliaFile := "base/missing.jl", juliaFns := fns, statement, source, status,
-    prop, thm := some thm, issue }
+    prop, thm := some thm, issue, rprop, rweaken, rstatus, rthm }
 
 def entries : List Entry := [
   entry "missingchar-three-valued-logic" ["&(::Missing, ::Bool)", "|(::Missing, ::Bool)",
@@ -1225,7 +1294,9 @@ def entries : List Entry := [
     "Indexing skipmissing with a vector of indices never returns a missing value."
     "skipmissing docstring; base/missing.jl:257-261"
     ``SkipMissingGetindexNoMissing ``skipMissingGetindexNoMissing_refuted .refuted
-    "none found (queries: skipmissing getindex range, skipmissing indexing vector, SkipMissing getindex, skipmissing index range missing); related #30606 (open)",
+    "none found (queries: skipmissing getindex range, skipmissing indexing vector, SkipMissing getindex, skipmissing index range missing); related #30606 (open)"
+    (some ``SkipMissingGetindexNoMissingReasonable) (some ``skipMissingGetindexNoMissingReasonable_weaken)
+    (some ``skipMissingGetindexNoMissingReasonable_refuted) .refuted,
   entry "missingchar-skipmissing-findfirst" ["findfirst(::Function, ::SkipMissing)"]
     "findfirst returns the key of the first non-missing key/value pair whose value satisfies the predicate."
     "doc/src/manual/missing.md:356-360; base/missing.jl:253-256; base/abstractdict.jl:178; base/array.jl:2518-2523"
@@ -1234,7 +1305,9 @@ def entries : List Entry := [
     "findlast over skipmissing returns the last parent index whose non-missing value satisfies the predicate."
     "doc/src/manual/missing.md:356-360; base/missing.jl:236,253-256; base/array.jl:2711-2716; base/iterators.jl:401-411,521-526"
     ``SkipMissingFindLast ``skipMissingFindLast_refuted .refuted
-    "none found (queries: skipmissing findlast, findnext skipmissing, findprev skipmissing, skipmissing nextind, Cannot reverse zipped iterators); related #37014 (open)",
+    "none found (queries: skipmissing findlast, findnext skipmissing, findprev skipmissing, skipmissing nextind, Cannot reverse zipped iterators); related #37014 (open)"
+    (some ``SkipMissingFindLastReasonable) (some ``skipMissingFindLastReasonable_weaken)
+    (some ``skipMissingFindLastReasonable_refuted) .refuted,
   entry "missingchar-skipmissing-mapreduce"
     ["mapreduce(::Any, ::Any, ::SkipMissing{<:AbstractArray})",
       "_mapreduce(::Any, ::Any, ::IndexLinear, ::SkipMissing{<:AbstractArray})",
@@ -1248,7 +1321,9 @@ def entries : List Entry := [
     "float preserves every non-missing element up to the element's own float conversion."
     "float docstring; base/missing.jl:176-179"
     ``FloatArrayElementwise ``floatArrayExact_refuted .refuted
-    "related #29693; none found for abstract Union element types",
+    "related #29693; none found for abstract Union element types"
+    (some ``FloatArrayElementwiseReasonable) (some ``floatArrayElementwiseReasonable_weaken)
+    (some ``floatArrayElementwiseReasonable_refuted) .refuted,
   entry "missing-nonmissingtype-checked" ["nonmissingtype_checked(::Type)"]
     "On the source-backed type model, nonmissingtype_checked rejects Any and Missing, and removes Missing from Union{Missing,T} to return T."
     "base/missing.jl:41-46"

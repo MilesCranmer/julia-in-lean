@@ -1,0 +1,79 @@
+id: deleteat-bool-mask-alias
+title: "deleteat! returns wrong elements when its Boolean mask aliases the vector"
+priority: P2
+kind: wrong-result
+area: Arrays
+files: [base/array.jl]
+functions:
+  - "deleteat!(::Vector, ::AbstractVector{Bool})"
+summary: |
+  `deleteat!` produces the wrong vector when its Boolean mask is a reversed view of
+  the vector being modified. For `Bool[0,1,0,1,0]`, the aliased mask leaves
+  `Bool[0,0,1,0]`, while the same detached mask correctly leaves `Bool[0,0,0]`.
+likelihood: |
+  Boolean vectors commonly serve as both data and masks, and views are ordinary
+  zero-copy masks. The failure occurs on a five-element vector without unusual axes
+  or values.
+maybe_intended: |
+  The `deleteat!` documentation accepts a Boolean vector of the same length and does
+  not warn that it may not share storage with the destination. The same mask values
+  produce different results solely because one mask is a view.
+reproducer: |
+  input = Bool[false, true, false, true, false]
+
+  aliased = copy(input)
+  mask = view(aliased, length(aliased):-1:1)
+  deleteat!(aliased, mask)
+
+  detached = copy(input)
+  detached_mask = reverse(copy(detached))
+  deleteat!(detached, detached_mask)
+
+  println("input                    = ", input)
+  println("aliased reversed mask    = ", collect(reverse(input)))
+  println("deleteat! aliased result = ", aliased)
+  println("deleteat! copied result  = ", detached)
+
+  if aliased != detached && detached == Bool[false, false, false]
+      println("REPRODUCED deleteat-bool-mask-alias")
+  end
+output:
+  release: |
+    input                    = Bool[0, 1, 0, 1, 0]
+    aliased reversed mask    = Bool[0, 1, 0, 1, 0]
+    deleteat! aliased result = Bool[0, 0, 1, 0]
+    deleteat! copied result  = Bool[0, 0, 0]
+    REPRODUCED deleteat-bool-mask-alias
+  nightly: |
+    input                    = Bool[0, 1, 0, 1, 0]
+    aliased reversed mask    = Bool[0, 1, 0, 1, 0]
+    deleteat! aliased result = Bool[0, 0, 1, 0]
+    deleteat! copied result  = Bool[0, 0, 0]
+    REPRODUCED deleteat-bool-mask-alias
+reproduced: {release: true, nightly: true}
+expected: |
+  The aliased and detached masks have identical Boolean values, so both calls leave
+  `Bool[false, false, false]`.
+promised_by: |
+  base/array.jl:1917-1946 documents that a Boolean vector of the same length marks
+  entries to delete. Unlike `splice!` at lines 2088-2106, it gives no aliasing warning.
+cause: |
+  base/array.jl:2005-2014 iterates over the mask while `_copy_item!` writes compacted
+  values into the destination. When the mask is a view of that destination, those
+  writes change Boolean values that the same loop has not yet read.
+possible_fix: |
+  Call `unalias(a, inds)` before the Boolean-mask compaction loop. This copies only
+  masks that share storage and leaves the non-aliasing path unchanged.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "deleteat boolean mask alias"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "deleteat shared memory mask"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "deleteat boolean view wrong result"'
+  notes: |
+    Searches found no report or pull request for an aliased Boolean deletion mask.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

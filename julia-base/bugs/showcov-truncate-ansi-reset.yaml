@@ -42,3 +42,6 @@ duplicates:
 lean:
   property: JuliaLean.ShowCov.TruncateResetOnlyWhenNeeded
   theorem: JuliaLean.ShowCov.truncateResetOnlyWhenNeeded_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShowCov.TruncateResetOnlyWhenNeededReasonable_refuted (`JuliaLean/Proofs/base/show/coverage.lean`)

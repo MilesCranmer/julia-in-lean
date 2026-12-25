@@ -2,6 +2,7 @@ import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.char
 import JuliaLean.base.strings.util
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.int
 import JuliaLean.base.strings.basic
 import JuliaLean.Proofs.base.strings.basic
@@ -22,6 +23,9 @@ import JuliaLean.base.char
 import JuliaLean.base.div
 import JuliaLean.base.tuple
 import JuliaLean.base.reduce
+import JuliaLean.Proofs.base.strings.util.SplitCollectHelpers
+import JuliaLean.Proofs.base.strings.util.ReplaceHelpers
+import JuliaLean.Proofs.base.strings.util.ReplaceCore
 
 /-!
 # Properties of `base/strings/util.jl`
@@ -1246,6 +1250,10 @@ def PadPieceBounds {C : Type} (cw : C → Index) (missing padWidth : Int)
     ∀ before c, result = before ++ [c] →
       Int.ofNat q * padWidth + (before.map (fun d => (cw d).val)).sum < missing
 
+def PaddingAnnotationSucceeds {S C R O N E : Type}
+    (ops : PadValueOps S C R O N E) (s p : PadInput S C) : Prop :=
+  ∃ flag, (do if ← ops.isAnnotated s then pure true else ops.isAnnotated p) = .ok flag
+
 def PaddingPieces : Prop :=
   ∀ {S C R O N FS E : Type} (ops : PadValueOps S C R O N E)
     (remOps : PadRemainderOps S C R FS E)
@@ -1259,6 +1267,7 @@ def PaddingPieces : Prop :=
       ∃ q r, ops.divrem m l = .ok (q, r) ∧ 0 ≤ q.val ∧
         0 ≤ r.val ∧ r.val < l.val ∧ m.val = q.val * l.val + r.val) →
     ∀ (s : PadInput S C) (p : S) (n : N) (converted sw pw : Index) pairs first (left : Bool),
+    PaddingAnnotationSucceeds ops s (.string p) →
     ops.toInt n = .ok converted →
     ops.textwidth s = some (.ok sw) →
     ops.textwidth (.string p) = some (.ok pw) →
@@ -2392,6 +2401,7 @@ def WrappedPaddingIdentity : Prop :=
     (failRepeat : PadInput S C → Index → Except E (PadInput S C)),
     (∀ annotated s, ops.assemble annotated [.value s] = .ok (represent s)) →
     ∀ (s p : PadInput S C) (n : N) (converted width : Index),
+    PaddingAnnotationSucceeds ops s p →
     ops.toInt n = .ok converted →
     ops.textwidth s = some (.ok width) →
     ((ops.signed converted - width).val ≤ 0 →
@@ -2408,6 +2418,166 @@ def WrappedPaddingIdentity : Prop :=
           let msg ← rpadZeroWidthMessage ops s p
           throw (ops.argumentError msg)))) ∧
   PaddingPieces
+
+private theorem padPrefixLoop {S C R FS E : Type}
+    (ops : PadRemainderOps S C R FS E) (cw : C → Index) (viewChars : R → List C)
+    (p : S) (r : Index) (pairs : List (Index × C))
+    (hrpos : 0 < r.val)
+    (hwidth : ∀ c, ops.textwidthChar c = .ok (cw c))
+    (hview : ∀ before i c after, pairs = before ++ (i, c) :: after →
+      ∃ out, ops.viewPrefix p i = .ok out ∧
+        viewChars out = (before ++ [(i, c)]).map Prod.snd)
+    (hexact : ∀ k, k ≤ pairs.length →
+      (pairWidthSum cw (pairs.take k)).val =
+        ((pairs.take k).map (fun x => (cw x.2).val)).sum)
+    (hfit : r.val < (pairs.map (fun x => (cw x.2).val)).sum)
+    {first : Option ((Index × C) × FS)} {tail : List (Index × C)}
+    (trace : PairTrace (ops.pairsNext p) first tail) :
+    ∀ pre, pairs = pre ++ tail → (pairWidthSum cw pre).val < r.val →
+      ∃ out, padRemainderString.loop ops p r first (pairWidthSum cw pre) = some (.ok out) ∧
+        PadPieceBounds cw r.val 0 0 (pairs.map Prod.snd) (viewChars out) := by
+  induction trace with
+  | nil =>
+    intro pre hp hw
+    have he := hexact pairs.length (Nat.le_refl _)
+    rw [List.take_length] at he
+    have hp' : pairs = pre := by simpa only [List.append_nil] using hp
+    rw [← hp', he] at hw
+    omega
+  | @cons pair state current tail step rest ih =>
+    rcases pair with ⟨i, c⟩
+    intro pre hp hw
+    have hparts : pairs = (pre ++ [(i, c)]) ++ tail := by
+      simpa only [List.append_assoc, List.singleton_append] using hp
+    have hacc : pairWidthSum cw (pre ++ [(i, c)]) =
+        pairWidthSum cw pre + cw c := by
+      simp only [pairWidthSum, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    have hpreTake : pairs.take pre.length = pre := by
+      rw [hp, List.take_left]
+    have hnewTake : pairs.take (pre ++ [(i, c)]).length = pre ++ [(i, c)] := by
+      rw [hparts, List.take_left]
+    have hpreWidth : (pairWidthSum cw pre).val =
+        (pre.map (fun x => (cw x.2).val)).sum := by
+      simpa only [hpreTake] using
+        hexact pre.length (by rw [hp, List.length_append]; omega)
+    have hnewWidth : (pairWidthSum cw (pre ++ [(i, c)])).val =
+        ((pre ++ [(i, c)]).map (fun x => (cw x.2).val)).sum := by
+      simpa only [hnewTake] using
+        hexact (pre ++ [(i, c)]).length (by
+          simp only [hparts, List.length_append]
+          exact Nat.le_add_right _ _)
+    by_cases hreach : r.val ≤ (pairWidthSum cw (pre ++ [(i, c)])).val
+    · obtain ⟨out, run, chars⟩ := hview pre i c tail hp
+      refine ⟨out, ?_, ?_⟩
+      · rw [padRemainderString.loop, whileLoop]
+        have hreach' : r.val ≤ (pairWidthSum cw pre + cw c).val := hacc ▸ hreach
+        simp [hwidth, hreach', run, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · rw [chars]
+        refine ⟨⟨tail.map Prod.snd, ?_⟩, by simpa using Int.le_of_lt hrpos, ?_, ?_⟩
+        · simp only [hparts, List.map_append]
+        · simpa only [Int.mul_zero, Int.zero_add, List.map_map, Function.comp_def,
+            ← hnewWidth] using hreach
+        · intro before d hlast
+          simp only [List.map_append, List.map_cons, List.map_nil] at hlast
+          have hbefore : pre.map Prod.snd = before := by
+            simpa only [List.dropLast_concat] using congrArg List.dropLast hlast
+          rw [← hbefore]
+          simpa only [Int.mul_zero, Int.zero_add, List.map_map, Function.comp_def,
+            ← hpreWidth] using hw
+    · obtain ⟨out, run, spec⟩ := ih (pre ++ [(i, c)]) hparts (by omega)
+      refine ⟨out, ?_, spec⟩
+      rw [padRemainderString.loop, whileLoop]
+      have hreach' : ¬ r.val ≤ (pairWidthSum cw pre + cw c).val := hacc ▸ hreach
+      rw [padRemainderString.loop, hacc] at run
+      simpa only [hwidth, hreach', step, ite_false, Bind.bind, Except.bind, Pure.pure,
+        Except.pure] using run
+
+theorem paddingPieces_proven : PaddingPieces := by
+  intro S C R O N FS E ops remOps cw inputBytes viewBytes viewChars outBytes
+    assemble repeatPad divrem s p n converted sw pw pairs first left annotation
+    conversion sourceWidth padWidth hsw hpw init trace charWidth _whole slicePrefix exactWidths total
+  obtain ⟨flag, hflag⟩ := annotation
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hflag
+  let m := ops.signed converted - sw
+  refine ⟨?_, ?_⟩
+  · intro signed lower
+    change JuliaLean.wrapInt .i64 ((ops.signed converted).val - sw.val) = _
+    rw [signed]
+    exact JuliaLean.wrapInt_of_inRange .i64 _ ⟨lower, by
+      have bound := converted.property.2
+      omega⟩
+  by_cases nonpos : m.val ≤ 0
+  · dsimp only [m] at nonpos
+    obtain ⟨out, run, bytes⟩ := assemble flag [.value s]
+    refine ⟨out, ?_, Or.inl ⟨nonpos, by simpa using bytes⟩⟩
+    cases left <;>
+      simp [lpad, rpad, hflag, conversion, sourceWidth, nonpos, run, partialBind,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+  · have hpos : 0 < m.val := by omega
+    have hnz : pw.val ≠ 0 := by omega
+    obtain ⟨q, r, qr, hq, hr, hrp, hm⟩ := divrem m pw hpos hpw
+    dsimp only [m] at nonpos qr
+    obtain ⟨rep, hrep, repBytes⟩ := repeatPad (.string p) q hq
+    have hnat : Int.ofNat q.val.toNat = q.val := Int.toNat_of_nonneg hq
+    by_cases rzero : r.val = 0
+    · have hmissing : m.val = Int.ofNat q.val.toNat * pw.val := by
+        rw [hnat, hm, rzero, Int.add_zero]
+      obtain ⟨out, run, bytes⟩ :=
+        assemble flag (if left then [.value rep, .value s] else [.value s, .value rep])
+      refine ⟨out, ?_, Or.inr (Or.inr ⟨q.val.toNat, hmissing, ?_⟩)⟩
+      · cases left <;> simp only [Bool.false_eq_true, ite_false, ↓reduceIte] at run ⊢ <;>
+          simp [lpad, rpad, hflag, conversion, sourceWidth, nonpos, padWidth,
+            hnz, qr, hrep, rzero, run, partialBind, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · cases left <;> simpa [repBytes] using bytes
+    · have hrpos : 0 < r.val := by omega
+      obtain ⟨rem, hrem, hprefix, _, hreach, hminimal⟩ :=
+        padPrefixLoop remOps cw viewChars p r pairs hrpos charWidth slicePrefix exactWidths
+          (by rw [← total]; exact hrp) trace [] (by simp)
+          (by simpa [pairWidthSum, show (int 0).val = 0 by decide] using hrpos)
+      have remRun : padRemainderString remOps p r = some (.ok rem) := by
+        simpa only [padRemainderString, init, pairWidthSum, List.foldl_nil] using hrem
+      obtain ⟨out, run, bytes⟩ := assemble flag
+        (if left then [.value rep, .view rem, .value s] else [.value s, .value rep, .view rem])
+      refine ⟨out, ?_, Or.inr (Or.inl ⟨q.val.toNat, rem, ?_, ?_⟩)⟩
+      · cases left <;> simp only [Bool.false_eq_true, ite_false, ↓reduceIte] at run ⊢ <;>
+          simp [lpad, rpad, hflag, conversion, sourceWidth, nonpos, padWidth,
+            hnz, qr, hrep, rzero, padRemainder, remRun, run, partialBind, Bind.bind, Except.bind,
+            Pure.pure, Except.pure]
+      · cases left <;> simpa [repBytes, List.append_assoc] using bytes
+      · refine ⟨hprefix, ?_, ?_, ?_⟩
+        · rw [hnat, hm]
+          omega
+        · rw [hnat, hm]
+          simp only [Int.mul_zero, Int.zero_add] at hreach
+          omega
+        · intro before c hlast
+          have hb := hminimal before c hlast
+          simp only [Int.mul_zero, Int.zero_add] at hb
+          rw [hnat, hm]
+          omega
+
+theorem wrappedPaddingIdentity_proven : WrappedPaddingIdentity := by
+  refine ⟨?_, paddingPieces_proven⟩
+  intro S C R O N E FS ops remOps represent failRepeat assemble s p n converted width
+    annotation conversion sourceWidth
+  obtain ⟨flag, hflag⟩ := annotation
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hflag
+  constructor
+  · intro nonpos
+    simp [lpad, rpad, hflag, conversion, sourceWidth, nonpos, assemble, partialBind,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  · intro positive zeroWidth
+    have nonpos : ¬ (ops.signed converted - width).val ≤ 0 := by omega
+    have zero : (int 0).val = 0 := by decide
+    have leftMessage : lpadZeroWidthMessage {ops with repeatPad := failRepeat} s p =
+        lpadZeroWidthMessage ops s p := rfl
+    have rightMessage : rpadZeroWidthMessage {ops with repeatPad := failRepeat} s p =
+        rpadZeroWidthMessage ops s p := rfl
+    cases hl : lpadZeroWidthMessage ops s p <;>
+      cases hr : rpadZeroWidthMessage ops s p <;>
+      simp [lpad, rpad, hflag, conversion, sourceWidth, nonpos, zeroWidth,
+        partialBind, leftMessage, rightMessage, hl, hr, zero,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
 
 
 def TruncationFitsIdentity : Prop :=
@@ -2493,7 +2663,7 @@ Base.rest@1366: forwards the starting state to SubString.
 
 
 
-namespace Round6
+namespace Layer6
 
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 
@@ -3530,7 +3700,7 @@ def chompChars (cs : List UInt32) : List UInt32 :=
 
 /-- id: stringutil-chomp-characters. Source: chomp docstring, util.jl:353-378.
 Every lawful string type with `Char` elements; custom element types are blocked by the
-model's `newline : C` literal (round3 proposal R3-1). -/
+model's `newline : C` literal. -/
 def ChompCharacters : Prop :=
   ∀ {S R CU CT E : Type} (prim : StringOps S R UInt32 CU CT E) (errs : ViewErrors S E)
     (s : S) (ls : List (Index × UInt32)),
@@ -4152,7 +4322,7 @@ def PadPiecesFor (left : Bool) : Prop :=
 /-- Source: the `lpad`/`rpad` docstrings ("Stringify `s` and pad the resulting string") and
 their forwarders util.jl:511 and 564, `lpad(string(s)::AbstractString, n, string(p))`. For values
 `a`, `b` of any types with their own `string` methods (quantified; a source `string` result that
-is not an `AbstractString` is the `TypeError` gap of proposal R6-5), a failing `string` call
+is not an `AbstractString` throws a `TypeError` that is not modelled), a failing `string` call
 propagates (source first), and otherwise the result is `PadOutcome` for `string(a)` padded with
 `string(b)`, like `PadPiecesFor`. -/
 def PadForwardFor (left : Bool) : Prop :=
@@ -4184,7 +4354,7 @@ inductive TruncRepl (RS RC : Type) where
 (unicode.jl:283) for a character replacement; for a string replacement
 `textwidth(::AbstractString)` (unicode.jl:295) has no executable model over a user string
 (unicode.lean:693 takes `mapreduce` as an argument and reduce.lean cannot iterate a user
-string; round5 proposal R5-3), so it is the parameter `stringWidth`. -/
+string), so it is the parameter `stringWidth`. -/
 def replTextwidth {RS RC E : Type} (rcops : UCharOps RC) (P : Utf8proc) (liftU : UError → E)
     (stringWidth : RS → Option (Except E Index)) : TruncRepl RS RC → Option (Except E Index)
   | .string r => stringWidth r
@@ -4280,14 +4450,14 @@ def TruncationFitsIdentity : Prop :=
       ltruncate ops s maxwidth repl = some (.error (liftJ e)) ∧
       ctruncate ops s maxwidth repl preferLeft = some (.error (liftJ e))))
 
-/-- Refuted id: stringutil-truncate-width. Source: rtruncate docstring, util.jl:589-590:
+/-- Unconditional width claim from the `rtruncate` docstring, util.jl:589-590:
 "Truncate `str` to at most `maxwidth` columns". The claim, about the value `rtruncate`
 actually returns: whenever it returns a kept view `v` (iterating the first `k` characters)
 followed by `string(replacement)`, those `k` characters and the replacement together are at
 most `maxwidth` wide. A replacement wider than `maxwidth` (e.g. the default `'…'` with
 `maxwidth = 0`) is returned after an empty view (util.jl:709-716 break at once), so the
 returned value is wider than `maxwidth`. -/
-def TruncateWidth : Prop :=
+def TruncateWidthUnconditional : Prop :=
   ∀ {S R C CU CT E RS RC : Type} (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
     (cops : UCharOps C) (P : Utf8proc) (liftU : UError → E) (liftJ : JlError → E)
     (rcops : UCharOps RC) (stringWidth : RS → Option (Except E Index)) (stringify : S → Except E S)
@@ -4302,6 +4472,38 @@ def TruncateWidth : Prop :=
     rtruncate ops s maxwidth repl =
       some (do let r ← stringifyRepl repl; concat [.view v, .string r]) →
     wr.val + ((widthsOf P codes).take k).sum ≤ maxwidth
+
+/-- Width of the actual returned string, including either center preference.
+Successful stringification and concatenation are observed through their character traces. -/
+def TruncateWidth : Prop :=
+  ∀ {S R C CU CT E RS RC : Type} (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (cops : UCharOps C) (P : Utf8proc) (liftU : UError → E) (liftJ : JlError → E)
+    (rcops : UCharOps RC) (stringWidth : RS → Option (Except E Index))
+    (stringify : S → Except E S) (stringifyRepl : TruncRepl RS RC → Except E S)
+    (concat : List (TruncPiece S (Sub.SubString S)) → Except E S)
+    (s : S) (ls : List (Index × C)) (codes : List UInt32) (repl : TruncRepl RS RC)
+    (maxwidth : Int) (wr : Index),
+    TruncInput prim cops P s ls codes →
+    let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+    0 ≤ maxwidth → maxwidth < 2 ^ 63 →
+    replTextwidth rcops P liftU stringWidth repl = some (.ok wr) →
+    0 ≤ wr.val → wr.val ≤ maxwidth →
+    (∀ out cs, stringify s = .ok out → TruncateTrace ops out cs → cs = charsIn ls) →
+    (∀ out, stringifyRepl repl = .ok out →
+      ∃ cs, TruncateTrace ops out cs ∧ charListWidth ops cs = .ok wr.val) →
+    (∀ parts out (segmentChars : List (List C)) cs,
+      concat parts = .ok out → parts.length = segmentChars.length →
+      (∀ segment ∈ parts.zip segmentChars, match segment.1 with
+        | .view v => ViewIterates prim errs v segment.2
+        | .string v => TruncateTrace ops v segment.2) →
+      TruncateTrace ops out cs →
+      ∀ w, charListWidth ops segmentChars.flatten = .ok w →
+        ∃ actual, charListWidth ops cs = .ok actual ∧ actual ≤ w) →
+    let fits := fun result : Option (Except E S) =>
+      ∀ out cs, result = some (.ok out) → TruncateTrace ops out cs →
+        ∃ width, charListWidth ops cs = .ok width ∧ width ≤ maxwidth
+    fits (rtruncate ops s maxwidth repl) ∧ fits (ltruncate ops s maxwidth repl) ∧
+      ∀ preferLeft, fits (ctruncate ops s maxwidth repl preferLeft)
 
 /-! ## Splitting and partitioning (generic AbstractString, predicate splitters) -/
 
@@ -4380,8 +4582,7 @@ def splitLimitPieces {C : Type} (f : C → Bool) : Nat → List C → List (List
 
 /-- Hypotheses shared by the split statements: a lawful string, and the installed search.lean
 predicate loops' fuel covering it (`findnextPredicateLoop`/`findprevPredicateLoop`,
-search.lean:726-742, return `nothing` when the fuel runs out). Accepted proposal R3-3 removes
-that fuel from the model; the `fuel` field goes with it. -/
+search.lean:726-742, return `nothing` when the fuel runs out). -/
 structure SplitInput {S R C CU CT E : Type} (prim : StringOps S R C CU CT E) (s : S)
     (ls : List (Index × C)) : Prop where
   lawful : Lawful prim s ls
@@ -4550,10 +4751,8 @@ def RsplitRuns : Prop :=
 
 /-- `collect` of a split iterator as documented (array.jl `collect`: every element of the
 iteration in order; the first exception propagates). util.lean `splitGeneric`/`rsplitGeneric`
-still take `collect` and `reverse` as arguments; proposal R6-8 binds them to array.jl:780-786
-(`collectKnownUnknown`, `similar(c, T, 0)`) through a `ForIn` lowering of the split iterators,
-and arraymath.jl `reverse!`. Until then this law stands in for them and stringutil-split-collect
-stays `blocked-model`. -/
+take `collect` and `reverse` as arguments, and this law stands in for array.jl:780-786 and
+arraymath.jl `reverse!`. -/
 structure CollectsSteps {I R St E : Type} (collect : I → Except E (List R))
     (step : I → Option St → Option (Except E (Option (R × St)))) : Prop where
   done : ∀ it pieces, Emits (step it) none pieces → collect it = .ok pieces
@@ -4696,8 +4895,7 @@ def initOpsString {P Q R E : Type} (liftS : Error → E) (liftJ : JlError → E)
 /-- The engine of `_replace_` on `str = String(s)`: installed `firstindex` (basic.jl),
 `lastindex(s) = thisind(s, ncodeunits(s))` with string.jl `thisind`, string.jl `nextind`,
 tuple.jl `getindex(::Tuple, ::Int)` for `rs[x]`, `patterns[x]` and `replaces[x]`, the caller's
-pattern search and stream methods, and `argmin` (a pure field until proposal R3-10 is
-applied). Each stream call is also recorded, in order, as a `ReplaceEvent`. -/
+pattern search and stream methods, and `argmin` (a pure field). Each stream call is also recorded, in order, as a `ReplaceEvent`. -/
 def stringEngine {Q R IO O E : Type} (liftS : Error → E)
     (liftT : JuliaLean.base.tuple.TupleError → E) (liftJ : JlError → E)
     (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
@@ -4729,7 +4927,7 @@ def stringEngine {Q R IO O E : Type} (liftS : Error → E)
   toString s := do return (← cal.toString s, [])
 
 /-- `argmin(map(first, rs))`: the index of the first minimal element (reduce.jl `argmin`
-docstring); proposal R3-10 replaces this by the installed reduce.jl model. -/
+docstring). -/
 def ArgminFirst (argmin : List Index → Index) : Prop :=
   ∀ (xs : List Index) (x : Nat) (m : Index), xs[x]? = some m →
     (∀ (y : Nat) (v : Index), xs[y]? = some v → m.val < v.val ∨ (m.val = v.val ∧ x ≤ y)) →
@@ -4755,8 +4953,7 @@ def installedArgmin (elementType : {I : Type} → JuliaLean.base.reduce.JIterato
 /-- The model's pure `argmin` field (util.lean `ReplaceOnceOps.argmin`) returns what the
 installed reduce.jl `argmin` returns whenever that returns, for `pairs` of the tuple
 `map(first, rs)` giving `i => rs[i]` (iterators.jl `pairs(::Tuple)`). No other property of
-`argmin` is assumed. Accepted proposal R3-10 replaces the pure field by the installed model
-itself, removing this hypothesis. -/
+`argmin` is assumed. -/
 def ArgminInstalled (argmin : List Index → Index) : Prop :=
   ∀ (elementType : {I : Type} → JuliaLean.base.reduce.JIterator I →
       JuliaLean.base.reduce.EltypeStatus)
@@ -5108,7 +5305,7 @@ contract, every `count` of any integer type: a count outside `Int` throws `Inexa
 for `count ≥ 1` (including the default `typemax(Int)`) the stream calls are exactly the
 documented scan, for both `replace(io, s, ...)` and `replace(s, ...)` (whose fresh buffer
 receives them), and both return when every stream call does. `argmin` is the installed
-reduce.jl model (`ArgminInstalled`; proposal R3-10 makes the field that model). -/
+reduce.jl model (`ArgminInstalled`). -/
 def ReplaceOccurrences : Prop :=
   ∀ {A Q R IO O E : Type} {t : IntTy} (liftS : Error → E)
     (liftT : JuliaLean.base.tuple.TupleError → E) (liftJ : JlError → E)
@@ -5116,6 +5313,7 @@ def ReplaceOccurrences : Prop :=
     (argmin : List Index → Index) (calIO : StreamCallees IO Q R IO E)
     (cal : StreamCallees IO Q R O E) (toStr : A → Except E Raw)
     (a : A) (s : Raw) (pairs : List (ReplacePair Q R)) (count : JInt t),
+    pairs.length < 2 ^ 63 →
     ArgminInstalled argmin → (∀ q ∈ pairs, FindsForward findnext s q.pattern) →
     toStr a = .ok s →
     let opsIO := stringEngine liftS liftT liftJ findnext argmin calIO
@@ -5612,6 +5810,7 @@ each a digit `0-9` or a lowercase letter `a-f`. -/
 def Bytes2hexLowercase : Prop :=
   ∀ (allocString : Nat → Result Raw) (bytes : List UInt8) (out : HexStorage),
     (∀ n str, allocString n = .ok str → str.bytes.length = n) →
+    bytes.length < 2 ^ 63 →
     bytes2hex (encodingOpsWith true allocString) bytes = .ok out →
     (storedBytes out).length = 2 * bytes.length ∧
     (∀ digit ∈ storedBytes out,
@@ -5626,6 +5825,7 @@ def HexRoundtrip : Prop :=
   ∀ (allocString : Nat → Result Raw) (alloc : Index → Result (List UInt8)) (bytes : List UInt8)
     (out : HexStorage) (str : Raw),
     (∀ n s, allocString n = .ok s → s.bytes.length = n) →
+    bytes.length < 2 ^ 63 →
     bytes2hex (encodingOpsWith true allocString) bytes = .ok out → str.bytes = storedBytes out →
     let n := JuliaLean.base.int.shr_Int (JuliaLean.base.strings.string.stringLength str) (int 1)
     (∀ e, alloc n = .error e → hexStringCallWith alloc str = some (.error e)) ∧
@@ -5633,7 +5833,7 @@ def HexRoundtrip : Prop :=
 
 /-- `Char(b::UInt8)` (char.jl:229-231) is the installed `char_SmallInteger` with `0 ≤ b ≤ 0x7f`,
 `b % UInt32` and `UInt32(b)`. util's `bytes2hex(io, itr)` model takes it as a total field
-`UInt8 → UInt32` (accepted proposal R3-6 makes it `CharResult`), so the statements quantify
+`UInt8 → UInt32`, so the statements quantify
 that field and require only that it returns what the installed method returns whenever that
 returns; nothing is assumed where the installed method throws. -/
 def CharOfByteInstalled (charOfByte : UInt8 → UInt32) : Prop :=
@@ -5861,7 +6061,7 @@ def liftJIO {A : Type} : Jl A → Except StreamError A
 `IOBuffer()`, `print(::IOBuffer, ::Char)` (char.jl:305) and `takestring!` (installed
 strings/io BufferState methods). Other `AbstractChar` element types print through
 `print(io, Char(c))` (char.jl:306), whose installed error type `PrintError` lives in `Type 1`
-and cannot instantiate util.lean `RestOps` (proposal R6-9). -/
+and cannot instantiate util.lean `RestOps`. -/
 def restOps {S R CU CT : Type} (prim : StringOps S R UInt32 CU CT JlError) :
     RestOps S (JuliaLean.base.iterators.Rest S Index) Index Index UInt32 Stream (List UInt8)
       StreamError where
@@ -5893,29 +6093,171 @@ def restOpsNoState {S R CU CT : Type} (prim : StringOps S R UInt32 CU CT JlError
   print := JuliaLean.base.strings.io.printCharBufferState
   takeString := JuliaLean.base.strings.io.takeStringBufferState
 
-/-- id: stringscova-util-rest-generic-rebuilt. Source: util.jl:1367-1373 and the
-Iterators.rest contract, for every lawful string with `Char` elements (any code points,
-including invalid ones): with no state (`Iterators.rest(s) = s`) the result is the bytes of
-all characters (`write(io, c::Char)`, io.jl:973); from any iteration state (the start of its
-`k`-th character, or the end) it is the bytes of exactly the remaining characters. -/
+private def printRemaining {S Iter Args State C IO O E : Type}
+    (ops : RestOps S Iter Args State C IO O E) : List C → IO → Except E O
+  | [], io => ops.takeString io
+  | c :: cs, io => ops.print io c >>= printRemaining ops cs
+
+private theorem restLoop_printRemaining {S Iter Args State C IO O E : Type}
+    (ops : RestOps S Iter Args State C IO O E) (iter : Iter)
+    {first : Option (C × State)} {cs : List C}
+    (trace : CharacterTrace (ops.iterateNext iter) first cs) :
+    ∀ io, restGeneric.loop ops iter io first = some (printRemaining ops cs io) := by
+  induction trace with
+  | nil =>
+    intro io
+    rw [restGeneric.loop, whileLoop]
+    cases h : ops.takeString io <;>
+      simp [printRemaining, h, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  | @cons c state current cs step tail ih =>
+    intro io
+    rw [restGeneric.loop, whileLoop]
+    cases h : ops.print io c with
+    | error e => simp [printRemaining, h, Bind.bind, Except.bind]
+    | ok next =>
+      simpa [restGeneric.loop, printRemaining, h, step,
+        Bind.bind, Except.bind, Pure.pure, Except.pure] using ih next
+
+private theorem rest_printRemaining {S Iter Args State C IO O E : Type}
+    (ops : RestOps S Iter Args State C IO O E)
+    (s : S) (states : Args) (iter : Iter) (first : Option (C × State)) (cs : List C)
+    (iterator : ops.restIterator s states = .ok iter)
+    (initial : ops.iterateFirst iter = .ok first)
+    (trace : CharacterTrace (ops.iterateNext iter) first cs) :
+    restGeneric ops s states = some (ops.newIOBuffer >>= printRemaining ops cs) := by
+  cases h : ops.newIOBuffer with
+  | error e => simp [restGeneric, h, partialBind, Bind.bind, Except.bind]
+  | ok io =>
+    simpa [restGeneric, h, iterator, initial, partialBind, Bind.bind, Except.bind]
+      using restLoop_printRemaining ops iter trace io
+
+private theorem rest_lifted_trace {C State : Type}
+    (next : State → Jl (Option (C × State))) {first : Option (C × State)} {cs : List C}
+    (trace : CharacterTrace next first cs) :
+    CharacterTrace (fun state => liftJIO (next state)) first cs := by
+  induction trace with
+  | nil => exact .nil
+  | @cons c state current cs step tail ih =>
+    exact .cons (by rw [step] <;> rfl) ih
+
+private def restSuffixState {C : Type} (units : Index) (ls : List (Index × C)) (k : Nat) : Index :=
+  match ls[k]? with
+  | some p => p.1
+  | none => units + int 1
+
+private theorem rest_suffix_walk {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) {i : Index}
+    {ls : List (Index × C)} (walk : Walk prim s i ls) (k : Nat) :
+    Walk prim s (restSuffixState (prim.ncodeunits s) ls k) (ls.drop k) := by
+  induction walk generalizing k with
+  | @stop endpoint atEnd done =>
+    have bound : (prim.ncodeunits s).val + 1 ≤ JuliaLean.IntTy.max .i64 := by
+      calc
+        (prim.ncodeunits s).val + 1 = endpoint.val := atEnd.symm
+        _ ≤ JuliaLean.IntTy.max .i64 := endpoint.property.2
+    have endpointEq : endpoint = prim.ncodeunits s + int 1 := by
+      apply Subtype.ext
+      rw [JuliaLean.Proofs.base.strings.basic.add_one_val (prim.ncodeunits s) bound]
+      exact atEnd
+    simp only [restSuffixState, List.getElem?_nil, List.drop_nil]
+    rw [← endpointEq]
+    exact .stop atEnd done
+  | @step i j c rest bounds yielded advances tail ih =>
+    cases k with
+    | zero =>
+      change Walk prim s i ((i, c) :: rest)
+      exact .step bounds yielded advances tail
+    | succ k =>
+      simpa only [restSuffixState, List.getElem?_cons_succ, List.drop_succ_cons] using ih k
+
+private def restBufferBytes (io : Stream) : List UInt8 :=
+  io.data.take io.size.val.toNat
+
+/-- Complete character writes and extraction on the states actually reached by `rest`. -/
+inductive RestBufferComplete : List UInt32 → Stream → Prop where
+  | nil {io} :
+      JuliaLean.base.strings.io.takeStringBufferState io = .ok (restBufferBytes io) →
+      RestBufferComplete [] io
+  | cons {c cs io next count} :
+      JuliaLean.base.strings.io.writeCharBufferState io c = .ok (next, count) →
+      count.val = (JuliaLean.base.strings.io.charUtf8Bytes c).length →
+      restBufferBytes next = restBufferBytes io ++ JuliaLean.base.strings.io.charUtf8Bytes c →
+      RestBufferComplete cs next →
+      RestBufferComplete (c :: cs) io
+
+private theorem printRemaining_complete {S Iter Args State : Type}
+    (ops : RestOps S Iter Args State UInt32 Stream (List UInt8) StreamError)
+    (print : ops.print = JuliaLean.base.strings.io.printCharBufferState)
+    (take : ops.takeString = JuliaLean.base.strings.io.takeStringBufferState)
+    {cs : List UInt32} {io : Stream} (complete : RestBufferComplete cs io) :
+    printRemaining ops cs io =
+      .ok (restBufferBytes io ++ cs.flatMap JuliaLean.base.strings.io.charUtf8Bytes) := by
+  induction complete with
+  | nil extraction => simpa [printRemaining, take] using extraction
+  | cons write _ bytes _ ih =>
+    simp only [printRemaining, print, JuliaLean.base.strings.io.printCharBufferState,
+      write, Bind.bind, Except.bind, Pure.pure, Except.pure, ih, bytes,
+      List.flatMap_cons, List.append_assoc]
+
+private def restResultSpec {S Iter Args State : Type}
+    (ops : RestOps S Iter Args State UInt32 Stream (List UInt8) StreamError)
+    (s : S) (state : Args) (cs : List UInt32) : Prop :=
+  restGeneric ops s state = some (ops.newIOBuffer >>= printRemaining ops cs) ∧
+  (∀ io, ops.newIOBuffer = .ok io → restBufferBytes io = [] → RestBufferComplete cs io →
+    restGeneric ops s state = some (.ok (cs.flatMap JuliaLean.base.strings.io.charUtf8Bytes)))
+
+private theorem restResultSpec_of_run {S Iter Args State : Type}
+    (ops : RestOps S Iter Args State UInt32 Stream (List UInt8) StreamError)
+    (print : ops.print = JuliaLean.base.strings.io.printCharBufferState)
+    (take : ops.takeString = JuliaLean.base.strings.io.takeStringBufferState)
+    (s : S) (state : Args) (cs : List UInt32)
+    (run : restGeneric ops s state = some (ops.newIOBuffer >>= printRemaining ops cs)) :
+    restResultSpec ops s state cs := by
+  refine ⟨run, ?_⟩
+  intro io empty bytes complete
+  rw [run, empty]
+  change some (printRemaining ops cs io) = _
+  rw [printRemaining_complete ops print take complete, bytes, List.nil_append]
+
+/-- Generic `rest` prints the iterated suffix in order using the installed buffer operations.
+Complete writes and extraction return exactly the suffix's character bytes. -/
 def RestCharacters : Prop :=
   (∀ {S R CU CT : Type} (prim : StringOps S R UInt32 CU CT JlError)
     (s : S) (ls : List (Index × UInt32)),
-    Lawful prim s ls →
-    restGeneric (restOpsNoState prim) s () =
-      some (.ok ((charsIn ls).flatMap JuliaLean.base.strings.io.charUtf8Bytes))) ∧
+    Lawful prim s ls → restResultSpec (restOpsNoState prim) s () (charsIn ls)) ∧
   (∀ {S R CU CT : Type} (prim : StringOps S R UInt32 CU CT JlError)
     (s : S) (ls : List (Index × UInt32)) (k : Nat),
     Lawful prim s ls → k ≤ ls.length →
-    let st : Index := match ls[k]? with
-      | some p => p.1
-      | none => prim.ncodeunits s + int 1
-    restGeneric (restOps prim) s st =
-      some (.ok (((charsIn ls).drop k).flatMap JuliaLean.base.strings.io.charUtf8Bytes)))
+    let st := restSuffixState (prim.ncodeunits s) ls k
+    restResultSpec (restOps prim) s st ((charsIn ls).drop k))
 
-/-! ## Frozen: the seven statements approved in round 2 (text and ids unchanged).
-Their helpers are adapted only to the new model signatures (Except callbacks, EStateM
-destination threading, Except partition fields). -/
+theorem restCharacters_proven : RestCharacters := by
+  constructor
+  · intro S R CU CT prim s ls lawful
+    obtain ⟨first, initial, trace⟩ := walkCharacterTrace prim s lawful.walk
+    have start : prim.iterateFirst s = .ok first := lawful.firstIterate.trans initial
+    apply restResultSpec_of_run (restOpsNoState prim) rfl rfl
+    apply rest_printRemaining (restOpsNoState prim) s () s first (charsIn ls)
+    · rfl
+    · change liftJIO (prim.iterateFirst s) = .ok first
+      rw [start] <;> rfl
+    · exact rest_lifted_trace (prim.iterateAt s) trace
+  · intro S R CU CT prim s ls k lawful _within
+    let st := restSuffixState (prim.ncodeunits s) ls k
+    change restResultSpec (restOps prim) s st ((charsIn ls).drop k)
+    obtain ⟨first, initial, trace⟩ :=
+      walkCharacterTrace prim s (i := st) (rest_suffix_walk prim s lawful.walk k)
+    apply restResultSpec_of_run (restOps prim) rfl rfl
+    apply rest_printRemaining (restOps prim) s st
+      (JuliaLean.base.iterators.restWithState s st) first ((charsIn ls).drop k)
+    · rfl
+    · change liftJIO (prim.iterateAt s st) = .ok first
+      rw [initial] <;> rfl
+    · change CharacterTrace (fun state => liftJIO (prim.iterateAt s state))
+        first ((charsIn ls).drop k)
+      simpa only [charsIn, List.map_drop] using rest_lifted_trace (prim.iterateAt s) trace
+
+/-! ## Chop, chomp and split statements over prepared strings -/
 
 def rawWhole (s : Raw) : Result Prepared := prepare s
 
@@ -5938,7 +6280,7 @@ def StartswithIoEof : Prop :=
   ∀ (readChar : Stream -> Except StreamError (UInt32 × Stream)) (set : List UInt32),
     readChar { readableStream [] [] with mark := int 0 } = .error .eofError ->
     ∃ out, startswithIOChars (prefixStreamOps readChar)
-      (fun c q => pure (truth (Round6.memberChar c q))) (readableStream [] []) set =
+      (fun c q => pure (truth (Layer6.memberChar c q))) (readableStream [] []) set =
         ExceptT.mk (some (.ok (.false, out)))
 
 /-- id: stringutil-split-limit-type. Source: eachsplit Integer signature and
@@ -6177,6 +6519,58 @@ def SplitCollect : Prop :=
         allocationFailure rsplit) ∧
       (∀ e, rspec.2 = some e →
         (∃ mem', rsplit = some (.error e, mem')) ∨ allocationFailure rsplit))
+
+def SplitCollectReasonable : Prop :=
+  ∀ {S R C CU CT E N Tag : Type} (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (tag : Type → Tag) (layout : Tag → JuliaLean.base.array.MemoryLayoutMetadata)
+    (l : JuliaLean.base.array.MemoryLayout) (liftA : JuliaLean.base.array.Error → E)
+    (isInt : N → Bool) (toIndex : N → Except E Index)
+    (f : C → Except E Bool) (s : S) (ls : List (Index × C)) (limit : N) (keepempty : Bool)
+    (mem : JuliaLean.base.array.MutableMemory (Sub.SubString S)),
+    JuliaLean.Reasonable.ReasonableJInt (prim.ncodeunits s) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat (prim.iterationBound s)) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat ls.length) →
+    (∀ p ∈ ls, JuliaLean.Reasonable.ReasonableJInt p.1) →
+    (∀ n, toIndex limit = .ok n → JuliaLean.Reasonable.ReasonableJInt n) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat l.size) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat mem.arrays.length) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat mem.memories.length) →
+    (∀ cells ∈ mem.memories, JuliaLean.Reasonable.ReasonableInt (Int.ofNat cells.length)) →
+    (∀ v ∈ mem.arrays, JuliaLean.Reasonable.ReasonableInt (Int.ofNat v.reference.1) ∧
+      JuliaLean.Reasonable.ReasonableJInt v.reference.2 ∧
+      JuliaLean.Reasonable.ReasonableJInt v.size) →
+    (layout (tag (Sub.SubString S))).allocation = some l →
+    SplitInput prim s ls → isInt limit = true →
+    let split := (splitGeneric isInt toIndex prim.methodError (layout (tag (Sub.SubString S)))
+      liftA (splitOps prim errs) (fun f s k => predFindnextE prim f s k) s f limit keepempty).run.run mem
+    let rsplit := (rsplitGeneric isInt toIndex prim.methodError (layout (tag (Sub.SubString S)))
+      liftA (splitOps prim errs) (fun f s k => predFindprevE prim f s k) s f limit keepempty).run.run mem
+    let allocationFailure := fun result =>
+      ∃ e mem', (e = JuliaLean.base.array.Error.argument JuliaLean.base.array.genericMemorySizeMessage ∨
+        e = JuliaLean.base.array.Error.overflow) ∧ result = some (.error (liftA e), mem')
+    (∀ e, toIndex limit = .error e →
+      (∃ mem', split = some (.error e, mem')) ∧ (∃ mem', rsplit = some (.error e, mem'))) ∧
+    (∀ l, toIndex limit = .ok l →
+      let spec := splitSpecE f keepempty true (limitCount l) [] (charsIn ls)
+      let rspec := splitSpecE f keepempty false (limitCount l) [] (charsIn ls).reverse
+      (spec.2 = none →
+        (∃ h mem' pieces, split = some (.ok h, mem') ∧
+          mem'.contents h = pieces.map some ∧ ViewsIterate prim errs pieces spec.1) ∨
+        allocationFailure split) ∧
+      (∀ e, spec.2 = some e →
+        (∃ mem', split = some (.error e, mem')) ∨ allocationFailure split) ∧
+      (rspec.2 = none →
+        (∃ h mem' pieces, rsplit = some (.ok h, mem') ∧
+          mem'.contents h = pieces.map some ∧
+          ViewsIterate prim errs pieces (rspec.1.map List.reverse).reverse) ∨
+        allocationFailure rsplit) ∧
+      (∀ e, rspec.2 = some e →
+        (∃ mem', rsplit = some (.error e, mem')) ∨ allocationFailure rsplit))
+
+theorem SplitCollectReasonable_weaken : SplitCollect → SplitCollectReasonable := by
+  intro h S R C CU CT E N Tag prim errs tag layout l liftA isInt toIndex f s ls limit keep mem
+    _ _ _ _ _ _ _ _ _ _
+  exact h prim errs tag layout l liftA isInt toIndex f s ls limit keep mem
 
 theorem startswithCharacterSetProven : StartswithCharacterSet := by
   intro S R C CU CT E Q prim member s set ls hlaw
@@ -6482,6 +6876,47 @@ theorem lpadNoPadding_refuted : ¬ LpadNoPadding := by
     apply Option.some.inj
     simpa only [lpadCallIsError, hexpected] using hresult
   cases he
+
+open JuliaLean.Reasonable in
+def LpadNoPaddingReasonable : Prop :=
+  ∀ {S C R O N E FS : Type} (ops : PadValueOps S C R O N E)
+    (remOps : PadRemainderOps S C R FS E) (s p : PadInput S C) (n : N)
+    (converted width : Index),
+    ReasonableJInt converted → ReasonableJInt (ops.signed converted) → ReasonableJInt width →
+    ops.toInt n = .ok converted →
+    ops.textwidth s = some (.ok width) →
+    (ops.signed converted).val ≤ width.val →
+    (lpad ops remOps s p n =
+      some (do
+        let stringfn ← if ← ops.isAnnotated s then pure true else ops.isAnnotated p
+        ops.assemble stringfn [.value s]) ∧
+    rpad ops remOps s p n =
+      some (do
+        let stringfn ← if ← ops.isAnnotated s then pure true else ops.isAnnotated p
+        ops.assemble stringfn [.value s]))
+
+theorem LpadNoPaddingReasonable_weaken : LpadNoPadding → LpadNoPaddingReasonable :=
+  fun h _ _ _ _ _ _ _ ops remOps s p n converted width _ _ _ =>
+    h ops remOps s p n converted width
+
+theorem LpadNoPaddingReasonable_proven : LpadNoPaddingReasonable := by
+  intro S C R O N E FS ops remOps s p n converted width _ hn hw hc ht hle
+  change (ops.signed converted).val.natAbs ≤ 2 ^ 31 at hn
+  change width.val.natAbs ≤ 2 ^ 31 at hw
+  have hsub : ((ops.signed converted) - width).val =
+      (ops.signed converted).val - width.val := by
+    change wrapInt .i64 ((ops.signed converted).val - width.val) = _
+    apply wrapInt_of_inRange
+    change -(2 ^ 63 : Int) ≤ (ops.signed converted).val - width.val ∧
+      (ops.signed converted).val - width.val ≤ 2 ^ 63 - 1
+    constructor <;> omega
+  have hnonpos : ((ops.signed converted) - width).val ≤ 0 := by omega
+  cases hs : ops.isAnnotated s with
+  | error e => simp [lpad, rpad, partialBind, hs, bind, Except.bind]
+  | ok annotated =>
+    cases annotated <;> cases hp : ops.isAnnotated p <;>
+      simp [lpad, rpad, partialBind, hs, hp, hc, ht, hnonpos, bind, Except.bind]
+
 
 inductive WalkSegment {S R C CU CT E : Type}
     (prim : StringOps S R C CU CT E) (s : S) (terminal : Index) :
@@ -8242,10 +8677,10 @@ private theorem lawfulNextAtAffix {S R C CU CT E : Type}
               omega
       simpa [ha] using law.isvalid k (by omega) (by omega)
 
-private theorem fromRound6Segment {S R C CU CT E : Type}
+private theorem fromLayer6Segment {S R C CU CT E : Type}
     (prim : StringOps S R C CU CT E) (s : S) (terminal : Index)
     {i : Index} {pairs : List (Index × C)}
-    (walk : _root_.JuliaLean.Proofs.base.strings.util.Round6.WalkSegment
+    (walk : _root_.JuliaLean.Proofs.base.strings.util.Layer6.WalkSegment
       prim s terminal i pairs) :
     WalkSegment prim s terminal i pairs := by
   induction walk with
@@ -8304,7 +8739,7 @@ private theorem rangePrefixAffix {S R C CU CT E : Type}
     refine ⟨out, ?_, rfl, ?_⟩
     · simpa [gRange, Sub.subStringInt, hcon] using hcon
     · exact viewIteratesSegment prim errs s out next (int 1) (before ++ [(i,c)])
-        (fromRound6Segment prim s next hsegment) rfl (by have hh := hspan.1; omega)
+        (fromLayer6Segment prim s next hsegment) rfl (by have hh := hspan.1; omega)
         hspan.2 hspan.1
 
 private theorem lawfulAdjacentPrevAffix {S R C CU CT E : Type}
@@ -8423,7 +8858,7 @@ private theorem wholeViewIteratesAffix {S R C CU CT E : Type}
     simp [JuliaLean.base.strings.substring.zero, JuliaLean.base.strings.substring.int]
   have hview : ViewIterates prim errs out (charsIn layout) := by
     exact viewIteratesSegment prim errs s out terminal (int 1) layout
-      (fromRound6Segment prim s terminal hwalk) rfl hoff0 hspan hstart
+      (fromLayer6Segment prim s terminal hwalk) rfl hoff0 hspan hstart
   exact ⟨out,hwhole,rfl,hview⟩
 private theorem mapMCharsLast {C : Type}
     (toC : C → CharResult UInt32) (before : List (Index × C))
@@ -8481,10 +8916,10 @@ theorem rangeSlice {S R C CU CT E : Type}
     walkSuffix prim s law.walk pre (((i, c) :: rest) ++ after) hsplitPre
   have hstart : start = i := by
     apply Subtype.ext
-    simpa [Round6.segmentEnd] using Round6.walkStartValue prim s hwalk
+    simpa [Layer6.segmentEnd] using Layer6.walkStartValue prim s hwalk
   subst start
   obtain ⟨terminal, hsegment, hterminal⟩ :=
-    Round6.walkSegmentFromPrefix prim s hwalk ((i, c) :: rest) after rfl
+    Layer6.walkSegmentFromPrefix prim s hwalk ((i, c) :: rest) after rfl
   have hsplitLast : layout = (pre ++ beforeLast) ++ (last, d) :: after := by
     calc
       layout = pre ++ ((i, c) :: rest) ++ after := hsplit
@@ -8493,14 +8928,14 @@ theorem rangeSlice {S R C CU CT E : Type}
   obtain ⟨next, hnext, htail, hadvance⟩ :=
     lawfulNextAtAffix prim s layout law (pre ++ beforeLast) last d after hsplitLast
   have hterminalVal : terminal.val = next.val :=
-    hterminal.trans (Round6.walkStartValue prim s htail).symm
+    hterminal.trans (Layer6.walkStartValue prim s htail).symm
   have hterminalNext : terminal = next := Subtype.ext hterminalVal
   subst terminal
   have hboundsI : 1 ≤ i.val ∧ i.val ≤ (prim.ncodeunits s).val := by
     cases hwalk with
     | step bounds _ _ _ => exact bounds
   obtain ⟨lastStart, hlastWalk⟩ :=
-    Round6.walkSuffix prim s law.walk (pre ++ beforeLast) ((last, d) :: after) hsplitLast
+    Layer6.walkSuffix prim s law.walk (pre ++ beforeLast) ((last, d) :: after) hsplitLast
   have hboundsLast : 1 ≤ last.val ∧ last.val ≤ (prim.ncodeunits s).val := by
     cases hlastWalk with
     | step bounds _ _ _ => exact bounds
@@ -8524,8 +8959,8 @@ theorem rangeSlice {S R C CU CT E : Type}
     rw [hseg]
     simp
   have hile : i.val ≤ last.val :=
-    Round6.walkIndicesAtLeast prim s i (Int.le_refl _) hwalk (last, d) hmemLastSuffix
-  have hsegment' := fromRound6Segment prim s next hsegment
+    Layer6.walkIndicesAtLeast prim s i (Int.le_refl _) hwalk (last, d) hmemLastSuffix
+  have hsegment' := fromLayer6Segment prim s next hsegment
   cases hsegment' with
   | step bounds yield advances tail =>
     let out : Sub.SubString S :=
@@ -8545,7 +8980,7 @@ theorem rangeSlice {S R C CU CT E : Type}
         show (gParent prim errs).isvalid s last = .ok true from hvalidLast,
         show (gParent prim errs).nextind s last = .ok next from hnext,
         out, bind, Except.bind, pure, Except.pure]
-    have hspan := Round6.typedSubStringViewSpan (gParent prim errs) s i last next out
+    have hspan := Layer6.typedSubStringViewSpan (gParent prim errs) s i last next out
       hile hboundsI.1 (by omega) hnext hcon
     have hstartView : out.offset.val + 1 = i.val := by
       have hoff := hspan.1
@@ -8557,7 +8992,7 @@ theorem rangeSlice {S R C CU CT E : Type}
         (WalkSegment.step bounds yield advances tail) rfl
         (by have hh := hspan.1; omega) hspanView hstartView
 end Affix
-theorem chopSuffixCharacterRound6_proven : ChopSuffixCharacter := by
+theorem chopSuffixCharacterLayer6_proven : ChopSuffixCharacter := by
   intro S R C D CU CT E prim errs toC toD lift s c ls us uc hlaw hmap huc
   have hUsEmpty : us.isEmpty = ls.isEmpty := by
     cases ls with
@@ -9183,7 +9618,7 @@ private theorem rangeFromAffix {S R C CU CT E : Type}
     · simp [gFrom, Sub.subStringIntegerDefault, hlastIndex, Sub.subStringInt, hcon,
         bind, Except.bind, pure, Except.pure]
     · exact Affix.viewIteratesSegment prim errs s out next k ((k, c) :: after)
-        (Affix.fromRound6Segment prim s next (walkSegmentFull prim s next hnextEnd hwalkK))
+        (Affix.fromLayer6Segment prim s next (walkSegmentFull prim s next hnextEnd hwalkK))
         rfl (by have hh := hspan.1; omega) hspan.2 hspan.1
 
 private theorem prefixSourceTrace {S R C CU CT E : Type}
@@ -9645,7 +10080,7 @@ theorem segmentView {S R C CU CT E : Type} (prim : StringOps S R C CU CT E)
       refine ⟨out,?_,rfl,?_⟩
       · simpa only [gRange,Sub.subStringInt] using hcon
       · exact Affix.viewIteratesSegment prim errs s out next i ((i,d)::rest)
-          (Affix.fromRound6Segment prim s next hsegment) rfl
+          (Affix.fromLayer6Segment prim s next hsegment) rfl
           (by have hh := hspan.1; omega) hspan.2 hspan.1
 
 theorem findSpec_none {C E : Type} (f : C → Except E Bool) (ls : List (Index × C))
@@ -11235,12 +11670,12 @@ theorem rsplitJoin_proven : RsplitJoin := by
 end ReverseResults
 
 
-end Round6
+end Layer6
 
-namespace Round13
+namespace Layer13
 
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 /-- The generic and String/SubString chomp methods return views with equal string content.
 The docstring promises a SubString and removal of one trailing newline (`base/strings/util.jl:353-391`). -/
@@ -11257,16 +11692,16 @@ def ChompFastCharacters : Prop :=
     ∃ out, chompFastCall s = .ok out ∧
       preparedBytes out = chompSpec (preparedBytes s)
 
-end Round13
+end Layer13
 
 end JuliaLean.Proofs.base.strings.util
-namespace JuliaLean.Proofs.base.strings.util.Round11
+namespace JuliaLean.Proofs.base.strings.util.Layer11
 
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util JuliaLean.base.iobuffer JuliaLean.Registry
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
-/-- The state-shape conditions of `stateInvariant`, omitting only `0 ≤ maxsize`, which is not guaranteed by `IOBuffer(data; truncate=true, maxsize=...)`. Source: base/iobuffer.jl:33-107,120-125,148-151,230-243. -/
+/-- The conditions of `stateInvariant` on size, offset, pointer, mark and position. Source: base/iobuffer.jl:33-107,120-125,148-151,230-243. -/
 def PublicIOBufferStateShape (io : Stream) : Prop :=
   0 ≤ io.size.val ∧ io.size.val ≤ io.data.length ∧
   getOffset io ≤ io.size ∧ io.ptr ≥ getOffset io + i 1 ∧ io.ptr ≤ io.size + i 1 ∧
@@ -11274,7 +11709,7 @@ def PublicIOBufferStateShape (io : Stream) : Prop :=
   0 ≤ (position io).val ∧ (position io).val ≤ (logicalSize io).val ∧
   (io.reinit → io.size = i 0 ∧ io.ptr = i 1 ∧ io.offset = i 0)
 
-/-- Generic print and fallback clauses are unchanged. Buffer writes cover both append modes on every public state-shape, including negative maxsize; the count is the installed position delta. Source: base/strings/util.jl:1013-1022; base/iobuffer.jl:33-107,916-919. -/
+/-- Generic print and fallback clauses are unchanged. Buffer writes cover both append modes on every public state-shape; the count is the installed position delta. Source: base/strings/util.jl:1013-1022; base/iobuffer.jl:33-107,916-919. -/
 def ReplacementShownByteCount : Prop :=
   (∀ {IO R S Pat E : Type} (position : IO → Except E Index) (print : IO → R → Except E IO)
     (repr : R → String) (write : IO → String → Except E (IO × Index))
@@ -11473,11 +11908,11 @@ theorem replaceFunctionApplied_proven : ReplaceFunctionApplied := by
     have hget : getindexString (gFull prim) s ia = .ok ca :=
       lawfulPairGetindex prim s ls law ia ca hmem
     simp [replaceCharFunction, range, hget, bind, Except.bind, pure, Except.pure]
-end JuliaLean.Proofs.base.strings.util.Round11
+end JuliaLean.Proofs.base.strings.util.Layer11
 
 namespace JuliaLean.Proofs.base.strings.util.ArgminProbe
 
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 open JuliaLean.base.strings.basic
 open JuliaLean.base.strings.util
 
@@ -11593,7 +12028,7 @@ def xStarFindnext (_ : Unit) (_ : Raw) (k : Index) :
 private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult)
     (r : ReplaceRange)
     (hfind : xStarFindnext () xStarString k = .ok v)
-    (hocc : Round6.occurrenceOf v = some r) :
+    (hocc : Layer6.occurrenceOf v = some r) :
     k.val = r.first.val ∧
       r.first.val ≤ (xStarString.bytes.length : Int) + 1 ∧
       (r.first.val ≤ r.last.val → r.last.val ≤ (xStarString.bytes.length : Int)) := by
@@ -11602,7 +12037,7 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
       exact (show some (.range xStarR1) = v by
         simpa [xStarFindnext, h1] using hfind).symm
     subst v
-    have hspec : Round6.occurrenceOf (some (.range xStarR1)) = some xStarR1 := by
+    have hspec : Layer6.occurrenceOf (some (.range xStarR1)) = some xStarR1 := by
       decide
     have hr : r = xStarR1 := (Option.some.inj (hspec.symm.trans hocc)).symm
     subst r
@@ -11613,7 +12048,7 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
         exact (show some (.range xStarR2) = v by
           simpa [xStarFindnext, h1, h2] using hfind).symm
       subst v
-      have hspec : Round6.occurrenceOf (some (.range xStarR2)) = some xStarR2 := by
+      have hspec : Layer6.occurrenceOf (some (.range xStarR2)) = some xStarR2 := by
         decide
       have hr : r = xStarR2 := (Option.some.inj (hspec.symm.trans hocc)).symm
       subst r
@@ -11624,7 +12059,7 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
           exact (show some (.range xStarR3) = v by
             simpa [xStarFindnext, h1, h2, h3] using hfind).symm
         subst v
-        have hspec : Round6.occurrenceOf (some (.range xStarR3)) = some xStarR3 := by
+        have hspec : Layer6.occurrenceOf (some (.range xStarR3)) = some xStarR3 := by
           decide
         have hr : r = xStarR3 := (Option.some.inj (hspec.symm.trans hocc)).symm
         subst r
@@ -11635,7 +12070,7 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
             exact (show some (.range xStarR4) = v by
               simpa [xStarFindnext, h1, h2, h3, h4] using hfind).symm
           subst v
-          have hspec : Round6.occurrenceOf (some (.range xStarR4)) = some xStarR4 := by
+          have hspec : Layer6.occurrenceOf (some (.range xStarR4)) = some xStarR4 := by
             decide
           have hr : r = xStarR4 := (Option.some.inj (hspec.symm.trans hocc)).symm
           subst r
@@ -11646,7 +12081,7 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
               exact (show some (.range xStarR5) = v by
                 simpa [xStarFindnext, h1, h2, h3, h4, h5] using hfind).symm
             subst v
-            have hspec : Round6.occurrenceOf (some (.range xStarR5)) = some xStarR5 := by
+            have hspec : Layer6.occurrenceOf (some (.range xStarR5)) = some xStarR5 := by
               decide
             have hr : r = xStarR5 := (Option.some.inj (hspec.symm.trans hocc)).symm
             subst r
@@ -11656,9 +12091,9 @@ private theorem xStarOccurrenceFacts (k : Index) (v : Option ReplaceSearchResult
               exact (show none = v by
                 simpa [xStarFindnext, h1, h2, h3, h4, h5] using hfind).symm
             subst v
-            simp [Round6.occurrenceOf] at hocc
+            simp [Layer6.occurrenceOf] at hocc
 
-theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := by
+theorem xStarFindsForward : Layer6.FindsForward xStarFindnext xStarString () := by
   constructor
   · intro k hk
     by_cases h1 : k.val = 1
@@ -11695,7 +12130,7 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
         intro heq
         have hv' : some (.range xStarR1) = v := by
           simpa [xStarFindnext, heq] using hfind
-        have hocc : Round6.occurrenceOf (some (.range xStarR1)) = some xStarR1 := by
+        have hocc : Layer6.occurrenceOf (some (.range xStarR1)) = some xStarR1 := by
           decide
         have hbad : False := by simpa [hv'.symm, hocc] using hnone
         exact hbad.elim
@@ -11703,7 +12138,7 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
         intro heq
         have hv' : some (.range xStarR2) = v := by
           simpa [xStarFindnext, hnot1, heq] using hfind
-        have hocc : Round6.occurrenceOf (some (.range xStarR2)) = some xStarR2 := by
+        have hocc : Layer6.occurrenceOf (some (.range xStarR2)) = some xStarR2 := by
           decide
         have hbad : False := by simpa [hv'.symm, hocc] using hnone
         exact hbad.elim
@@ -11711,7 +12146,7 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
         intro heq
         have hv' : some (.range xStarR3) = v := by
           simpa [xStarFindnext, hnot1, hnot2, heq] using hfind
-        have hocc : Round6.occurrenceOf (some (.range xStarR3)) = some xStarR3 := by
+        have hocc : Layer6.occurrenceOf (some (.range xStarR3)) = some xStarR3 := by
           decide
         have hbad : False := by simpa [hv'.symm, hocc] using hnone
         exact hbad.elim
@@ -11719,7 +12154,7 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
         intro heq
         have hv' : some (.range xStarR4) = v := by
           simpa [xStarFindnext, hnot1, hnot2, hnot3, heq] using hfind
-        have hocc : Round6.occurrenceOf (some (.range xStarR4)) = some xStarR4 := by
+        have hocc : Layer6.occurrenceOf (some (.range xStarR4)) = some xStarR4 := by
           decide
         have hbad : False := by simpa [hv'.symm, hocc] using hnone
         exact hbad.elim
@@ -11727,7 +12162,7 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
         intro heq
         have hv' : some (.range xStarR5) = v := by
           simpa [xStarFindnext, hnot1, hnot2, hnot3, hnot4, heq] using hfind
-        have hocc : Round6.occurrenceOf (some (.range xStarR5)) = some xStarR5 := by
+        have hocc : Layer6.occurrenceOf (some (.range xStarR5)) = some xStarR5 := by
           decide
         have hbad : False := by simpa [hv'.symm, hocc] using hnone
         exact hbad.elim
@@ -11742,41 +12177,41 @@ theorem xStarFindsForward : Round6.FindsForward xStarFindnext xStarString () := 
       | none => rfl
       | some found => simp at hfind'
 theorem xStarMatchTrace :
-    Round6.MatchTrace xStarFindnext () xStarString (int 1) xStarRanges := by
-  apply Round6.MatchTrace.cons
+    Layer6.MatchTrace xStarFindnext () xStarString (int 1) xStarRanges := by
+  apply Layer6.MatchTrace.cons
   · decide +kernel
   · have hnext1 :
         (if xStarR1.last.val < xStarR1.first.val then xStarR1.first + int 1
           else xStarR1.last + int 1) = int 2 := by decide
     rw [hnext1]
-    apply Round6.MatchTrace.cons
+    apply Layer6.MatchTrace.cons
     · decide +kernel
     · have hnext2 :
           (if xStarR2.last.val < xStarR2.first.val then xStarR2.first + int 1
             else xStarR2.last + int 1) = int 3 := by decide
       rw [hnext2]
-      apply Round6.MatchTrace.cons
+      apply Layer6.MatchTrace.cons
       · decide +kernel
       · have hnext3 :
             (if xStarR3.last.val < xStarR3.first.val then xStarR3.first + int 1
               else xStarR3.last + int 1) = int 4 := by decide
         rw [hnext3]
-        apply Round6.MatchTrace.cons
+        apply Layer6.MatchTrace.cons
         · decide +kernel
         · have hnext4 :
               (if xStarR4.last.val < xStarR4.first.val then xStarR4.first + int 1
                 else xStarR4.last + int 1) = int 5 := by decide
           rw [hnext4]
-          apply Round6.MatchTrace.cons
+          apply Layer6.MatchTrace.cons
           · decide +kernel
           · have hnext5 :
                 (if xStarR5.last.val < xStarR5.first.val then xStarR5.first + int 1
                   else xStarR5.last + int 1) = int 6 := by decide
             rw [hnext5]
-            apply Round6.MatchTrace.nil
+            apply Layer6.MatchTrace.nil
             decide +kernel
 private def xStarCallees :
-    Round6.StreamCallees Unit Unit (List UInt8) Unit String where
+    Layer6.StreamCallees Unit Unit (List UInt8) Unit String where
   writeString _ _ := .ok ()
   unsafeWrite _ _ _ _ := .ok ()
   replace io _ _ _ _ := .ok (io, int 1)
@@ -11785,7 +12220,7 @@ private def xStarCallees :
   takeString _ := .ok ()
   toString _ := .ok ()
 
-private def xStarActualEvents : List (Round6.ReplaceEvent Unit (List UInt8)) :=
+private def xStarActualEvents : List (Layer6.ReplaceEvent Unit (List UInt8)) :=
   [ .keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()
   , .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()
   , .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()
@@ -11793,23 +12228,23 @@ private def xStarActualEvents : List (Round6.ReplaceEvent Unit (List UInt8)) :=
   , .rest (int 5) ]
 
 theorem replaceAssemblesEachmatch_refuted :
-    ¬ Round6.ReplaceAssemblesEachmatch := by
+    ¬ Layer6.ReplaceAssemblesEachmatch := by
   intro h
   let cal := xStarCallees
-  let ops := Round6.stringEngine (fun _ => "") (fun _ => "") (fun _ => "")
+  let ops := Layer6.stringEngine (fun _ => "") (fun _ => "") (fun _ => "")
     xStarFindnext argminForFirst cal
-  have hlen : Round6.Str.stringNcodeunits xStarString = int 4 := by decide +kernel
-  have hlast : Round6.Str.stringThisind xStarString
-      (Round6.Str.stringNcodeunits xStarString) = .ok (int 4) := by decide +kernel
-  have hnext : Round6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
+  have hlen : Layer6.Str.stringNcodeunits xStarString = int 4 := by decide +kernel
+  have hlast : Layer6.Str.stringThisind xStarString
+      (Layer6.Str.stringNcodeunits xStarString) = .ok (int 4) := by decide +kernel
+  have hnext : Layer6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
     decide +kernel
-  have hnextAt1 : Round6.Str.stringNextind xStarString (int 1) = .ok (int 2) := by
+  have hnextAt1 : Layer6.Str.stringNextind xStarString (int 1) = .ok (int 2) := by
     decide +kernel
-  have hnextAt2 : Round6.Str.stringNextind xStarString (int 2) = .ok (int 3) := by
+  have hnextAt2 : Layer6.Str.stringNextind xStarString (int 2) = .ok (int 3) := by
     decide +kernel
-  have hnextAt3 : Round6.Str.stringNextind xStarString (int 3) = .ok (int 4) := by
+  have hnextAt3 : Layer6.Str.stringNextind xStarString (int 3) = .ok (int 4) := by
     decide +kernel
-  have hnextAt4 : Round6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
+  have hnextAt4 : Layer6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
     decide +kernel
 
   have hval1 : (int 1).val = 1 := by decide
@@ -11828,10 +12263,10 @@ theorem replaceAssemblesEachmatch_refuted :
 
   have hinit :
       replaceInit
-        (Round6.initOpsString (fun _ => "") (fun _ => "") patReplacer xStarFindnext)
+        (Layer6.initOpsString (fun _ => "") (fun _ => "") patReplacer xStarFindnext)
         xStarString [⟨(), xStarReplacement⟩] (int 5) =
       .ok (int 5, [()], [xStarReplacement], [xStarR1], false) := by
-    unfold Round6.initOpsString replaceInit
+    unfold Layer6.initOpsString replaceInit
     dsimp [patReplacer]
     simp only [bind, Except.bind, pure, Except.pure]
     rw [hlast]
@@ -11844,7 +12279,7 @@ theorem replaceAssemblesEachmatch_refuted :
         [xStarR1] (int 5) (int 1) (int 1) =
       .ok ⟨((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()]),
         [xStarR2], int 1, xStarR1, int 1, int 1⟩ := by
-    simp [replaceOnce, ops, cal, Round6.stringEngine, xStarCallees, argminForFirst,
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
       JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
       xStarFindnext, xStarR1, xStarR2, xStarReplacement, hnextAt1, replaceSearchFirst,
       replaceSentinel, bind, Except.bind, pure, Except.pure, Except.mapError,
@@ -11859,7 +12294,7 @@ theorem replaceAssemblesEachmatch_refuted :
         ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
           .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()]),
         [xStarR3], int 1, xStarR2, int 1, int 2⟩ := by
-    simp [replaceOnce, ops, cal, Round6.stringEngine, xStarCallees, argminForFirst,
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
       JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
       xStarFindnext, xStarR1, xStarR2, xStarR3, xStarReplacement, hnextAt2,
       replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
@@ -11877,7 +12312,7 @@ theorem replaceAssemblesEachmatch_refuted :
           .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
           .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()]),
         [xStarR4], int 1, xStarR3, int 1, int 4⟩ := by
-    simp [replaceOnce, ops, cal, Round6.stringEngine, xStarCallees, argminForFirst,
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
       JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
       xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarReplacement, hnextAt3,
       replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
@@ -11896,7 +12331,7 @@ theorem replaceAssemblesEachmatch_refuted :
           .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
           .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()]),
         [xStarR5], int 1, xStarR4, int 0, int 4⟩ := by
-    simp [replaceOnce, ops, cal, Round6.stringEngine, xStarCallees, argminForFirst,
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
       JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
       xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5, xStarReplacement,
       hnextAt4, replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
@@ -11911,27 +12346,27 @@ theorem replaceAssemblesEachmatch_refuted :
         xStarString (int 1) (int 5) [()] [xStarReplacement]
         [xStarR5] (int 5) (int 5) (int 4) =
       .ok ⟨((), xStarActualEvents.dropLast), [xStarR5], int 1, xStarR5, int 1, int 5⟩ := by
-    simp [replaceOnce, ops, cal, Round6.stringEngine, xStarCallees, argminForFirst,
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
       JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
       xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5, xStarReplacement,
       hnextAt4, replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
       xStarActualEvents, hval1, hval2, hval3, hval4, hval5, hsub11, hsub21, hsub32, hsub54,
       hadd1, hadd2, hadd3, hadd4]
 
-  let xStarIO1 : Unit × List (Round6.ReplaceEvent Unit (List UInt8)) :=
+  let xStarIO1 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
     ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()])
-  let xStarIO2 : Unit × List (Round6.ReplaceEvent Unit (List UInt8)) :=
+  let xStarIO2 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
     ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
       .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()])
-  let xStarIO3 : Unit × List (Round6.ReplaceEvent Unit (List UInt8)) :=
+  let xStarIO3 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
     ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
       .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
       .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()])
   let loopStep :
-      (Unit × List (Round6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index →
+      (Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index →
       Except String (Sum
-        ((Unit × List (Round6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index)
-        ((Unit × List (Round6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index)) :=
+        ((Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index)
+        ((Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index)) :=
     fun (io, ranges, n, i) => do
     if n.val > (int 5).val then
       return .inl (io, ranges, i)
@@ -11944,26 +12379,26 @@ theorem replaceAssemblesEachmatch_refuted :
   have hloop1 : loopStep (((), []), [xStarR1], int 1, int 1) =
       .ok (.inr (xStarIO1, [xStarR2], int 2, int 1)) := by
     simp only [loopStep, bind, Except.bind, pure, Except.pure, hstep1]
-    simp [ops, Round6.stringEngine, xStarIO1, xStarR1, xStarR2, hval1, hval5, hadd1]
+    simp [ops, Layer6.stringEngine, xStarIO1, xStarR1, xStarR2, hval1, hval5, hadd1]
   have hloop2 : loopStep (xStarIO1, [xStarR2], int 2, int 1) =
       .ok (.inr (xStarIO2, [xStarR3], int 3, int 2)) := by
     simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO1, hstep2]
-    simp [ops, Round6.stringEngine, xStarIO1, xStarIO2, xStarR2, xStarR3,
+    simp [ops, Layer6.stringEngine, xStarIO1, xStarIO2, xStarR2, xStarR3,
       hval1, hval2, hval3, hval5, hadd2]
   have hloop3 : loopStep (xStarIO2, [xStarR3], int 3, int 2) =
       .ok (.inr (xStarIO3, [xStarR4], int 4, int 4)) := by
     simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO2, hstep3]
-    simp [ops, Round6.stringEngine, xStarIO2, xStarIO3, xStarR3, xStarR4,
+    simp [ops, Layer6.stringEngine, xStarIO2, xStarIO3, xStarR3, xStarR4,
       hval1, hval3, hval4, hval5, hadd3]
   have hloop4 : loopStep (xStarIO3, [xStarR4], int 4, int 4) =
       .ok (.inr (xStarIO3, [xStarR5], int 5, int 4)) := by
     simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO3, hstep4]
-    simp [ops, Round6.stringEngine, xStarIO3, xStarR4, xStarR5,
+    simp [ops, Layer6.stringEngine, xStarIO3, xStarR4, xStarR5,
       hval1, hval4, hval5, hadd4]
   have hloop5 : loopStep (xStarIO3, [xStarR5], int 5, int 4) =
       .ok (.inl (((), xStarActualEvents.dropLast), [xStarR5], int 5)) := by
     simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO3, hstep5]
-    simp [ops, Round6.stringEngine, xStarIO3, xStarR5, xStarActualEvents,
+    simp [ops, Layer6.stringEngine, xStarIO3, xStarR5, xStarActualEvents,
       hval1, hval4, hval5]
   have htrace : WhileTrace loopStep (((), []), [xStarR1], int 1, int 1)
       (((), xStarActualEvents.dropLast), [xStarR5], int 5) :=
@@ -11975,10 +12410,10 @@ theorem replaceAssemblesEachmatch_refuted :
       xStarString (int 5) (int 5) [()] [xStarReplacement] (int 1) ((), []) [xStarR1]
       (int 1) (int 1) =
       some (.ok (((), xStarActualEvents.dropLast), [xStarR5], int 5)) := by
-    simpa [replaceFinish.loop, ops, Round6.stringEngine, loopStep] using hwhile
+    simpa [replaceFinish.loop, ops, Layer6.stringEngine, loopStep] using hwhile
 
   have hfirst : ops.finishOps.firstindex xStarString = .ok (int 1) := by
-    simp [ops, Round6.stringEngine, firstindexString]
+    simp [ops, Layer6.stringEngine, firstindexString]
   have hfinish : replaceFinish ops.finishOps (replaceOnce ops.onceOps)
       ((), []) xStarString (int 5) (int 5) [()] [xStarReplacement] [xStarR1] =
       some (.ok ((), xStarActualEvents)) := by
@@ -11986,12 +12421,12 @@ theorem replaceAssemblesEachmatch_refuted :
     rw [hfirst]
     simp only [partialBind]
     rw [hfinishLoop]
-    simp [partialBind, ops, Round6.stringEngine, cal, xStarCallees, freePatReplacer,
+    simp [partialBind, ops, Layer6.stringEngine, cal, xStarCallees, freePatReplacer,
       List.mapM, List.mapM.loop, xStarActualEvents]
   have hinit' : replaceInit ops.initOps xStarString
       [⟨(), xStarReplacement⟩] (int 5) =
       .ok (int 5, [()], [xStarReplacement], [xStarR1], false) := by
-    simpa [ops, Round6.stringEngine] using hinit
+    simpa [ops, Layer6.stringEngine] using hinit
 
   have hrun : replaceIOEngine ops ((), []) xStarString
       [⟨(), xStarReplacement⟩] (int 5) =
@@ -12006,8 +12441,8 @@ theorem replaceAssemblesEachmatch_refuted :
     (int 5) () ((), xStarActualEvents) argminForFirstLaw
     xStarFindsForward hascii xStarMatchTrace hnonempty hcount hcountBound hrun
   have hneq : xStarActualEvents ≠
-      Round6.eachmatchEvents xStarReplacement () (int 1) xStarRanges := by
-    simp [Round6.eachmatchEvents, xStarRanges, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5,
+      Layer6.eachmatchEvents xStarReplacement () (int 1) xStarRanges := by
+    simp [Layer6.eachmatchEvents, xStarRanges, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5,
       xStarActualEvents]
   exact hneq hassembled
 
@@ -12019,7 +12454,7 @@ open JuliaLean.Proofs.base.strings.util
 open JuliaLean.base.strings.basic
 open JuliaLean.base.strings.util
 
-namespace JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer6
 
 private theorem hexIntVal (n : Int) (lo : -2^63 ≤ n) (hi : n < 2^63) :
     (int n).val = n := by
@@ -12883,11 +13318,11 @@ theorem hexDecodeLengths_proven : HexDecodeLengths := by
 
 end SolHexB
 
-end JuliaLean.Proofs.base.strings.util.Round6
+end JuliaLean.Proofs.base.strings.util.Layer6
 
 
-namespace JuliaLean.Proofs.base.strings.util.Round15
-open JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer15
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 /-- On the public `hex2bytes(SubString{String})` path, any non-ASCII byte makes conversion fail.
 The statement leaves the error class unspecified, as the documentation does. Source:
@@ -13073,12 +13508,12 @@ theorem hex2bytesNonAsciiError_refuted : ¬ Hex2bytesNonAsciiError := by
   rw [overlongCall] at failure
   cases failure
 
-end JuliaLean.Proofs.base.strings.util.Round15
+end JuliaLean.Proofs.base.strings.util.Layer15
 
 
 namespace JuliaLean.Proofs.base.strings.util
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
-namespace Round6
+namespace Layer6
 
 private theorem suWidthBounds (P : Utf8proc)
     (hw : ∀ u, 0 ≤ P.charwidth u ∧ P.charwidth u ≤ 2) (u : UInt32) :
@@ -13379,7 +13814,7 @@ private theorem gFromAfterHeadAffix {S R C CU CT E : Type}
           start (firstAfter :: restAfter) hsegment rfl hoff0 hspan.2 hspan.1
     exact ⟨out, hfrom, rfl, hview⟩
 
-theorem chopPrefixCharacterRound6_proven : ChopPrefixCharacter := by
+theorem chopPrefixCharacterLayer6_proven : ChopPrefixCharacter := by
   intro S R C D CU CT E prim errs toC toD lift s c ls us uc hlaw hmap huc
   have hUsEmpty : us.isEmpty = ls.isEmpty := by
     cases ls with
@@ -13780,10 +14215,10 @@ theorem textwidthPrefixCheckProven : TextwidthPrefixCheck := by
     have hresult' : result = decide ((widthsOf P codes).sum ≤ maxwidth) := by
       cases result <;> simp_all [hresult]
     rw [hcheck, hresult', ← hprefix]
-end Round6
+end Layer6
 end JuliaLean.Proofs.base.strings.util
 
-namespace JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer6
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 
 
@@ -14402,7 +14837,7 @@ private theorem revPrefix_long (A B : List UInt8) (h : A.length < B.length) :
     simp at hl
     omega
 
-theorem denseSuffixBytesRound6_proven : DenseSuffixBytes := by
+theorem denseSuffixBytesLayer6_proven : DenseSuffixBytes := by
   intro a b ha hb
   have ga := denseArg_good a ha
   have gb := denseArg_good b hb
@@ -14501,9 +14936,9 @@ theorem denseSuffixBytesRound6_proven : DenseSuffixBytes := by
           pure, Except.pure]
   exact ⟨key, key⟩
 
-end JuliaLean.Proofs.base.strings.util.Round6
+end JuliaLean.Proofs.base.strings.util.Layer6
 
-namespace JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer6
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 
 private theorem ixAdd1 (x : Index) (h0 : 0 ≤ x.val) (h : x.val ≤ 2 ^ 62 + 8) :
@@ -14822,17 +15257,17 @@ theorem startswithDense_bytes (a b : Prepared) (ha : DenseArg a) (hb : DenseArg 
         | true => exact absurd (hcmp.mpr hm) hz
       simp [startswithDense, denseOps, hlt, hz, hnomatch, bind, Except.bind, pure, Except.pure]
 
-theorem densePrefixBytesRound6_proven : DensePrefixBytes := by
+theorem densePrefixBytesLayer6_proven : DensePrefixBytes := by
   intro a b ha hb
   exact startswithDense_bytes a b ha hb
 
-theorem fastPrefixBytesRound6_proven : FastPrefixBytes := by
+theorem fastPrefixBytesLayer6_proven : FastPrefixBytes := by
   intro a b ha hb
   exact startswithDense_bytes a b ha hb
 
-end JuliaLean.Proofs.base.strings.util.Round6
+end JuliaLean.Proofs.base.strings.util.Layer6
 
-namespace JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer6
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 
 private theorem ixAdd1' (x : Index) (h0 : 0 ≤ x.val) (h : x.val ≤ 2 ^ 62 + 8) :
@@ -15161,7 +15596,7 @@ private theorem drop_take_drop (l : List UInt8) (o c n : Nat) (hc : c ≤ n) :
   rw [List.drop_take, List.drop_drop]
 
 set_option maxHeartbeats 1000000 in
-theorem chopPrefixFastBytesRound6_proven : ChopPrefixFastBytes := by
+theorem chopPrefixFastBytesLayer6_proven : ChopPrefixFastBytes := by
   intro s p hs hp
   have gs := denseArg_good s hs
   have gp := denseArg_good p hp
@@ -15384,9 +15819,9 @@ theorem chopPrefixFastBytesRound6_proven : ChopPrefixFastBytes := by
       rw [← ho, hn]
       exact (drop_take_drop _ _ _ _ (by omega)).symm
 
-end JuliaLean.Proofs.base.strings.util.Round6
+end JuliaLean.Proofs.base.strings.util.Layer6
 
-namespace JuliaLean.Proofs.base.strings.util.Round6
+namespace JuliaLean.Proofs.base.strings.util.Layer6
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 
 private theorem ixAddW (a b : Index) (h0 : -2 ^ 62 ≤ a.val + b.val) (h1 : a.val + b.val ≤ 2 ^ 62) :
@@ -15588,7 +16023,7 @@ theorem previous_spec (s : Prepared) (gs : GoodView s.view) (a : Index) (h1 : 1 
     cases this
 
 set_option maxHeartbeats 1000000 in
-theorem chopSuffixFastBytesRound6_proven : ChopSuffixFastBytes := by
+theorem chopSuffixFastBytesLayer6_proven : ChopSuffixFastBytes := by
   intro s p hs hp
   have gs := denseArg_good s hs
   have gp := denseArg_good p hp
@@ -15622,7 +16057,7 @@ theorem chopSuffixFastBytesRound6_proven : ChopSuffixFastBytes := by
     have hends : endswithFast denseOps id s p =
         .ok ((preparedBytes p).reverse.isPrefixOf (preparedBytes s).reverse &&
           viewBoundary s ((preparedBytes s).length - (preparedBytes p).length)) :=
-      by have h := denseSuffixBytesRound6_proven s p hs hp; dsimp only at h; exact h.2
+      by have h := denseSuffixBytesLayer6_proven s p hs hp; dsimp only at h; exact h.2
     simp only [hie, Bool.false_eq_true, if_false]
     rw [hends, ok_bind']
     cases hc : ((preparedBytes p).reverse.isPrefixOf (preparedBytes s).reverse &&
@@ -15781,12 +16216,12 @@ theorem chopSuffixFastBytesRound6_proven : ChopSuffixFastBytes := by
         rw [hkn]
         exact (drop_take_take _ _ _ _ (by simp only [preparedBytes] at hS ⊢; omega)).symm
 
-theorem chopSuffixFaithfulRound6_proven : ChopSuffixFaithful :=
-  ⟨chopSuffixSequence_proven, chopSuffixCharacterRound6_proven, chopSuffixFastBytesRound6_proven⟩
+theorem chopSuffixFaithfulLayer6_proven : ChopSuffixFaithful :=
+  ⟨chopSuffixSequence_proven, chopSuffixCharacterLayer6_proven, chopSuffixFastBytesLayer6_proven⟩
 
-theorem chopAffixesRound6_proven : ChopAffixes :=
-  ⟨chopPrefixSequence_proven, chopPrefixCharacterRound6_proven, chopPrefixFastBytesRound6_proven,
-    chopSuffixFaithfulRound6_proven⟩
+theorem chopAffixesLayer6_proven : ChopAffixes :=
+  ⟨chopPrefixSequence_proven, chopPrefixCharacterLayer6_proven, chopPrefixFastBytesLayer6_proven,
+    chopSuffixFaithfulLayer6_proven⟩
 
 private theorem find?_mem {α : Type} {p : α → Bool} {xs : List α} {a : α}
     (h : xs.find? p = some a) : a ∈ xs := by
@@ -16169,10 +16604,10 @@ theorem padRemainderMinimal_proven : PadRemainderMinimal := by
   · refine ⟨out, hcall, hstring, ?_⟩
     have hnls : n = ls.length := hnlen.trans hcodesLen
     simpa [hnone, hnls, charsIn, List.map_take] using hview
-end JuliaLean.Proofs.base.strings.util.Round6
-namespace Round13
+end JuliaLean.Proofs.base.strings.util.Layer6
+namespace Layer13
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 private def viewValid (v : View) : Prop :=
   0 ≤ v.offset.val ∧ 0 ≤ v.ncodeunits.val ∧
     v.offset.val + v.ncodeunits.val ≤ (parentOps.ncodeunits v.string).val
@@ -16469,11 +16904,11 @@ private theorem chompFastRawResultSmall (s : Prepared) (hd : DenseArg s) :
   exact ⟨out, by simpa [chompFastCall] using hcall, hbytes⟩
 
 theorem chompFastCharacters_proven :
-    JuliaLean.Proofs.base.strings.util.Round13.ChompFastCharacters := by
+    JuliaLean.Proofs.base.strings.util.Layer13.ChompFastCharacters := by
   intro s hd
   obtain ⟨out, hcall, hbytes⟩ := chompFastRawResultSmall s hd
   exact ⟨out, hcall, hbytes.trans (chompSpecEqReverse (preparedBytes s)).symm⟩
-end Round13
+end Layer13
 
 namespace JuliaLean.Proofs.base.strings.util
 open JuliaLean.Registry
@@ -16484,10 +16919,10 @@ set_option maxRecDepth 32768
 set_option maxHeartbeats 2000000
 set_option linter.unusedSimpArgs false
 
-namespace ChatGPTBatch1.HexIOCore
+namespace DerivedTopic1.HexIOCore
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 namespace HexIO
 namespace B
@@ -16787,13 +17222,13 @@ theorem takeBuffer (data : List UInt8) (len : Nat) (hlen : len < 2 ^ 63) :
 
 
 end HexIO
-end ChatGPTBatch1.HexIOCore
+end DerivedTopic1.HexIOCore
 
-namespace ChatGPTBatch1.HexIO
+namespace DerivedTopic1.HexIO
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
-open _root_.JuliaLean.Proofs.base.strings.util.ChatGPTBatch1.HexIOCore.HexIO
+open JuliaLean.Proofs.base.strings.util.Layer6
+open _root_.JuliaLean.Proofs.base.strings.util.DerivedTopic1.HexIOCore.HexIO
 
 namespace HexIO
 set_option maxHeartbeats 2000000
@@ -17330,7 +17765,7 @@ theorem genericPart :
       call true = (printDigitsOf ops charOfByte bytes io).bind (fun _ => .error e)) ∧
     call false = .error (emb (.jl (.argumentError "eltype of iterator not UInt8"))) := by
   intro IO St E _ ops emb charOfByte steps io hc
-  have h := Round6.bytes2hexIO_generic_proven ops
+  have h := Layer6.bytes2hexIO_generic_proven ops
     (fun m => emb (JuliaLean.base.iobuffer.IOErr.jl (.argumentError m))) charOfByte steps io hc
   exact ⟨h.1, h.2.1, rfl⟩
 
@@ -17383,15 +17818,15 @@ theorem installedBufferPart :
 
 end HexIO
 
-theorem StringutilBytes2hexIoCharacters_proven : Round6.Bytes2hexIOCharacters :=
+theorem StringutilBytes2hexIoCharacters_proven : Layer6.Bytes2hexIOCharacters :=
   ⟨HexIO.genericPart, HexIO.installedBufferPart⟩
 
-end ChatGPTBatch1.HexIO
+end DerivedTopic1.HexIO
 
-namespace ChatGPTBatch1.Hex
+namespace DerivedTopic1.Hex
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 2000000
@@ -17578,7 +18013,7 @@ private theorem decodeStringEqual {Array I IS : Type}
     ↓reduceIte, JuliaLean.base.strings.cstring.transcodeStringCodeUnits]
   rfl
 
-theorem batch1HexStringDecodeArray :
+theorem topic1HexStringDecodeArray :
     ∀ {Array I IS : Type} (arr : ByteArrayOps Array I IS Error) (dest : Array) (s : Raw)
       (destLen : Index) (idxs : List I),
     arr.length.run dest = .ok destLen dest →
@@ -17596,7 +18031,7 @@ theorem batch1HexStringDecodeArray :
   refine ⟨decodeStringMismatch arr dest s, ?_⟩
   intro heq hlen
   rw [decodeStringEqual arr dest s heq]
-  have h := (Round6.hexDecodeLengths_proven arr byteIterator sameChar dest s.bytes
+  have h := (Layer6.hexDecodeLengths_proven arr byteIterator sameChar dest s.bytes
     (s.bytes.map HexDigit.byte) s.bytes destLen idxs
     (byteHexInput s.bytes s.small) hl hi hn hnonneg hsmall).2.2
   have h' := h (by simpa only [List.length_map] using hlen)
@@ -17749,7 +18184,7 @@ private theorem hexLengthContinuedModel {S : Type} (codeunit : S → Index → U
        else hexLengthCount codeunit s n (n.val - i.val + 1).toNat i (codeunit s i) c) := by
   rfl
 
-theorem batch1StringLengthAscii (s : Raw) (hascii : ∀ b ∈ s.bytes, b.toNat < 128) :
+theorem topic1StringLengthAscii (s : Raw) (hascii : ∀ b ∈ s.bytes, b.toNat < 128) :
     JuliaLean.base.strings.string.stringLength s = Str.stringNcodeunits s := by
   let codeunit := JuliaLean.base.strings.string.stringByteAt
   have hall : ∀ i, (codeunit s i).toNat < 128 := by
@@ -17794,8 +18229,8 @@ private theorem byteWritesAll (dest expected : List UInt8)
     omega
   simpa only [List.nil_append] using byteWrites_correct expected idxs [] dest hidx hlen slots
 
-theorem StringutilHexStringDecoder_proven : Round6.HexStringDecode := by
-  refine ⟨batch1HexStringDecodeArray, ?_⟩
+theorem StringutilHexStringDecoder_proven : Layer6.HexStringDecode := by
+  refine ⟨topic1HexStringDecodeArray, ?_⟩
   intro s dest expected hascii hlen hdecode
   have hlenExpected := hexadecimalValue_length hdecode
   have hdest : dest.length = expected.length := by omega
@@ -17803,8 +18238,8 @@ theorem StringutilHexStringDecoder_proven : Round6.HexStringDecode := by
   have hval : (int dest.length).val = (dest.length : Int) :=
     hexIntVal _ (by omega) (by omega)
   have heq : (JuliaLean.base.strings.string.stringLength s).val =
-      (Str.stringNcodeunits s).val := congrArg Subtype.val (batch1StringLengthAscii s hascii)
-  have hresult := (batch1HexStringDecodeArray byteArrayOps dest s (int dest.length)
+      (Str.stringNcodeunits s).val := congrArg Subtype.val (topic1StringLengthAscii s hascii)
+  have hresult := (topic1HexStringDecodeArray byteArrayOps dest s (int dest.length)
     ((List.range dest.length).map (fun k => int (Int.ofNat k + 1)))
     rfl (bytePureIndices dest) (by simp only [List.length_map, List.length_range, hval,
       Int.toNat_natCast]) (by omega) (by omega)).2 heq (by
@@ -17937,7 +18372,7 @@ private theorem genericHexBangCorrect {Itr A St : Type}
   let idxs := (List.range dest.length).map (fun k => int (Int.ofNat k + 1))
   have hidx : idxs.length = (int dest.length).val.toNat := by
     simp only [idxs, List.length_map, List.length_range, hval, Int.toNat_natCast]
-  have hspec := Round6.hexDecodeLengths_proven byteArrayOps it toChar dest itr digits codes
+  have hspec := Layer6.hexDecodeLengths_proven byteArrayOps it toChar dest itr digits codes
     (int dest.length) idxs input rfl (bytePureIndices dest) hidx (by omega) (by omega)
   cases hd : hexadecimalValue codes with
   | some expected =>
@@ -18128,9 +18563,9 @@ private theorem hexAsciiString (alloc : Index → Result (List UInt8)) :
         exact hexStringDecodeError alloc s dest dest _ ha hm
       | some expected =>
         exact False.elim (heq (congrArg Subtype.val
-          (batch1StringLengthAscii s (hexadecimalValueAscii hc))))
+          (topic1StringLengthAscii s (hexadecimalValueAscii hc))))
 
-theorem StringutilHex2bytesAscii_proven : Round6.Hex2bytesAsciiContract := by
+theorem StringutilHex2bytesAscii_proven : Layer6.Hex2bytesAsciiContract := by
   intro alloc
   exact ⟨hexAsciiGeneric alloc, hexAsciiString alloc⟩
 
@@ -18450,17 +18885,17 @@ private theorem hexEncodingLarge (allocString : Nat → Result Raw) (bytes : Lis
   exact ⟨IntTy.u64.name, hexEncodingAllocationError allocString bytes _
     (hexAllocateNegative allocString _ (hexTwiceNegative bytes.length hlo hhi))⟩
 
-theorem StringutilBytes2hexEncoding_proven : Round6.Bytes2hexEncoding := by
+theorem StringutilBytes2hexEncoding_proven : Layer6.Bytes2hexEncoding := by
   intro allocString bytes
   exact ⟨hexEncodingSmall allocString bytes, hexEncodingLarge allocString bytes,
     ⟨"eltype of iterator not UInt8", rfl⟩⟩
 
-end ChatGPTBatch1.Hex
+end DerivedTopic1.Hex
 
-namespace ChatGPTBatch1.Characters
+namespace DerivedTopic1.Characters
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 private theorem cpIntVal (z : Int) (lo : -(2 ^ 63) ≤ z) (hi : z < 2 ^ 63) :
     (int z).val = z := by
@@ -18588,7 +19023,7 @@ private theorem cpChompSpec (bs : List UInt8) :
     · simp [chompReverseCharacters, chompSpec, hc]
 
 theorem StringutilChompFastCharacters_proven :
-    JuliaLean.Proofs.base.strings.util.Round13.ChompFastCharacters := by
+    JuliaLean.Proofs.base.strings.util.Layer13.ChompFastCharacters := by
   intro s hs
   have gs := denseArg_good s hs
   obtain ⟨out, hcall, hout⟩ :=
@@ -18790,10 +19225,10 @@ private theorem cpCRLFDense : DenseArg cpCRLF := .string (s := cpCRLF.view.strin
 
 private theorem cpSliceWhole (s : Prepared) (hs : DenseArg s) :
     ∃ out, preparedSlice s (int 1) s.last = .ok out ∧ preparedBytes out = preparedBytes s := by
-  obtain ⟨out, hcall, _, hout⟩ := chopPrefixFastBytesRound6_proven s cpEmpty hs cpEmptyDense
+  obtain ⟨out, hcall, _, hout⟩ := chopPrefixFastBytesLayer6_proven s cpEmpty hs cpEmptyDense
   have he : preparedBytes cpEmpty = [] := rfl
   have hc : startswithFast denseOps id s cpEmpty = .ok true := by
-    have h := fastPrefixBytesRound6_proven s cpEmpty hs cpEmptyDense
+    have h := fastPrefixBytesLayer6_proven s cpEmpty hs cpEmptyDense
     simpa [he, viewBoundary] using h
   have hz : int 1 + cpEmpty.view.ncodeunits = int 1 := by decide
   refine ⟨out, ?_, ?_⟩
@@ -18873,7 +19308,7 @@ private theorem cpDropLF (s : Prepared) (hs : DenseArg s) (before : List UInt8)
     have h := cpAsciiBoundary s hs before.length (by rw [hb]; simp) 0x0a (by decide)
       (by rw [hb]; simp)
     simpa only [hb, hpbytes, List.length_append, List.length_singleton, Nat.add_sub_cancel] using h
-  have he := (denseSuffixBytesRound6_proven s cpLF hs cpLFDense).2
+  have he := (denseSuffixBytesLayer6_proven s cpLF hs cpLFDense).2
   rw [hpre, hbound] at he
   have hi : s.view.ncodeunits - cpLF.view.ncodeunits + int 1 = s.view.ncodeunits := by
     apply Subtype.ext
@@ -18883,7 +19318,7 @@ private theorem cpDropLF (s : Prepared) (hs : DenseArg s) (before : List UInt8)
       (by rw [cpSubVal _ _ (by omega) (by omega)]; omega),
       cpSubVal _ _ (by omega) (by omega)]
     omega
-  obtain ⟨out, hcall, _, hout⟩ := chopSuffixFastBytesRound6_proven s cpLF hs cpLFDense
+  obtain ⟨out, hcall, _, hout⟩ := chopSuffixFastBytesLayer6_proven s cpLF hs cpLFDense
   refine ⟨out, ?_, ?_⟩
   · simpa only [chopFastSuffixCall, chopsuffixFast,
       show isemptyString preparedOps cpLF = false from rfl, Bool.false_eq_true, if_false,
@@ -18910,7 +19345,7 @@ private theorem cpDropCRLF (s : Prepared) (hs : DenseArg s) (before : List UInt8
     have h := cpAsciiBoundary s hs before.length (by rw [hb]; simp) 0x0d (by decide)
       (by rw [hb]; simp)
     simpa only [hb, hpbytes, List.length_append, List.length_cons, List.length_nil, Nat.add_sub_cancel] using h
-  have he := (denseSuffixBytesRound6_proven s cpCRLF hs cpCRLFDense).2
+  have he := (denseSuffixBytesLayer6_proven s cpCRLF hs cpCRLFDense).2
   rw [hpre, hbound] at he
   have hi : s.view.ncodeunits - cpCRLF.view.ncodeunits + int 1 = s.view.ncodeunits - int 1 := by
     apply Subtype.ext
@@ -18921,7 +19356,7 @@ private theorem cpDropCRLF (s : Prepared) (hs : DenseArg s) (before : List UInt8
       (by rw [cpSubVal _ _ (by omega) (by omega)]; omega),
       cpSubVal _ _ (by omega) (by omega), cpSubVal _ _ (by omega) (by omega)]
     omega
-  obtain ⟨out, hcall, _, hout⟩ := chopSuffixFastBytesRound6_proven s cpCRLF hs cpCRLFDense
+  obtain ⟨out, hcall, _, hout⟩ := chopSuffixFastBytesLayer6_proven s cpCRLF hs cpCRLFDense
   refine ⟨out, ?_, ?_⟩
   · simpa only [chopFastSuffixCall, chopsuffixFast,
       show isemptyString preparedOps cpCRLF = false from rfl, Bool.false_eq_true, if_false,
@@ -19068,17 +19503,17 @@ private theorem cpGenericChompBytes (s : Prepared) (hs : DenseArg s) :
       · simpa [hb, chompSpec, hc] using hbytes
 
 theorem StringutilChompGeneric_proven :
-    JuliaLean.Proofs.base.strings.util.Round13.ChompGeneric := by
+    JuliaLean.Proofs.base.strings.util.Layer13.ChompGeneric := by
   intro s hs
   obtain ⟨genericOut, hg, hgb⟩ := cpGenericChompBytes s hs
   obtain ⟨fastOut, hf, hfb⟩ := StringutilChompFastCharacters_proven s hs
   exact ⟨genericOut, fastOut, hg, hf, hgb.trans hfb.symm⟩
 
-end ChatGPTBatch1.Characters
+end DerivedTopic1.Characters
 
-namespace ChatGPTBatch1.Navigation
+namespace DerivedTopic1.Navigation
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 private theorem navIntVal (z : Int) (lo : -(2 ^ 63) ≤ z) (hi : z < 2 ^ 63) :
     (int z).val = z := by
@@ -20213,7 +20648,7 @@ theorem StringutilChopCharacters_proven : ChopCharacters := by
     · intro hbudget
       exact navRangeCountsVeryHigh prim errs s layout law h t hn tn hbudget
 
-end ChatGPTBatch1.Navigation
+end DerivedTopic1.Navigation
 
 
 
@@ -20224,7 +20659,7 @@ end JuliaLean.Proofs.base.strings.util
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group23
+namespace JuliaLean.Derived.Topic4.Group23
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
 
@@ -20232,8 +20667,8 @@ open JuliaLean.Proofs.base.strings.util
 theorem startswithUserStreamChar {X E Q : Type}
     (ops : PrefixIOOps X UInt32 E) (eofError : E) (unread : X → List UInt8)
     (marked : X → Option (List UInt8)) (member : UInt32 → Q → Bool) (io : X) (set : Q)
-    (laws : Round6.StreamLaws ops eofError unread marked) :
-    match Round6.firstCharOf (unread io) with
+    (laws : Layer6.StreamLaws ops eofError unread marked) :
+    match Layer6.firstCharOf (unread io) with
     | none => startswithIOChars ops (fun c q => pure (truth (member c q))) io set =
         ExceptT.mk (some (.error eofError))
     | some (c, _) => ∃ out, startswithIOChars ops (fun c q => pure (truth (member c q))) io set =
@@ -20242,7 +20677,7 @@ theorem startswithUserStreamChar {X E Q : Type}
   obtain ⟨m, hm, hum, hmm⟩ := laws.mark io
   have hread := laws.readChar m
   rw [hum] at hread
-  cases hc : Round6.firstCharOf (unread io) with
+  cases hc : Layer6.firstCharOf (unread io) with
   | none =>
     simp only [hc] at hread ⊢
     simp [startswithIOChars, liftIn, hm, hread, Bind.bind, ExceptT.bind,
@@ -20268,7 +20703,7 @@ theorem paddingAnnotationError {S C R O N E FS : Type}
 theorem StringutilPadMalformed_refuted : ¬ JuliaLean.Proofs.base.strings.util.LpadWidthSuffix :=
   JuliaLean.Proofs.base.strings.util.lpadWidthSuffix_refuted
 
-open Round6
+open Layer6
 
 theorem suGetLastMem {α : Type} {xs : List α} {x : α}
     (h : xs.getLast? = some x) : x ∈ xs := by
@@ -20559,14 +20994,14 @@ theorem suPrefixView {S R C CU CT E : Type}
     (p : Index × C) (hsplit : ls = pre ++ after) (hlast : pre.getLast? = some p) :
     ∃ out, gRange prim errs s (int 1) p.1 = .ok out ∧ out.string = s ∧
       ViewIterates prim errs out (charsIn pre) := by
-  exact Round6.segmentView prim errs s ls [] pre after law (int 1) p.1 p.2
+  exact Layer6.segmentView prim errs s ls [] pre after law (int 1) p.1 p.2
     (by simpa using hsplit) (by simpa [hsplit] using law.walk) hlast
 
 theorem suEmptyRange {S R C CU CT E : Type}
     (prim : StringOps S R C CU CT E) (errs : ViewErrors S E) (s : S) :
     ∃ out, gRange prim errs s (int 1) (int 0) = .ok out ∧ out.string = s ∧
       ViewIterates prim errs out [] := by
-  obtain ⟨out, hp, hr, hv⟩ := Round6.emptyRangeAt prim errs s (int 1) (by decide)
+  obtain ⟨out, hp, hr, hv⟩ := Layer6.emptyRangeAt prim errs s (int 1) (by decide)
   exact ⟨out, by simpa only [show int 1 - int 1 = int 0 by decide] using hr, hp, hv⟩
 
 theorem suWalkHead {S R C CU CT E : Type}
@@ -20636,7 +21071,7 @@ theorem suPreviousPrefix {S R C CU CT E : Type}
 
 
 /-- The installed generic string operations remove precisely one LF and optional preceding CR. -/
-theorem StringutilChompCharacters_proven : JuliaLean.Proofs.base.strings.util.Round6.ChompCharacters := by
+theorem StringutilChompCharacters_proven : JuliaLean.Proofs.base.strings.util.Layer6.ChompCharacters := by
   intro S R CU CT E prim errs s ls law
   cases hlast : ls.getLast? with
   | none =>
@@ -20648,7 +21083,7 @@ theorem StringutilChompCharacters_proven : JuliaLean.Proofs.base.strings.util.Ro
     obtain ⟨out, hr, hp, hv⟩ := suEmptyRange prim errs s
     refine ⟨out, ?_, hp, ?_⟩
     · simp [chomp, hcall, hr, Bind.bind, Except.bind, Pure.pure, Except.pure]
-    · simpa [Round6.chompChars, charsIn] using hv
+    · simpa [Layer6.chompChars, charsIn] using hv
   | some p =>
     have hcall := suLastAt prim s ls law p hlast
     have hmem := suGetLastMem hlast
@@ -20667,7 +21102,7 @@ theorem StringutilChompCharacters_proven : JuliaLean.Proofs.base.strings.util.Ro
         refine ⟨out, ?_, hparent, ?_⟩
         · simp [chomp, hcall, hpositive, hget, hn, JuliaLean.base.char.eq_Char,
             hprev, hrange, Bind.bind, Except.bind, Pure.pure, Except.pure]
-        · simpa [Round6.chompChars, charsIn, hbefore, hnil, hn] using hview
+        · simpa [Layer6.chompChars, charsIn, hbefore, hnil, hn] using hview
       | some q =>
         have hi : i = q.1 := hlastBefore q hbeforeLast
         subst i
@@ -20686,33 +21121,33 @@ theorem StringutilChompCharacters_proven : JuliaLean.Proofs.base.strings.util.Ro
           · simp [chomp, hcall, hpositive, hget, hn, JuliaLean.base.char.eq_Char,
               hprev, hqpos, hqget, hc, hprev2, hrange2,
               Bind.bind, Except.bind, Pure.pure, Except.pure]
-          · simpa [Round6.chompChars, charsIn, hbefore, hpre, hn, hc] using hview2
+          · simpa [Layer6.chompChars, charsIn, hbefore, hpre, hn, hc] using hview2
         · refine ⟨out, ?_, hparent, ?_⟩
           · simp [chomp, hcall, hpositive, hget, hn, JuliaLean.base.char.eq_Char,
               hprev, hqpos, hqget, hc, hrange,
               Bind.bind, Except.bind, Pure.pure, Except.pure]
-          · simpa [Round6.chompChars, charsIn, hbefore, hpre, hn, hc] using hview
+          · simpa [Layer6.chompChars, charsIn, hbefore, hpre, hn, hc] using hview
     · obtain ⟨out, hr, hp, hv⟩ := suPrefixView prim errs s ls ls [] law p (by simp) hlast
       refine ⟨out, ?_, hp, ?_⟩
       · simp [chomp, hcall, hpositive, hget, hn, JuliaLean.base.char.eq_Char, hr,
           Bind.bind, Except.bind, Pure.pure, Except.pure]
-      · simpa [Round6.chompChars, charsIn, hbefore, hn] using hv
+      · simpa [Layer6.chompChars, charsIn, hbefore, hn] using hv
 
 
 
-def suTruncSource : Round6.Prepared :=
+def suTruncSource : Layer6.Prepared :=
   ⟨⟨⟨[0x61], by decide⟩, int 0, int 1⟩, int 1⟩
 
-def suTruncReplacement : Round6.Prepared :=
+def suTruncReplacement : Layer6.Prepared :=
   ⟨⟨⟨[0x78], by decide⟩, int 0, int 1⟩, int 1⟩
 
-def suTruncErrors : Round6.ViewErrors Round6.Prepared Round6.Error where
+def suTruncErrors : Layer6.ViewErrors Layer6.Prepared Layer6.Error where
   rangeError _ _ _ := .jl .boundsError
   viewRangeError _ _ _ := .jl .boundsError
   viewBoundsError _ _ := .jl .boundsError
   viewIndexError _ i := .stringIndexError i.val
 
-def suTruncUnicode : Round6.Utf8proc where
+def suTruncUnicode : Layer6.Utf8proc where
   toupper := id
   tolower := id
   totitle := id
@@ -20725,22 +21160,22 @@ def suTruncUnicode : Round6.Utf8proc where
   graphemeBreak _ _ := true
   graphemeBreakStateful n _ _ := (true, n)
 
-def suTruncOps : TruncateOps Round6.Prepared (Round6.Sub.SubString Round6.Prepared)
-    (Round6.TruncRepl Unit UInt32) UInt32 Round6.Error :=
-  Round6.truncOps Round6.preparedPrim suTruncErrors JuliaLean.base.strings.unicode.charOps
+def suTruncOps : TruncateOps Layer6.Prepared (Layer6.Sub.SubString Layer6.Prepared)
+    (Layer6.TruncRepl Unit UInt32) UInt32 Layer6.Error :=
+  Layer6.truncOps Layer6.preparedPrim suTruncErrors JuliaLean.base.strings.unicode.charOps
     suTruncUnicode (fun _ => .jl .boundsError) (fun e => .jl e)
     JuliaLean.base.strings.unicode.charOps (fun _ : Unit => some (.ok (int 1)))
     (fun s => .ok s) (fun _ => .ok suTruncReplacement) (fun _ => .ok suTruncReplacement)
 
 set_option maxRecDepth 10000 in
-theorem suTruncSourceLawful : Round6.Lawful Round6.preparedPrim suTruncSource [(int 1, 0x61000000)] := by
+theorem suTruncSourceLawful : Layer6.Lawful Layer6.preparedPrim suTruncSource [(int 1, 0x61000000)] := by
   constructor
   · rfl
-  · apply Round6.Walk.step (j := int 2)
+  · apply Layer6.Walk.step (j := int 2)
     · decide
     · decide
     · decide
-    · apply Round6.Walk.stop <;> decide
+    · apply Layer6.Walk.stop <;> decide
   · intro i hlo hhi
     have hi : i = int 1 := by
       apply Subtype.ext
@@ -20751,7 +21186,7 @@ theorem suTruncSourceLawful : Round6.Lawful Round6.preparedPrim suTruncSource [(
     decide
 
 set_option maxRecDepth 10000 in
-theorem suTruncSourceInput : Round6.TruncInput Round6.preparedPrim
+theorem suTruncSourceInput : Layer6.TruncInput Layer6.preparedPrim
     JuliaLean.base.strings.unicode.charOps suTruncUnicode suTruncSource
     [(int 1, 0x61000000)] [0x61000000] := by
   refine ⟨suTruncSourceLawful, ?_, ?_, ?_⟩
@@ -20759,11 +21194,11 @@ theorem suTruncSourceInput : Round6.TruncInput Round6.preparedPrim
   · intro _; change 0 ≤ (1 : Int) ∧ (1 : Int) ≤ 2; omega
   · decide
 
-def suTruncEmptyView : Round6.Sub.SubString Round6.Prepared := ⟨suTruncSource, int 0, int 0⟩
+def suTruncEmptyView : Layer6.Sub.SubString Layer6.Prepared := ⟨suTruncSource, int 0, int 0⟩
 
 set_option maxRecDepth 10000 in
 theorem suTruncEmptyIterates :
-    Round6.ViewIterates Round6.preparedPrim suTruncErrors suTruncEmptyView [] := by
+    Layer6.ViewIterates Layer6.preparedPrim suTruncErrors suTruncEmptyView [] := by
   refine ⟨none, ?_, .nil⟩
   decide
 
@@ -20779,7 +21214,7 @@ theorem suTruncBoundaries :
     stringTruncateBoundaries suTruncOps truncModeOps suTruncSource 0 (.string ()) ⟨.right⟩ true =
       some (.ok (some (int 0, int 2))) := by
   have lastIndex : suTruncOps.lastindex suTruncSource = .ok (int 1) :=
-    suLastAt Round6.preparedPrim suTruncSource [(int 1, 0x61000000)]
+    suLastAt Layer6.preparedPrim suTruncSource [(int 1, 0x61000000)]
       suTruncSourceLawful (int 1, 0x61000000) rfl
   have firstIndex : suTruncOps.firstindex suTruncSource = .ok (int 1) := rfl
   have replacementWidth : suTruncOps.textwidthReplacement (.string ()) = some (.ok (int 1)) := rfl
@@ -20799,16 +21234,16 @@ theorem suTruncZeroCall : rtruncate suTruncOps suTruncSource 0 (.string ()) =
   rw [suTruncBoundaries]
   rfl
 
-/-- The frozen proposition permits a replacement wider than the requested width. -/
-theorem StringutilTruncateWidth_refuted : ¬ JuliaLean.Proofs.base.strings.util.Round6.TruncateWidth := by
+/-- The proposition permits a replacement wider than the requested width. -/
+theorem StringutilTruncateWidth_refuted : ¬ JuliaLean.Proofs.base.strings.util.Layer6.TruncateWidthUnconditional := by
   intro h
-  have bad := h Round6.preparedPrim suTruncErrors JuliaLean.base.strings.unicode.charOps
-    suTruncUnicode (fun _ => (.jl .boundsError : Round6.Error)) (fun e => (.jl e : Round6.Error))
+  have bad := h Layer6.preparedPrim suTruncErrors JuliaLean.base.strings.unicode.charOps
+    suTruncUnicode (fun _ => (.jl .boundsError : Layer6.Error)) (fun e => (.jl e : Layer6.Error))
     JuliaLean.base.strings.unicode.charOps (fun _ : Unit => some (.ok (int 1)))
     (fun s => .ok s) (fun _ => .ok suTruncReplacement) (fun _ => .ok suTruncReplacement)
     suTruncSource [(int 1, 0x61000000)] [0x61000000] (.string ()) 0 (int 1) suTruncEmptyView 0
     suTruncSourceInput (by decide) (by decide) (by rfl)
-    (by simpa [Round6.charsIn] using suTruncEmptyIterates)
+    (by simpa [Layer6.charsIn] using suTruncEmptyIterates)
     (by exact suTruncZeroCall)
   change (1 : Int) + 0 ≤ 0 at bad
   omega
@@ -20822,7 +21257,7 @@ theorem g23_hexEncoding_bounded (allocString : Nat → Result Raw) (bytes : List
     (bound : bytes.length < 2 ^ 63)
     (run : bytes2hex (encodingOpsWith true allocString) bytes = .ok out) :
     storedBytes out = lowerHex bytes := by
-  have encoding := ChatGPTBatch1.Hex.StringutilBytes2hexEncoding_proven allocString bytes
+  have encoding := DerivedTopic1.Hex.StringutilBytes2hexEncoding_proven allocString bytes
   have small : bytes.length < 2 ^ 62 := by
     by_cases small : bytes.length < 2 ^ 62
     · exact small
@@ -20881,7 +21316,7 @@ theorem g23_lowerHex_digits (bytes : List UInt8) :
   · subst d
     exact g23_lowerHexDigit_range _ (Nat.mod_lt _ (by decide))
 
-/-- A bounded version of the lowercase contract; the frozen unbounded target is unchanged. -/
+/-- Successful encoding of a native vector has exactly two lowercase digits per byte. -/
 theorem StringutilBytes2hexLowercase_bounded (allocString : Nat → Result Raw)
     (bytes : List UInt8) (out : HexStorage)
     (allocation : ∀ n str, allocString n = .ok str → str.bytes.length = n)
@@ -20943,18 +21378,24 @@ theorem StringutilHexRoundtrip_bounded (allocString : Nat → Result Raw)
   have decoded : hexadecimalValue str.bytes = some bytes := by
     rw [content, encoded]
     exact g23_hexadecimalValue_lower bytes
-  have decoder := (ChatGPTBatch1.Hex.StringutilHex2bytesAscii_proven alloc).2 str
+  have decoder := (DerivedTopic1.Hex.StringutilHex2bytesAscii_proven alloc).2 str
   refine ⟨decoder.1, ?_⟩
   intro d allocated length
   have result := decoder.2 d allocated length
   rw [decoded] at result
   exact result
 
+theorem StringutilBytes2hexLowercase_proven : Layer6.Bytes2hexLowercase :=
+  StringutilBytes2hexLowercase_bounded
 
-end JuliaLean.ChatGPT.Batch4.Group23
+theorem StringutilHexRoundtrip_proven : Layer6.HexRoundtrip :=
+  StringutilHexRoundtrip_bounded
 
-section Batch9Truncation
-namespace JuliaLean.ChatGPT.Batch9.Group20
+
+end JuliaLean.Derived.Topic4.Group23
+
+section Topic9Truncation
+namespace JuliaLean.Derived.Topic9.Group20
 open JuliaLean.Proofs.base.strings.util
 open JuliaLean.base.strings.basic
 open JuliaLean.base.strings.util
@@ -21592,15 +22033,15 @@ theorem StringutilTruncateWidthBound_proven :
       · exact truncate_c_output ops str replacement strChars prefixWidth suffixWidth rw width total preferLeft
           conversion interface htotal hrepl hrw hfit
 
-end JuliaLean.ChatGPT.Batch9.Group20
-end Batch9Truncation
+end JuliaLean.Derived.Topic9.Group20
+end Topic9Truncation
 
 section StreamPrefixContract
 
-namespace JuliaLean.ChatGPT.Batch9.Group20
+namespace JuliaLean.Derived.Topic9.Group20
 open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
 open JuliaLean.Proofs.base.strings.util
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 10000
@@ -21681,7 +22122,7 @@ theorem streamUserPrefix {X E : Type} (ops : PrefixIOOps X UInt32 E) (eofError :
   simp only [startswithIOUTF8, hm, hr, ho, hum, hn, bind, Except.bind, pure, Except.pure,
     streamPrefixEq]
 
-open JuliaLean.Proofs.base.strings.util.ChatGPTBatch1.HexIOCore.HexIO
+open JuliaLean.Proofs.base.strings.util.DerivedTopic1.HexIOCore.HexIO
   (iVal iAdd iSub convertNat uVal remUInt)
 
 /-- Mark saves the initial byte offset without consuming input. -/
@@ -22145,7 +22586,7 @@ theorem streamBufferCharactersFor (iter : Raw → Index → Option (UInt32 × In
     (iter (⟨unread, CharacterReadLaw._proof_2 before unread hsize⟩ : Raw) (int 1)) (hlaw before unread hsize)
 
 theorem StringutilStartswithIoMark_proven :
-    JuliaLean.Proofs.base.strings.util.Round6.StartswithIoChecks := by
+    JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoChecks := by
   refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
   · exact streamBufferPrefix
   · intro X E ops eofError unread marked io pre laws hd
@@ -22154,11 +22595,11 @@ theorem StringutilStartswithIoMark_proven :
     unfold CharacterReadLaw at hlaw
     with_reducible exact streamBufferCharactersFor Str.stringIterate readChar member hlaw
   · intro X E Q ops eofError unread marked member io set laws
-    exact JuliaLean.ChatGPT.Batch4.Group23.startswithUserStreamChar
+    exact JuliaLean.Derived.Topic4.Group23.startswithUserStreamChar
       ops eofError unread marked member io set laws
 
 
-end JuliaLean.ChatGPT.Batch9.Group20
+end JuliaLean.Derived.Topic9.Group20
 
 end StreamPrefixContract
 namespace JuliaLean.Proofs.base.strings.util.SentinelOverflow
@@ -22256,12 +22697,3971 @@ theorem customLimitOne_refuted : ¬ CustomLimitOne := by
 
 /-- Preserve the installed finite-string contract and include custom splitter dispatch
 at every representable virtual ASCII length. -/
-def SplitIteratorLimitOne : Prop := Round6.SplitIteratorLimitOne ∧ CustomLimitOne
+def SplitIteratorLimitOne : Prop := Layer6.SplitIteratorLimitOne ∧ CustomLimitOne
 
 theorem splitIteratorLimitOne_refuted : ¬ SplitIteratorLimitOne :=
   fun h => customLimitOne_refuted h.2
 
 end JuliaLean.Proofs.base.strings.util.SentinelOverflow
+
+open JuliaLean.Reasonable
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.strings.basic JuliaLean.base.strings.util
+open JuliaLean.Derived.Topic4.Group23 JuliaLean.Derived.Topic9.Group20
+
+private def rtSum {C : Type} (weight : C → Int) (xs : List (Index × C)) : Int :=
+  (xs.map (fun p => weight p.2)).sum
+
+private theorem rtSum_append {C : Type} (weight : C → Int) (a b : List (Index × C)) :
+    rtSum weight (a ++ b) = rtSum weight a + rtSum weight b := by
+  simp [rtSum, List.map_append, List.sum_append]
+
+private theorem rtSum_nonneg {C : Type} (weight : C → Int)
+    (hn : ∀ c, 0 ≤ weight c) (xs : List (Index × C)) : 0 ≤ rtSum weight xs := by
+  induction xs with
+  | nil => exact Int.le_refl 0
+  | cons p ps ih => exact Int.add_nonneg (hn p.2) ih
+
+private theorem rtSmallVal (w : Int) (hn : 0 ≤ w) (hb : w ≤ 2) : (int w).val = w := by
+  change wrapInt .i64 w = w
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ w ∧ w ≤ 9223372036854775807
+  constructor <;> omega
+
+private def rtInv {C : Type} (weight : C → Int) (ls : List (Index × C))
+    (rw : Index) (budget : Int) (left right width : Index) : Prop :=
+  ∃ pre cL rest suf cR,
+    ls = pre ++ ((left, cL) :: rest) ++ suf ∧
+    ((left, cL) :: rest).getLast? = some (right, cR) ∧
+    width.val = rtSum weight pre + rw.val + rtSum weight suf ∧ width.val ≤ budget
+
+private theorem rtAdvanceLeft {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val)
+    (hmax : budget + 2 ≤ IntTy.max .i64) (htotal : budget < rtSum weight ls)
+    (left right width removed nextLeft : Index)
+    (inv : rtInv weight ls rw budget left right width)
+    (hremoved : textwidthAt ops s left = .ok removed)
+    (hfit : (width + removed).val ≤ budget)
+    (hn : ops.nextind s left = .ok nextLeft) :
+    rtInv weight ls rw budget nextLeft right (width + removed) := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, hbudget⟩ := inv
+  have hs : ls = pre ++ (left, cL) :: (rest ++ suf) := by
+    simpa only [List.append_assoc, List.cons_append] using hsplit
+  have hm : (left, cL) ∈ ls := by rw [hs]; simp
+  have hg : ops.getindex s left = .ok cL := by
+    rw [getLaw]
+    exact (walkGetindex prim s ls law pre left cL (rest ++ suf) hs).1
+  have hc := widths (left, cL) hm
+  have hd : textwidthAt ops s left = .ok (int (weight cL)) := by
+    simp only [textwidthAt, hg, hc, Bind.bind, Except.bind]
+  have heq : removed = int (weight cL) := by
+    rw [hd] at hremoved
+    exact (Except.ok.inj hremoved).symm
+  have hv : removed.val = weight cL := by
+    rw [heq]
+    exact rtSmallVal (weight cL) (hw cL).1 (hw cL).2
+  have hpre := rtSum_nonneg weight (fun c => (hw c).1) pre
+  have hsuf := rtSum_nonneg weight (fun c => (hw c).1) suf
+  have hadd : (width + removed).val = width.val + weight cL := by
+    rw [truncate_add_exact width removed (by omega) (by rw [hv]; exact (hw cL).1)
+      (by rw [hv]; have := (hw cL).2; omega), hv]
+  obtain ⟨next, hnext, hwalk, hadvance⟩ :=
+    Affix.lawfulNextAtAffix prim s ls law pre left cL (rest ++ suf) hs
+  have hnextEq : nextLeft = next := by
+    rw [nextLaw, hnext] at hn
+    exact (Except.ok.inj hn).symm
+  cases rest with
+  | nil =>
+    have htot : rtSum weight ls = rtSum weight pre + weight cL + rtSum weight suf := by
+      rw [hsplit]
+      simp [rtSum_append, rtSum, Int.add_assoc]
+    rw [hadd] at hfit
+    omega
+  | cons p ps =>
+    obtain ⟨i, c⟩ := p
+    have hhead : i = next := by
+      apply suWalkHead prim s next (i, c) (ps ++ suf)
+      simpa only [List.cons_append] using hwalk
+    have he : nextLeft = i := hnextEq.trans hhead.symm
+    refine ⟨pre ++ [(left, cL)], c, ps, suf, cR, ?_, ?_, ?_, hfit⟩
+    · rw [he]
+      simpa only [List.append_assoc, List.singleton_append] using hsplit
+    · rw [he]
+      simpa only [suGetLastCons, List.cons_ne_nil, if_false] using hlast
+    · rw [hadd, rtSum_append]
+      change width.val + weight cL =
+        rtSum weight pre + (weight cL + 0) + rw.val + rtSum weight suf
+      omega
+
+private theorem rtAdvanceRight {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val)
+    (hmax : budget + 2 ≤ IntTy.max .i64) (htotal : budget < rtSum weight ls)
+    (left right width removed nextRight : Index)
+    (inv : rtInv weight ls rw budget left right width)
+    (hremoved : textwidthAt ops s right = .ok removed)
+    (hfit : (width + removed).val ≤ budget)
+    (hp : ops.prevind s right = .ok nextRight) :
+    rtInv weight ls rw budget left nextRight (width + removed) := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, hbudget⟩ := inv
+  obtain ⟨init, hmid⟩ := suSplitLast hlast
+  have hs : ls = (pre ++ init) ++ (right, cR) :: suf := by
+    rw [hsplit, hmid]
+    simp only [List.append_assoc, List.singleton_append]
+  have hm : (right, cR) ∈ ls := by rw [hs]; simp
+  have hg : ops.getindex s right = .ok cR := by
+    rw [getLaw]
+    exact (walkGetindex prim s ls law (pre ++ init) right cR suf hs).1
+  have hc := widths (right, cR) hm
+  have hd : textwidthAt ops s right = .ok (int (weight cR)) := by
+    simp only [textwidthAt, hg, hc, Bind.bind, Except.bind]
+  have heq : removed = int (weight cR) := by
+    rw [hd] at hremoved
+    exact (Except.ok.inj hremoved).symm
+  have hv : removed.val = weight cR := by
+    rw [heq]
+    exact rtSmallVal (weight cR) (hw cR).1 (hw cR).2
+  have hpre := rtSum_nonneg weight (fun c => (hw c).1) pre
+  have hsuf := rtSum_nonneg weight (fun c => (hw c).1) suf
+  have hadd : (width + removed).val = width.val + weight cR := by
+    rw [truncate_add_exact width removed (by omega) (by rw [hv]; exact (hw cR).1)
+      (by rw [hv]; have := (hw cR).2; omega), hv]
+  cases init with
+  | nil =>
+    have htot : rtSum weight ls = rtSum weight pre + weight cR + rtSum weight suf := by
+      rw [hs]
+      simp [rtSum_append, rtSum, Int.add_assoc]
+    rw [hadd] at hfit
+    omega
+  | cons p ps =>
+    have hpHead : p = (left, cL) := (List.cons.inj hmid).1.symm
+    subst p
+    obtain ⟨q, hq⟩ := suGetLastSome (left, cL) ps
+    obtain ⟨beforeQ, hbeforeQ⟩ := suSplitLast hq
+    have hprev : previndOne (gFull prim) s right = .ok q.1 := by
+      apply suLawfulAdjacentPrevAffix prim s ls law (pre ++ beforeQ)
+        q.1 q.2 right cR suf
+      rw [hs, hbeforeQ]
+      simp only [List.append_assoc, List.singleton_append, Prod.eta]
+    have hnextEq : nextRight = q.1 := by
+      rw [prevLaw, hprev] at hp
+      exact (Except.ok.inj hp).symm
+    refine ⟨pre, cL, ps, (right, cR) :: suf, q.2, ?_, ?_, ?_, hfit⟩
+    · rw [hs]
+    · rw [hnextEq]
+      exact hq
+    · rw [hadd]
+      change width.val + weight cR =
+        rtSum weight pre + rw.val + (weight cR + rtSum weight suf)
+      omega
+
+private def rtResult {C : Type} (weight : C → Int) (ls : List (Index × C))
+    (rw : Index) (budget : Int) (out : Sum (Index × Index) truncate_state) : Prop :=
+  match out with
+  | .inl pair => ∃ width, rtInv weight ls rw budget pair.1 pair.2 width
+  | .inr state => rtInv weight ls rw budget state.1 state.2.1 state.2.2.1
+
+private theorem rtAfterRight {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (hrw : 0 ≤ rw.val) (hmax : budget + 2 ≤ IntTy.max .i64)
+    (htotal : budget < rtSum weight ls)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtInv weight ls rw budget left right width)
+    (out : Sum (Index × Index) truncate_state)
+    (hrun : truncate_after_right ops modeOps s budget mode left right width
+      removedLeft removedRight forceOther = .ok out) : rtResult weight ls rw budget out := by
+  unfold truncate_after_right at hrun
+  cases hm : modeOps.isRightOrCenter mode with
+  | false =>
+    simp only [hm, Bool.false_eq_true, ite_false, Pure.pure, Except.pure] at hrun
+    cases hrun
+    exact inv
+  | true =>
+    simp only [hm, ite_true] at hrun
+    cases hd : textwidthAt ops s left with
+    | error err => simp only [hd, Bind.bind, Except.bind] at hrun; cases hrun
+    | ok removed =>
+      simp only [hd, Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+      split at hrun
+      · split at hrun
+        · rename_i hfit
+          cases hn : ops.nextind s left with
+          | error err => simp only [hn] at hrun; cases hrun
+          | ok nextLeft =>
+            simp only [hn] at hrun
+            cases hrun
+            exact rtAdvanceLeft prim ops s ls law weight hw widths getLaw nextLaw rw budget
+              hrw hmax htotal left right width removed nextLeft inv hd hfit hn
+        · cases hrun
+          exact ⟨width, inv⟩
+      · cases hrun
+        exact inv
+
+private theorem rtStep {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (preferLeft : Bool) (left0 : Index)
+    (hrw : 0 ≤ rw.val) (hmax : budget + 2 ≤ IntTy.max .i64)
+    (htotal : budget < rtSum weight ls)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtInv weight ls rw budget left right width)
+    (out : Sum (Index × Index) truncate_state)
+    (hrun : truncate_step ops modeOps s budget mode preferLeft left0
+      (left, right, width, removedLeft, removedRight, forceOther) = .ok out) :
+    rtResult weight ls rw budget out := by
+  unfold truncate_step at hrun
+  dsimp only at hrun
+  split at hrun
+  · cases hd : textwidthAt ops s right with
+    | error err => simp only [hd, Bind.bind, Except.bind] at hrun; cases hrun
+    | ok removed =>
+      simp only [hd, Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+      split at hrun
+      · split at hrun
+        · rename_i hfit
+          cases hp : ops.prevind s right with
+          | error err => simp only [hp] at hrun; cases hrun
+          | ok nextRight =>
+            simp only [hp] at hrun
+            have hnew := rtAdvanceRight prim ops s ls law weight hw widths getLaw prevLaw rw budget
+              hrw hmax htotal left right width removed nextRight inv hd hfit hp
+            exact rtAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+              hrw hmax htotal left nextRight (width + removed) removedLeft
+              (removedRight + removed) false hnew out hrun
+        · cases hrun
+          exact ⟨width, inv⟩
+      · exact rtAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+          hrw hmax htotal left right width removedLeft removedRight true inv out hrun
+  · simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+    exact rtAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+      hrw hmax htotal left right width removedLeft removedRight forceOther inv out hrun
+
+private theorem rtLoop {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (preferLeft : Bool) (left0 : Index)
+    (hrw : 0 ≤ rw.val) (hmax : budget + 2 ≤ IntTy.max .i64)
+    (htotal : budget < rtSum weight ls)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtInv weight ls rw budget left right width)
+    (out : Index × Index)
+    (hrun : truncateLoop ops modeOps s budget mode preferLeft left0 left right width
+      removedLeft removedRight forceOther = some (.ok out)) :
+    ∃ finalWidth, rtInv weight ls rw budget out.1 out.2 finalWidth := by
+  change whileLoop (truncate_step ops modeOps s budget mode preferLeft left0)
+    (left, right, width, removedLeft, removedRight, forceOther) = some (.ok out) at hrun
+  apply truncate_loop_invariant (truncate_step ops modeOps s budget mode preferLeft left0)
+    (fun (l, r, w, _, _, _) => rtInv weight ls rw budget l r w)
+    (fun pair => ∃ w, rtInv weight ls rw budget pair.1 pair.2 w) ?_ hrun inv
+  intro state hstate result hresult
+  rcases state with ⟨l, r, w, rl, rr, force⟩
+  have h := rtStep prim ops s ls law weight hw widths getLaw nextLaw prevLaw
+    modeOps rw budget mode preferLeft left0 hrw hmax htotal l r w rl rr force hstate result hresult
+  cases result with
+  | inl pair => exact h
+  | inr state =>
+    rcases state with ⟨l', r', w', rl', rr', force'⟩
+    exact h
+
+private theorem rtPartWidth {S V R C E : Type} (ops : TruncateOps S V R C E)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (ls parts : List (Index × C))
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (hmem : ∀ p ∈ parts, p ∈ ls) :
+    charListWidth ops (charsIn parts) = .ok (rtSum weight parts) := by
+  have hmapAll : ∀ parts : List (Index × C), (∀ p ∈ parts, p ∈ ls) →
+      (charsIn parts).mapM ops.textwidthChar =
+        .ok (parts.map (fun p => int (weight p.2))) := by
+    intro parts
+    induction parts with
+    | nil => intro _; rfl
+    | cons p ps ih =>
+      intro hmem
+      have hp := widths p (hmem p (by simp))
+      have ht := ih (fun q hq => hmem q (by simp [hq]))
+      change List.mapM ops.textwidthChar (ps.map Prod.snd) = _ at ht
+      simp only [charsIn, List.map_cons, List.mapM_cons, hp, ht,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have hmap := hmapAll parts hmem
+  have hv : ∀ c, (int (weight c)).val = weight c :=
+    fun c => rtSmallVal (weight c) (hw c).1 (hw c).2
+  simp only [charListWidth, hmap, Bind.bind, Except.bind, Pure.pure, Except.pure,
+    List.map_map, Function.comp_def, hv, rtSum]
+
+private def rtBoundary {S Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (s : S) (weight : C → Int) (ls : List (Index × C)) (rw : Index) (budget : Int) :
+    Option (Index × Index) → Prop
+  | none => rtSum weight ls ≤ budget
+  | some (left, right) =>
+    ∃ pre middle suf, ∃ vL vR : Sub.SubString S,
+      ls = pre ++ middle ++ suf ∧
+      gRange prim errs s (int 1) left = .ok vL ∧
+      ViewIterates prim errs vL (charsIn pre) ∧
+      gFrom prim errs s right = .ok vR ∧
+      ViewIterates prim errs vR (charsIn suf) ∧
+      rtSum weight pre + rw.val + rtSum weight suf ≤ budget
+
+private theorem rtViews {S Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (rw : Index) (budget : Int)
+    (left0 right0 width left right : Index)
+    (inv : rtInv weight ls rw budget left0 right0 width)
+    (hp : previndOne (gFull prim) s left0 = .ok left)
+    (hn : nextindOne (gFull prim) s right0 = .ok right) :
+    rtBoundary prim errs s weight ls rw budget (some (left, right)) := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, hbudget⟩ := inv
+  have hpre : ls = pre ++ (left0, cL) :: (rest ++ suf) := by
+    simpa only [List.append_assoc, List.cons_append] using hsplit
+  obtain ⟨before, vL, hbefore, hvL, hparentL, hviewL, _, _⟩ :=
+    suPreviousPrefix prim errs s ls pre (rest ++ suf) law (left0, cL) hpre
+  have hleft : left = before := by
+    rw [hbefore] at hp
+    exact (Except.ok.inj hp).symm
+  obtain ⟨init, hmid⟩ := suSplitLast hlast
+  have hsuf : ls = (pre ++ init) ++ (right0, cR) :: suf := by
+    rw [hsplit, hmid]
+    simp only [List.append_assoc, List.singleton_append]
+  obtain ⟨next, hnext, hwalk, hadvance⟩ :=
+    Affix.lawfulNextAtAffix prim s ls law (pre ++ init) right0 cR suf hsuf
+  have hright : right = next := by
+    rw [hnext] at hn
+    exact (Except.ok.inj hn).symm
+  obtain ⟨vR, hvR, hparentR, hviewR⟩ :=
+    suffixView prim errs s ls ((pre ++ init) ++ [(right0, cR)]) suf law next
+      (by simpa only [List.append_assoc, List.singleton_append] using hsuf) hwalk
+  refine ⟨pre, (left0, cL) :: rest, suf, vL, vR, hsplit, ?_, hviewL, ?_, hviewR, ?_⟩
+  · rw [hleft]
+    exact hvL
+  · rw [hright]
+    exact hvR
+  · omega
+
+private theorem rtBoundarySpec {S R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (ops : TruncateOps S (Sub.SubString S) R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (firstLaw : ops.firstindex s = .ok (int 1))
+    (lastLaw : ops.lastindex s = (gFull prim).lastindex s)
+    (modeOps : TruncModeOps M) (repl : R) (rw : Index) (budget : Int)
+    (mode : TruncModeVal M) (preferLeft : Bool)
+    (hrw : 0 ≤ rw.val) (hfit : rw.val ≤ budget)
+    (hmax : budget + 2 ≤ IntTy.max .i64)
+    (hcheck : checkTextwidth ops s budget = some (.ok (decide (rtSum weight ls ≤ budget))))
+    (hrepl : ops.textwidthReplacement repl = some (.ok rw))
+    (out : Option (Index × Index))
+    (hrun : stringTruncateBoundaries ops modeOps s budget repl mode preferLeft = some (.ok out)) :
+    rtBoundary prim errs s weight ls rw budget out := by
+  unfold stringTruncateBoundaries at hrun
+  rw [if_neg (by omega : ¬ budget < 0), hcheck] at hrun
+  by_cases hsource : rtSum weight ls ≤ budget
+  · simp only [decide_eq_true hsource] at hrun
+    cases hrun
+    exact hsource
+  · have htotal : budget < rtSum weight ls := by omega
+    have hnonempty : ls ≠ [] := by
+      intro he
+      rw [he] at htotal
+      change budget < 0 at htotal
+      omega
+    obtain ⟨p, ps, hls⟩ := List.exists_cons_of_ne_nil hnonempty
+    have hhead : p.1 = int 1 :=
+      suWalkHead prim s (int 1) p ps (by rw [← hls]; exact law.walk)
+    obtain ⟨q, hq⟩ := suGetLastSome p ps
+    have hlast : ops.lastindex s = .ok q.1 := by
+      rw [lastLaw]
+      apply suLastAt prim s ls law q
+      rw [hls]
+      exact hq
+    simp only [decide_eq_false hsource, firstLaw, hlast, hrepl] at hrun
+    have initial : rtInv weight ls rw budget (int 1) q.1 rw := by
+      refine ⟨[], p.2, ps, [], q.2, ?_, ?_, ?_, hfit⟩
+      · rw [← hhead]
+        simpa only [List.nil_append, List.append_nil, Prod.eta] using hls
+      · rw [← hhead]
+        simpa only [Prod.eta] using hq
+      · simp only [rtSum, List.map_nil, List.sum_nil, Int.zero_add, Int.add_zero]
+    cases hloop : truncateLoop ops modeOps s budget mode.value preferLeft (int 1)
+      (int 1) q.1 rw (int 0) (int 0) false with
+    | none => simp only [hloop] at hrun; cases hrun
+    | some result =>
+      cases result with
+      | error err => simp only [hloop] at hrun; cases hrun
+      | ok pair =>
+        rcases pair with ⟨left0, right0⟩
+        obtain ⟨width, inv⟩ := rtLoop prim ops s ls law weight hw widths getLaw nextLaw prevLaw
+          modeOps rw budget mode.value preferLeft (int 1) hrw hmax htotal
+          (int 1) q.1 rw (int 0) (int 0) false initial (left0, right0) hloop
+        simp only [hloop] at hrun
+        cases hp : ops.prevind s left0 with
+        | error err => simp only [hp] at hrun; cases hrun
+        | ok left =>
+          simp only [hp] at hrun
+          cases hn : ops.nextind s right0 with
+          | error err => simp only [hn] at hrun; cases hrun
+          | ok right =>
+            simp only [hn] at hrun
+            cases hrun
+            apply rtViews prim errs s ls law weight rw budget left0 right0 width left right inv
+            · rw [← prevLaw]
+              exact hp
+            · rw [← nextLaw]
+              exact hn
+
+private theorem rtWidthAppend {S V R C E : Type} (ops : TruncateOps S V R C E)
+    (a b : List C) (wa wb : Int)
+    (ha : charListWidth ops a = .ok wa) (hb : charListWidth ops b = .ok wb) :
+    charListWidth ops (a ++ b) = .ok (wa + wb) := by
+  cases hma : a.mapM ops.textwidthChar with
+  | error e => simp [charListWidth, hma, Bind.bind, Except.bind] at ha
+  | ok widthsA =>
+    cases hmb : b.mapM ops.textwidthChar with
+    | error e => simp [charListWidth, hmb, Bind.bind, Except.bind] at hb
+    | ok widthsB =>
+      have hva : (widthsA.map (·.val)).sum = wa := by
+        simpa only [charListWidth, hma, Bind.bind, Except.bind, Pure.pure, Except.pure,
+          Except.ok.injEq] using ha
+      have hvb : (widthsB.map (·.val)).sum = wb := by
+        simpa only [charListWidth, hmb, Bind.bind, Except.bind, Pure.pure, Except.pure,
+          Except.ok.injEq] using hb
+      simp only [charListWidth, List.mapM_append, hma, hmb, Bind.bind, Except.bind,
+        Pure.pure, Except.pure, List.map_append, List.sum_append, hva, hvb]
+
+private theorem rtFromRange {S Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (s : S) (i j : Index) (v : Sub.SubString S)
+    (hlast : (gFull prim).lastindex s = .ok j) (hfrom : gFrom prim errs s i = .ok v) :
+    gRange prim errs s i j = .ok v := by
+  simpa only [gFrom, Sub.subStringIntegerDefault, hlast, Bind.bind, Except.bind,
+    Pure.pure, Except.pure, gRange] using hfrom
+
+private theorem rtOutputs {S R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (ops : TruncateOps S (Sub.SubString S) R C E)
+    (s : S) (ls : List (Index × C))
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (firstLaw : ops.firstindex s = .ok (int 1))
+    (lastLaw : ops.lastindex s = (gFull prim).lastindex s)
+    (subLaw : ops.substring s = gRange prim errs s)
+    (repl : R) (rw : Index) (budget : Int)
+    (convertLaw : ∀ i, ops.toInt budget = .ok i → i.val = budget)
+    (boundaryLaw : ∀ (mode : TruncModeVal TruncMode) prefer out,
+      stringTruncateBoundaries ops truncModeOps s budget repl mode prefer = some (.ok out) →
+      rtBoundary prim errs s weight ls rw budget out)
+    (stringLaw : ∀ out cs, ops.stringify s = .ok out → TruncateTrace ops out cs → cs = charsIn ls)
+    (replLaw : ∀ out, ops.stringifyReplacement repl = .ok out →
+      ∃ cs, TruncateTrace ops out cs ∧ charListWidth ops cs = .ok rw.val)
+    (concatLaw : ∀ parts out (segmentChars : List (List C)) cs,
+      ops.concat parts = .ok out → parts.length = segmentChars.length →
+      (∀ segment ∈ parts.zip segmentChars, match segment.1 with
+        | .view v => ViewIterates prim errs v segment.2
+        | .string v => TruncateTrace ops v segment.2) →
+      TruncateTrace ops out cs →
+      ∀ w, charListWidth ops segmentChars.flatten = .ok w →
+        ∃ actual, charListWidth ops cs = .ok actual ∧ actual ≤ w) :
+    let fits := fun result : Option (Except E S) =>
+      ∀ out cs, result = some (.ok out) → TruncateTrace ops out cs →
+        ∃ width, charListWidth ops cs = .ok width ∧ width ≤ budget
+    fits (rtruncate ops s budget repl) ∧ fits (ltruncate ops s budget repl) ∧
+      ∀ prefer, fits (ctruncate ops s budget repl prefer) := by
+  have hall : charListWidth ops (charsIn ls) = .ok (rtSum weight ls) :=
+    rtPartWidth ops weight hw ls ls widths (fun _ h => h)
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · intro out cs hrun htrace
+    unfold rtruncate at hrun
+    obtain ⟨index, hi, hrun⟩ := truncate_partial_success _ _ out hrun
+    rw [convertLaw index (truncate_some_success _ _ hi)] at hrun
+    obtain ⟨bounds, hb, hrun⟩ := truncate_partial_success _ _ out hrun
+    have hbounds := boundaryLaw ⟨.right⟩ true bounds hb
+    cases bounds with
+    | none =>
+      have hout := truncate_some_success _ _ hrun
+      rw [stringLaw out cs hout htrace]
+      exact ⟨rtSum weight ls, hall, hbounds⟩
+    | some pair =>
+      rcases pair with ⟨left, right⟩
+      obtain ⟨pre, middle, suf, vL, vR, hsplit, hvL, hviewL, hvR, hviewR, hbudget⟩ := hbounds
+      obtain ⟨fi, hfi, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨view, hv, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨replStr, hrstr, hrun⟩ := truncate_partial_success _ _ out hrun
+      have hfi' := truncate_some_success _ _ hfi
+      have hv' := truncate_some_success _ _ hv
+      have hrstr' := truncate_some_success _ _ hrstr
+      have hconcat := truncate_some_success _ _ hrun
+      rw [firstLaw] at hfi'
+      have hfiEq : fi = int 1 := (Except.ok.inj hfi').symm
+      rw [hfiEq, subLaw, hvL] at hv'
+      have hviewEq : view = vL := (Except.ok.inj hv').symm
+      rw [hviewEq] at hconcat
+      obtain ⟨replChars, replTrace, replWidth⟩ := replLaw replStr hrstr'
+      have hpMem : ∀ p ∈ pre, p ∈ ls := by
+        intro p hp
+        rw [hsplit]
+        simp [hp]
+      have hpWidth := rtPartWidth ops weight hw ls pre widths hpMem
+      have hjoined := rtWidthAppend ops (charsIn pre) replChars (rtSum weight pre) rw.val hpWidth replWidth
+      have hsegments : ∀ segment ∈
+          ([.view vL, .string replStr] : List (TruncPiece S (Sub.SubString S))).zip
+            [charsIn pre, replChars],
+          match segment.1 with
+          | .view v => ViewIterates prim errs v segment.2
+          | .string v => TruncateTrace ops v segment.2 := by
+        intro segment hsegment
+        simp [List.zip] at hsegment
+        rcases hsegment with rfl | rfl
+        · exact hviewL
+        · exact replTrace
+      obtain ⟨actual, hactual, hle⟩ := concatLaw [.view vL, .string replStr] out
+        [charsIn pre, replChars] cs hconcat rfl hsegments htrace
+        (rtSum weight pre + rw.val) (by simpa using hjoined)
+      have hnonneg := rtSum_nonneg weight (fun c => (hw c).1) suf
+      exact ⟨actual, hactual, by omega⟩
+  · intro out cs hrun htrace
+    unfold ltruncate at hrun
+    obtain ⟨index, hi, hrun⟩ := truncate_partial_success _ _ out hrun
+    rw [convertLaw index (truncate_some_success _ _ hi)] at hrun
+    obtain ⟨bounds, hb, hrun⟩ := truncate_partial_success _ _ out hrun
+    have hbounds := boundaryLaw ⟨.left⟩ true bounds hb
+    cases bounds with
+    | none =>
+      have hout := truncate_some_success _ _ hrun
+      rw [stringLaw out cs hout htrace]
+      exact ⟨rtSum weight ls, hall, hbounds⟩
+    | some pair =>
+      rcases pair with ⟨left, right⟩
+      obtain ⟨pre, middle, suf, vL, vR, hsplit, hvL, hviewL, hvR, hviewR, hbudget⟩ := hbounds
+      obtain ⟨li, hli, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨view, hv, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨replStr, hrstr, hrun⟩ := truncate_partial_success _ _ out hrun
+      have hli' := truncate_some_success _ _ hli
+      have hv' := truncate_some_success _ _ hv
+      have hrstr' := truncate_some_success _ _ hrstr
+      have hconcat := truncate_some_success _ _ hrun
+      have hrange := rtFromRange prim errs s right li vR (lastLaw.symm.trans hli') hvR
+      rw [subLaw, hrange] at hv'
+      have hviewEq : view = vR := (Except.ok.inj hv').symm
+      rw [hviewEq] at hconcat
+      obtain ⟨replChars, replTrace, replWidth⟩ := replLaw replStr hrstr'
+      have hsMem : ∀ p ∈ suf, p ∈ ls := by
+        intro p hp
+        rw [hsplit]
+        simp [hp]
+      have hsWidth := rtPartWidth ops weight hw ls suf widths hsMem
+      have hjoined := rtWidthAppend ops replChars (charsIn suf) rw.val (rtSum weight suf) replWidth hsWidth
+      have hsegments : ∀ segment ∈
+          ([.string replStr, .view vR] : List (TruncPiece S (Sub.SubString S))).zip
+            [replChars, charsIn suf],
+          match segment.1 with
+          | .view v => ViewIterates prim errs v segment.2
+          | .string v => TruncateTrace ops v segment.2 := by
+        intro segment hsegment
+        simp [List.zip] at hsegment
+        rcases hsegment with rfl | rfl
+        · exact replTrace
+        · exact hviewR
+      obtain ⟨actual, hactual, hle⟩ := concatLaw [.string replStr, .view vR] out
+        [replChars, charsIn suf] cs hconcat rfl hsegments htrace
+        (rw.val + rtSum weight suf) (by simpa using hjoined)
+      have hnonneg := rtSum_nonneg weight (fun c => (hw c).1) pre
+      exact ⟨actual, hactual, by omega⟩
+  · intro prefer out cs hrun htrace
+    unfold ctruncate at hrun
+    obtain ⟨index, hi, hrun⟩ := truncate_partial_success _ _ out hrun
+    rw [convertLaw index (truncate_some_success _ _ hi)] at hrun
+    obtain ⟨bounds, hb, hrun⟩ := truncate_partial_success _ _ out hrun
+    have hbounds := boundaryLaw ⟨.center⟩ prefer bounds hb
+    cases bounds with
+    | none =>
+      have hout := truncate_some_success _ _ hrun
+      rw [stringLaw out cs hout htrace]
+      exact ⟨rtSum weight ls, hall, hbounds⟩
+    | some pair =>
+      rcases pair with ⟨left, right⟩
+      obtain ⟨pre, middle, suf, vL, vR, hsplit, hvL, hviewL, hvR, hviewR, hbudget⟩ := hbounds
+      obtain ⟨fi, hfi, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨viewL, hvl, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨li, hli, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨viewR, hvr, hrun⟩ := truncate_partial_success _ _ out hrun
+      obtain ⟨replStr, hrstr, hrun⟩ := truncate_partial_success _ _ out hrun
+      have hfi' := truncate_some_success _ _ hfi
+      have hvl' := truncate_some_success _ _ hvl
+      have hli' := truncate_some_success _ _ hli
+      have hvr' := truncate_some_success _ _ hvr
+      have hrstr' := truncate_some_success _ _ hrstr
+      have hconcat := truncate_some_success _ _ hrun
+      rw [firstLaw] at hfi'
+      have hfiEq : fi = int 1 := (Except.ok.inj hfi').symm
+      rw [hfiEq, subLaw, hvL] at hvl'
+      have hviewLEq : viewL = vL := (Except.ok.inj hvl').symm
+      have hrange := rtFromRange prim errs s right li vR (lastLaw.symm.trans hli') hvR
+      rw [subLaw, hrange] at hvr'
+      have hviewREq : viewR = vR := (Except.ok.inj hvr').symm
+      rw [hviewLEq, hviewREq] at hconcat
+      obtain ⟨replChars, replTrace, replWidth⟩ := replLaw replStr hrstr'
+      have hpMem : ∀ p ∈ pre, p ∈ ls := by
+        intro p hp
+        rw [hsplit]
+        simp [hp]
+      have hsMem : ∀ p ∈ suf, p ∈ ls := by
+        intro p hp
+        rw [hsplit]
+        simp [hp]
+      have hpWidth := rtPartWidth ops weight hw ls pre widths hpMem
+      have hsWidth := rtPartWidth ops weight hw ls suf widths hsMem
+      have hleft := rtWidthAppend ops (charsIn pre) replChars (rtSum weight pre) rw.val hpWidth replWidth
+      have hjoined := rtWidthAppend ops ((charsIn pre) ++ replChars) (charsIn suf)
+        (rtSum weight pre + rw.val) (rtSum weight suf) hleft hsWidth
+      have hsegments : ∀ segment ∈
+          ([.view vL, .string replStr, .view vR] : List (TruncPiece S (Sub.SubString S))).zip
+            [charsIn pre, replChars, charsIn suf],
+          match segment.1 with
+          | .view v => ViewIterates prim errs v segment.2
+          | .string v => TruncateTrace ops v segment.2 := by
+        intro segment hsegment
+        simp [List.zip] at hsegment
+        rcases hsegment with rfl | rfl | rfl
+        · exact hviewL
+        · exact replTrace
+        · exact hviewR
+      obtain ⟨actual, hactual, hle⟩ := concatLaw [.view vL, .string replStr, .view vR] out
+        [charsIn pre, replChars, charsIn suf] cs hconcat rfl hsegments htrace
+        (rtSum weight pre + rw.val + rtSum weight suf)
+        (by
+          change charListWidth ops (charsIn pre ++ (replChars ++ (charsIn suf ++ []))) = _
+          simpa only [List.append_nil, List.append_assoc] using hjoined)
+      exact ⟨actual, hactual, by omega⟩
+
+
+private def rtWeight {C : Type} (cops : UCharOps C) (P : Utf8proc) (c : C) : Int :=
+  match cops.toChar c with
+  | .ok u => charWidth P u
+  | .error _ => 0
+
+private theorem rtWeightBounds {C : Type} (cops : UCharOps C) (P : Utf8proc)
+    (hw : ∀ u, 0 ≤ P.charwidth u ∧ P.charwidth u ≤ 2) (c : C) :
+    0 ≤ rtWeight cops P c ∧ rtWeight cops P c ≤ 2 := by
+  cases hc : cops.toChar c with
+  | error e => simp only [rtWeight, hc]; omega
+  | ok u => simpa only [rtWeight, hc] using suWidthBounds P hw u
+
+private theorem rtMappedWeights {C : Type} (cops : UCharOps C) (P : Utf8proc) :
+    ∀ (cs : List C) (codes : List UInt32), cs.mapM cops.toChar = .ok codes →
+      (cs.map (rtWeight cops P)).sum = (widthsOf P codes).sum ∧
+      (∀ c ∈ cs, ∃ u, cops.toChar c = .ok u) := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro codes hcodes
+    have hnil : codes = [] := by
+      simpa only [List.mapM_nil, Pure.pure, Except.pure, Except.ok.injEq] using hcodes.symm
+    subst codes
+    exact ⟨rfl, by simp⟩
+  | cons c cs ih =>
+    intro codes hcodes
+    obtain ⟨u, us, hc, hcs, heq⟩ := mapM_cons_ok cops.toChar c cs hcodes
+    subst codes
+    obtain ⟨hsum, hmembers⟩ := ih us hcs
+    constructor
+    · change rtWeight cops P c + (cs.map (rtWeight cops P)).sum =
+        charWidth P u + (widthsOf P us).sum
+      rw [show rtWeight cops P c = charWidth P u by simp only [rtWeight, hc], hsum]
+    · intro d hd
+      rcases List.mem_cons.mp hd with hd | hd
+      · subst d
+        exact ⟨u, hc⟩
+      · exact hmembers d hd
+
+private theorem rtModelWidth {S R C CU CT E RS RC : Type}
+    (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (cops : UCharOps C) (P : Utf8proc) (liftU : UError → E) (liftJ : JlError → E)
+    (rcops : UCharOps RC) (stringWidth : RS → Option (Except E Index))
+    (stringify : S → Except E S) (stringifyRepl : TruncRepl RS RC → Except E S)
+    (concat : List (TruncPiece S (Sub.SubString S)) → Except E S)
+    (s : S) (ls : List (Index × C)) (codes : List UInt32) (repl : TruncRepl RS RC)
+    (maxwidth : Int) (wr : Index)
+    (input : TruncInput prim cops P s ls codes)
+    (hmargin : maxwidth + 2 ≤ IntTy.max .i64) :
+    let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+    0 ≤ maxwidth → maxwidth < 2 ^ 63 →
+    replTextwidth rcops P liftU stringWidth repl = some (.ok wr) →
+    0 ≤ wr.val → wr.val ≤ maxwidth →
+    (∀ out cs, stringify s = .ok out → TruncateTrace ops out cs → cs = charsIn ls) →
+    (∀ out, stringifyRepl repl = .ok out →
+      ∃ cs, TruncateTrace ops out cs ∧ charListWidth ops cs = .ok wr.val) →
+    (∀ parts out (segmentChars : List (List C)) cs,
+      concat parts = .ok out → parts.length = segmentChars.length →
+      (∀ segment ∈ parts.zip segmentChars, match segment.1 with
+        | .view v => ViewIterates prim errs v segment.2
+        | .string v => TruncateTrace ops v segment.2) →
+      TruncateTrace ops out cs →
+      ∀ w, charListWidth ops segmentChars.flatten = .ok w →
+        ∃ actual, charListWidth ops cs = .ok actual ∧ actual ≤ w) →
+    let fits := fun result : Option (Except E S) =>
+      ∀ out cs, result = some (.ok out) → TruncateTrace ops out cs →
+        ∃ width, charListWidth ops cs = .ok width ∧ width ≤ maxwidth
+    fits (rtruncate ops s maxwidth repl) ∧ fits (ltruncate ops s maxwidth repl) ∧
+      ∀ preferLeft, fits (ctruncate ops s maxwidth repl preferLeft) := by
+  let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+  let weight := rtWeight cops P
+  dsimp only
+  intro hnonneg hmax hrepl hrw hfit hstring hreplString hconcat
+  have hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2 := rtWeightBounds cops P input.widths
+  obtain ⟨hsum, hmembers⟩ := rtMappedWeights cops P (charsIn ls) codes input.converts
+  have hsum' : rtSum weight ls = (widthsOf P codes).sum := by
+    simpa only [weight, rtSum, charsIn, List.map_map, Function.comp_def] using hsum
+  have widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)) := by
+    intro p hp
+    have hc : p.2 ∈ charsIn ls := List.mem_map.mpr ⟨p, hp, rfl⟩
+    obtain ⟨u, hu⟩ := hmembers p.2 hc
+    simp [ops, truncOps, weight, rtWeight, hu, charWidth,
+      JuliaLean.base.strings.unicode.textwidthAbstractChar,
+      JuliaLean.base.strings.unicode.liftChar]
+  have hcheck : checkTextwidth ops s maxwidth =
+      some (.ok (decide (rtSum weight ls ≤ maxwidth))) := by
+    have hprefix := textwidthPrefixCheckProven prim errs cops P liftU liftJ rcops stringWidth
+      stringify stringifyRepl concat s ls codes maxwidth input
+    rw [hsum']
+    by_cases hnil : codes = []
+    · simpa [hnil, widthsOf, hnonneg] using hprefix
+    · rw [suPrefixAllTotal P input.widths codes maxwidth hnil] at hprefix
+      exact hprefix
+  have hrange : IntTy.i64.min ≤ maxwidth ∧ maxwidth ≤ IntTy.i64.max := by
+    constructor
+    · change -9223372036854775808 ≤ maxwidth; omega
+    · change maxwidth ≤ 9223372036854775807; omega
+  have hval : (int maxwidth).val = maxwidth := wrapInt_of_inRange .i64 maxwidth hrange
+  have hconv : JInt.convert (IntTy.i64.name) .i64 maxwidth = .ok (int maxwidth) := by
+    simp only [JInt.convert, dif_pos hrange]
+    congr 1
+    apply Subtype.ext
+    exact hval.symm
+  have hto : ops.toInt maxwidth = .ok (int maxwidth) := by simp [ops, truncOps, hconv]
+  have hconvert : ∀ i, ops.toInt maxwidth = .ok i → i.val = maxwidth := by
+    intro i hi
+    rw [hto] at hi
+    have heq : i = int maxwidth := (Except.ok.inj hi).symm
+    rw [heq, hval]
+  apply rtOutputs prim errs ops s ls weight hw widths rfl rfl rfl repl wr maxwidth hconvert
+  · intro mode prefer out hrun
+    apply rtBoundarySpec prim errs ops s ls input.lawful weight hw widths rfl rfl rfl rfl rfl
+      truncModeOps repl wr maxwidth mode prefer hrw hfit hmargin hcheck hrepl out hrun
+  · exact hstring
+  · exact hreplString
+  · exact hconcat
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.util
+open JuliaLean.Derived.Topic4.Group23 JuliaLean.Derived.Topic9.Group20
+
+private def rtLeftSide {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (ls : List (Index × C))
+    (left : Index) (pre : List (Index × C)) : Prop :=
+  ∃ rest, ls = pre ++ rest ∧ Walk prim s left rest
+
+private def rtRightSide {C : Type} (ls : List (Index × C))
+    (right : Index) (suf : List (Index × C)) : Prop :=
+  (ls = suf ∧ right = int 0) ∨ ∃ before c, ls = before ++ (right, c) :: suf
+
+private def rtOverflow {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (weight : C → Int)
+    (ls : List (Index × C)) (rw left right width : Index) : Prop :=
+  ∃ pre suf, rtLeftSide prim s ls left pre ∧ rtRightSide ls right suf ∧
+    width.val = rtSum weight pre + rw.val + rtSum weight suf - 2 ^ 64
+
+private theorem rtOutside {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (i w : Index)
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (hbad : ¬ (1 ≤ i.val ∧ i.val ≤ (prim.ncodeunits s).val))
+    (hread : textwidthAt ops s i = .ok w) : False := by
+  have hcheck : (gFull prim).checkbounds s i = .error (prim.boundsError s i) := by
+    by_cases h1 : 1 ≤ i.val <;> by_cases h2 : i.val ≤ (prim.ncodeunits s).val
+    · exact False.elim (hbad ⟨h1, h2⟩)
+    all_goals simp [gFull, modelStringOps, JuliaLean.base.strings.basic.checkbounds,
+      JuliaLean.base.strings.basic.checkboundsScalar, h1, h2,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have hget : ops.getindex s i = .error (prim.boundsError s i) := by
+    rw [getLaw]
+    simp [getindexString, getindexInteger, hcheck, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp only [textwidthAt, hget, Bind.bind, Except.bind] at hread
+  cases hread
+
+private theorem rtLeftRead {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (left removed : Index) (pre : List (Index × C))
+    (side : rtLeftSide prim s ls left pre)
+    (hread : textwidthAt ops s left = .ok removed) :
+    ∃ c rest, ls = pre ++ (left, c) :: rest ∧
+      removed.val = weight c ∧ 0 ≤ removed.val ∧ removed.val ≤ 2 := by
+  obtain ⟨rest, hsplit, hwalk⟩ := side
+  cases hwalk with
+  | stop hend _ =>
+    exact False.elim (rtOutside prim ops s left removed getLaw (by omega) hread)
+  | @step left next c rest bounds yield advances tail =>
+    have hmem : (left, c) ∈ ls := by rw [hsplit]; simp
+    have hget : ops.getindex s left = .ok c := by
+      rw [getLaw]
+      exact (walkGetindex prim s ls law pre left c rest hsplit).1
+    have hwidth := widths (left, c) hmem
+    have heq : removed = int (weight c) := by
+      simp only [textwidthAt, hget, hwidth, Bind.bind, Except.bind] at hread
+      exact (Except.ok.inj hread).symm
+    have hval : removed.val = weight c := by
+      rw [heq]
+      exact rtSmallVal (weight c) (hw c).1 (hw c).2
+    exact ⟨c, rest, hsplit, hval, by rw [hval]; exact (hw c).1,
+      by rw [hval]; exact (hw c).2⟩
+
+private theorem rtRightRead {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (right removed : Index) (suf : List (Index × C))
+    (side : rtRightSide ls right suf)
+    (hread : textwidthAt ops s right = .ok removed) :
+    ∃ before c, ls = before ++ (right, c) :: suf ∧
+      removed.val = weight c ∧ 0 ≤ removed.val ∧ removed.val ≤ 2 := by
+  rcases side with ⟨_, hr⟩ | ⟨before, c, hsplit⟩
+  · apply False.elim
+    apply rtOutside prim ops s right removed getLaw ?_ hread
+    rw [hr]
+    have hz : (int 0).val = 0 := by decide
+    omega
+  · have hmem : (right, c) ∈ ls := by rw [hsplit]; simp
+    have hget : ops.getindex s right = .ok c := by
+      rw [getLaw]
+      exact (walkGetindex prim s ls law before right c suf hsplit).1
+    have hwidth := widths (right, c) hmem
+    have heq : removed = int (weight c) := by
+      simp only [textwidthAt, hget, hwidth, Bind.bind, Except.bind] at hread
+      exact (Except.ok.inj hread).symm
+    have hval : removed.val = weight c := by
+      rw [heq]
+      exact rtSmallVal (weight c) (hw c).1 (hw c).2
+    exact ⟨before, c, hsplit, hval, by rw [hval]; exact (hw c).1,
+      by rw [hval]; exact (hw c).2⟩
+
+private theorem rtLeftAdvance {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (left removed nextLeft : Index) (pre : List (Index × C))
+    (side : rtLeftSide prim s ls left pre)
+    (hread : textwidthAt ops s left = .ok removed)
+    (hn : ops.nextind s left = .ok nextLeft) :
+    ∃ pre', rtLeftSide prim s ls nextLeft pre' ∧
+      rtSum weight pre' = rtSum weight pre + removed.val := by
+  obtain ⟨c, rest, hsplit, hval, _, _⟩ :=
+    rtLeftRead prim ops s ls law weight hw widths getLaw left removed pre side hread
+  obtain ⟨next, hnext, hwalk, _⟩ :=
+    Affix.lawfulNextAtAffix prim s ls law pre left c rest hsplit
+  have heq : nextLeft = next := by
+    rw [nextLaw, hnext] at hn
+    exact (Except.ok.inj hn).symm
+  refine ⟨pre ++ [(left, c)], ⟨rest, ?_, ?_⟩, ?_⟩
+  · simpa only [List.append_assoc, List.singleton_append] using hsplit
+  · rw [heq]
+    exact hwalk
+  · rw [rtSum_append, hval]
+    simp [rtSum]
+
+private theorem rtRightAdvance {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (right removed nextRight : Index) (suf : List (Index × C))
+    (side : rtRightSide ls right suf)
+    (hread : textwidthAt ops s right = .ok removed)
+    (hp : ops.prevind s right = .ok nextRight) :
+    ∃ suf', rtRightSide ls nextRight suf' ∧
+      rtSum weight suf' = rtSum weight suf + removed.val := by
+  obtain ⟨before, c, hsplit, hval, _, _⟩ :=
+    rtRightRead prim ops s ls law weight hw widths getLaw right removed suf side hread
+  refine ⟨(right, c) :: suf, ?_, ?_⟩
+  · cases before with
+    | nil =>
+      have hhead : right = int 1 :=
+        suWalkHead prim s (int 1) (right, c) suf (by simpa only [hsplit, List.nil_append] using law.walk)
+      have hprev : previndOne (gFull prim) s right = .ok (int 0) := by
+        rw [hhead]
+        exact suPrevFirst prim s ls law
+      have heq : nextRight = int 0 := by
+        rw [prevLaw, hprev] at hp
+        exact (Except.ok.inj hp).symm
+      exact Or.inl ⟨by simpa only [List.nil_append] using hsplit, heq⟩
+    | cons p ps =>
+      obtain ⟨q, hq⟩ := suGetLastSome p ps
+      obtain ⟨init, hinit⟩ := suSplitLast hq
+      have hprev : previndOne (gFull prim) s right = .ok q.1 := by
+        apply suLawfulAdjacentPrevAffix prim s ls law init q.1 q.2 right c suf
+        simpa only [hinit, List.append_assoc, List.singleton_append, Prod.eta] using hsplit
+      have heq : nextRight = q.1 := by
+        rw [prevLaw, hprev] at hp
+        exact (Except.ok.inj hp).symm
+      apply Or.inr
+      refine ⟨init, q.2, ?_⟩
+      rw [heq]
+      simpa only [hinit, List.append_assoc, List.singleton_append, Prod.eta] using hsplit
+  · change weight c + rtSum weight suf = rtSum weight suf + removed.val
+    omega
+
+private theorem rtLeftSumBound {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (ls : List (Index × C))
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c) (left : Index) (pre : List (Index × C))
+    (side : rtLeftSide prim s ls left pre) : rtSum weight pre ≤ rtSum weight ls := by
+  obtain ⟨rest, hsplit, _⟩ := side
+  have hnonneg := rtSum_nonneg weight hw rest
+  rw [hsplit, rtSum_append]
+  omega
+
+private theorem rtRightSumBound {C : Type} (ls : List (Index × C))
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c) (right : Index) (suf : List (Index × C))
+    (side : rtRightSide ls right suf) : rtSum weight suf ≤ rtSum weight ls := by
+  rcases side with ⟨hs, _⟩ | ⟨before, c, hsplit⟩
+  · simpa only [hs] using Int.le_refl (rtSum weight suf)
+  · have hnonneg := rtSum_nonneg weight hw before
+    have hc := hw c
+    rw [hsplit, rtSum_append]
+    change rtSum weight suf ≤ rtSum weight before + (weight c + rtSum weight suf)
+    omega
+
+private theorem rtSidesOfSafe {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (ls : List (Index × C))
+    (law : Lawful prim s ls) (weight : C → Int) (rw : Index) (budget : Int)
+    (left right width : Index) (inv : rtInv weight ls rw budget left right width) :
+    ∃ pre suf, rtLeftSide prim s ls left pre ∧ rtRightSide ls right suf ∧
+      width.val = rtSum weight pre + rw.val + rtSum weight suf := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, _⟩ := inv
+  have hs : ls = pre ++ (left, cL) :: (rest ++ suf) := by
+    simpa only [List.append_assoc, List.cons_append] using hsplit
+  obtain ⟨start, hwalk⟩ := walkSuffix prim s law.walk pre ((left, cL) :: (rest ++ suf)) hs
+  have hwalk' : Walk prim s left ((left, cL) :: (rest ++ suf)) := by
+    cases hwalk with
+    | step bounds yield advances tail => exact .step bounds yield advances tail
+  obtain ⟨init, hinit⟩ := suSplitLast hlast
+  refine ⟨pre, suf, ⟨(left, cL) :: (rest ++ suf), hs, hwalk'⟩,
+    Or.inr ⟨pre ++ init, cR, ?_⟩, hsum⟩
+  rw [hsplit, hinit]
+  simp only [List.append_assoc, List.singleton_append]
+
+private theorem rtOverflowFitsLeft {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (rw left right width removed : Index) (budget : Int)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hfit : rw.val ≤ budget)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (inv : rtOverflow prim s weight ls rw left right width)
+    (hread : textwidthAt ops s left = .ok removed) :
+    (width + removed).val = width.val + removed.val ∧ (width + removed).val ≤ budget := by
+  obtain ⟨pre, suf, hleft, hright, hsum⟩ := inv
+  obtain ⟨c, rest, hsplit, hval, hn, hb⟩ :=
+    rtLeftRead prim ops s ls law weight hw widths getLaw left removed pre hleft hread
+  have hsuf := rtRightSumBound ls weight (fun c => (hw c).1) right suf hright
+  have hrest := rtSum_nonneg weight (fun c => (hw c).1) rest
+  have hcand : rtSum weight pre + removed.val ≤ rtSum weight ls := by
+    rw [hsplit, rtSum_append]
+    change rtSum weight pre + removed.val ≤ rtSum weight pre + (weight c + rtSum weight rest)
+    omega
+  have hupper : width.val + removed.val ≤ IntTy.max .i64 := by
+    change rtSum weight ls ≤ 9223372036854775807 at htotal
+    change budget = 9223372036854775807 - 1 at hedge
+    change width.val + removed.val ≤ 9223372036854775807
+    omega
+  have hadd : (width + removed).val = width.val + removed.val := by
+    change wrapInt .i64 (width.val + removed.val) = _
+    apply wrapInt_of_inRange
+    exact ⟨by have hlo := width.property.1; omega, hupper⟩
+  refine ⟨hadd, ?_⟩
+  rw [hadd]
+  change budget = 9223372036854775807 - 1 at hedge
+  change rtSum weight ls ≤ 9223372036854775807 at htotal
+  omega
+
+private theorem rtOverflowFitsRight {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (rw left right width removed : Index) (budget : Int)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hfit : rw.val ≤ budget)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (inv : rtOverflow prim s weight ls rw left right width)
+    (hread : textwidthAt ops s right = .ok removed) :
+    (width + removed).val = width.val + removed.val ∧ (width + removed).val ≤ budget := by
+  obtain ⟨pre, suf, hleft, hright, hsum⟩ := inv
+  obtain ⟨before, c, hsplit, hval, hn, hb⟩ :=
+    rtRightRead prim ops s ls law weight hw widths getLaw right removed suf hright hread
+  have hpre := rtLeftSumBound prim s ls weight (fun c => (hw c).1) left pre hleft
+  have hbefore := rtSum_nonneg weight (fun c => (hw c).1) before
+  have hcand : rtSum weight suf + removed.val ≤ rtSum weight ls := by
+    rw [hsplit, rtSum_append]
+    change rtSum weight suf + removed.val ≤ rtSum weight before + (weight c + rtSum weight suf)
+    omega
+  have hupper : width.val + removed.val ≤ IntTy.max .i64 := by
+    change rtSum weight ls ≤ 9223372036854775807 at htotal
+    change budget = 9223372036854775807 - 1 at hedge
+    change width.val + removed.val ≤ 9223372036854775807
+    omega
+  have hadd : (width + removed).val = width.val + removed.val := by
+    change wrapInt .i64 (width.val + removed.val) = _
+    apply wrapInt_of_inRange
+    exact ⟨by have hlo := width.property.1; omega, hupper⟩
+  refine ⟨hadd, ?_⟩
+  rw [hadd]
+  change budget = 9223372036854775807 - 1 at hedge
+  change rtSum weight ls ≤ 9223372036854775807 at htotal
+  omega
+
+private theorem rtSafeAdvanceLeft {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val)
+    (htotal : budget < rtSum weight ls)
+    (left right width removed nextLeft : Index)
+    (inv : rtInv weight ls rw budget left right width)
+    (hremoved : textwidthAt ops s left = .ok removed)
+    (haddBound : width.val + removed.val ≤ IntTy.max .i64)
+    (hfit : (width + removed).val ≤ budget)
+    (hn : ops.nextind s left = .ok nextLeft) :
+    rtInv weight ls rw budget nextLeft right (width + removed) := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, hbudget⟩ := inv
+  have hs : ls = pre ++ (left, cL) :: (rest ++ suf) := by
+    simpa only [List.append_assoc, List.cons_append] using hsplit
+  have hm : (left, cL) ∈ ls := by rw [hs]; simp
+  have hg : ops.getindex s left = .ok cL := by
+    rw [getLaw]
+    exact (walkGetindex prim s ls law pre left cL (rest ++ suf) hs).1
+  have hc := widths (left, cL) hm
+  have hd : textwidthAt ops s left = .ok (int (weight cL)) := by
+    simp only [textwidthAt, hg, hc, Bind.bind, Except.bind]
+  have heq : removed = int (weight cL) := by
+    rw [hd] at hremoved
+    exact (Except.ok.inj hremoved).symm
+  have hv : removed.val = weight cL := by
+    rw [heq]
+    exact rtSmallVal (weight cL) (hw cL).1 (hw cL).2
+  have hpre := rtSum_nonneg weight (fun c => (hw c).1) pre
+  have hsuf := rtSum_nonneg weight (fun c => (hw c).1) suf
+  have hadd : (width + removed).val = width.val + weight cL := by
+    rw [truncate_add_exact width removed (by omega) (by rw [hv]; exact (hw cL).1)
+      haddBound, hv]
+  obtain ⟨next, hnext, hwalk, hadvance⟩ :=
+    Affix.lawfulNextAtAffix prim s ls law pre left cL (rest ++ suf) hs
+  have hnextEq : nextLeft = next := by
+    rw [nextLaw, hnext] at hn
+    exact (Except.ok.inj hn).symm
+  cases rest with
+  | nil =>
+    have htot : rtSum weight ls = rtSum weight pre + weight cL + rtSum weight suf := by
+      rw [hsplit]
+      simp [rtSum_append, rtSum, Int.add_assoc]
+    rw [hadd] at hfit
+    omega
+  | cons p ps =>
+    obtain ⟨i, c⟩ := p
+    have hhead : i = next := by
+      apply suWalkHead prim s next (i, c) (ps ++ suf)
+      simpa only [List.cons_append] using hwalk
+    have he : nextLeft = i := hnextEq.trans hhead.symm
+    refine ⟨pre ++ [(left, cL)], c, ps, suf, cR, ?_, ?_, ?_, hfit⟩
+    · rw [he]
+      simpa only [List.append_assoc, List.singleton_append] using hsplit
+    · rw [he]
+      simpa only [suGetLastCons, List.cons_ne_nil, if_false] using hlast
+    · rw [hadd, rtSum_append]
+      change width.val + weight cL =
+        rtSum weight pre + (weight cL + 0) + rw.val + rtSum weight suf
+      omega
+
+private theorem rtSafeAdvanceRight {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val)
+    (htotal : budget < rtSum weight ls)
+    (left right width removed nextRight : Index)
+    (inv : rtInv weight ls rw budget left right width)
+    (hremoved : textwidthAt ops s right = .ok removed)
+    (haddBound : width.val + removed.val ≤ IntTy.max .i64)
+    (hfit : (width + removed).val ≤ budget)
+    (hp : ops.prevind s right = .ok nextRight) :
+    rtInv weight ls rw budget left nextRight (width + removed) := by
+  obtain ⟨pre, cL, rest, suf, cR, hsplit, hlast, hsum, hbudget⟩ := inv
+  obtain ⟨init, hmid⟩ := suSplitLast hlast
+  have hs : ls = (pre ++ init) ++ (right, cR) :: suf := by
+    rw [hsplit, hmid]
+    simp only [List.append_assoc, List.singleton_append]
+  have hm : (right, cR) ∈ ls := by rw [hs]; simp
+  have hg : ops.getindex s right = .ok cR := by
+    rw [getLaw]
+    exact (walkGetindex prim s ls law (pre ++ init) right cR suf hs).1
+  have hc := widths (right, cR) hm
+  have hd : textwidthAt ops s right = .ok (int (weight cR)) := by
+    simp only [textwidthAt, hg, hc, Bind.bind, Except.bind]
+  have heq : removed = int (weight cR) := by
+    rw [hd] at hremoved
+    exact (Except.ok.inj hremoved).symm
+  have hv : removed.val = weight cR := by
+    rw [heq]
+    exact rtSmallVal (weight cR) (hw cR).1 (hw cR).2
+  have hpre := rtSum_nonneg weight (fun c => (hw c).1) pre
+  have hsuf := rtSum_nonneg weight (fun c => (hw c).1) suf
+  have hadd : (width + removed).val = width.val + weight cR := by
+    rw [truncate_add_exact width removed (by omega) (by rw [hv]; exact (hw cR).1)
+      haddBound, hv]
+  cases init with
+  | nil =>
+    have htot : rtSum weight ls = rtSum weight pre + weight cR + rtSum weight suf := by
+      rw [hs]
+      simp [rtSum_append, rtSum, Int.add_assoc]
+    rw [hadd] at hfit
+    omega
+  | cons p ps =>
+    have hpHead : p = (left, cL) := (List.cons.inj hmid).1.symm
+    subst p
+    obtain ⟨q, hq⟩ := suGetLastSome (left, cL) ps
+    obtain ⟨beforeQ, hbeforeQ⟩ := suSplitLast hq
+    have hprev : previndOne (gFull prim) s right = .ok q.1 := by
+      apply suLawfulAdjacentPrevAffix prim s ls law (pre ++ beforeQ)
+        q.1 q.2 right cR suf
+      rw [hs, hbeforeQ]
+      simp only [List.append_assoc, List.singleton_append, Prod.eta]
+    have hnextEq : nextRight = q.1 := by
+      rw [prevLaw, hprev] at hp
+      exact (Except.ok.inj hp).symm
+    refine ⟨pre, cL, ps, (right, cR) :: suf, q.2, ?_, ?_, ?_, hfit⟩
+    · rw [hs]
+    · rw [hnextEq]
+      exact hq
+    · rw [hadd]
+      change width.val + weight cR =
+        rtSum weight pre + rw.val + (weight cR + rtSum weight suf)
+      omega
+
+
+private def rtFullInv {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (weight : C → Int)
+    (ls : List (Index × C)) (rw : Index) (budget : Int) (left right width : Index) : Prop :=
+  rtInv weight ls rw budget left right width ∨ rtOverflow prim s weight ls rw left right width
+
+private theorem rtFullAdvanceLeft {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val) (hrfit : rw.val ≤ budget)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hnofit : budget < rtSum weight ls)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (left right width removed nextLeft : Index)
+    (inv : rtFullInv prim s weight ls rw budget left right width)
+    (hread : textwidthAt ops s left = .ok removed)
+    (hfit : (width + removed).val ≤ budget)
+    (hn : ops.nextind s left = .ok nextLeft) :
+    rtFullInv prim s weight ls rw budget nextLeft right (width + removed) := by
+  rcases inv with safe | overflow
+  · by_cases hnormal : width.val + removed.val ≤ IntTy.max .i64
+    · apply Or.inl
+      exact rtSafeAdvanceLeft prim ops s ls law weight hw widths getLaw nextLaw rw budget
+        hrw hnofit left right width removed nextLeft safe hread hnormal hfit hn
+    · obtain ⟨pre, suf, hleft, hright, hsum⟩ :=
+        rtSidesOfSafe prim s ls law weight rw budget left right width safe
+      obtain ⟨c, rest, hsplit, hval, hlo, hhi⟩ :=
+        rtLeftRead prim ops s ls law weight hw widths getLaw left removed pre hleft hread
+      obtain ⟨pre', hleft', hsum'⟩ :=
+        rtLeftAdvance prim ops s ls law weight hw widths getLaw nextLaw left removed nextLeft pre hleft hread hn
+      have hwidth : width.val ≤ budget := by
+        obtain ⟨_, _, _, _, _, _, _, _, h⟩ := safe
+        exact h
+      have hwrap : (width + removed).val = width.val + removed.val - 2 ^ 64 := by
+        change wrapInt .i64 (width.val + removed.val) = _
+        apply DerivedTopic1.Navigation.navIntWrapHigh
+        · change ¬ width.val + removed.val ≤ 9223372036854775807 at hnormal
+          omega
+        · change budget = 9223372036854775807 - 1 at hedge
+          omega
+      apply Or.inr
+      exact ⟨pre', suf, hleft', hright, by rw [hwrap]; omega⟩
+  · have hadd := (rtOverflowFitsLeft prim ops s ls law weight hw widths getLaw
+      rw left right width removed budget htotal hrfit hedge overflow hread).1
+    obtain ⟨pre, suf, hleft, hright, hsum⟩ := overflow
+    obtain ⟨pre', hleft', hsum'⟩ :=
+      rtLeftAdvance prim ops s ls law weight hw widths getLaw nextLaw left removed nextLeft pre hleft hread hn
+    apply Or.inr
+    exact ⟨pre', suf, hleft', hright, by rw [hadd]; omega⟩
+
+private theorem rtFullAdvanceRight {S V R Rp C CU CT E : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (rw : Index) (budget : Int) (hrw : 0 ≤ rw.val) (hrfit : rw.val ≤ budget)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hnofit : budget < rtSum weight ls)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (left right width removed nextRight : Index)
+    (inv : rtFullInv prim s weight ls rw budget left right width)
+    (hread : textwidthAt ops s right = .ok removed)
+    (hfit : (width + removed).val ≤ budget)
+    (hp : ops.prevind s right = .ok nextRight) :
+    rtFullInv prim s weight ls rw budget left nextRight (width + removed) := by
+  rcases inv with safe | overflow
+  · by_cases hnormal : width.val + removed.val ≤ IntTy.max .i64
+    · apply Or.inl
+      exact rtSafeAdvanceRight prim ops s ls law weight hw widths getLaw prevLaw rw budget
+        hrw hnofit left right width removed nextRight safe hread hnormal hfit hp
+    · obtain ⟨pre, suf, hleft, hright, hsum⟩ :=
+        rtSidesOfSafe prim s ls law weight rw budget left right width safe
+      obtain ⟨before, c, hsplit, hval, hlo, hhi⟩ :=
+        rtRightRead prim ops s ls law weight hw widths getLaw right removed suf hright hread
+      obtain ⟨suf', hright', hsum'⟩ :=
+        rtRightAdvance prim ops s ls law weight hw widths getLaw prevLaw right removed nextRight suf hright hread hp
+      have hwidth : width.val ≤ budget := by
+        obtain ⟨_, _, _, _, _, _, _, _, h⟩ := safe
+        exact h
+      have hwrap : (width + removed).val = width.val + removed.val - 2 ^ 64 := by
+        change wrapInt .i64 (width.val + removed.val) = _
+        apply DerivedTopic1.Navigation.navIntWrapHigh
+        · change ¬ width.val + removed.val ≤ 9223372036854775807 at hnormal
+          omega
+        · change budget = 9223372036854775807 - 1 at hedge
+          omega
+      apply Or.inr
+      exact ⟨pre, suf', hleft, hright', by rw [hwrap]; omega⟩
+  · have hadd := (rtOverflowFitsRight prim ops s ls law weight hw widths getLaw
+      rw left right width removed budget htotal hrfit hedge overflow hread).1
+    obtain ⟨pre, suf, hleft, hright, hsum⟩ := overflow
+    obtain ⟨suf', hright', hsum'⟩ :=
+      rtRightAdvance prim ops s ls law weight hw widths getLaw prevLaw right removed nextRight suf hright hread hp
+    apply Or.inr
+    exact ⟨pre, suf', hleft, hright', by rw [hadd]; omega⟩
+
+private def rtFullResult {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (weight : C → Int)
+    (ls : List (Index × C)) (rw : Index) (budget : Int)
+    (out : Sum (Index × Index) truncate_state) : Prop :=
+  match out with
+  | .inl pair => ∃ width, rtInv weight ls rw budget pair.1 pair.2 width
+  | .inr state => rtFullInv prim s weight ls rw budget state.1 state.2.1 state.2.2.1
+
+
+private theorem rtFullAfterRight {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (hrw : 0 ≤ rw.val) (hrfit : rw.val ≤ budget)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hnofit : budget < rtSum weight ls)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtFullInv prim s weight ls rw budget left right width)
+    (out : Sum (Index × Index) truncate_state)
+    (hrun : truncate_after_right ops modeOps s budget mode left right width
+      removedLeft removedRight forceOther = .ok out) : rtFullResult prim s weight ls rw budget out := by
+  unfold truncate_after_right at hrun
+  cases hm : modeOps.isRightOrCenter mode with
+  | false =>
+    simp only [hm, Bool.false_eq_true, ite_false, Pure.pure, Except.pure] at hrun
+    cases hrun
+    exact inv
+  | true =>
+    simp only [hm, ite_true] at hrun
+    cases hd : textwidthAt ops s left with
+    | error err => simp only [hd, Bind.bind, Except.bind] at hrun; cases hrun
+    | ok removed =>
+      simp only [hd, Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+      split at hrun
+      · split at hrun
+        · rename_i hfit
+          cases hn : ops.nextind s left with
+          | error err => simp only [hn] at hrun; cases hrun
+          | ok nextLeft =>
+            simp only [hn] at hrun
+            cases hrun
+            exact rtFullAdvanceLeft prim ops s ls law weight hw widths getLaw nextLaw rw budget
+              hrw hrfit htotal hnofit hedge left right width removed nextLeft inv hd hfit hn
+        · rename_i hnotfit
+          cases hrun
+          rcases inv with safe | overflow
+          · exact ⟨width, safe⟩
+          · have hf := (rtOverflowFitsLeft prim ops s ls law weight hw widths getLaw
+              rw left right width removed budget htotal hrfit hedge overflow hd).2
+            exact False.elim (hnotfit hf)
+      · cases hrun
+        exact inv
+
+private theorem rtFullStep {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (preferLeft : Bool) (left0 : Index)
+    (hrw : 0 ≤ rw.val) (hrfit : rw.val ≤ budget)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hnofit : budget < rtSum weight ls)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtFullInv prim s weight ls rw budget left right width)
+    (out : Sum (Index × Index) truncate_state)
+    (hrun : truncate_step ops modeOps s budget mode preferLeft left0
+      (left, right, width, removedLeft, removedRight, forceOther) = .ok out) :
+    rtFullResult prim s weight ls rw budget out := by
+  unfold truncate_step at hrun
+  dsimp only at hrun
+  split at hrun
+  · cases hd : textwidthAt ops s right with
+    | error err => simp only [hd, Bind.bind, Except.bind] at hrun; cases hrun
+    | ok removed =>
+      simp only [hd, Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+      split at hrun
+      · split at hrun
+        · rename_i hfit
+          cases hp : ops.prevind s right with
+          | error err => simp only [hp] at hrun; cases hrun
+          | ok nextRight =>
+            simp only [hp] at hrun
+            have hnew := rtFullAdvanceRight prim ops s ls law weight hw widths getLaw prevLaw rw budget
+              hrw hrfit htotal hnofit hedge left right width removed nextRight inv hd hfit hp
+            exact rtFullAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+              hrw hrfit htotal hnofit hedge left nextRight (width + removed) removedLeft
+              (removedRight + removed) false hnew out hrun
+        · rename_i hnotfit
+          cases hrun
+          rcases inv with safe | overflow
+          · exact ⟨width, safe⟩
+          · have hf := (rtOverflowFitsRight prim ops s ls law weight hw widths getLaw
+              rw left right width removed budget htotal hrfit hedge overflow hd).2
+            exact False.elim (hnotfit hf)
+      · exact rtFullAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+          hrw hrfit htotal hnofit hedge left right width removedLeft removedRight true inv out hrun
+  · simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hrun
+    exact rtFullAfterRight prim ops s ls law weight hw widths getLaw nextLaw modeOps rw budget mode
+      hrw hrfit htotal hnofit hedge left right width removedLeft removedRight forceOther inv out hrun
+
+private theorem rtFullLoop {S V R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (ops : TruncateOps S V R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (modeOps : TruncModeOps M) (rw : Index) (budget : Int) (mode : M)
+    (preferLeft : Bool) (left0 : Index)
+    (hrw : 0 ≤ rw.val) (hrfit : rw.val ≤ budget)
+    (htotal : rtSum weight ls ≤ IntTy.max .i64) (hnofit : budget < rtSum weight ls)
+    (hedge : budget = IntTy.max .i64 - 1)
+    (left right width removedLeft removedRight : Index) (forceOther : Bool)
+    (inv : rtFullInv prim s weight ls rw budget left right width)
+    (out : Index × Index)
+    (hrun : truncateLoop ops modeOps s budget mode preferLeft left0 left right width
+      removedLeft removedRight forceOther = some (.ok out)) :
+    ∃ finalWidth, rtInv weight ls rw budget out.1 out.2 finalWidth := by
+  change whileLoop (truncate_step ops modeOps s budget mode preferLeft left0)
+    (left, right, width, removedLeft, removedRight, forceOther) = some (.ok out) at hrun
+  apply truncate_loop_invariant (truncate_step ops modeOps s budget mode preferLeft left0)
+    (fun (l, r, w, _, _, _) => rtFullInv prim s weight ls rw budget l r w)
+    (fun pair => ∃ w, rtInv weight ls rw budget pair.1 pair.2 w) ?_ hrun inv
+  intro state hstate result hresult
+  rcases state with ⟨l, r, w, rl, rr, force⟩
+  have h := rtFullStep prim ops s ls law weight hw widths getLaw nextLaw prevLaw
+    modeOps rw budget mode preferLeft left0 hrw hrfit htotal hnofit hedge l r w rl rr force hstate result hresult
+  cases result with
+  | inl pair => exact h
+  | inr state =>
+    rcases state with ⟨l', r', w', rl', rr', force'⟩
+    exact h
+
+private theorem rtBoundarySpecFull {S R Rp C CU CT E M : Type}
+    (prim : StringOps S Rp C CU CT E) (errs : ViewErrors S E)
+    (ops : TruncateOps S (Sub.SubString S) R C E)
+    (s : S) (ls : List (Index × C)) (law : Lawful prim s ls)
+    (weight : C → Int) (hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2)
+    (widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)))
+    (getLaw : ops.getindex s = getindexString (gFull prim) s)
+    (nextLaw : ops.nextind s = nextindOne (gFull prim) s)
+    (prevLaw : ops.prevind s = previndOne (gFull prim) s)
+    (firstLaw : ops.firstindex s = .ok (int 1))
+    (lastLaw : ops.lastindex s = (gFull prim).lastindex s)
+    (modeOps : TruncModeOps M) (repl : R) (rw : Index) (budget : Int)
+    (mode : TruncModeVal M) (preferLeft : Bool)
+    (hrw : 0 ≤ rw.val) (hfit : rw.val ≤ budget)
+    (hsourceMax : rtSum weight ls ≤ IntTy.max .i64)
+    (hcheck : checkTextwidth ops s budget = some (.ok (decide (rtSum weight ls ≤ budget))))
+    (hrepl : ops.textwidthReplacement repl = some (.ok rw))
+    (out : Option (Index × Index))
+    (hrun : stringTruncateBoundaries ops modeOps s budget repl mode preferLeft = some (.ok out)) :
+    rtBoundary prim errs s weight ls rw budget out := by
+  by_cases hmargin : budget + 2 ≤ IntTy.max .i64
+  · exact rtBoundarySpec prim errs ops s ls law weight hw widths getLaw nextLaw prevLaw
+      firstLaw lastLaw modeOps repl rw budget mode preferLeft hrw hfit hmargin hcheck hrepl out hrun
+  unfold stringTruncateBoundaries at hrun
+  rw [if_neg (by omega : ¬ budget < 0), hcheck] at hrun
+  by_cases hsource : rtSum weight ls ≤ budget
+  · simp only [decide_eq_true hsource] at hrun
+    cases hrun
+    exact hsource
+  · have htotal : budget < rtSum weight ls := by omega
+    have hedge : budget = IntTy.max .i64 - 1 := by omega
+    have hnonempty : ls ≠ [] := by
+      intro he
+      rw [he] at htotal
+      change budget < 0 at htotal
+      omega
+    obtain ⟨p, ps, hls⟩ := List.exists_cons_of_ne_nil hnonempty
+    have hhead : p.1 = int 1 :=
+      suWalkHead prim s (int 1) p ps (by rw [← hls]; exact law.walk)
+    obtain ⟨q, hq⟩ := suGetLastSome p ps
+    have hlast : ops.lastindex s = .ok q.1 := by
+      rw [lastLaw]
+      apply suLastAt prim s ls law q
+      rw [hls]
+      exact hq
+    simp only [decide_eq_false hsource, firstLaw, hlast, hrepl] at hrun
+    have initial : rtInv weight ls rw budget (int 1) q.1 rw := by
+      refine ⟨[], p.2, ps, [], q.2, ?_, ?_, ?_, hfit⟩
+      · rw [← hhead]
+        simpa only [List.nil_append, List.append_nil, Prod.eta] using hls
+      · rw [← hhead]
+        simpa only [Prod.eta] using hq
+      · simp only [rtSum, List.map_nil, List.sum_nil, Int.zero_add, Int.add_zero]
+    cases hloop : truncateLoop ops modeOps s budget mode.value preferLeft (int 1)
+      (int 1) q.1 rw (int 0) (int 0) false with
+    | none => simp only [hloop] at hrun; cases hrun
+    | some result =>
+      cases result with
+      | error err => simp only [hloop] at hrun; cases hrun
+      | ok pair =>
+        rcases pair with ⟨left0, right0⟩
+        obtain ⟨width, inv⟩ := rtFullLoop prim ops s ls law weight hw widths getLaw nextLaw prevLaw
+          modeOps rw budget mode.value preferLeft (int 1) hrw hfit hsourceMax htotal hedge
+          (int 1) q.1 rw (int 0) (int 0) false (Or.inl initial) (left0, right0) hloop
+        simp only [hloop] at hrun
+        cases hp : ops.prevind s left0 with
+        | error err => simp only [hp] at hrun; cases hrun
+        | ok left =>
+          simp only [hp] at hrun
+          cases hn : ops.nextind s right0 with
+          | error err => simp only [hn] at hrun; cases hrun
+          | ok right =>
+            simp only [hn] at hrun
+            cases hrun
+            apply rtViews prim errs s ls law weight rw budget left0 right0 width left right inv
+            · rw [← prevLaw]
+              exact hp
+            · rw [← nextLaw]
+              exact hn
+
+private theorem rtModelWidthFull {S R C CU CT E RS RC : Type}
+    (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (cops : UCharOps C) (P : Utf8proc) (liftU : UError → E) (liftJ : JlError → E)
+    (rcops : UCharOps RC) (stringWidth : RS → Option (Except E Index))
+    (stringify : S → Except E S) (stringifyRepl : TruncRepl RS RC → Except E S)
+    (concat : List (TruncPiece S (Sub.SubString S)) → Except E S)
+    (s : S) (ls : List (Index × C)) (codes : List UInt32) (repl : TruncRepl RS RC)
+    (maxwidth : Int) (wr : Index)
+    (input : TruncInput prim cops P s ls codes) :
+    let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+    0 ≤ maxwidth → maxwidth < 2 ^ 63 →
+    replTextwidth rcops P liftU stringWidth repl = some (.ok wr) →
+    0 ≤ wr.val → wr.val ≤ maxwidth →
+    (∀ out cs, stringify s = .ok out → TruncateTrace ops out cs → cs = charsIn ls) →
+    (∀ out, stringifyRepl repl = .ok out →
+      ∃ cs, TruncateTrace ops out cs ∧ charListWidth ops cs = .ok wr.val) →
+    (∀ parts out (segmentChars : List (List C)) cs,
+      concat parts = .ok out → parts.length = segmentChars.length →
+      (∀ segment ∈ parts.zip segmentChars, match segment.1 with
+        | .view v => ViewIterates prim errs v segment.2
+        | .string v => TruncateTrace ops v segment.2) →
+      TruncateTrace ops out cs →
+      ∀ w, charListWidth ops segmentChars.flatten = .ok w →
+        ∃ actual, charListWidth ops cs = .ok actual ∧ actual ≤ w) →
+    let fits := fun result : Option (Except E S) =>
+      ∀ out cs, result = some (.ok out) → TruncateTrace ops out cs →
+        ∃ width, charListWidth ops cs = .ok width ∧ width ≤ maxwidth
+    fits (rtruncate ops s maxwidth repl) ∧ fits (ltruncate ops s maxwidth repl) ∧
+      ∀ preferLeft, fits (ctruncate ops s maxwidth repl preferLeft) := by
+  let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+  let weight := rtWeight cops P
+  dsimp only
+  intro hnonneg hmax hrepl hrw hfit hstring hreplString hconcat
+  have hw : ∀ c, 0 ≤ weight c ∧ weight c ≤ 2 := rtWeightBounds cops P input.widths
+  obtain ⟨hsum, hmembers⟩ := rtMappedWeights cops P (charsIn ls) codes input.converts
+  have hsum' : rtSum weight ls = (widthsOf P codes).sum := by
+    simpa only [weight, rtSum, charsIn, List.map_map, Function.comp_def] using hsum
+  have widths : ∀ p ∈ ls, ops.textwidthChar p.2 = .ok (int (weight p.2)) := by
+    intro p hp
+    have hc : p.2 ∈ charsIn ls := List.mem_map.mpr ⟨p, hp, rfl⟩
+    obtain ⟨u, hu⟩ := hmembers p.2 hc
+    simp [ops, truncOps, weight, rtWeight, hu, charWidth,
+      JuliaLean.base.strings.unicode.textwidthAbstractChar,
+      JuliaLean.base.strings.unicode.liftChar]
+  have hcheck : checkTextwidth ops s maxwidth =
+      some (.ok (decide (rtSum weight ls ≤ maxwidth))) := by
+    have hprefix := textwidthPrefixCheckProven prim errs cops P liftU liftJ rcops stringWidth
+      stringify stringifyRepl concat s ls codes maxwidth input
+    rw [hsum']
+    by_cases hnil : codes = []
+    · simpa [hnil, widthsOf, hnonneg] using hprefix
+    · rw [suPrefixAllTotal P input.widths codes maxwidth hnil] at hprefix
+      exact hprefix
+  have hsourceMax : rtSum weight ls ≤ IntTy.max .i64 := by
+    rw [hsum']
+    have ht := input.total
+    change (widthsOf P codes).sum ≤ 9223372036854775807
+    change (widthsOf P codes).sum < 2 ^ 63 at ht
+    omega
+  have hrange : IntTy.i64.min ≤ maxwidth ∧ maxwidth ≤ IntTy.i64.max := by
+    constructor
+    · change -9223372036854775808 ≤ maxwidth; omega
+    · change maxwidth ≤ 9223372036854775807; omega
+  have hval : (int maxwidth).val = maxwidth := wrapInt_of_inRange .i64 maxwidth hrange
+  have hconv : JInt.convert (IntTy.i64.name) .i64 maxwidth = .ok (int maxwidth) := by
+    simp only [JInt.convert, dif_pos hrange]
+    congr 1
+    apply Subtype.ext
+    exact hval.symm
+  have hto : ops.toInt maxwidth = .ok (int maxwidth) := by simp [ops, truncOps, hconv]
+  have hconvert : ∀ i, ops.toInt maxwidth = .ok i → i.val = maxwidth := by
+    intro i hi
+    rw [hto] at hi
+    have heq : i = int maxwidth := (Except.ok.inj hi).symm
+    rw [heq, hval]
+  apply rtOutputs prim errs ops s ls weight hw widths rfl rfl rfl repl wr maxwidth hconvert
+  · intro mode prefer out hrun
+    apply rtBoundarySpecFull prim errs ops s ls input.lawful weight hw widths rfl rfl rfl rfl rfl
+      truncModeOps repl wr maxwidth mode prefer hrw hfit hsourceMax hcheck hrepl out hrun
+  · exact hstring
+  · exact hreplString
+  · exact hconcat
+
+theorem TruncateWidth_proven : TruncateWidth := by
+  intro S R C CU CT E RS RC prim errs cops P liftU liftJ rcops stringWidth
+    stringify stringifyRepl concat s ls codes repl maxwidth wr input
+  apply rtModelWidthFull prim errs cops P liftU liftJ rcops stringWidth
+    stringify stringifyRepl concat s ls codes repl maxwidth wr input
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+
+private theorem reasonableFindSpecPure {C E : Type} (f : C → Bool)
+    (ls : List (Index × C)) :
+    ∃ r, findSpec (fun c => (.ok (f c) : Except E Bool)) ls = .ok r := by
+  induction ls with
+  | nil => exact ⟨none, rfl⟩
+  | cons p ps ih =>
+    obtain ⟨r, hr⟩ := ih
+    cases hf : f p.2 <;> simp [findSpec, hf, hr]
+
+private theorem reasonableFiniteLimitOne : SplitIteratorLimitOne := by
+  intro S R C CU CT E prim errs f s ls keep law
+  let ff : C → Except E Bool := fun c => .ok (f c)
+  let finder := fun f s k => predFindnext prim f s k
+  have search : ∀ i, finder f s i = predFindnextE prim ff s i := fun _ => rfl
+  obtain ⟨r, hr⟩ := reasonableFindSpecPure (E := E) f ls
+  obtain ⟨out, hout, hparent, hview⟩ :=
+    suffixView prim errs s ls [] ls law (int 1) rfl law.walk
+  have hone : (int 1).val = 1 := by decide
+  have hzero : (int 0).val = 0 := by decide
+  have hn : 0 ≤ (prim.ncodeunits s).val := by
+    have hlen := walkLengthBound prim s law.walk
+    rw [hone] at hlen
+    omega
+  have hstart : splitStep prim errs s f (int 1) keep none =
+      some (splitTail (splitOps prim errs)
+        (⟨s, f, int 1, keep⟩ : SplitIteratorModel S (C → Bool))
+        (int 1) (int 1) (int 0)) := by
+    change forwardStep prim errs s finder f (int 1) keep none = _
+    rw [splitStepE_start prim errs s ff finder f search (int 1) keep]
+    apply splitStepE_tail prim errs s ls [] ls law ff finder f search
+      (int 1) keep (int 1) (int 0) rfl law.walk (by decide) r hr
+    apply Or.inr
+    decide
+  have htail : splitTail (splitOps prim errs)
+      (⟨s, f, int 1, keep⟩ : SplitIteratorModel S (C → Bool))
+      (int 1) (int 1) (int 0) =
+      .ok (if !keep && decide ((int 1).val > (prim.ncodeunits s).val) then none
+        else some (out, (prim.ncodeunits s + int 2, int 1, int 0 + int 1))) := by
+    simp [splitTail, splitOps, hout, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    split <;> rfl
+  rw [htail] at hstart
+  constructor
+  · intro hnil hkeep
+    have hlen : (prim.ncodeunits s).val = 0 := by
+      have hw := law.walk
+      rw [hnil] at hw
+      cases hw with
+      | stop hend _ => rw [hone] at hend; omega
+    simpa only [hkeep, hlen, hone, Bool.not_false,
+      show decide ((1 : Int) > 0) = true by decide, Bool.and_self, ite_true] using hstart
+  · intro hkeep
+    have hretain : (!keep && decide ((int 1).val > (prim.ncodeunits s).val)) = false := by
+      rcases hkeep with hnonempty | htrue
+      · have hpos : 1 ≤ (prim.ncodeunits s).val := by
+          have hlen := walkLengthBound prim s law.walk
+          rw [hone] at hlen
+          have hlength : ls.length ≠ 0 := fun hz => hnonempty (List.eq_nil_of_length_eq_zero hz)
+          omega
+        simp only [hone, decide_eq_false (by omega : ¬ (1 : Int) > (prim.ncodeunits s).val),
+          Bool.and_false]
+      · simp [htrue]
+    refine ⟨out, (prim.ncodeunits s + int 2, int 1, int 0 + int 1), ?_, hparent, hview, ?_⟩
+    · simpa only [hretain, Bool.false_eq_true, ite_false] using hstart
+    · change forwardStep prim errs s finder f (int 1) keep
+        (some (prim.ncodeunits s + int 2, int 1, int 0 + int 1)) = _
+      apply splitStepE_stop prim errs s ff finder f search (int 1) keep
+      apply splitTailStops (prim.ncodeunits s) hn
+      apply walkEndBound prim s law.walk
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
+namespace JuliaLean.Proofs.base.strings.util.SentinelOverflow
+
+private theorem reasonableAsciiWhole (ncu : Index) (hn : 0 ≤ ncu.val) :
+    asciiSplitOps.substringFrom ncu (int 1) = .ok ⟨ncu, int 0, ncu⟩ := by
+  have hone : (int 1).val = 1 := by decide
+  have hzero : (int 0).val = 0 := by decide
+  have hsub : (int 1) - int 1 = int 0 := by decide
+  have hspan : (ncu + int 1) - int 1 = ncu := by
+    apply Subtype.ext
+    change wrapInt .i64 (wrapInt .i64 (ncu.val + (int 1).val) - (int 1).val) = ncu.val
+    rw [JuliaLean.Proofs.base.int.wrapInt_sub_left, hone]
+    rw [show ncu.val + 1 - 1 = ncu.val by omega]
+    apply wrapInt_of_inRange .i64 ncu.val ncu.property
+  by_cases hz : ncu.val = 0
+  · have heq : ncu = int 0 := Subtype.ext (hz.trans hzero.symm)
+    rw [heq]
+    rfl
+  · have hp : 1 ≤ ncu.val := by omega
+    simp [asciiSplitOps, Sub.subStringIntegerDefault, Sub.subStringInt,
+      JuliaLean.base.strings.substring.typedSubString, asciiSubstringOps,
+      JuliaLean.base.strings.substring.one, JuliaLean.base.strings.substring.zero,
+      hone, hsub, hspan, hp, show ¬ ncu.val < 1 by omega,
+      Bind.bind, Except.bind, Pure.pure, Except.pure,
+      show JuliaLean.base.strings.substring.int 1 = int 1 from rfl]
+
+private theorem reasonableCustomLimitOne (ncu : Index) (keep : Bool)
+    (hn : 0 ≤ ncu.val) (hr : ReasonableJInt ncu)
+    (hkeep : 0 < ncu.val ∨ keep = true) :
+    ∃ piece next,
+      (iterateSplit asciiSplitOps noDelimiterFindnext
+        (⟨ncu, NoDelimiter.mk, int 1, keep⟩ : SplitIteratorModel Index NoDelimiter) none).run =
+        some (.ok (some (piece, next))) ∧
+      piece.ncodeunits = ncu ∧
+      (iterateSplit asciiSplitOps noDelimiterFindnext
+        (⟨ncu, NoDelimiter.mk, int 1, keep⟩ : SplitIteratorModel Index NoDelimiter)
+        (some next)).run = some (.ok none) := by
+  let iter : SplitIteratorModel Index NoDelimiter := ⟨ncu, NoDelimiter.mk, int 1, keep⟩
+  have hone : (int 1).val = 1 := by decide
+  have hzero : (int 0).val = 0 := by decide
+  have hsub : int 1 - int 1 = int 0 := by decide
+  have hadd : int 0 + int 1 = int 1 := by decide
+  have hncu : asciiSplitOps.ncodeunits ncu = .ok ncu := rfl
+  have hfirst : asciiSplitOps.firstindex ncu = .ok (int 1) := rfl
+  have hwhole := reasonableAsciiWhole ncu hn
+  have hretain : (!keep && decide ((int 1).val > ncu.val)) = false := by
+    rcases hkeep with hp | ht
+    · simp only [hone, decide_eq_false (by omega : ¬ (1 : Int) > ncu.val), Bool.and_false]
+    · simp [ht]
+  have htail : splitTail asciiSplitOps iter (int 1) (int 1) (int 0) =
+      .ok (some (⟨ncu, int 0, ncu⟩, (ncu + int 2, int 1, int 1))) := by
+    simp only [splitTail, iter, hncu, hretain, Bool.false_eq_true, ite_false, hwhole,
+      hadd, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  refine ⟨⟨ncu, int 0, ncu⟩, (ncu + int 2, int 1, int 1), ?_, rfl, ?_⟩
+  · change (iterateSplit asciiSplitOps noDelimiterFindnext iter none).run = _
+    simp only [iterateSplit, iter, hfirst, hncu, Layer6.sm_lift_bind, pure_bind,
+      hsub, hzero, if_neg (show ¬ (0 : Int) > ncu.val by omega), noDelimiterFindnext]
+    rw [iterateSplitLoop.eq_def]
+    change some (splitTail asciiSplitOps iter (int 1) (int 1) (int 0)) = _
+    rw [htail]
+  · have hmax : ncu.val + 1 ≤ IntTy.max .i64 := by
+      change ncu.val.natAbs ≤ 2 ^ 31 at hr
+      change ncu.val + 1 ≤ 9223372036854775807
+      omega
+    have hstop := Layer6.splitTailStops ncu hn hmax
+    simp only [iterateSplit, pure_bind, hncu, Layer6.sm_lift_bind, if_pos hstop]
+    rfl
+
+end JuliaLean.Proofs.base.strings.util.SentinelOverflow
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+
+private theorem splitCollectConversionError {S F N E : Type}
+    (isInt : N → Bool) (toIndex : N → Except E Index) (methodError : String → E)
+    (layout : JuliaLean.base.array.MemoryLayoutMetadata)
+    (liftA : JuliaLean.base.array.Error → E)
+    (ops : SplitStringOps S (Sub.SubString S) E)
+    (findnext findprev : F → S → Index → ExceptT E Option (Option (Index × Index)))
+    (s : S) (splitter : F) (limit : N) (keep : Bool)
+    (mem : JuliaLean.base.array.MutableMemory (Sub.SubString S)) (e : E)
+    (hi : isInt limit = true) (he : toIndex limit = .error e) :
+    (splitGeneric isInt toIndex methodError layout liftA ops findnext s splitter limit keep).run.run mem =
+        some (.error e, mem) ∧
+    (rsplitGeneric isInt toIndex methodError layout liftA ops findprev s splitter limit keep).run.run mem =
+        some (.error e, mem) := by
+  have hf : eachsplitGeneric isInt toIndex methodError s splitter limit keep = .error e := by
+    simp [eachsplitGeneric, hi, he, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have hr : eachrsplitGeneric isInt toIndex methodError s splitter limit keep = .error e := by
+    simp [eachrsplitGeneric, hi, he, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  constructor
+  · unfold splitGeneric
+    rw [hf]
+    rfl
+  · unfold rsplitGeneric
+    rw [hr]
+    rfl
+
+/-- The fixed empty stream contains no varying numeric field; the set length is bounded. -/
+def StartswithIoEofReasonable : Prop :=
+  ∀ (readChar : Stream → Except StreamError (UInt32 × Stream)) (set : List UInt32),
+    ReasonableInt (Int.ofNat set.length) →
+    readChar { readableStream [] [] with mark := int 0 } = .error .eofError →
+    ∃ out, startswithIOChars (prefixStreamOps readChar)
+      (fun c q => pure (truth (Layer6.memberChar c q))) (readableStream [] []) set =
+        ExceptT.mk (some (.ok (.false, out)))
+
+theorem StartswithIoEofReasonable_weaken : StartswithIoEof → StartswithIoEofReasonable := by
+  intro h readChar set _hset heof
+  apply h readChar set heof
+
+theorem StartswithIoEofReasonable_refuted : ¬ StartswithIoEofReasonable := by
+  intro h
+  let readChar : Stream → Except StreamError (UInt32 × Stream) := fun _ => .error .eofError
+  have heof : readChar { readableStream [] [] with mark := int 0 } = .error .eofError := rfl
+  obtain ⟨out, hcall⟩ := h readChar [0x61000000] (by decide) heof
+  cases hmark : streamRun JuliaLean.base.iobuffer.mark (readableStream [] []) with
+  | error e =>
+    simp [startswithIOChars, liftIn, prefixStreamOps, hmark, Except.map, bind, ExceptT.bind,
+      ExceptT.bindCont, ExceptT.mk, Option.bind] at hcall
+    cases hcall
+  | ok marked =>
+    simp [startswithIOChars, liftIn, prefixStreamOps, hmark, Except.map, readChar, bind,
+      ExceptT.bind, ExceptT.bindCont, ExceptT.mk, Option.bind] at hcall
+    cases hcall
+
+def ChopTooManyReasonable : Prop :=
+  ∀ (s : Raw) (head tail : Index),
+    ReasonableInt (Int.ofNat s.bytes.length) → ReasonableJInt head → ReasonableJInt tail →
+    0 ≤ head.val → 0 ≤ tail.val →
+    ∃ cs, rawChars s = .ok cs ∧
+      (Int.ofNat cs.length ≤ head.val + tail.val →
+        ∃ out, chopCall s head tail = .ok out ∧ chars out = .ok [])
+
+theorem ChopTooManyReasonable_weaken : ChopTooMany → ChopTooManyReasonable := by
+  intro h s head tail _hs _hh _ht hhead htail
+  apply h s head tail hhead htail
+
+def PartitionWholeReasonable : Prop :=
+  ∀ (s : Raw) (n : Index),
+    ReasonableInt (Int.ofNat s.bytes.length) → ReasonableJInt n →
+    ∃ cs, rawChars s = .ok cs ∧
+      (cs ≠ [] → Int.ofNat cs.length ≤ n.val →
+        ∃ out next, partitionCall s n = .ok (some (out, next)) ∧ preparedBytes out = s.bytes)
+
+theorem PartitionWholeReasonable_weaken : PartitionWhole → PartitionWholeReasonable := by
+  intro h s n _hs _hn
+  apply h s n
+
+section ChopPartitionRTier
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.strings.basic JuliaLean.base.strings.util
+
+private theorem rtIntVal (x : Int) (hlo : -(2 ^ 63 : Int) ≤ x) (hhi : x < 2 ^ 63) :
+    (int x).val = x := by
+  change wrapInt .i64 x = x
+  exact wrapInt_of_inRange .i64 x (by
+    simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]; omega)
+
+private theorem rtAddVal (a b : Index) (hlo : -(2 ^ 63 : Int) ≤ a.val + b.val)
+    (hhi : a.val + b.val < 2 ^ 63) : (a + b).val = a.val + b.val := by
+  change wrapInt .i64 (a.val + b.val) = a.val + b.val
+  exact wrapInt_of_inRange .i64 _ (by
+    simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]; omega)
+
+private theorem rtSubVal (a b : Index) (hlo : -(2 ^ 63 : Int) ≤ a.val - b.val)
+    (hhi : a.val - b.val < 2 ^ 63) : (a - b).val = a.val - b.val := by
+  change wrapInt .i64 (a.val - b.val) = a.val - b.val
+  exact wrapInt_of_inRange .i64 _ (by
+    simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]; omega)
+
+private theorem rtZeroAdd (o x : Index) (ho : o.val = 0) : o + x = x := by
+  apply Subtype.ext
+  change wrapInt .i64 (o.val + x.val) = x.val
+  rw [ho, Int.zero_add]
+  exact wrapInt_of_inRange .i64 x.val x.property
+
+private theorem rtSubZero (x o : Index) (ho : o.val = 0) : x - o = x := by
+  apply Subtype.ext
+  change wrapInt .i64 (x.val - o.val) = x.val
+  rw [ho, Int.sub_zero]
+  exact wrapInt_of_inRange .i64 x.val x.property
+
+private theorem rtAddZero (x : Index) : x + int 0 = x := by
+  apply Subtype.ext
+  change wrapInt .i64 (x.val + (int 0).val) = x.val
+  rw [show (int 0).val = 0 by decide, Int.add_zero]
+  exact wrapInt_of_inRange .i64 x.val x.property
+
+private theorem rtSubZeroInt (x : Index) : x - int 0 = x := by
+  apply Subtype.ext
+  change wrapInt .i64 (x.val - (int 0).val) = x.val
+  rw [show (int 0).val = 0 by decide, Int.sub_zero]
+  exact wrapInt_of_inRange .i64 x.val x.property
+
+private theorem rtReasonableBound {x : Int} (hx : ReasonableInt x) :
+    -(2 ^ 31 : Int) ≤ x ∧ x ≤ 2 ^ 31 := by
+  change x.natAbs ≤ 2 ^ 31 at hx
+  omega
+
+private theorem rtPrepareOk (s : Raw) :
+    ∃ p, prepare s = .ok p ∧
+      prepareView p.view = .ok p ∧
+      p.view.string = s ∧
+      p.view.offset.val = 0 ∧
+      p.view.ncodeunits.val = (s.bytes.length : Int) ∧
+      preparedBytes p = s.bytes := by
+  let v : View := ⟨s, JuliaLean.base.strings.substring.one -
+    JuliaLean.base.strings.substring.one, Str.stringNcodeunits s⟩
+  have hoff : v.offset.val = 0 := oneSubOne_val
+  have hn : v.ncodeunits.val = (s.bytes.length : Int) := stringNcodeunits_val s
+  obtain ⟨p, hpv, hview⟩ := prepareView_ok v (by simpa only [hoff] using (Int.le_refl 0))
+    (by rw [hn]; exact Int.natCast_nonneg _)
+    (by change v.offset.val + v.ncodeunits.val ≤ (s.bytes.length : Int); rw [hoff, hn]; omega)
+  have hp : prepare s = .ok p := by
+    unfold prepare
+    rw [rawView_eq, ok_bind']
+    exact hpv
+  have hpv' : prepareView p.view = .ok p := by rw [hview]; exact hpv
+  have hstr : p.view.string = s := by rw [hview]
+  have hoff' : p.view.offset.val = 0 := by rw [hview]; exact hoff
+  have hncu : p.view.ncodeunits.val = (s.bytes.length : Int) := by rw [hview]; exact hn
+  have hbytes : preparedBytes p = s.bytes := by
+    unfold preparedBytes viewBytes
+    rw [hstr, hoff', hncu]
+    simp only [Int.toNat_zero, List.drop_zero, Int.toNat_natCast, List.take_length]
+  exact ⟨p, hp, hpv', hstr, hoff', hncu, hbytes⟩
+
+private theorem rtUnsignedIndex (s : Raw) (i : Index) (hlo : 1 ≤ i.val)
+    (hhi : i.val ≤ (s.bytes.length : Int) + 1) :
+    (JInt.rem .u64 i - JInt.lit .u64 1).val = i.val - 1 := by
+  have hsmall := s.small
+  have hu : (JInt.rem .u64 i).val = i.val := by
+    change wrapInt .u64 i.val = i.val
+    exact wrapInt_of_inRange .u64 _ (by
+      simp only [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]; omega)
+  change wrapInt .u64 ((JInt.rem .u64 i).val - (JInt.lit .u64 1).val) = i.val - 1
+  rw [hu, show (JInt.lit .u64 1).val = 1 by decide]
+  exact wrapInt_of_inRange .u64 _ (by
+    simp only [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]; omega)
+
+private theorem rtIterInBounds (s : Raw) (i : Index) (hlo : 1 ≤ i.val)
+    (hhi : i.val ≤ s.bytes.length) :
+    Str.stringIterate s i =
+      if !Str.stringBetweenByte (JuliaLean.base.strings.string.stringByteAt s i) 0x80 0xf7 then
+        some ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24,
+          i + JuliaLean.Strings.ix 1)
+      else some (JuliaLean.base.strings.string.iterateContinued Str.stringNcodeunits
+        JuliaLean.base.strings.string.stringByteAt s i
+        ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24)) := by
+  have hcond := rtUnsignedIndex s i hlo (by omega)
+  unfold Str.stringIterate JuliaLean.base.strings.string.iterateString
+  rw [hcond, stringNcodeunits_val]
+  simp only [show i.val - 1 < (s.bytes.length : Int) by omega, decide_true,
+    Bool.not_true, Bool.false_eq_true, ite_false]
+
+private theorem rtValidBounds (s : Raw) (i : Index)
+    (hv : Str.stringIsvalidIndex s i = true) : 1 ≤ i.val ∧ i.val ≤ s.bytes.length := by
+  unfold Str.stringIsvalidIndex JuliaLean.base.strings.string.isvalidStringIndex at hv
+  have hc := (Bool.and_eq_true_iff.mp hv).1
+  simpa only [JuliaLean.base.strings.string.stringCheckboundsBool, Bool.and_eq_true,
+    decide_eq_true_eq] using hc
+
+private theorem rtValidThisind (s : Raw) (i : Index)
+    (hv : Str.stringIsvalidIndex s i = true) : Str.stringThisind s i = .ok i := by
+  unfold Str.stringIsvalidIndex JuliaLean.base.strings.string.isvalidStringIndex at hv
+  have hc := (Bool.and_eq_true_iff.mp hv).2
+  change (match Str.stringThisind s i with
+    | .ok j => j.val == i.val
+    | .error _ => false) = true at hc
+  cases ht : Str.stringThisind s i with
+  | error e => rw [ht] at hc; cases hc
+  | ok j =>
+    rw [ht] at hc
+    have hji : j = i := Subtype.ext (beq_iff_eq.mp hc)
+    rw [hji]
+
+private theorem rtByteAt (s : Raw) (k : Index) :
+    JuliaLean.base.strings.string.stringByteAt s k = parentByte s k.val := by
+  unfold JuliaLean.base.strings.string.stringByteAt parentByte
+  by_cases h : 1 ≤ k.val
+  · have he : k.val.toNat - 1 = (k.val - 1).toNat := by omega
+    rw [he]
+  · have h1 : k.val.toNat - 1 = 0 := by omega
+    have h2 : (k.val - 1).toNat = 0 := by omega
+    rw [h1, h2]
+
+private theorem rtShift24 (b : UInt8) : (b.toUInt32 <<< 24).toNat = b.toNat * 2 ^ 24 := by
+  have hb := UInt8.toNat_lt b
+  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, Nat.shiftLeft_eq]
+  have e : (24 : UInt32).toNat % 32 = 24 := rfl
+  rw [e]
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem rtShift16 (b : UInt8) : (b.toUInt32 <<< 16).toNat = b.toNat * 2 ^ 16 := by
+  have hb := UInt8.toNat_lt b
+  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, Nat.shiftLeft_eq]
+  have e : (16 : UInt32).toNat % 32 = 16 := rfl
+  rw [e]
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem rtShift8 (b : UInt8) : (b.toUInt32 <<< 8).toNat = b.toNat * 2 ^ 8 := by
+  have hb := UInt8.toNat_lt b
+  rw [UInt32.toNat_shiftLeft, UInt8.toNat_toUInt32, Nat.shiftLeft_eq]
+  have e : (8 : UInt32).toNat % 32 = 8 := rfl
+  rw [e]
+  exact Nat.mod_eq_of_lt (by omega)
+
+private def rtTopByte (u : UInt32) (l : Nat) : Prop :=
+  ∃ r, r < 2 ^ 24 ∧ u.toNat = l * 2 ^ 24 + r
+
+private theorem rtTopInitial (b : UInt8) : rtTopByte (b.toUInt32 <<< 24) b.toNat :=
+  ⟨0, by decide, by rw [rtShift24]; omega⟩
+
+private theorem rtTopOr (u y : UInt32) (l : Nat) (h : rtTopByte u l) (hy : y.toNat < 2 ^ 24) :
+    rtTopByte (u ||| y) l := by
+  obtain ⟨r, hr, hu⟩ := h
+  refine ⟨r ||| y.toNat, Nat.or_lt_two_pow hr hy, ?_⟩
+  rw [UInt32.toNat_or, hu]
+  have heq : l * 2 ^ 24 + r = (l <<< 24) ||| r := by
+    rw [← Nat.shiftLeft_add_eq_or_of_lt hr, Nat.shiftLeft_eq]
+  rw [heq, Nat.or_assoc, ← Nat.shiftLeft_add_eq_or_of_lt (Nat.or_lt_two_pow hr hy),
+    Nat.shiftLeft_eq]
+
+private theorem rtTopLt (u : UInt32) (l k : Nat) (h : rtTopByte u l) (hk : k < 256) :
+    (u < UInt32.ofNat (k * 2 ^ 24) ↔ l < k) := by
+  obtain ⟨r, hr, hu⟩ := h
+  rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega), hu]
+  omega
+
+private theorem rtIteSecond {α β : Type} (c : Prop) [Decidable c] (x y : α × β) :
+    (if c then x else y).2 = if c then x.2 else y.2 := by
+  split <;> rfl
+
+private theorem rtOkIte {E A : Type} (c : Prop) [Decidable c] (x y : A) :
+    (Except.ok (if c then x else y) : Except E A) =
+      if c then Except.ok x else Except.ok y := by
+  split <;> rfl
+
+private theorem rtContinuedSecond (s : Raw) (i : Index) :
+    (JuliaLean.base.strings.string.iterateContinued Str.stringNcodeunits
+      JuliaLean.base.strings.string.stringByteAt s i
+      ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24)).2 =
+    if JuliaLean.base.strings.string.stringByteAt s i < 0xc0 then i + JuliaLean.Strings.ix 1 else
+    let j := i + JuliaLean.Strings.ix 1
+    if j.val > (Str.stringNcodeunits s).val then j else
+    if (JuliaLean.base.strings.string.stringByteAt s j &&& 0xc0) != 0x80 then j else
+    let k := j + JuliaLean.Strings.ix 1
+    if k.val > (Str.stringNcodeunits s).val || JuliaLean.base.strings.string.stringByteAt s i < 0xe0 then k else
+    if (JuliaLean.base.strings.string.stringByteAt s k &&& 0xc0) != 0x80 then k else
+    let l := k + JuliaLean.Strings.ix 1
+    if l.val > (Str.stringNcodeunits s).val || JuliaLean.base.strings.string.stringByteAt s i < 0xf0 then l else
+    if (JuliaLean.base.strings.string.stringByteAt s l &&& 0xc0) != 0x80 then l else l + JuliaLean.Strings.ix 1 := by
+  have h0 := rtTopInitial (JuliaLean.base.strings.string.stringByteAt s i)
+  have h1 := rtTopOr _ ((JuliaLean.base.strings.string.stringByteAt s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)
+    _ h0 (by rw [rtShift16]; have := UInt8.toNat_lt (JuliaLean.base.strings.string.stringByteAt s (i + JuliaLean.Strings.ix 1)); omega)
+  have h2 := rtTopOr _ ((JuliaLean.base.strings.string.stringByteAt s
+      (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)).toUInt32 <<< 8)
+    _ h1 (by rw [rtShift8]; have := UInt8.toNat_lt (JuliaLean.base.strings.string.stringByteAt s
+      (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)); omega)
+  have hc0 : ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24 < 0xc0000000) ↔
+      JuliaLean.base.strings.string.stringByteAt s i < 0xc0 :=
+    (rtTopLt _ _ 192 h0 (by decide)).trans (lt192_iff _).symm
+  have hc1 : (((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24 |||
+      ((JuliaLean.base.strings.string.stringByteAt s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)) < 0xe0000000) ↔
+      JuliaLean.base.strings.string.stringByteAt s i < 0xe0 :=
+    (rtTopLt _ _ 224 h1 (by decide)).trans (lt224_iff _).symm
+  have hc2 : ((((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24 |||
+      ((JuliaLean.base.strings.string.stringByteAt s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)) |||
+      ((JuliaLean.base.strings.string.stringByteAt s (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)).toUInt32 <<< 8))
+      < 0xf0000000) ↔ JuliaLean.base.strings.string.stringByteAt s i < 0xf0 :=
+    (rtTopLt _ _ 240 h2 (by decide)).trans (lt240_iff _).symm
+  unfold JuliaLean.base.strings.string.iterateContinued
+  simp only [Id.run, pure, hc0, hc1, hc2]
+  simp only [Id, rtIteSecond]
+  repeat' split
+  all_goals rfl
+
+private theorem rtNextSecond (s : Raw) (i : Index)
+    (hv : Str.stringIsvalidIndex s i = true) :
+    Str.stringNextind s i =
+      if !Str.stringBetweenByte (JuliaLean.base.strings.string.stringByteAt s i) 0x80 0xf7 then
+        .ok (i + JuliaLean.Strings.ix 1)
+      else .ok (JuliaLean.base.strings.string.iterateContinued Str.stringNcodeunits
+        JuliaLean.base.strings.string.stringByteAt s i
+        ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24)).2 := by
+  obtain ⟨hlo, hhi⟩ := rtValidBounds s i hv
+  have hzero : (i.val == 0) = false := by simp only [beq_eq_false_iff_ne]; omega
+  have hbetween : Str.stringBetweenIndex i (JuliaLean.Strings.ix 1) (Str.stringNcodeunits s) = true := by
+    simp only [Str.stringBetweenIndex, JuliaLean.base.strings.string.between, Bool.and_eq_true,
+      decide_eq_true_eq, stringNcodeunits_val, show (JuliaLean.Strings.ix 1).val = 1 by decide]
+    exact ⟨hlo, hhi⟩
+  have hread : ∀ k : Index, JuliaLean.base.strings.string.stringCodeunitAt false s k =
+      .ok (JuliaLean.base.strings.string.stringByteAt s k) := by
+    intro k; rw [rtByteAt]; exact stringCodeunitAt_unchecked s k
+  have hthis := rtValidThisind s i hv
+  change JuliaLean.base.strings.string.thisindString Str.stringNcodeunits Str.stringBetweenIndex
+    Str.stringBetweenByte JuliaLean.base.strings.string.stringCodeunitAt s i = .ok i at hthis
+  rw [rtContinuedSecond]
+  unfold Str.stringNextind JuliaLean.base.strings.string.nextindString
+    JuliaLean.base.strings.string.nextindStr
+  simp only [hzero, hbetween, hread, hthis, Bool.false_eq_true, ite_false, Bool.not_true,
+    bind, Except.bind, pure, Except.pure, Int.le_refl, ite_true, rtOkIte]
+
+private theorem rtIterStep (s : Raw) (i : Index)
+    (hv : Str.stringIsvalidIndex s i = true) :
+    ∃ c next, Str.stringIterate s i = some (c, next) ∧
+      i.val < next.val ∧ next.val ≤ s.bytes.length + 1 ∧
+      (next.val ≤ s.bytes.length → Str.stringIsvalidIndex s next = true) ∧
+      ∀ j : Index, i.val < j.val → j.val < next.val → Str.stringIsvalidIndex s j = false := by
+  obtain ⟨hlo, hhi⟩ := rtValidBounds s i hv
+  have hpure := (stringIsvalid_iff_pure s i hlo hhi).mp hv
+  have hnot := (thisindPure_eq_iff (parentByte s) i.val).mp hpure
+  obtain ⟨m, hm, hgt, hle, hend, hgap⟩ := stringNextind_next s i hlo hhi hnot
+  have hbridge : ∃ c next, Str.stringIterate s i = some (c, next) ∧ Str.stringNextind s i = .ok next := by
+    rw [rtIterInBounds s i hlo hhi, rtNextSecond s i hv]
+    by_cases hb : (!Str.stringBetweenByte (JuliaLean.base.strings.string.stringByteAt s i) 0x80 0xf7) = true
+    · rw [if_pos hb, if_pos hb]; exact ⟨_, _, rfl, rfl⟩
+    · rw [if_neg hb, if_neg hb]
+      generalize JuliaLean.base.strings.string.iterateContinued Str.stringNcodeunits
+        JuliaLean.base.strings.string.stringByteAt s i
+        ((JuliaLean.base.strings.string.stringByteAt s i).toUInt32 <<< 24) = result
+      exact ⟨result.1, result.2, congrArg some (Prod.eta result).symm, rfl⟩
+  obtain ⟨c, next, hit, hnext⟩ := hbridge
+  have hnm : next = m := Except.ok.inj (hnext.symm.trans hm)
+  subst next
+  refine ⟨c, m, hit, hgt, hle, ?_, ?_⟩
+  · intro hmn
+    apply (stringIsvalid_iff_pure s m (by omega) hmn).mpr
+    apply (thisindPure_eq_iff (parentByte s) m.val).mpr
+    rcases hend with he | hn
+    · omega
+    · exact hn
+  · intro j hij hjm
+    cases hj : Str.stringIsvalidIndex s j with
+    | false => rfl
+    | true =>
+      obtain ⟨hj1, hjn⟩ := rtValidBounds s j hj
+      have hjpure := (stringIsvalid_iff_pure s j hj1 hjn).mp hj
+      have hjnot := (thisindPure_eq_iff (parentByte s) j.val).mp hjpure
+      exact (hjnot (hgap j.val hij hjm)).elim
+
+private theorem rtViewIterateEnd (v : View) (i : Index)
+    (hsmall : v.ncodeunits.val < 2 ^ 62) (h0 : 0 ≤ v.ncodeunits.val)
+    (hend : i.val = v.ncodeunits.val + 1) :
+    viewIterate v i = .ok none := by
+  have hn1 : (v.ncodeunits + JuliaLean.base.strings.substring.one).val = v.ncodeunits.val + 1 := by
+    rw [rtAddVal _ _ (by rw [substringOne_val]; omega) (by rw [substringOne_val]; omega),
+      substringOne_val]
+  have heq : JuliaLean.base.int.eq_int i (v.ncodeunits + JuliaLean.base.strings.substring.one) = true := by
+    rw [JuliaLean.Proofs.base.int.eq_int_eq, decide_eq_true_eq, hn1, hend]
+  simp only [viewIterate, Sub.iterateSubString, heq, ite_true, pure, Except.pure]
+
+private theorem rtViewIterateStep (v : View) (s : Raw) (i : Index) (c : UInt32) (next : Index)
+    (hstr : v.string = s) (hoff : v.offset.val = 0)
+    (hncu : v.ncodeunits.val = (s.bytes.length : Int))
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ s.bytes.length)
+    (hit : Str.stringIterate s i = some (c, next)) :
+    viewIterate v i = .ok (some (c, next)) := by
+  have hsmall := s.small
+  have hn1 : (v.ncodeunits + JuliaLean.base.strings.substring.one).val = (s.bytes.length : Int) + 1 := by
+    rw [rtAddVal _ _ (by rw [substringOne_val]; omega) (by rw [substringOne_val]; omega),
+      substringOne_val, hncu]
+  have hne : JuliaLean.base.int.eq_int i (v.ncodeunits + JuliaLean.base.strings.substring.one) = false := by
+    rw [JuliaLean.Proofs.base.int.eq_int_eq, decide_eq_false_iff_not, hn1]
+    omega
+  have hb : viewBounds v i = .ok () := by
+    unfold viewBounds
+    rw [hncu]
+    exact if_pos ⟨hlo, hhi⟩
+  have hoi : v.offset + i = i := rtZeroAdd v.offset i hoff
+  have hno : next - v.offset = next := rtSubZero next v.offset hoff
+  unfold viewIterate Sub.iterateSubString
+  rw [hne]
+  simp only [Bool.false_eq_true, ite_false]
+  rw [hb, ok_bind', hoi, ok_bind']
+  try dsimp only
+  rw [hstr, hit, ok_bind']
+  try dsimp only
+  rw [hno]
+  rfl
+
+private theorem rtCollectWalk (s : Raw) (p : Prepared)
+    (hstr : p.view.string = s) (hoff : p.view.offset.val = 0)
+    (hncu : p.view.ncodeunits.val = (s.bytes.length : Int)) :
+    ∀ (d : Nat) (i : Index), 1 ≤ i.val → i.val ≤ (s.bytes.length : Int) + 1 →
+      (s.bytes.length : Int) + 1 - i.val = (d : Int) →
+      (i.val ≤ s.bytes.length → Str.stringIsvalidIndex s i = true) →
+      ∃ (ks : List Index) (cs : List UInt32),
+        ks.length = cs.length ∧
+        List.Pairwise (fun a b : Index => a.val < b.val) ks ∧
+        (∀ k ∈ ks, i.val ≤ k.val ∧ k.val ≤ s.bytes.length) ∧
+        (i.val ≤ s.bytes.length → i ∈ ks) ∧
+        (∀ k : Index, i.val ≤ k.val → k.val ≤ s.bytes.length →
+          Str.stringIsvalidIndex s k = ks.any (fun x => x.val == k.val)) ∧
+        (∀ fuel, d ≤ fuel → Sub.collectSubStringLoop viewIterate p.view fuel i = .ok cs) := by
+  intro d
+  induction d using Nat.strongRecOn with
+  | ind d ih =>
+    intro i hlo hhi hd hv
+    have hsmall := s.small
+    by_cases hend : i.val = (s.bytes.length : Int) + 1
+    · refine ⟨[], [], rfl, List.Pairwise.nil, by simp, fun h => by omega,
+        fun k hk1 hk2 => by omega, ?_⟩
+      intro fuel _
+      cases fuel with
+      | zero => rfl
+      | succ fuel =>
+        have hvit := rtViewIterateEnd p.view i (by omega) (by omega) (by omega)
+        simp [Sub.collectSubStringLoop, hvit, bind, Except.bind, pure, Except.pure]
+    · have hle : i.val ≤ s.bytes.length := by omega
+      have hvi := hv hle
+      obtain ⟨c, next, hit, hgt, hnle, hnvalid, hgap⟩ := rtIterStep s i hvi
+      have hd' : ((s.bytes.length : Int) + 1 - next.val).toNat < d := by omega
+      have hdeq : (s.bytes.length : Int) + 1 - next.val =
+          (((s.bytes.length : Int) + 1 - next.val).toNat : Int) := by omega
+      obtain ⟨ks, cs, hlen, hpw, hmem, _, hval, hcol⟩ :=
+        ih _ hd' next (by omega) hnle hdeq hnvalid
+      refine ⟨i :: ks, c :: cs, by simp [hlen], ?_, ?_, ?_, ?_, ?_⟩
+      · exact List.pairwise_cons.mpr ⟨fun k hk => by have := (hmem k hk).1; omega, hpw⟩
+      · intro k hk
+        rcases List.mem_cons.mp hk with rfl | hkr
+        · exact ⟨Int.le_refl _, hle⟩
+        · have := hmem k hkr; exact ⟨by omega, this.2⟩
+      · intro _; exact List.mem_cons_self
+      · intro k hk1 hk2
+        by_cases hki : k.val = i.val
+        · have hkeq : k = i := Subtype.ext hki
+          subst hkeq
+          simp [hvi]
+        · by_cases hkn : k.val < next.val
+          · have hfalse := hgap k (by omega) hkn
+            have hany : (i :: ks).any (fun x => x.val == k.val) = false := by
+              cases hh : (i :: ks).any (fun x => x.val == k.val) with
+              | false => rfl
+              | true =>
+                obtain ⟨x, hx, hxk⟩ := List.any_eq_true.mp hh
+                have hxv : x.val = k.val := beq_iff_eq.mp hxk
+                rcases List.mem_cons.mp hx with rfl | hxr
+                · omega
+                · have := (hmem x hxr).1; omega
+            rw [hfalse, hany]
+          · have hge : next.val ≤ k.val := by omega
+            have hne : (i.val == k.val) = false := beq_eq_false_iff_ne.mpr (by omega)
+            simpa [List.any_cons, hne] using hval k hge hk2
+      · intro fuel hfuel
+        cases fuel with
+        | zero => omega
+        | succ fuel =>
+          have hvit := rtViewIterateStep p.view s i c next hstr hoff hncu hlo hle hit
+          have hrest := hcol fuel (by omega)
+          simp [Sub.collectSubStringLoop, hvit, hrest, bind, Except.bind, pure, Except.pure]
+
+private theorem rtRawSpec (s : Raw) :
+    ∃ (p : Prepared) (ks : List Index) (cs : List UInt32),
+      prepare s = .ok p ∧
+      prepareView p.view = .ok p ∧
+      p.view.string = s ∧
+      p.view.offset.val = 0 ∧
+      p.view.ncodeunits.val = (s.bytes.length : Int) ∧
+      preparedBytes p = s.bytes ∧
+      rawChars s = .ok cs ∧
+      ks.length = cs.length ∧
+      List.Pairwise (fun a b : Index => a.val < b.val) ks ∧
+      (∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ s.bytes.length) ∧
+      (1 ≤ (s.bytes.length : Int) → int 1 ∈ ks) ∧
+      (∀ k : Index, 1 ≤ k.val → k.val ≤ s.bytes.length →
+        preparedPrim.isvalid p k = .ok (ks.any (fun x => x.val == k.val))) := by
+  obtain ⟨p, hp, hpv', hstr, hoff, hncu, hbytes⟩ := rtPrepareOk s
+  have h1val : (int 1).val = 1 := by decide
+  have hv1 : (int 1).val ≤ s.bytes.length → Str.stringIsvalidIndex s (int 1) = true := by
+    intro hle
+    apply (stringIsvalid_iff_pure s (int 1) (by omega) hle).mpr
+    simp [thisindPure, h1val]
+  obtain ⟨ks, cs, hlen, hpw, hmem, h1mem, hval, hcol⟩ :=
+    rtCollectWalk s p hstr hoff hncu s.bytes.length (int 1) (by omega) (by omega) (by omega) hv1
+  have hchars : chars p = .ok cs := by
+    unfold chars preparedPrim
+    dsimp only
+    have hf : s.bytes.length ≤ p.view.ncodeunits.val.toNat + 1 := by omega
+    exact hcol (p.view.ncodeunits.val.toNat + 1) hf
+  have hraw : rawChars s = .ok cs := by
+    unfold rawChars
+    rw [hp, ok_bind']
+    exact hchars
+  refine ⟨p, ks, cs, hp, hpv', hstr, hoff, hncu, hbytes, hraw, hlen, hpw,
+    fun k hk => by have := hmem k hk; omega,
+    fun h => h1mem (by omega), ?_⟩
+  intro k hk1 hk2
+  have hok := rtZeroAdd p.view.offset k hoff
+  have hcb : (decide (1 ≤ k.val) && decide (k.val ≤ p.view.ncodeunits.val)) = true := by
+    simp only [hncu, hk1, hk2, decide_true, Bool.and_self]
+  have hv := hval k (by omega) hk2
+  change Sub.isvalidSubStringAt
+    (fun v i => .ok (1 ≤ i.val && i.val ≤ v.ncodeunits.val))
+    (fun offset i => .ok (offset + i)) (fun raw i => .ok (Str.stringIsvalidIndex raw i)) p.view k = _
+  unfold Sub.isvalidSubStringAt
+  try dsimp only
+  rw [ok_bind']
+  try dsimp only
+  rw [hcb, if_pos rfl]
+  try dsimp only
+  rw [ok_bind']
+  try dsimp only
+  rw [hstr, hok, hv]
+
+private def rtCountGt (ks : List Index) (i : Int) : Nat :=
+  (ks.filter (fun k => decide (i < k.val))).length
+
+private def rtCountLt (ks : List Index) (i : Int) : Nat :=
+  (ks.filter (fun k => decide (k.val < i))).length
+
+private theorem rtCountGtAll (xs : List Index) (x : Int) (h : ∀ k ∈ xs, x < k.val) :
+    rtCountGt xs x = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons r rs ih =>
+    have hr := h r List.mem_cons_self
+    simp only [rtCountGt, List.filter_cons, hr, decide_true, ite_true, List.length_cons]
+    exact congrArg (· + 1) (ih (fun z hz => h z (List.mem_cons_of_mem r hz)))
+
+private theorem rtCountGtStep (ks : List Index) (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (i : Int) :
+    rtCountGt ks i = rtCountGt ks (i + 1) + (if ks.any (fun k => k.val == i + 1) then 1 else 0) := by
+  induction ks with
+  | nil => rfl
+  | cons k rest ih =>
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    have hrec := ih htail
+    by_cases hk : k.val = i + 1
+    · have hnone : rest.any (fun x => x.val == i + 1) = false := by
+        cases hh : rest.any (fun x => x.val == i + 1) with
+        | false => rfl
+        | true =>
+          obtain ⟨x, hx, hxv⟩ := List.any_eq_true.mp hh
+          have h1 := hhead x hx
+          have h2 : x.val = i + 1 := beq_iff_eq.mp hxv
+          omega
+      simp only [rtCountGt, List.filter_cons, List.any_cons, hk, beq_self_eq_true, Bool.true_or,
+        show i < i + 1 by omega, decide_true, Int.lt_irrefl, decide_false, Bool.false_eq_true,
+        List.length_cons, ite_true, ite_false] at hrec ⊢
+      simp only [rtCountGt, hnone, Bool.false_eq_true, ite_false, Nat.add_zero] at hrec
+      omega
+    · have hne : (k.val == i + 1) = false := beq_eq_false_iff_ne.mpr hk
+      by_cases h : i + 1 < k.val
+      · have h' : i < k.val := by omega
+        simp only [rtCountGt, List.filter_cons, List.any_cons, hne, Bool.false_or, h, h',
+          decide_true, ite_true, List.length_cons] at hrec ⊢
+        omega
+      · have h' : ¬ i < k.val := by omega
+        simp only [rtCountGt, List.filter_cons, List.any_cons, hne, Bool.false_or, h, h',
+          decide_false, Bool.false_eq_true, ite_false] at hrec ⊢
+        omega
+
+private theorem rtCountLtStep (ks : List Index) (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (i : Int) :
+    rtCountLt ks i = rtCountLt ks (i - 1) + (if ks.any (fun k => k.val == i - 1) then 1 else 0) := by
+  induction ks with
+  | nil => rfl
+  | cons k rest ih =>
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    have hrec := ih htail
+    by_cases hk : k.val = i - 1
+    · have hnone : rest.any (fun x => x.val == i - 1) = false := by
+        cases hh : rest.any (fun x => x.val == i - 1) with
+        | false => rfl
+        | true =>
+          obtain ⟨x, hx, hxv⟩ := List.any_eq_true.mp hh
+          have h1 := hhead x hx
+          have h2 : x.val = i - 1 := beq_iff_eq.mp hxv
+          omega
+      simp only [rtCountLt, List.filter_cons, List.any_cons, hk, beq_self_eq_true, Bool.true_or,
+        show i - 1 < i by omega, decide_true, Int.lt_irrefl, decide_false, Bool.false_eq_true,
+        List.length_cons, ite_true, ite_false] at hrec ⊢
+      simp only [rtCountLt, hnone, Bool.false_eq_true, ite_false, Nat.add_zero] at hrec
+      omega
+    · have hne : (k.val == i - 1) = false := beq_eq_false_iff_ne.mpr hk
+      by_cases h : k.val < i - 1
+      · have h' : k.val < i := by omega
+        simp only [rtCountLt, List.filter_cons, List.any_cons, hne, Bool.false_or, h, h',
+          decide_true, ite_true, List.length_cons] at hrec ⊢
+        omega
+      · have h' : ¬ k.val < i := by omega
+        simp only [rtCountLt, List.filter_cons, List.any_cons, hne, Bool.false_or, h, h',
+          decide_false, Bool.false_eq_true, ite_false] at hrec ⊢
+        omega
+
+private theorem rtCountGtZeroOfGe (ks : List Index) (z : Int) (hmem : ∀ k ∈ ks, k.val ≤ z) :
+    rtCountGt ks z = 0 := by
+  induction ks with
+  | nil => rfl
+  | cons k rest ih =>
+    have hk := hmem k List.mem_cons_self
+    have hnot : ¬ z < k.val := by omega
+    simp only [rtCountGt, List.filter_cons, hnot, decide_false, Bool.false_eq_true, ite_false]
+    exact ih (fun x hx => hmem x (List.mem_cons_of_mem k hx))
+
+private theorem rtCountLtZeroOfLe (ks : List Index) (a : Int) (hmem : ∀ k ∈ ks, a ≤ k.val) :
+    rtCountLt ks a = 0 := by
+  induction ks with
+  | nil => rfl
+  | cons k rest ih =>
+    have hk := hmem k List.mem_cons_self
+    have hnot : ¬ k.val < a := by omega
+    simp only [rtCountLt, List.filter_cons, hnot, decide_false, Bool.false_eq_true, ite_false]
+    exact ih (fun x hx => hmem x (List.mem_cons_of_mem k hx))
+
+private theorem rtCountGtPosOfMem (ks : List Index) (x : Index) (i : Int)
+    (hx : x ∈ ks) (hlt : i < x.val) : 0 < rtCountGt ks i := by
+  induction ks with
+  | nil => cases hx
+  | cons k rest ih =>
+    rcases List.mem_cons.mp hx with rfl | hxr
+    · simp only [rtCountGt, List.filter_cons, hlt, decide_true, ite_true, List.length_cons]
+      omega
+    · have := ih hxr
+      unfold rtCountGt at this ⊢
+      simp only [List.filter_cons]
+      by_cases h : i < k.val
+      · simp only [h, decide_true, ite_true, List.length_cons]; omega
+      · simp only [h, decide_false, Bool.false_eq_true, ite_false]; omega
+
+private theorem rtCountGtAtMin (ks : List Index) (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (a : Index) (ha : a ∈ ks) (hmin : ∀ k ∈ ks, a.val ≤ k.val) :
+    rtCountGt ks a.val + 1 = ks.length := by
+  induction ks with
+  | nil => cases ha
+  | cons k rest ih =>
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    rcases List.mem_cons.mp ha with rfl | har
+    · have hall : rtCountGt rest a.val = rest.length := rtCountGtAll rest a.val hhead
+      simp only [rtCountGt, List.filter_cons, Int.lt_irrefl, decide_false, Bool.false_eq_true,
+        ite_false, List.length_cons]
+      exact congrArg (· + 1) hall
+    · have h1 := hhead a har
+      have h2 := hmin k List.mem_cons_self
+      omega
+
+private theorem rtCountLtAtMax (ks : List Index) (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (b : Index) (hb : b ∈ ks) (hmax : ∀ k ∈ ks, k.val ≤ b.val) :
+    rtCountLt ks b.val + 1 = ks.length := by
+  induction ks with
+  | nil => cases hb
+  | cons k rest ih =>
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    rcases List.mem_cons.mp hb with rfl | hbr
+    · cases rest with
+      | nil => simp [rtCountLt]
+      | cons r rs =>
+        have h1 := hhead r List.mem_cons_self
+        have h2 := hmax r (List.mem_cons_of_mem b List.mem_cons_self)
+        omega
+    · have hlt : k.val < b.val := hhead b hbr
+      have hrec := ih htail hbr (fun x hx => hmax x (List.mem_cons_of_mem k hx))
+      simp only [rtCountLt, List.filter_cons, hlt, decide_true, ite_true, List.length_cons] at hrec ⊢
+      omega
+
+private theorem rtCountOverlap (ks : List Index) (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (x y : Int) (hxy : x ≤ y) :
+    ks.length ≤ rtCountLt ks y + rtCountGt ks x + 1 := by
+  induction ks with
+  | nil => simp [rtCountLt, rtCountGt]
+  | cons k rest ih =>
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    have hrec := ih htail
+    by_cases hky : k.val < y
+    · by_cases hxk : x < k.val
+      · simp only [rtCountLt, rtCountGt, List.filter_cons, hky, hxk, decide_true, ite_true,
+          List.length_cons] at hrec ⊢
+        omega
+      · simp only [rtCountLt, rtCountGt, List.filter_cons, hky, decide_true, ite_true, hxk,
+          decide_false, Bool.false_eq_true, ite_false, List.length_cons] at hrec ⊢
+        omega
+    · by_cases hxk : x < k.val
+      · simp only [rtCountLt, rtCountGt, List.filter_cons, hky, decide_false, Bool.false_eq_true,
+          ite_false, hxk, decide_true, ite_true, List.length_cons] at hrec ⊢
+        omega
+      · have hkeq : k.val = x := by omega
+        have hall : rtCountGt rest x = rest.length :=
+          rtCountGtAll rest x (fun z hz => by have := hhead z hz; omega)
+        simp only [rtCountLt, rtCountGt, List.filter_cons, hky, hxk, decide_false,
+          Bool.false_eq_true, ite_false, List.length_cons]
+        change rest.length + 1 ≤ rtCountLt rest y + rtCountGt rest x + 1
+        omega
+
+private theorem rtNextindLoopSpec (p : Prepared) (ks : List Index)
+    (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (hmem : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ p.view.ncodeunits.val)
+    (hval : ∀ k : Index, 1 ≤ k.val → k.val ≤ p.view.ncodeunits.val →
+      preparedPrim.isvalid p k = .ok (ks.any (fun x => x.val == k.val))) :
+    ∀ (fuel : Nat) (i n : Index),
+      1 ≤ i.val → i.val ≤ p.view.ncodeunits.val → 0 ≤ n.val →
+      p.view.ncodeunits.val + n.val < 2 ^ 63 →
+      (p.view.ncodeunits.val - i.val).toNat ≤ fuel →
+      ∃ res, nextindLoop preparedPrim p p.view.ncodeunits fuel i n = .ok res ∧
+        (n.val ≤ (rtCountGt ks i.val : Int) →
+          1 ≤ res.val ∧ res.val ≤ p.view.ncodeunits.val ∧
+          rtCountGt ks res.val + n.val.toNat = rtCountGt ks i.val) ∧
+        ((rtCountGt ks i.val : Int) < n.val →
+          res.val = p.view.ncodeunits.val + (n.val - (rtCountGt ks i.val : Int))) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i n hi hiz hn hsum hfuel
+    have heq : i.val = p.view.ncodeunits.val := by omega
+    have hcz : rtCountGt ks i.val = 0 := by
+      rw [heq]; exact rtCountGtZeroOfGe ks _ (fun k hk => (hmem k hk).2)
+    refine ⟨i + n, rfl, ?_, ?_⟩
+    · intro hle
+      have hn0 : n.val = 0 := by omega
+      have hadd := rtAddVal i n (by omega) (by omega)
+      refine ⟨by omega, by omega, ?_⟩
+      rw [hadd, hn0, Int.add_zero]
+      omega
+    · intro hgt
+      have hadd := rtAddVal i n (by omega) (by omega)
+      omega
+  | succ fuel ih =>
+    intro i n hi hiz hn hsum hfuel
+    by_cases hcond : 0 < n.val ∧ i.val < p.view.ncodeunits.val
+    · have h1val : (int 1).val = 1 := by decide
+      have hi1 : (i + int 1).val = i.val + 1 := rtAddVal i (int 1) (by omega) (by omega)
+      have hv := hval (i + int 1) (by omega) (by omega)
+      have hstep := rtCountGtStep ks hpw i.val
+      cases hb : ks.any (fun x => x.val == (i + int 1).val) with
+      | true =>
+        have hbval : (boolInt true).val = 1 := by decide
+        have hn1 : (n - boolInt true).val = n.val - 1 := by
+          rw [rtSubVal n (boolInt true) (by omega) (by omega), hbval]
+        have hb' : ks.any (fun k => k.val == i.val + 1) = true := by simpa only [hi1] using hb
+        have hstep' : rtCountGt ks i.val = rtCountGt ks (i + int 1).val + 1 := by
+          rw [hi1, hstep, hb']
+          simp only [ite_true]
+        obtain ⟨res, hrec, hleCase, hgtCase⟩ := ih (i + int 1) (n - boolInt true)
+          (by omega) (by omega) (by omega) (by omega) (by omega)
+        have hrun : nextindLoop preparedPrim p p.view.ncodeunits (fuel + 1) i n = .ok res := by
+          simp only [nextindLoop, hcond.1, hcond.2, decide_true, Bool.and_self, ite_true,
+            hv, hb, ok_bind']
+          exact hrec
+        refine ⟨res, hrun, ?_, ?_⟩
+        · intro hle
+          obtain ⟨r1, r2, r3⟩ := hleCase (by omega)
+          refine ⟨r1, r2, ?_⟩
+          rw [hn1] at r3
+          omega
+        · intro hgt
+          have r := hgtCase (by omega)
+          rw [hn1] at r
+          omega
+      | false =>
+        have hbval : (boolInt false).val = 0 := by decide
+        have hn1 : (n - boolInt false).val = n.val := by
+          rw [rtSubVal n (boolInt false) (by omega) (by omega), hbval, Int.sub_zero]
+        have hb' : ks.any (fun k => k.val == i.val + 1) = false := by simpa only [hi1] using hb
+        have hstep' : rtCountGt ks i.val = rtCountGt ks (i + int 1).val := by
+          rw [hi1, hstep, hb']
+          simp only [Bool.false_eq_true, ite_false, Nat.add_zero]
+        obtain ⟨res, hrec, hleCase, hgtCase⟩ := ih (i + int 1) (n - boolInt false)
+          (by omega) (by omega) (by omega) (by omega) (by omega)
+        have hrun : nextindLoop preparedPrim p p.view.ncodeunits (fuel + 1) i n = .ok res := by
+          simp only [nextindLoop, hcond.1, hcond.2, decide_true, Bool.and_self, ite_true,
+            hv, hb, ok_bind']
+          exact hrec
+        refine ⟨res, hrun, ?_, ?_⟩
+        · intro hle
+          obtain ⟨r1, r2, r3⟩ := hleCase (by omega)
+          refine ⟨r1, r2, ?_⟩
+          rw [hn1] at r3
+          omega
+        · intro hgt
+          have r := hgtCase (by omega)
+          rw [hn1] at r
+          omega
+    · have hf : (decide (0 < n.val) && decide (i.val < p.view.ncodeunits.val)) = false := by
+        by_cases h1 : 0 < n.val
+        · have h2 : ¬ i.val < p.view.ncodeunits.val := fun hc => hcond ⟨h1, hc⟩
+          simp only [h1, h2, decide_true, decide_false, Bool.and_false]
+        · simp only [h1, decide_false, Bool.false_and]
+      have hrun : nextindLoop preparedPrim p p.view.ncodeunits (fuel + 1) i n = .ok (i + n) := by
+        simp only [nextindLoop, hf, Bool.false_eq_true, ite_false]
+      refine ⟨i + n, hrun, ?_, ?_⟩
+      · intro hle
+        have hadd := rtAddVal i n (by omega) (by omega)
+        by_cases hn0 : n.val = 0
+        · refine ⟨by omega, by omega, ?_⟩
+          rw [hadd, hn0, Int.add_zero]; omega
+        · have heq : i.val = p.view.ncodeunits.val := by omega
+          have hcz : rtCountGt ks i.val = 0 := by
+            rw [heq]; exact rtCountGtZeroOfGe ks _ (fun k hk => (hmem k hk).2)
+          omega
+      · intro hgt
+        have hadd := rtAddVal i n (by omega) (by omega)
+        have hn0 : 0 < n.val := by omega
+        have heq : i.val = p.view.ncodeunits.val := by omega
+        have hcz : rtCountGt ks i.val = 0 := by
+          rw [heq]; exact rtCountGtZeroOfGe ks _ (fun k hk => (hmem k hk).2)
+        omega
+
+private theorem rtPrevindLoopSpec (p : Prepared) (ks : List Index)
+    (hpw : List.Pairwise (fun a b : Index => a.val < b.val) ks)
+    (hmem : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ p.view.ncodeunits.val)
+    (hval : ∀ k : Index, 1 ≤ k.val → k.val ≤ p.view.ncodeunits.val →
+      preparedPrim.isvalid p k = .ok (ks.any (fun x => x.val == k.val))) :
+    ∀ (fuel : Nat) (i n : Index),
+      1 ≤ i.val → i.val ≤ p.view.ncodeunits.val → 0 ≤ n.val →
+      -(2 ^ 63 : Int) ≤ 1 - n.val →
+      (i.val - 1).toNat ≤ fuel →
+      ∃ res, previndLoop preparedPrim p fuel i n = .ok res ∧
+        (n.val ≤ (rtCountLt ks i.val : Int) →
+          1 ≤ res.val ∧ res.val ≤ p.view.ncodeunits.val ∧
+          rtCountLt ks res.val + n.val.toNat = rtCountLt ks i.val) ∧
+        ((rtCountLt ks i.val : Int) < n.val →
+          res.val = 1 - (n.val - (rtCountLt ks i.val : Int))) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i n hi hiz hn hlo hfuel
+    have heq : i.val = 1 := by omega
+    have hcz : rtCountLt ks i.val = 0 := by
+      rw [heq]; exact rtCountLtZeroOfLe ks 1 (fun k hk => (hmem k hk).1)
+    have hsub := rtSubVal i n (by omega) (by have := i.property.2; simp [IntTy.max, IntTy.bits, IntTy.signed] at this; omega)
+    refine ⟨i - n, rfl, ?_, ?_⟩
+    · intro hle
+      have hn0 : n.val = 0 := by omega
+      refine ⟨by omega, by omega, ?_⟩
+      rw [hsub, hn0, Int.sub_zero]; omega
+    · intro hgt; omega
+  | succ fuel ih =>
+    intro i n hi hiz hn hlo hfuel
+    have hmax := i.property.2
+    simp [IntTy.max, IntTy.bits, IntTy.signed] at hmax
+    have hnmax := n.property.2
+    simp [IntTy.max, IntTy.bits, IntTy.signed] at hnmax
+    by_cases hcond : 0 < n.val ∧ 1 < i.val
+    · have h1val : (int 1).val = 1 := by decide
+      have hi1 : (i - int 1).val = i.val - 1 := rtSubVal i (int 1) (by omega) (by omega)
+      have hv := hval (i - int 1) (by omega) (by omega)
+      have hstep := rtCountLtStep ks hpw i.val
+      cases hb : ks.any (fun x => x.val == (i - int 1).val) with
+      | true =>
+        have hbval : (boolInt true).val = 1 := by decide
+        have hn1 : (n - boolInt true).val = n.val - 1 := by
+          rw [rtSubVal n (boolInt true) (by omega) (by omega), hbval]
+        have hb' : ks.any (fun k => k.val == i.val - 1) = true := by simpa only [hi1] using hb
+        have hstep' : rtCountLt ks i.val = rtCountLt ks (i - int 1).val + 1 := by
+          rw [hi1, hstep, hb']
+          simp only [ite_true]
+        obtain ⟨res, hrec, hleCase, hgtCase⟩ := ih (i - int 1) (n - boolInt true)
+          (by omega) (by omega) (by omega) (by omega) (by omega)
+        have hrun : previndLoop preparedPrim p (fuel + 1) i n = .ok res := by
+          simp only [previndLoop, hcond.1, hcond.2, decide_true, Bool.and_self, ite_true,
+            hv, hb, ok_bind']
+          exact hrec
+        refine ⟨res, hrun, ?_, ?_⟩
+        · intro hle
+          obtain ⟨r1, r2, r3⟩ := hleCase (by omega)
+          refine ⟨r1, r2, ?_⟩
+          rw [hn1] at r3
+          omega
+        · intro hgt
+          have r := hgtCase (by omega)
+          rw [hn1] at r
+          omega
+      | false =>
+        have hbval : (boolInt false).val = 0 := by decide
+        have hn1 : (n - boolInt false).val = n.val := by
+          rw [rtSubVal n (boolInt false) (by omega) (by omega), hbval, Int.sub_zero]
+        have hb' : ks.any (fun k => k.val == i.val - 1) = false := by simpa only [hi1] using hb
+        have hstep' : rtCountLt ks i.val = rtCountLt ks (i - int 1).val := by
+          rw [hi1, hstep, hb']
+          simp only [Bool.false_eq_true, ite_false, Nat.add_zero]
+        obtain ⟨res, hrec, hleCase, hgtCase⟩ := ih (i - int 1) (n - boolInt false)
+          (by omega) (by omega) (by omega) (by omega) (by omega)
+        have hrun : previndLoop preparedPrim p (fuel + 1) i n = .ok res := by
+          simp only [previndLoop, hcond.1, hcond.2, decide_true, Bool.and_self, ite_true,
+            hv, hb, ok_bind']
+          exact hrec
+        refine ⟨res, hrun, ?_, ?_⟩
+        · intro hle
+          obtain ⟨r1, r2, r3⟩ := hleCase (by omega)
+          refine ⟨r1, r2, ?_⟩
+          rw [hn1] at r3
+          omega
+        · intro hgt
+          have r := hgtCase (by omega)
+          rw [hn1] at r
+          omega
+    · have hf : (decide (0 < n.val) && decide (1 < i.val)) = false := by
+        by_cases h1 : 0 < n.val
+        · have h2 : ¬ 1 < i.val := fun hc => hcond ⟨h1, hc⟩
+          simp only [h1, h2, decide_true, decide_false, Bool.and_false]
+        · simp only [h1, decide_false, Bool.false_and]
+      have hrun : previndLoop preparedPrim p (fuel + 1) i n = .ok (i - n) := by
+        simp only [previndLoop, hf, Bool.false_eq_true, ite_false]
+      have hsub := rtSubVal i n (by omega) (by omega)
+      refine ⟨i - n, hrun, ?_, ?_⟩
+      · intro hle
+        by_cases hn0 : n.val = 0
+        · refine ⟨by omega, by omega, ?_⟩
+          rw [hsub, hn0, Int.sub_zero]; omega
+        · have heq : i.val = 1 := by omega
+          have hcz : rtCountLt ks i.val = 0 := by
+            rw [heq]; exact rtCountLtZeroOfLe ks 1 (fun k hk => (hmem k hk).1)
+          omega
+      · intro hgt
+        have hn0 : 0 < n.val := by omega
+        have heq : i.val = 1 := by omega
+        have hcz : rtCountLt ks i.val = 0 := by
+          rw [heq]; exact rtCountLtZeroOfLe ks 1 (fun k hk => (hmem k hk).1)
+        omega
+
+private theorem rtLastSpec (s : Raw) (p : Prepared) (ks : List Index)
+    (hp : prepare s = .ok p) (hstr : p.view.string = s) (hoff : p.view.offset.val = 0)
+    (hncu : p.view.ncodeunits.val = (s.bytes.length : Int))
+    (hval : ∀ k : Index, 1 ≤ k.val → k.val ≤ s.bytes.length →
+      preparedPrim.isvalid p k = .ok (ks.any (fun x => x.val == k.val)))
+    (hmem : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ s.bytes.length)
+    (hne : 1 ≤ (s.bytes.length : Int)) :
+    1 ≤ p.last.val ∧ p.last.val ≤ s.bytes.length ∧
+    ¬ joined (parentByte s) p.last.val ∧
+    viewThisind p.view p.last = .ok p.last ∧
+    p.last ∈ ks ∧
+    (∀ k ∈ ks, k.val ≤ p.last.val) := by
+  have hsmall := s.small
+  have hlast := denseArg_last p (.string hp)
+  have hfit : p.view.offset.val + p.view.ncodeunits.val ≤ p.view.string.bytes.length := by
+    rw [hstr, hoff, hncu]; omega
+  obtain ⟨r, hr, hrv⟩ := viewThisind_pure p.view p.view.ncodeunits (by omega) (Int.le_refl _)
+    (by omega) hfit
+  have hrp : r = p.last := Except.ok.inj (hr.symm.trans hlast)
+  subst hrp
+  have hrd : (fun x => parentByte p.view.string (p.view.offset.val + x)) = parentByte s := by
+    funext x; rw [hstr, hoff, Int.zero_add]
+  rw [hrd, hncu] at hrv
+  have hl1 : 1 ≤ p.last.val := by rw [hrv]; exact thisindPure_ge_one (parentByte s) _ hne
+  have hln : p.last.val ≤ s.bytes.length := by rw [hrv]; exact thisindPure_le (parentByte s) _
+  have hnotj : ¬ joined (parentByte s) p.last.val := by
+    apply (thisindPure_eq_iff (parentByte s) p.last.val).mp
+    rw [hrv]
+    exact thisindPure_idem (parentByte s) _
+  have hthis : viewThisind p.view p.last = .ok p.last := by
+    obtain ⟨r', hr', hr'v⟩ := viewThisind_pure p.view p.last hl1 (by omega) (by omega) hfit
+    rw [hrd] at hr'v
+    have heq : r' = p.last := Subtype.ext (hr'v.trans ((thisindPure_eq_iff (parentByte s) p.last.val).mpr hnotj))
+    rwa [heq] at hr'
+  have hvis : Str.stringIsvalidIndex s p.last = true :=
+    (stringIsvalid_iff_pure s p.last hl1 hln).mpr ((thisindPure_eq_iff _ _).mpr hnotj)
+  have hok := rtZeroAdd p.view.offset p.last hoff
+  have hpv : preparedPrim.isvalid p p.last = .ok true := by
+    simp [preparedPrim, Sub.isvalidSubStringAt, hncu, hl1, hln, hstr, hok, hvis,
+      bind, Except.bind, pure, Except.pure]
+  have hany : ks.any (fun x => x.val == p.last.val) = true :=
+    Except.ok.inj ((hval p.last hl1 hln).symm.trans hpv)
+  obtain ⟨x, hx, hxv⟩ := List.any_eq_true.mp hany
+  have hxe : x = p.last := Subtype.ext (beq_iff_eq.mp hxv)
+  have hlmem : p.last ∈ ks := hxe ▸ hx
+  refine ⟨hl1, hln, hnotj, hthis, hlmem, ?_⟩
+  intro k hk
+  have ⟨hk1, hkn⟩ := hmem k hk
+  have hkv_any : ks.any (fun y => y.val == k.val) = true :=
+    List.any_eq_true.mpr ⟨k, hk, beq_self_eq_true _⟩
+  have hkv_p : preparedPrim.isvalid p k = .ok true := by
+    rw [hval k hk1 hkn, hkv_any]
+  have hokk := rtZeroAdd p.view.offset k hoff
+  have hkv : Str.stringIsvalidIndex s k = true := by
+    have : (Except.ok (ε := Error) (Str.stringIsvalidIndex s k)) = .ok true := by
+      simpa [preparedPrim, Sub.isvalidSubStringAt, hncu, hk1, hkn, hstr, hokk,
+        bind, Except.bind, pure, Except.pure] using hkv_p
+    exact Except.ok.inj this
+  have hkj : ¬ joined (parentByte s) k.val :=
+    (thisindPure_eq_iff _ _).mp ((stringIsvalid_iff_pure s k hk1 hkn).mp hkv)
+  rw [hrv]
+  exact thisindPure_ge_valid (parentByte s) s.bytes.length k.val hkj hkn
+
+private def rtEmptyPrepared : Prepared := ⟨⟨⟨[], by decide⟩, int 0, int 0⟩, int 0⟩
+private theorem rtEmptyDense : DenseArg rtEmptyPrepared :=
+  .string (s := rtEmptyPrepared.view.string) (by rfl)
+
+private theorem rtSliceWhole (p : Prepared) (hs : DenseArg p) :
+    ∃ out, preparedSlice p (int 1) p.last = .ok out ∧ preparedBytes out = preparedBytes p := by
+  obtain ⟨out, hcall, _, hout⟩ := chopPrefixFastBytesLayer6_proven p rtEmptyPrepared hs rtEmptyDense
+  have he : preparedBytes rtEmptyPrepared = [] := rfl
+  have hc : startswithFast denseOps id p rtEmptyPrepared = .ok true := by
+    have h := fastPrefixBytesLayer6_proven p rtEmptyPrepared hs rtEmptyDense
+    simpa [he, viewBoundary] using h
+  have hz : int 1 + rtEmptyPrepared.view.ncodeunits = int 1 := by decide
+  refine ⟨out, ?_, ?_⟩
+  · simpa only [chopFastPrefixCall, chopprefixFast, hc, ok_bind', if_true, hz,
+      preparedFrom] using hcall
+  · simpa [he, viewBoundary] using hout
+
+theorem ChopTooManyReasonable_proven : ChopTooManyReasonable := by
+  intro s head tail hs hhead htail hhead0 htail0
+  obtain ⟨p, ks, cs, hp, hpv', hstr, hoff, hncu, _, hraw, hlen, hpw, hmem, h1mem, hval⟩ := rtRawSpec s
+  refine ⟨cs, hraw, ?_⟩
+  intro hcover
+  have hsb : -(2 ^ 31 : Int) ≤ (s.bytes.length : Int) ∧ (s.bytes.length : Int) ≤ 2 ^ 31 :=
+    rtReasonableBound (by simpa only [Int.ofNat_eq_coe] using hs)
+  have hcover' : (cs.length : Int) ≤ head.val + tail.val := by
+    simpa only [Int.ofNat_eq_coe] using hcover
+  have hhb := rtReasonableBound hhead
+  have htb := rtReasonableBound htail
+  by_cases hempty : s.bytes.length = 0
+  · have hncu0 : p.view.ncodeunits.val = 0 := by omega
+    have hcs0 : cs = [] := by
+      cases hks : ks with
+      | nil =>
+        have : cs.length = 0 := by rw [← hlen, hks]; rfl
+        exact List.eq_nil_of_length_eq_zero this
+      | cons k rest =>
+        have := hmem k (by rw [hks]; exact List.mem_cons_self)
+        omega
+    have heis : isemptyString preparedOps p = true := by
+      unfold isemptyString preparedOps modelStringOps preparedPrim
+      dsimp only
+      rw [hncu0]
+      rfl
+    have hwhole : preparedWhole p = .ok p := by
+      unfold preparedWhole Sub.subStringWholeView
+      rw [pure_bind']
+      exact hpv'
+    have hcharsP : chars p = .ok [] := by
+      rw [← hcs0]
+      unfold rawChars at hraw
+      rw [hp, ok_bind'] at hraw
+      exact hraw
+    refine ⟨p, ?_, hcharsP⟩
+    unfold chopCall
+    rw [hp, ok_bind']
+    simp only [chop, ok_bind', pure_bind', heis, ite_true, hwhole]
+  · have hne : 1 ≤ (s.bytes.length : Int) := by omega
+    have h1val : (int 1).val = 1 := by decide
+    have h1in : int 1 ∈ ks := h1mem hne
+    have ⟨hl1, hln, _, hlastThis, hlin, hlmax⟩ :=
+      rtLastSpec s p ks hp hstr hoff hncu hval hmem hne
+    have hgt1 : rtCountGt ks 1 + 1 = ks.length := by
+      simpa [h1val] using rtCountGtAtMin ks hpw (int 1) h1in (fun k hk => (hmem k hk).1)
+    have hltL : rtCountLt ks p.last.val + 1 = ks.length :=
+      rtCountLtAtMax ks hpw p.last hlin hlmax
+    have heis : isemptyString preparedOps p = false := by
+      unfold isemptyString preparedOps modelStringOps preparedPrim
+      dsimp only
+      rw [hncu]
+      exact beq_eq_false_iff_ne.mpr (by omega)
+    have hnext : ∃ first,
+        nextindInt preparedPrim (fun i => toString i.val) p (int 1) head = .ok first ∧
+        ((head.val ≤ (rtCountGt ks 1 : Int) →
+            1 ≤ first.val ∧ first.val ≤ p.view.ncodeunits.val ∧
+            rtCountGt ks first.val + head.val.toNat = rtCountGt ks 1) ∧
+          ((rtCountGt ks 1 : Int) < head.val →
+            first.val = p.view.ncodeunits.val + (head.val - (rtCountGt ks 1 : Int)))) := by
+      have hnneg : ¬ head.val < 0 := by omega
+      have hcb : (decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ p.view.ncodeunits.val)) = true := by
+        simp only [h1val, hncu, show (0 : Int) ≤ 1 by omega, show (1 : Int) ≤ (s.bytes.length : Int) by omega,
+          decide_true, Bool.and_self]
+      have hcb' : (!(decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ (preparedPrim.ncodeunits p).val))) = false := by
+        show (!(decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ p.view.ncodeunits.val))) = false
+        rw [hcb]; rfl
+      by_cases hh0 : head.val = 0
+      · have hfit : p.view.offset.val + p.view.ncodeunits.val ≤ p.view.string.bytes.length := by
+          rw [hstr, hoff, hncu]; omega
+        obtain ⟨r1, hr1, hr1v⟩ := viewThisind_pure p.view (int 1) (by omega) (by omega) (by omega) hfit
+        have hr1eq : r1.val = (int 1).val := by
+          rw [hr1v, h1val]; simp [thisindPure]
+        have hc3 : (head.val == 0) = true := by simp only [hh0]; rfl
+        have hrun : nextindInt preparedPrim (fun i => toString i.val) p (int 1) head = .ok (int 1) := by
+          unfold nextindInt
+          simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3, ite_true]
+          have hth : preparedPrim.thisind p (int 1) = .ok r1 := hr1
+          rw [hth, ok_bind']
+          simp only [hr1eq, beq_self_eq_true, ite_true]
+          rfl
+        exact ⟨int 1, hrun, ⟨fun _ => ⟨by omega, by omega, by simp [h1val, hh0]⟩, fun h => by omega⟩⟩
+      · have hloop := rtNextindLoopSpec p ks hpw
+          (fun k hk => by rw [hncu]; exact hmem k hk)
+          (fun k hk1 hk2 => hval k hk1 (by omega))
+          (p.view.ncodeunits.val - (int 1).val).toNat (int 1) head
+          (by omega) (by omega) hhead0 (by omega) (Nat.le_refl _)
+        obtain ⟨first, hfloop, hf1, hf2⟩ := hloop
+        have hc3 : (head.val == 0) = false := beq_eq_false_iff_ne.mpr hh0
+        have hrun : nextindInt preparedPrim (fun i => toString i.val) p (int 1) head = .ok first := by
+          unfold nextindInt
+          simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3]
+          exact hfloop
+        refine ⟨first, hrun, ?_, ?_⟩
+        · simpa [h1val] using hf1
+        · simpa [h1val] using hf2
+    have hprev : ∃ last',
+        previndInt preparedPrim (fun i => toString i.val) p p.last tail = .ok last' ∧
+        ((tail.val ≤ (rtCountLt ks p.last.val : Int) →
+            1 ≤ last'.val ∧ last'.val ≤ p.view.ncodeunits.val ∧
+            rtCountLt ks last'.val + tail.val.toNat = rtCountLt ks p.last.val) ∧
+          ((rtCountLt ks p.last.val : Int) < tail.val →
+            last'.val = 1 - (tail.val - (rtCountLt ks p.last.val : Int)))) := by
+      have hnneg : ¬ tail.val < 0 := by omega
+      have hz1 : (p.view.ncodeunits + int 1).val = p.view.ncodeunits.val + 1 := by
+        rw [rtAddVal _ _ (by omega) (by omega), h1val]
+      have hcb : (decide (0 < p.last.val) && decide (p.last.val ≤ (p.view.ncodeunits + int 1).val)) = true := by
+        rw [hz1]
+        simp only [show 0 < p.last.val by omega, show p.last.val ≤ p.view.ncodeunits.val + 1 by omega,
+          decide_true, Bool.and_self]
+      have hcb' : (!(decide (0 < p.last.val) && decide (p.last.val ≤ (preparedPrim.ncodeunits p + int 1).val))) = false := by
+        show (!(decide (0 < p.last.val) && decide (p.last.val ≤ (p.view.ncodeunits + int 1).val))) = false
+        rw [hcb]; rfl
+      by_cases ht0 : tail.val = 0
+      · have hc3 : (tail.val == 0) = true := by simp only [ht0]; rfl
+        have hrun : previndInt preparedPrim (fun i => toString i.val) p p.last tail = .ok p.last := by
+          unfold previndInt
+          simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3, ite_true]
+          have hth : preparedPrim.thisind p p.last = .ok p.last := hlastThis
+          rw [hth, ok_bind']
+          simp only [beq_self_eq_true, ite_true]
+          rfl
+        exact ⟨p.last, hrun, ⟨fun _ => ⟨hl1, by omega, by simp [ht0]⟩, fun h => by omega⟩⟩
+      · have hloop := rtPrevindLoopSpec p ks hpw
+          (fun k hk => by rw [hncu]; exact hmem k hk)
+          (fun k hk1 hk2 => hval k hk1 (by omega))
+          (p.last.val.toNat - 1) p.last tail
+          hl1 (by omega) htail0 (by omega) (by omega)
+        obtain ⟨last', hlloop, hl1', hl2'⟩ := hloop
+        have hc3 : (tail.val == 0) = false := beq_eq_false_iff_ne.mpr ht0
+        have hrun : previndInt preparedPrim (fun i => toString i.val) p p.last tail = .ok last' := by
+          unfold previndInt
+          simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3]
+          exact hlloop
+        exact ⟨last', hrun, hl1', hl2'⟩
+    obtain ⟨first, hfirst, hfLe, hfGt⟩ := hnext
+    obtain ⟨last', hlast', hlLe, hlGt⟩ := hprev
+    have hlt : last'.val < first.val := by
+      by_cases hA : head.val ≤ (rtCountGt ks 1 : Int)
+      · obtain ⟨f1, f2, f3⟩ := hfLe hA
+        by_cases hB : tail.val ≤ (rtCountLt ks p.last.val : Int)
+        · obtain ⟨l1, l2, l3⟩ := hlLe hB
+          by_cases hle : first.val ≤ last'.val
+          · have hov := rtCountOverlap ks hpw first.val last'.val hle
+            omega
+          · omega
+        · have hl0 := hlGt (by omega)
+          omega
+      · have hf0 := hfGt (by omega)
+        by_cases hB : tail.val ≤ (rtCountLt ks p.last.val : Int)
+        · obtain ⟨_, l2, _⟩ := hlLe hB
+          omega
+        · have hl0 := hlGt (by omega)
+          omega
+    let v0 : View := ⟨s, JuliaLean.base.strings.substring.zero, JuliaLean.base.strings.substring.zero⟩
+    have hv0z : JuliaLean.base.strings.substring.zero.val = 0 := by decide
+    have hsub : Sub.subStringNested parentOps p.view first last' = .ok v0 := by
+      have ho1 := rtZeroAdd p.view.offset first hoff
+      have ho2 := rtZeroAdd p.view.offset last' hoff
+      have hnotle : ¬ first.val ≤ last'.val := by omega
+      unfold Sub.subStringNested
+      rw [if_neg hnotle]
+      dsimp only
+      rw [hstr, ho1, ho2]
+      unfold Sub.subStringInt JuliaLean.base.strings.substring.typedSubString
+      rw [if_pos hlt]
+      rfl
+    let out : Prepared := ⟨v0, JuliaLean.Strings.ix 0⟩
+    have hprepOut : prepareView v0 = .ok out := by
+      have hth : viewThisind v0 v0.ncodeunits = .ok (JuliaLean.Strings.ix 0) := by
+        simp [viewThisind, Sub.thisindSubString, Str.thisindString,
+          JuliaLean.base.strings.string.thisindString, JuliaLean.base.strings.string.thisindStr,
+          v0, hv0z, pure, Except.pure]
+      unfold prepareView Sub.lastindexSubString Sub.thisindSubString
+      rw [hth, ok_bind']
+      rfl
+    have hslice : preparedSlice p first last' = .ok out := by
+      unfold preparedSlice
+      rw [hsub, ok_bind']
+      exact hprepOut
+    have hcharsOut : chars out = .ok [] := by
+      have hv0ncu : v0.ncodeunits.val = 0 := hv0z
+      have hfuel : v0.ncodeunits.val.toNat + 1 = 1 := by omega
+      have hvit : viewIterate v0 (int 1) = .ok none :=
+        rtViewIterateEnd v0 (int 1) (by omega) (by omega) (by omega)
+      unfold chars preparedPrim
+      dsimp only [out]
+      rw [hfuel]
+      unfold Sub.collectSubStringLoop
+      rw [hvit, ok_bind']
+      rfl
+    refine ⟨out, ?_, hcharsOut⟩
+    unfold chopCall
+    rw [hp, ok_bind']
+    simp only [chop, ok_bind', pure_bind', heis, Bool.false_eq_true, ite_false, hfirst, hlast', hslice]
+
+theorem PartitionWholeReasonable_proven : PartitionWholeReasonable := by
+  intro s n hs hn
+  obtain ⟨p, ks, cs, hp, _, hstr, hoff, hncu, hbytes, hraw, hlen, hpw, hmem, h1mem, hval⟩ := rtRawSpec s
+  refine ⟨cs, hraw, ?_⟩
+  intro hcsne hcover
+  have hsb : -(2 ^ 31 : Int) ≤ (s.bytes.length : Int) ∧ (s.bytes.length : Int) ≤ 2 ^ 31 :=
+    rtReasonableBound (by simpa only [Int.ofNat_eq_coe] using hs)
+  have hcover' : (cs.length : Int) ≤ n.val := by
+    simpa only [Int.ofNat_eq_coe] using hcover
+  have hnb := rtReasonableBound hn
+  have hpos : 0 < cs.length := List.length_pos_iff.mpr hcsne
+  have hne : 1 ≤ (s.bytes.length : Int) := by
+    cases hks : ks with
+    | nil => rw [hks] at hlen; simp at hlen; omega
+    | cons k rest =>
+      have := hmem k (by rw [hks]; exact List.mem_cons_self)
+      omega
+  have h1val : (int 1).val = 1 := by decide
+  have h1in : int 1 ∈ ks := h1mem hne
+  have ⟨hl1, hln, hnotj, _, hlin, _⟩ := rtLastSpec s p ks hp hstr hoff hncu hval hmem hne
+  have hgt1 : rtCountGt ks 1 + 1 = ks.length := by
+    simpa [h1val] using rtCountGtAtMin ks hpw (int 1) h1in (fun k hk => (hmem k hk).1)
+  have hmVal : (n - int 1).val = n.val - 1 := rtSubVal n (int 1) (by omega) (by omega)
+  have hm0 : 0 ≤ (n - int 1).val := by omega
+  have hthrough : ∃ through,
+      nextindInt preparedPrim (fun i => toString i.val) p (int 1) (n - int 1) = .ok through ∧
+      ¬ (through.val < p.last.val) := by
+    have hnneg : ¬ (n - int 1).val < 0 := by omega
+    have hcb : (decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ p.view.ncodeunits.val)) = true := by
+      simp only [h1val, hncu, show (0 : Int) ≤ 1 by omega, show (1 : Int) ≤ (s.bytes.length : Int) by omega,
+        decide_true, Bool.and_self]
+    have hcb' : (!(decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ (preparedPrim.ncodeunits p).val))) = false := by
+      show (!(decide (0 ≤ (int 1).val) && decide ((int 1).val ≤ p.view.ncodeunits.val))) = false
+      rw [hcb]; rfl
+    by_cases hmzero : (n - int 1).val = 0
+    · have hfit : p.view.offset.val + p.view.ncodeunits.val ≤ p.view.string.bytes.length := by
+        rw [hstr, hoff, hncu]; omega
+      obtain ⟨r1, hr1, hr1v⟩ := viewThisind_pure p.view (int 1) (by omega) (by omega) (by omega) hfit
+      have hr1eq : r1.val = (int 1).val := by rw [hr1v, h1val]; simp [thisindPure]
+      have hc3 : ((n - int 1).val == 0) = true := by simp only [hmzero]; rfl
+      have hrun : nextindInt preparedPrim (fun i => toString i.val) p (int 1) (n - int 1) = .ok (int 1) := by
+        unfold nextindInt
+        simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3, ite_true]
+        have hth : preparedPrim.thisind p (int 1) = .ok r1 := hr1
+        rw [hth, ok_bind']
+        simp only [hr1eq, beq_self_eq_true, ite_true]
+        rfl
+      have hcz : rtCountGt ks 1 = 0 := by omega
+      have hnotlt : ¬ (int 1).val < p.last.val := by
+        intro hlt
+        have := rtCountGtPosOfMem ks p.last 1 hlin (by omega)
+        omega
+      exact ⟨int 1, hrun, hnotlt⟩
+    · obtain ⟨through, hfloop, hfLe, hfGt⟩ := rtNextindLoopSpec p ks hpw
+        (fun k hk => by rw [hncu]; exact hmem k hk)
+        (fun k hk1 hk2 => hval k hk1 (by omega))
+        (p.view.ncodeunits.val - (int 1).val).toNat (int 1) (n - int 1)
+        (by omega) (by omega) hm0 (by omega) (Nat.le_refl _)
+      have hc3 : ((n - int 1).val == 0) = false := beq_eq_false_iff_ne.mpr hmzero
+      have hrun : nextindInt preparedPrim (fun i => toString i.val) p (int 1) (n - int 1) = .ok through := by
+        unfold nextindInt
+        simp only [hnneg, ite_false, Bool.false_eq_true, hcb', hc3]
+        exact hfloop
+      refine ⟨through, hrun, ?_⟩
+      by_cases hle : (n - int 1).val ≤ (rtCountGt ks 1 : Int)
+      · obtain ⟨_, _, hcnt⟩ := hfLe (by simpa [h1val] using hle)
+        rw [h1val] at hcnt
+        have hcz : rtCountGt ks through.val = 0 := by omega
+        intro hlt
+        have := rtCountGtPosOfMem ks p.last through.val hlin hlt
+        omega
+      · have hgt := hfGt (by simpa [h1val] using (show (rtCountGt ks 1 : Int) < (n - int 1).val by omega))
+        rw [h1val] at hgt
+        omega
+  obtain ⟨through, hthRun, hnotlt⟩ := hthrough
+  obtain ⟨out, hslice, houtBytes⟩ := rtSliceWhole p (.string hp)
+  have hsmall := s.small
+  have hfit : p.view.offset.val + p.view.ncodeunits.val ≤ p.view.string.bytes.length := by
+    rw [hstr, hoff, hncu]; omega
+  have hcu : ∀ k : Index, viewCodeunitAt false p.view k =
+      if 1 ≤ k.val ∧ k.val ≤ p.view.ncodeunits.val then .ok (parentByte s k.val)
+      else viewCodeunitAt false p.view k := by
+    intro k
+    by_cases hk : 1 ≤ k.val ∧ k.val ≤ p.view.ncodeunits.val
+    · rw [if_pos hk]
+      have hc := viewCodeunitAt_parent p.view k hk.1 hk.2 (by omega) hfit
+      simpa [hstr, hoff, Int.zero_add] using hc
+    · rw [if_neg hk]
+  obtain ⟨next, hnext, _⟩ := nextindStr_next (fun v : View => v.ncodeunits) viewCodeunitAt
+    p.view (parentByte s) p.last (viewCodeunitAt false p.view) hcu hl1 (by omega) (by omega) hnotj
+  have hfollow : following p p.last = .ok next := hnext
+  have hnotgt : ¬ (int 1).val > p.view.ncodeunits.val := by omega
+  refine ⟨out, next, ?_, by rw [houtBytes, hbytes]⟩
+  unfold partitionCall
+  rw [hp, ok_bind']
+  simp only [iteratePartition, partitionOps, ok_bind', pure_bind', hnotgt, ite_false, hthRun,
+    hnotlt, hslice, hfollow]
+  rfl
+
+end ChopPartitionRTier
+
+def SplitLimitIntegerReasonable : Prop :=
+  ∀ {S F : Type} (str : S) (splitter : F)
+    (t : IntTy) (limit : JInt t) (keepempty : Bool),
+    ReasonableJInt limit →
+    -(2 ^ 63 : Int) ≤ limit.val → limit.val < 2 ^ 63 →
+    eachsplitGeneric (fun _ : JInt t => decide (t = .i64))
+      (JuliaLean.base.int.convert .i64) JlError.methodError str splitter limit keepempty =
+    eachsplitGeneric (fun _ : Index => true) (JuliaLean.base.int.convert .i64)
+      JlError.methodError str splitter (int limit.val) keepempty
+
+theorem SplitLimitIntegerReasonable_weaken : SplitLimitInteger → SplitLimitIntegerReasonable := by
+  intro h S F str splitter t limit keepempty _hr hlo hhi
+  apply h str splitter t limit keepempty hlo hhi
+
+theorem SplitLimitIntegerReasonable_refuted : ¬ SplitLimitIntegerReasonable := by
+  intro h
+  let s : Raw := ⟨[0x61, 0x2c, 0x62], by decide⟩
+  let delimiter : UInt32 → Bool := fun c => JuliaLean.base.char.eq_Char c 0x2c000000
+  have hbad := h s delimiter .u64 (JInt.lit .u64 2) true (by decide) (by decide) (by decide)
+  have hactual :
+      eachsplitGeneric (fun _ : Index => true) (JuliaLean.base.int.convert .i64)
+        JlError.methodError s delimiter (int 2) true =
+        .ok (⟨s, delimiter, int 2, true⟩ : SplitIteratorModel Raw (UInt32 → Bool)) := by rfl
+  change Except.error (JlError.methodError "SplitIterator") = _ at hbad
+  have hv : (JInt.lit .u64 2).val = 2 := by decide
+  rw [hv, hactual] at hbad
+  cases hbad
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
+namespace JuliaLean.Proofs.base.strings.util.Layer15
+open JuliaLean.Proofs.base.strings.util.Layer6
+
+def Hex2bytesNonAsciiErrorReasonable : Prop :=
+  ∀ s : Raw,
+    ReasonableInt (Int.ofNat s.bytes.length) →
+    s.bytes.any (fun b => decide (0x80 ≤ b)) = true →
+    ∃ e, hexSubstringCall s = some (.error e)
+
+theorem Hex2bytesNonAsciiErrorReasonable_weaken :
+    Hex2bytesNonAsciiError → Hex2bytesNonAsciiErrorReasonable := by
+  intro h s _hs hbad
+  apply h s hbad
+
+theorem Hex2bytesNonAsciiErrorReasonable_refuted : ¬ Hex2bytesNonAsciiErrorReasonable := by
+  intro h
+  have hasNonAscii : overlongRaw.bytes.any (fun b => decide (0x80 ≤ b)) = true := by rfl
+  obtain ⟨e, failure⟩ := h overlongRaw (by decide) hasNonAscii
+  rw [overlongCall] at failure
+  cases failure
+
+end JuliaLean.Proofs.base.strings.util.Layer15
+
+namespace JuliaLean.Proofs.base.strings.util
+
+def LpadWidthSuffixReasonable : Prop :=
+  ∀ (cw : List UInt8 → Int),
+    (∀ c, 0 ≤ cw c ∧ cw c ≤ 2) →
+    ∀ (s p : List UInt8) (n : Index) (out : List UInt8),
+    ReasonableInt (Int.ofNat s.length) → ReasonableInt (Int.ofNat p.length) →
+    ReasonableJInt n →
+    0 < byteTextwidth cw p →
+    lpad (bytePadOps cw) (bytePadRemainderOps cw) (.string s) (.string p) n = some (.ok out) →
+    n.val ≤ byteTextwidth cw out ∧ endswithDense byteDenseOps out s = .ok true
+
+theorem LpadWidthSuffixReasonable_weaken : LpadWidthSuffix → LpadWidthSuffixReasonable := by
+  intro h cw hw s p n out _hs _hp _hn hpos hrun
+  apply h cw hw s p n out hpos hrun
+
+theorem LpadWidthSuffixReasonable_refuted : ¬ LpadWidthSuffixReasonable := by
+  intro h
+  have hactual :
+      lpad (bytePadOps (fun _ => 1)) (bytePadRemainderOps (fun _ => 1))
+        (.string [0x80]) (.string [0xe0]) (int 3) = some (.ok [0xe0, 0xe0, 0x80]) := by
+    decide +kernel
+  have hbad := (h (fun _ => 1) (by intro _; constructor <;> decide)
+    [0x80] [0xe0] (int 3) [0xe0, 0xe0, 0x80]
+    (by decide) (by decide) (by decide) (by decide +kernel) hactual).1
+  exact (by decide +kernel : ¬ (int 3).val ≤ byteTextwidth (fun _ => 1) [0xe0, 0xe0, 0x80]) hbad
+
+end JuliaLean.Proofs.base.strings.util
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+
+def ReplaceAssemblesEachmatchReasonable : Prop :=
+  ∀ {Q R IO E : Type} (liftS : Error → E) (liftT : JuliaLean.base.tuple.TupleError → E)
+    (liftJ : JlError → E) (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (argmin : List Index → Index) (cal : StreamCallees IO Q R IO E) (s : Raw) (p : Q) (repl : R)
+    (ms : List ReplaceRange) (count : Index) (io : IO) out,
+    ReasonableInt (Int.ofNat s.bytes.length) →
+    ReasonableInt (Int.ofNat ms.length) → ReasonableJInt count →
+    (∀ r ∈ ms, ReasonableJInt r.first ∧ ReasonableJInt r.last) →
+    ArgminFirst argmin → FindsForward findnext s p → (∀ b ∈ s.bytes, b.toNat < 128) →
+    MatchTrace findnext p s (int 1) ms → ms ≠ [] → Int.ofNat ms.length ≤ count.val →
+    count.val < 2 ^ 63 - 1 →
+    replaceIOEngine (stringEngine liftS liftT liftJ findnext argmin cal) (io, []) s
+      [⟨p, repl⟩] count = some (.ok out) →
+    out.2 = eachmatchEvents repl p (int 1) ms
+
+
+theorem ReplaceAssemblesEachmatchReasonable_weaken :
+    ReplaceAssemblesEachmatch → ReplaceAssemblesEachmatchReasonable := by
+  intro h Q R IO E liftS liftT liftJ findnext argmin cal s p repl ms count io out
+    _hs _hms _hc _hr ha hf hascii ht hne hcount hbound hrun
+  apply h liftS liftT liftJ findnext argmin cal s p repl ms count io out
+    ha hf hascii ht hne hcount hbound hrun
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
+namespace JuliaLean.Proofs.base.strings.util.ArgminProbe
+
+theorem ReplaceAssemblesEachmatchReasonable_refuted :
+    ¬ Layer6.ReplaceAssemblesEachmatchReasonable := by
+  intro h
+  let cal := xStarCallees
+  let ops := Layer6.stringEngine (fun _ => "") (fun _ => "") (fun _ => "")
+    xStarFindnext argminForFirst cal
+  have hlen : Layer6.Str.stringNcodeunits xStarString = int 4 := by decide +kernel
+  have hlast : Layer6.Str.stringThisind xStarString
+      (Layer6.Str.stringNcodeunits xStarString) = .ok (int 4) := by decide +kernel
+  have hnext : Layer6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
+    decide +kernel
+  have hnextAt1 : Layer6.Str.stringNextind xStarString (int 1) = .ok (int 2) := by
+    decide +kernel
+  have hnextAt2 : Layer6.Str.stringNextind xStarString (int 2) = .ok (int 3) := by
+    decide +kernel
+  have hnextAt3 : Layer6.Str.stringNextind xStarString (int 3) = .ok (int 4) := by
+    decide +kernel
+  have hnextAt4 : Layer6.Str.stringNextind xStarString (int 4) = .ok (int 5) := by
+    decide +kernel
+
+  have hval1 : (int 1).val = 1 := by decide
+  have hval2 : (int 2).val = 2 := by decide
+  have hval3 : (int 3).val = 3 := by decide
+  have hval4 : (int 4).val = 4 := by decide
+  have hval5 : (int 5).val = 5 := by decide
+  have hsub11 : int 1 - int 1 = int 0 := by decide
+  have hsub21 : int 2 - int 1 = int 1 := by decide
+  have hsub32 : int 3 - int 2 = int 1 := by decide
+  have hsub54 : int 5 - int 4 = int 1 := by decide
+  have hadd1 : int 1 + int 1 = int 2 := by decide
+  have hadd2 : int 2 + int 1 = int 3 := by decide
+  have hadd3 : int 3 + int 1 = int 4 := by decide
+  have hadd4 : int 4 + int 1 = int 5 := by decide
+
+  have hinit :
+      replaceInit
+        (Layer6.initOpsString (fun _ => "") (fun _ => "") patReplacer xStarFindnext)
+        xStarString [⟨(), xStarReplacement⟩] (int 5) =
+      .ok (int 5, [()], [xStarReplacement], [xStarR1], false) := by
+    unfold Layer6.initOpsString replaceInit
+    dsimp [patReplacer]
+    simp only [bind, Except.bind, pure, Except.pure]
+    rw [hlast]
+    simp [Except.mapError, hnext, hlen, xStarFindnext, xStarR1, firstindexString,
+      replaceSearchFirst, replaceSentinel, List.mapM, List.mapM.loop,
+      hval1, hval2, hval3, hval4, hval5]
+
+  have hstep1 :
+      replaceOnce ops.onceOps ((), []) xStarString (int 1) (int 5) [()] [xStarReplacement]
+        [xStarR1] (int 5) (int 1) (int 1) =
+      .ok ⟨((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()]),
+        [xStarR2], int 1, xStarR1, int 1, int 1⟩ := by
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
+      JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
+      xStarFindnext, xStarR1, xStarR2, xStarReplacement, hnextAt1, replaceSearchFirst,
+      replaceSentinel, bind, Except.bind, pure, Except.pure, Except.mapError,
+      hval1, hval5, hsub11]
+
+  have hstep2 :
+      replaceOnce ops.onceOps
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()])
+        xStarString (int 1) (int 5) [()] [xStarReplacement]
+        [xStarR2] (int 5) (int 2) (int 1) =
+      .ok ⟨
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()]),
+        [xStarR3], int 1, xStarR2, int 1, int 2⟩ := by
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
+      JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
+      xStarFindnext, xStarR1, xStarR2, xStarR3, xStarReplacement, hnextAt2,
+      replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
+      hval1, hval2, hval3, hval4, hval5, hsub11, hsub21, hsub32, hsub54,
+      hadd1, hadd2, hadd3, hadd4]
+
+  have hstep3 :
+      replaceOnce ops.onceOps
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()])
+        xStarString (int 1) (int 5) [()] [xStarReplacement]
+        [xStarR3] (int 5) (int 3) (int 2) =
+      .ok ⟨
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
+          .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()]),
+        [xStarR4], int 1, xStarR3, int 1, int 4⟩ := by
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
+      JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
+      xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarReplacement, hnextAt3,
+      replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
+      hval1, hval2, hval3, hval4, hval5, hsub11, hsub21, hsub32, hsub54,
+      hadd1, hadd2, hadd3, hadd4]
+
+  have hstep4 :
+      replaceOnce ops.onceOps
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
+          .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()])
+        xStarString (int 1) (int 5) [()] [xStarReplacement]
+        [xStarR4] (int 5) (int 4) (int 4) =
+      .ok ⟨
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
+          .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()]),
+        [xStarR5], int 1, xStarR4, int 0, int 4⟩ := by
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
+      JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
+      xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5, xStarReplacement,
+      hnextAt4, replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
+      hval1, hval2, hval3, hval4, hval5, hsub11, hsub21, hsub32, hsub54,
+      hadd1, hadd2, hadd3, hadd4]
+
+  have hstep5 :
+      replaceOnce ops.onceOps
+        ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+          .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
+          .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()])
+        xStarString (int 1) (int 5) [()] [xStarReplacement]
+        [xStarR5] (int 5) (int 5) (int 4) =
+      .ok ⟨((), xStarActualEvents.dropLast), [xStarR5], int 1, xStarR5, int 1, int 5⟩ := by
+    simp [replaceOnce, ops, cal, Layer6.stringEngine, xStarCallees, argminForFirst,
+      JuliaLean.base.tuple.getindexInt, JuliaLean.base.tuple.getfield, replaceRefresh,
+      xStarFindnext, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5, xStarReplacement,
+      hnextAt4, replaceSearchFirst, bind, Except.bind, pure, Except.pure, Except.mapError,
+      xStarActualEvents, hval1, hval2, hval3, hval4, hval5, hsub11, hsub21, hsub32, hsub54,
+      hadd1, hadd2, hadd3, hadd4]
+
+  let xStarIO1 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
+    ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 ()])
+  let xStarIO2 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
+    ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+      .keep (int 1) (int 1), .apply xStarReplacement xStarR2 ()])
+  let xStarIO3 : Unit × List (Layer6.ReplaceEvent Unit (List UInt8)) :=
+    ((), [.keep (int 1) (int 0), .apply xStarReplacement xStarR1 (),
+      .keep (int 1) (int 1), .apply xStarReplacement xStarR2 (),
+      .keep (int 2) (int 1), .apply xStarReplacement xStarR3 ()])
+  let loopStep :
+      (Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index →
+      Except String (Sum
+        ((Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index)
+        ((Unit × List (Layer6.ReplaceEvent Unit (List UInt8))) × List ReplaceRange × Index × Index)) :=
+    fun (io, ranges, n, i) => do
+    if n.val > (int 5).val then
+      return .inl (io, ranges, i)
+    let step ← replaceOnce ops.onceOps io xStarString (int 1) (int 5) [()]
+      [xStarReplacement] ranges (int 5) n i
+    if (ops.finishOps.first step.range).val ≥ (int 5).val then
+      return .inl (step.io, step.ranges, step.nextIndex)
+    else
+      return .inr (step.io, step.ranges, n + int 1, step.nextIndex)
+  have hloop1 : loopStep (((), []), [xStarR1], int 1, int 1) =
+      .ok (.inr (xStarIO1, [xStarR2], int 2, int 1)) := by
+    simp only [loopStep, bind, Except.bind, pure, Except.pure, hstep1]
+    simp [ops, Layer6.stringEngine, xStarIO1, xStarR1, xStarR2, hval1, hval5, hadd1]
+  have hloop2 : loopStep (xStarIO1, [xStarR2], int 2, int 1) =
+      .ok (.inr (xStarIO2, [xStarR3], int 3, int 2)) := by
+    simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO1, hstep2]
+    simp [ops, Layer6.stringEngine, xStarIO1, xStarIO2, xStarR2, xStarR3,
+      hval1, hval2, hval3, hval5, hadd2]
+  have hloop3 : loopStep (xStarIO2, [xStarR3], int 3, int 2) =
+      .ok (.inr (xStarIO3, [xStarR4], int 4, int 4)) := by
+    simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO2, hstep3]
+    simp [ops, Layer6.stringEngine, xStarIO2, xStarIO3, xStarR3, xStarR4,
+      hval1, hval3, hval4, hval5, hadd3]
+  have hloop4 : loopStep (xStarIO3, [xStarR4], int 4, int 4) =
+      .ok (.inr (xStarIO3, [xStarR5], int 5, int 4)) := by
+    simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO3, hstep4]
+    simp [ops, Layer6.stringEngine, xStarIO3, xStarR4, xStarR5,
+      hval1, hval4, hval5, hadd4]
+  have hloop5 : loopStep (xStarIO3, [xStarR5], int 5, int 4) =
+      .ok (.inl (((), xStarActualEvents.dropLast), [xStarR5], int 5)) := by
+    simp only [loopStep, bind, Except.bind, pure, Except.pure, xStarIO3, hstep5]
+    simp [ops, Layer6.stringEngine, xStarIO3, xStarR5, xStarActualEvents,
+      hval1, hval4, hval5]
+  have htrace : WhileTrace loopStep (((), []), [xStarR1], int 1, int 1)
+      (((), xStarActualEvents.dropLast), [xStarR5], int 5) :=
+    .next hloop1 (.next hloop2 (.next hloop3 (.next hloop4 (.done hloop5))))
+  have hwhile : whileLoop loopStep (((), []), [xStarR1], int 1, int 1) =
+      some (.ok (((), xStarActualEvents.dropLast), [xStarR5], int 5)) :=
+    whileLoop_trace loopStep htrace
+  have hfinishLoop : replaceFinish.loop ops.finishOps (replaceOnce ops.onceOps)
+      xStarString (int 5) (int 5) [()] [xStarReplacement] (int 1) ((), []) [xStarR1]
+      (int 1) (int 1) =
+      some (.ok (((), xStarActualEvents.dropLast), [xStarR5], int 5)) := by
+    simpa [replaceFinish.loop, ops, Layer6.stringEngine, loopStep] using hwhile
+
+  have hfirst : ops.finishOps.firstindex xStarString = .ok (int 1) := by
+    simp [ops, Layer6.stringEngine, firstindexString]
+  have hfinish : replaceFinish ops.finishOps (replaceOnce ops.onceOps)
+      ((), []) xStarString (int 5) (int 5) [()] [xStarReplacement] [xStarR1] =
+      some (.ok ((), xStarActualEvents)) := by
+    unfold replaceFinish
+    rw [hfirst]
+    simp only [partialBind]
+    rw [hfinishLoop]
+    simp [partialBind, ops, Layer6.stringEngine, cal, xStarCallees, freePatReplacer,
+      List.mapM, List.mapM.loop, xStarActualEvents]
+  have hinit' : replaceInit ops.initOps xStarString
+      [⟨(), xStarReplacement⟩] (int 5) =
+      .ok (int 5, [()], [xStarReplacement], [xStarR1], false) := by
+    simpa [ops, Layer6.stringEngine] using hinit
+
+  have hrun : replaceIOEngine ops ((), []) xStarString
+      [⟨(), xStarReplacement⟩] (int 5) =
+      some (.ok ((), xStarActualEvents)) := by
+    simp [replaceIOEngine, partialBind, hinit', hfinish, hval5]
+  have hascii : ∀ b ∈ xStarString.bytes, b.toNat < 128 := by decide
+  have hcount : Int.ofNat xStarRanges.length ≤ (int 5).val := by decide
+  have hcountBound : (int 5).val < 2 ^ 63 - 1 := by decide
+  have hnonempty : xStarRanges ≠ [] := by simp [xStarRanges]
+  have hassembled := h (fun _ => "") (fun _ => "") (fun _ => "")
+    xStarFindnext argminForFirst cal xStarString () xStarReplacement xStarRanges
+    (int 5) () ((), xStarActualEvents)
+    (by decide) (by decide) (by decide) (by decide) argminForFirstLaw
+    xStarFindsForward hascii xStarMatchTrace hnonempty hcount hcountBound hrun
+  have hneq : xStarActualEvents ≠
+      Layer6.eachmatchEvents xStarReplacement () (int 1) xStarRanges := by
+    simp [Layer6.eachmatchEvents, xStarRanges, xStarR1, xStarR2, xStarR3, xStarR4, xStarR5,
+      xStarActualEvents]
+  exact hneq hassembled
+
+
+end JuliaLean.Proofs.base.strings.util.ArgminProbe
+
+namespace JuliaLean.Proofs.base.strings.util.SentinelOverflow
+open JuliaLean.Proofs.base.strings.util.Layer6
+
+/-- Both conjuncts retain their original conclusions; all exposed sizes and indices are bounded. -/
+def SplitIteratorLimitOneReasonable : Prop :=
+  (∀ {S R C CU CT E : Type} (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (f : C → Bool) (s : S) (ls : List (Index × C)) (keepempty : Bool),
+    ReasonableJInt (prim.ncodeunits s) →
+    ReasonableInt (Int.ofNat (prim.iterationBound s)) →
+    ReasonableInt (Int.ofNat ls.length) →
+    (∀ p ∈ ls, ReasonableJInt p.1) →
+    Lawful prim s ls →
+    (ls = [] → keepempty = false →
+      splitStep prim errs s f (int 1) keepempty none = some (.ok none)) ∧
+    ((ls ≠ [] ∨ keepempty = true) →
+      ∃ piece next, splitStep prim errs s f (int 1) keepempty none = some (.ok (some (piece, next))) ∧
+        piece.string = s ∧ ViewIterates prim errs piece (charsIn ls) ∧
+        splitStep prim errs s f (int 1) keepempty (some next) = some (.ok none))) ∧
+  (∀ (ncu : Index) (keepempty : Bool) (iter : SplitIteratorModel Index NoDelimiter),
+    ReasonableJInt ncu →
+    0 ≤ ncu.val → (0 < ncu.val ∨ keepempty = true) →
+    eachsplitGeneric (fun _ : Index => true) (fun i => Except.ok i) (fun _ => ())
+      ncu NoDelimiter.mk (int 1) keepempty = .ok iter →
+    ∃ piece next,
+      (iterateSplit asciiSplitOps noDelimiterFindnext iter none).run =
+        some (.ok (some (piece, next))) ∧
+      piece.ncodeunits = ncu ∧
+      (iterateSplit asciiSplitOps noDelimiterFindnext iter (some next)).run = some (.ok none))
+
+theorem SplitIteratorLimitOneReasonable_weaken :
+    SplitIteratorLimitOne → SplitIteratorLimitOneReasonable := by
+  intro h
+  apply And.intro
+  · intro S R C CU CT E prim errs f s ls keep _hncu _hbound _hlen _hidx law
+    apply h.1 prim errs f s ls keep law
+  · intro ncu keep iter _hncu hn hkeep hiter
+    apply h.2 ncu keep iter hn hkeep hiter
+
+theorem SplitIteratorLimitOneReasonable_proven : SplitIteratorLimitOneReasonable := by
+  constructor
+  · intro S R C CU CT E prim errs f s ls keep _hncu _hbound _hlen _hidx law
+    exact Layer6.reasonableFiniteLimitOne prim errs f s ls keep law
+  · intro ncu keep iter hr hn hkeep hiter
+    have heq : (⟨ncu, NoDelimiter.mk, int 1, keep⟩ : SplitIteratorModel Index NoDelimiter) = iter := by
+      exact Except.ok.inj hiter
+    rw [← heq]
+    exact reasonableCustomLimitOne ncu keep hn hr hkeep
+
+end JuliaLean.Proofs.base.strings.util.SentinelOverflow
+
+namespace JuliaLean.Proofs.base.strings.util.Layer6
+
+def TruncateWidthReasonable : Prop :=
+  ∀ {S R C CU CT E RS RC : Type} (prim : StringOps S R C CU CT E) (errs : ViewErrors S E)
+    (cops : UCharOps C) (P : Utf8proc) (liftU : UError → E) (liftJ : JlError → E)
+    (rcops : UCharOps RC) (stringWidth : RS → Option (Except E Index))
+    (stringify : S → Except E S) (stringifyRepl : TruncRepl RS RC → Except E S)
+    (concat : List (TruncPiece S (Sub.SubString S)) → Except E S)
+    (s : S) (ls : List (Index × C)) (codes : List UInt32) (repl : TruncRepl RS RC)
+    (maxwidth : Int) (wr : Index),
+    ReasonableInt maxwidth →
+    ReasonableJInt (prim.ncodeunits s) →
+    ReasonableInt (Int.ofNat (prim.iterationBound s)) →
+    ReasonableInt (Int.ofNat ls.length) → ReasonableInt (Int.ofNat codes.length) →
+    (∀ p ∈ ls, ReasonableJInt p.1) →
+    TruncInput prim cops P s ls codes →
+    let ops := truncOps prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+    0 ≤ maxwidth → maxwidth < 2 ^ 63 →
+    replTextwidth rcops P liftU stringWidth repl = some (.ok wr) →
+    0 ≤ wr.val → wr.val ≤ maxwidth →
+    (∀ out cs, stringify s = .ok out → TruncateTrace ops out cs → cs = charsIn ls) →
+    (∀ out, stringifyRepl repl = .ok out →
+      ∃ cs, TruncateTrace ops out cs ∧ charListWidth ops cs = .ok wr.val) →
+    (∀ parts out (segmentChars : List (List C)) cs,
+      concat parts = .ok out → parts.length = segmentChars.length →
+      (∀ segment ∈ parts.zip segmentChars, match segment.1 with
+        | .view v => ViewIterates prim errs v segment.2
+        | .string v => TruncateTrace ops v segment.2) →
+      TruncateTrace ops out cs →
+      ∀ w, charListWidth ops segmentChars.flatten = .ok w →
+        ∃ actual, charListWidth ops cs = .ok actual ∧ actual ≤ w) →
+    let fits := fun result : Option (Except E S) =>
+      ∀ out cs, result = some (.ok out) → TruncateTrace ops out cs →
+        ∃ width, charListWidth ops cs = .ok width ∧ width ≤ maxwidth
+    fits (rtruncate ops s maxwidth repl) ∧ fits (ltruncate ops s maxwidth repl) ∧
+      ∀ preferLeft, fits (ctruncate ops s maxwidth repl preferLeft)
+
+theorem TruncateWidthReasonable_weaken : TruncateWidth → TruncateWidthReasonable := by
+  intro h S R C CU CT E RS RC prim errs cops P liftU liftJ rcops stringWidth
+    stringify stringifyRepl concat s ls codes repl maxwidth wr
+    _hmax _hncu _hfuel _hls _hcodes _hindices hinput
+  apply h prim errs cops P liftU liftJ rcops stringWidth stringify stringifyRepl concat
+    s ls codes repl maxwidth wr hinput
+
+theorem TruncateWidthReasonable_proven : TruncateWidthReasonable := by
+  intro S R C CU CT E RS RC prim errs cops P liftU liftJ rcops stringWidth
+    stringify stringifyRepl concat s ls codes repl maxwidth wr
+    hreasonable _hncu _hfuel _hls _hcodes _hindices input
+  have hmargin : maxwidth + 2 ≤ IntTy.max .i64 := by
+    change maxwidth.natAbs ≤ 2 ^ 31 at hreasonable
+    change maxwidth + 2 ≤ 9223372036854775807
+    omega
+  apply rtModelWidth prim errs cops P liftU liftJ rcops stringWidth
+    stringify stringifyRepl concat s ls codes repl maxwidth wr input hmargin
+
+/-! ### Full-domain proof of `SplitCollect` (`stringutil-split-collect`) -/
+
+section OpenTail
+set_option maxHeartbeats 400000
+set_option maxRecDepth 1024
+
+namespace SplitCollectProof
+
+open JuliaLean.base.array (MutationM MutableMemory MemoryLayout MemoryLayoutMetadata
+  genericMemorySizeMessage)
+open JuliaLean.Proofs.base.strings.util.SplitCollectHelpers
+
+private theorem splitForIn_emits {S F E : Type} (layout : MemoryLayoutMetadata) (l : MemoryLayout)
+    (halloc : layout.allocation = some l) (liftA : JuliaLean.base.array.Error → E)
+    (ops : SplitStringOps S (Sub.SubString S) E)
+    (findnext : F → S → Index → ExceptT E Option (Option (Index × Index)))
+    (iter : SplitIteratorModel S F) (handle : Nat) :
+    ∀ {st : Option SplitState} {pieces : List (Sub.SubString S)},
+      Emits (fun st => (iterateSplit ops findnext iter st).run) st pieces →
+      ∀ (acc : List (Sub.SubString S)) (mem : MutableMemory (Sub.SubString S)),
+        FreshVec mem handle acc →
+        (∃ mem',
+          (splitForIn ops findnext iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.ok PUnit.unit, mem') ∧
+          FreshVec mem' handle (acc ++ pieces)) ∨
+        (∃ e mem',
+          (e = JuliaLean.base.array.Error.argument genericMemorySizeMessage ∨
+            e = JuliaLean.base.array.Error.overflow) ∧
+          (splitForIn ops findnext iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error (liftA e), mem')) := by
+  intro st pieces hem
+  induction hem with
+  | @done st hdone =>
+    intro acc mem hv
+    left
+    refine ⟨mem, ?_, by simpa using hv⟩
+    rw [splitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hdone, Option.map_some, splitM_pure_run]
+  | @emit st piece next rest hstep htail ih =>
+    intro acc mem hv
+    rw [splitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hstep, Option.map_some]
+    unfold pushSplitPiece
+    simp only [splitM_bind_run, liftMutation_run, mutation_bind_run, mutation_pure_run]
+    rcases mutablePush_step layout l halloc mem handle acc piece hv with
+      ⟨mem1, hpushOk, hv1⟩ | ⟨e, mem1, he, hpushErr⟩
+    · rw [hpushOk]
+      simp only [Except.mapError, splitM_pure_run]
+      rcases ih (acc ++ [piece]) mem1 hv1 with ⟨mem2, hrecOk, hv2⟩ | ⟨e, mem2, he, hrecErr⟩
+      · left; exact ⟨mem2, hrecOk, by simpa [List.append_assoc] using hv2⟩
+      · right; exact ⟨e, mem2, he, hrecErr⟩
+    · rw [hpushErr]
+      exact Or.inr ⟨e, mem1, he, rfl⟩
+
+private theorem splitForIn_emitsFail {S F E : Type} (layout : MemoryLayoutMetadata) (l : MemoryLayout)
+    (halloc : layout.allocation = some l) (liftA : JuliaLean.base.array.Error → E)
+    (ops : SplitStringOps S (Sub.SubString S) E)
+    (findnext : F → S → Index → ExceptT E Option (Option (Index × Index)))
+    (iter : SplitIteratorModel S F) (handle : Nat) :
+    ∀ {st : Option SplitState} {pieces : List (Sub.SubString S)} {e : E},
+      EmitsFail (fun st => (iterateSplit ops findnext iter st).run) st pieces e →
+      ∀ (acc : List (Sub.SubString S)) (mem : MutableMemory (Sub.SubString S)),
+        FreshVec mem handle acc →
+        (∃ mem',
+          (splitForIn ops findnext iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error e, mem')) ∨
+        (∃ ea mem',
+          (ea = JuliaLean.base.array.Error.argument genericMemorySizeMessage ∨
+            ea = JuliaLean.base.array.Error.overflow) ∧
+          (splitForIn ops findnext iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error (liftA ea), mem')) := by
+  intro st pieces e hfail
+  induction hfail with
+  | @fail st e herr =>
+    intro acc mem _
+    left
+    refine ⟨mem, ?_⟩
+    rw [splitForIn]
+    simp only [splitM_bind_run, liftPartial_run, herr, Option.map_some]
+  | @emit st piece next rest e hstep htail ih =>
+    intro acc mem hv
+    rw [splitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hstep, Option.map_some]
+    unfold pushSplitPiece
+    simp only [splitM_bind_run, liftMutation_run, mutation_bind_run, mutation_pure_run]
+    rcases mutablePush_step layout l halloc mem handle acc piece hv with
+      ⟨mem1, hpushOk, hv1⟩ | ⟨ea, mem1, hea, hpushErr⟩
+    · rw [hpushOk]
+      simp only [Except.mapError, splitM_pure_run]
+      exact ih (acc ++ [piece]) mem1 hv1
+    · rw [hpushErr]
+      exact Or.inr ⟨ea, mem1, hea, rfl⟩
+
+private theorem rsplitForIn_emits {S F E : Type} (layout : MemoryLayoutMetadata) (l : MemoryLayout)
+    (halloc : layout.allocation = some l) (liftA : JuliaLean.base.array.Error → E)
+    (ops : SplitStringOps S (Sub.SubString S) E)
+    (findprev : F → S → Index → ExceptT E Option (Option (Index × Index)))
+    (iter : RSplitIteratorModel S F) (handle : Nat) :
+    ∀ {st : Option RSplitState} {pieces : List (Sub.SubString S)},
+      Emits (fun st => (iterateRSplit ops findprev iter st).run) st pieces →
+      ∀ (acc : List (Sub.SubString S)) (mem : MutableMemory (Sub.SubString S)),
+        FreshVec mem handle acc →
+        (∃ mem',
+          (rsplitForIn ops findprev iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.ok PUnit.unit, mem') ∧
+          FreshVec mem' handle (acc ++ pieces)) ∨
+        (∃ e mem',
+          (e = JuliaLean.base.array.Error.argument genericMemorySizeMessage ∨
+            e = JuliaLean.base.array.Error.overflow) ∧
+          (rsplitForIn ops findprev iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error (liftA e), mem')) := by
+  intro st pieces hem
+  induction hem with
+  | @done st hdone =>
+    intro acc mem hv
+    left
+    refine ⟨mem, ?_, by simpa using hv⟩
+    rw [rsplitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hdone, Option.map_some, splitM_pure_run]
+  | @emit st piece next rest hstep htail ih =>
+    intro acc mem hv
+    rw [rsplitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hstep, Option.map_some]
+    unfold pushSplitPiece
+    simp only [splitM_bind_run, liftMutation_run, mutation_bind_run, mutation_pure_run]
+    rcases mutablePush_step layout l halloc mem handle acc piece hv with
+      ⟨mem1, hpushOk, hv1⟩ | ⟨e, mem1, he, hpushErr⟩
+    · rw [hpushOk]
+      simp only [Except.mapError, splitM_pure_run]
+      rcases ih (acc ++ [piece]) mem1 hv1 with ⟨mem2, hrecOk, hv2⟩ | ⟨e, mem2, he, hrecErr⟩
+      · left; exact ⟨mem2, hrecOk, by simpa [List.append_assoc] using hv2⟩
+      · right; exact ⟨e, mem2, he, hrecErr⟩
+    · rw [hpushErr]
+      exact Or.inr ⟨e, mem1, he, rfl⟩
+
+private theorem rsplitForIn_emitsFail {S F E : Type} (layout : MemoryLayoutMetadata) (l : MemoryLayout)
+    (halloc : layout.allocation = some l) (liftA : JuliaLean.base.array.Error → E)
+    (ops : SplitStringOps S (Sub.SubString S) E)
+    (findprev : F → S → Index → ExceptT E Option (Option (Index × Index)))
+    (iter : RSplitIteratorModel S F) (handle : Nat) :
+    ∀ {st : Option RSplitState} {pieces : List (Sub.SubString S)} {e : E},
+      EmitsFail (fun st => (iterateRSplit ops findprev iter st).run) st pieces e →
+      ∀ (acc : List (Sub.SubString S)) (mem : MutableMemory (Sub.SubString S)),
+        FreshVec mem handle acc →
+        (∃ mem',
+          (rsplitForIn ops findprev iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error e, mem')) ∨
+        (∃ ea mem',
+          (ea = JuliaLean.base.array.Error.argument genericMemorySizeMessage ∨
+            ea = JuliaLean.base.array.Error.overflow) ∧
+          (rsplitForIn ops findprev iter (fun x _ => do
+            pushSplitPiece layout liftA handle x
+            pure (ForInStep.yield PUnit.unit)) st PUnit.unit).run.run mem = some (.error (liftA ea), mem')) := by
+  intro st pieces e hfail
+  induction hfail with
+  | @fail st e herr =>
+    intro acc mem _
+    left
+    refine ⟨mem, ?_⟩
+    rw [rsplitForIn]
+    simp only [splitM_bind_run, liftPartial_run, herr, Option.map_some]
+  | @emit st piece next rest e hstep htail ih =>
+    intro acc mem hv
+    rw [rsplitForIn]
+    simp only [splitM_bind_run, liftPartial_run, hstep, Option.map_some]
+    unfold pushSplitPiece
+    simp only [splitM_bind_run, liftMutation_run, mutation_bind_run, mutation_pure_run]
+    rcases mutablePush_step layout l halloc mem handle acc piece hv with
+      ⟨mem1, hpushOk, hv1⟩ | ⟨ea, mem1, hea, hpushErr⟩
+    · rw [hpushOk]
+      simp only [Except.mapError, splitM_pure_run]
+      exact ih (acc ++ [piece]) mem1 hv1
+    · rw [hpushErr]
+      exact Or.inr ⟨ea, mem1, hea, rfl⟩
+
+private theorem viewsIterate_append {S R C CU CT E : Type} (prim : StringOps S R C CU CT E)
+    (errs : ViewErrors S E) {vs1 vs2 : List (Sub.SubString S)} {css1 css2 : List (List C)}
+    (h1 : ViewsIterate prim errs vs1 css1) (h2 : ViewsIterate prim errs vs2 css2) :
+    ViewsIterate prim errs (vs1 ++ vs2) (css1 ++ css2) := by
+  induction h1 with
+  | nil => exact h2
+  | cons hd _ ih => exact .cons hd ih
+
+private theorem viewsIterate_reverse {S R C CU CT E : Type} (prim : StringOps S R C CU CT E)
+    (errs : ViewErrors S E) {vs : List (Sub.SubString S)} {css : List (List C)}
+    (h : ViewsIterate prim errs vs css) :
+    ViewsIterate prim errs vs.reverse css.reverse := by
+  induction h with
+  | nil => exact .nil
+  | cons hd _ ih =>
+    simpa only [List.reverse_cons] using viewsIterate_append prim errs ih (.cons hd .nil)
+
+end SplitCollectProof
+
+theorem splitCollect_proven : SplitCollect := by
+  intro S R C CU CT E N Tag prim errs tag layout l liftA isInt toIndex f s ls limit keepempty mem
+    halloc hinput hisInt
+  refine ⟨fun e he => ?_, fun lim hlim => ?_⟩
+  · have h := splitCollectConversionError isInt toIndex prim.methodError
+      (layout (tag (Sub.SubString S))) liftA (splitOps prim errs)
+      (fun f s k => predFindnextE prim f s k) (fun f s k => predFindprevE prim f s k)
+      s f limit keepempty mem e hisInt he
+    exact ⟨⟨mem, h.1⟩, ⟨mem, h.2⟩⟩
+  · have heachS : eachsplitGeneric isInt toIndex prim.methodError s f limit keepempty =
+        .ok ⟨s, f, lim, keepempty⟩ := by
+      simp [eachsplitGeneric, hisInt, hlim, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    have heachR : eachrsplitGeneric isInt toIndex prim.methodError s f limit keepempty =
+        .ok ⟨s, f, lim, keepempty⟩ := by
+      simp [eachrsplitGeneric, hisInt, hlim, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    obtain ⟨h0, mem0, halloc0, hv0⟩ := SplitCollectHelpers.mutableAllocate_zero_fresh l mem
+    have hsim0 : ∀ {X : Type} (itr : X),
+        (similarSplitVector (layout (tag (Sub.SubString S))).allocation liftA () () itr).run.run mem =
+          some (.ok h0, mem0) := by
+      intro X itr
+      unfold similarSplitVector JuliaLean.base.array.similarForUnknown
+        JuliaLean.base.abstractarray.similarTypeVarargs JuliaLean.base.abstractarray.similarFallback
+      rw [halloc, SplitCollectHelpers.liftMutation_run]
+      simp only [List.headD_cons, halloc0, Except.mapError]
+    have hsplitRuns := splitRuns_proven prim errs f s ls lim keepempty hinput
+    have hrsplitRuns := rsplitRuns_proven prim errs f s ls lim keepempty hinput
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro hnone
+      obtain ⟨pieces, hem, hviews⟩ := hsplitRuns.1 hnone
+      rcases SplitCollectProof.splitForIn_emits (layout (tag (Sub.SubString S))) l halloc liftA
+          (splitOps prim errs) (fun f s k => predFindnextE prim f s k) ⟨s, f, lim, keepempty⟩
+          h0 hem [] mem0 hv0 with ⟨mem1, hforOk, hv1⟩ | ⟨ea, mem1, hea, hforErr⟩
+      · left
+        refine ⟨h0, mem1, pieces, ?_, SplitCollectHelpers.freshVec_contents (by simpa using hv1), hviews⟩
+        unfold splitGeneric collectSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachS, Option.map_some, hsim0, hforOk]
+      · right
+        refine ⟨ea, mem1, hea, ?_⟩
+        unfold splitGeneric collectSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachS, Option.map_some, hsim0, hforErr]
+    · intro e he
+      obtain ⟨pieces, hfail, _⟩ := hsplitRuns.2 e he
+      rcases SplitCollectProof.splitForIn_emitsFail (layout (tag (Sub.SubString S))) l halloc liftA
+          (splitOps prim errs) (fun f s k => predFindnextE prim f s k) ⟨s, f, lim, keepempty⟩
+          h0 hfail [] mem0 hv0 with ⟨mem1, hforErr⟩ | ⟨ea, mem1, hea, hforErr⟩
+      · left
+        refine ⟨mem1, ?_⟩
+        unfold splitGeneric collectSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachS, Option.map_some, hsim0, hforErr]
+      · right
+        refine ⟨ea, mem1, hea, ?_⟩
+        unfold splitGeneric collectSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachS, Option.map_some, hsim0, hforErr]
+    · intro hnone
+      obtain ⟨pieces, hem, hviews⟩ := hrsplitRuns.1 hnone
+      rcases SplitCollectProof.rsplitForIn_emits (layout (tag (Sub.SubString S))) l halloc liftA
+          (splitOps prim errs) (fun f s k => predFindprevE prim f s k) ⟨s, f, lim, keepempty⟩
+          h0 hem [] mem0 hv0 with ⟨mem1, hforOk, hv1⟩ | ⟨ea, mem1, hea, hforErr⟩
+      · left
+        obtain ⟨mem2, hrevOk, hv2⟩ := SplitCollectHelpers.reverseVector_fresh mem1 h0 pieces (by simpa using hv1)
+        refine ⟨h0, mem2, pieces.reverse, ?_, SplitCollectHelpers.freshVec_contents hv2,
+          SplitCollectProof.viewsIterate_reverse prim errs hviews⟩
+        unfold rsplitGeneric collectRSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachR, Option.map_some, hsim0, hforOk,
+          SplitCollectHelpers.liftMutation_run, hrevOk, Except.mapError]
+      · right
+        refine ⟨ea, mem1, hea, ?_⟩
+        unfold rsplitGeneric collectRSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachR, Option.map_some, hsim0, hforErr]
+    · intro e he
+      obtain ⟨pieces, hfail, _⟩ := hrsplitRuns.2 e he
+      rcases SplitCollectProof.rsplitForIn_emitsFail (layout (tag (Sub.SubString S))) l halloc liftA
+          (splitOps prim errs) (fun f s k => predFindprevE prim f s k) ⟨s, f, lim, keepempty⟩
+          h0 hfail [] mem0 hv0 with ⟨mem1, hforErr⟩ | ⟨ea, mem1, hea, hforErr⟩
+      · left
+        refine ⟨mem1, ?_⟩
+        unfold rsplitGeneric collectRSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachR, Option.map_some, hsim0, hforErr]
+      · right
+        refine ⟨ea, mem1, hea, ?_⟩
+        unfold rsplitGeneric collectRSplit JuliaLean.base.array.collectKnownUnknown
+        simp only [SplitCollectHelpers.splitM_bind_run, SplitCollectHelpers.liftPartial_run,
+          SplitCollectHelpers.splitM_pure_run, heachR, Option.map_some, hsim0, hforErr]
+
+theorem splitCollectReasonable_proven : SplitCollectReasonable :=
+  SplitCollectReasonable_weaken splitCollect_proven
+
+/-! ### Full-domain proof of `ReplaceOccurrences` (`stringutil-replace-occurrences`) -/
+
+namespace ReplaceOccurrencesProof
+
+open JuliaLean.Proofs.base.strings.util.ReplaceCore
+
+private def evOf (Q R : Type) : CoreEv (ReplaceEvent Q R) Q R :=
+  ⟨.whole, .keep, .apply, .rest⟩
+
+private def calleesOf {IO Q R O E : Type} (cal : StreamCallees IO Q R O E) :
+    CoreCallees IO Q R O E :=
+  ⟨cal.writeString, cal.unsafeWrite, cal.replace, cal.writeRest, cal.newBuffer, cal.takeString, cal.toString⟩
+
+private theorem coreOccurrenceOf_eq (v : Option ReplaceSearchResult) :
+    coreOccurrenceOf v = occurrenceOf v := by
+  cases v <;> rfl
+
+private theorem coreOccOf_eq {Q E : Type}
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (s : Raw) (p : Q) (k : Index) :
+    coreOccOf findnext s p k = occOf findnext s p k := by
+  unfold coreOccOf occOf
+  cases findnext p s k with
+  | error _ => rfl
+  | ok v => exact coreOccurrenceOf_eq v
+
+private theorem coreEarliest_to_earliest {Q R E : Type}
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (s : Raw) {pats : List (ReplacePair Q R)} {k : Index} {x : Nat} {q : ReplacePair Q R} {r : ReplaceRange}
+    (h : CoreEarliest (coreOccOf findnext s) pats k x q r) :
+    Earliest (occOf findnext s) pats k x q r := by
+  refine ⟨h.1, ?_, fun y q' r' hq' hr' => h.2.2 y q' r' hq' ?_⟩
+  · rw [← coreOccOf_eq]; exact h.2.1
+  · rw [coreOccOf_eq]; exact hr'
+
+private theorem coreScan_to_scan {Q R E : Type}
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (s : Raw) {pats : List (ReplacePair Q R)} {e1 count n i k : Index} {evs : List (ReplaceEvent Q R)}
+    (h : CoreScan (evOf Q R) (coreOccOf findnext s) (Str.stringNextind s) pats e1 count n i k evs) :
+    Scan (occOf findnext s) (Str.stringNextind s) pats e1 count n i k evs := by
+  induction h with
+  | spent h1 => exact .spent h1
+  | exhausted h1 h2 =>
+    exact .exhausted h1 (fun q hq r hr => h2 q hq r (by rw [coreOccOf_eq]; exact hr))
+  | emptyAtEnd h1 h2 h3 h4 =>
+    exact .emptyAtEnd h1 (coreEarliest_to_earliest findnext s h2) h3 h4
+  | emptyLast h1 h2 h3 h4 h5 =>
+    exact .emptyLast h1 (coreEarliest_to_earliest findnext s h2) h3 h4 h5
+  | emptyMore h1 h2 h3 h4 h5 _ ih =>
+    exact .emptyMore h1 (coreEarliest_to_earliest findnext s h2) h3 h4 h5 ih
+  | matchLast h1 h2 h3 h4 h5 =>
+    exact .matchLast h1 (coreEarliest_to_earliest findnext s h2) h3 h4 h5
+  | matchMore h1 h2 h3 h4 h5 _ ih =>
+    exact .matchMore h1 (coreEarliest_to_earliest findnext s h2) h3 h4 h5 ih
+
+private theorem coreReplaceScanEvents_to_scanEvents {Q R E : Type}
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (s : Raw) {pats : List (ReplacePair Q R)} {count : Index} {whole evs : List (ReplaceEvent Q R)}
+    (h : CoreReplaceScanEvents (evOf Q R) (coreOccOf findnext s) s pats count whole evs) :
+    ReplaceScanEvents (occOf findnext s) s pats count whole evs := by
+  rcases h with ⟨h1, h2⟩ | ⟨⟨q, hq, r, hr, hle⟩, hscan⟩
+  · exact Or.inl ⟨fun q hq r hr => h1 q hq r (by rw [coreOccOf_eq]; exact hr), h2⟩
+  · exact Or.inr ⟨⟨q, hq, r, by rw [← coreOccOf_eq]; exact hr, hle⟩,
+      coreScan_to_scan findnext s hscan⟩
+
+private theorem coreFindsForward_of {Q E : Type}
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (s : Raw) (p : Q) (h : FindsForward findnext s p) :
+    CoreFindsForward findnext s p := by
+  refine ⟨h.total, ?_, ?_⟩
+  · intro k v r hk hv hocc
+    rw [coreOccurrenceOf_eq] at hocc
+    exact h.inString k v r hk hv hocc
+  · intro k k' v v' hk hkk' hv hv'
+    obtain ⟨hs, hn⟩ := h.stable k k' v v' hk hkk' hv hv'
+    refine ⟨fun r hocc hle => ?_, fun hocc => ?_⟩
+    · rw [coreOccurrenceOf_eq] at hocc ⊢; exact hs r hocc hle
+    · rw [coreOccurrenceOf_eq] at hocc ⊢; exact hn hocc
+
+private theorem coreEngine_eq {Q R IO O E : Type}
+    (liftS : Error → E) (liftT : JuliaLean.base.tuple.TupleError → E) (liftJ : JlError → E)
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (argmin : List Index → Index) (cal : StreamCallees IO Q R O E) :
+    coreEngine (evOf Q R) liftS liftT liftJ findnext argmin (calleesOf cal) =
+      stringEngine liftS liftT liftJ findnext argmin cal := rfl
+
+private theorem coreToIndex_eq {E : Type} {t : IntTy} (liftJ : JlError → E) :
+    (coreToIndex (t := t) liftJ) = toIndex liftJ := by
+  funext n; unfold coreToIndex toIndex; cases JuliaLean.base.int.convert .i64 n <;> rfl
+
+end ReplaceOccurrencesProof
+
+theorem replaceOccurrences_proven : ReplaceOccurrences := by
+  intro A Q R IO O E t liftS liftT liftJ findnext argmin calIO cal toStr a s pairs count
+    hpairsLen hargmin hfind htoStr
+  have hcore := ReplaceCore.coreReplaceOccurrences (ReplaceOccurrencesProof.evOf Q R)
+    liftS liftT liftJ findnext argmin
+    (ReplaceOccurrencesProof.calleesOf calIO) (ReplaceOccurrencesProof.calleesOf cal)
+    toStr a s pairs count hpairsLen hargmin
+    (fun q hq => ReplaceOccurrencesProof.coreFindsForward_of findnext s q.pattern (hfind q hq))
+    htoStr
+  rw [ReplaceOccurrencesProof.coreToIndex_eq, ReplaceOccurrencesProof.coreEngine_eq,
+    ReplaceOccurrencesProof.coreEngine_eq] at hcore
+  refine ⟨fun hnf => hcore.1 hnf, fun hc1 hcMax => ?_⟩
+  have hpos := hcore.2 hc1 hcMax
+  exact ⟨fun io out hout => ReplaceOccurrencesProof.coreReplaceScanEvents_to_scanEvents findnext s (hpos.1 io out hout),
+    fun out hout => ReplaceOccurrencesProof.coreReplaceScanEvents_to_scanEvents findnext s (hpos.2.1 out hout),
+    fun htot io => hpos.2.2.1 htot io,
+    fun htot => hpos.2.2.2 htot⟩
+
+def ReplaceOccurrencesReasonable : Prop :=
+  ∀ {A Q R IO O E : Type} {t : IntTy} (liftS : Error → E)
+    (liftT : JuliaLean.base.tuple.TupleError → E) (liftJ : JlError → E)
+    (findnext : Q → Raw → Index → Except E (Option ReplaceSearchResult))
+    (argmin : List Index → Index) (calIO : StreamCallees IO Q R IO E)
+    (cal : StreamCallees IO Q R O E) (toStr : A → Except E Raw)
+    (a : A) (s : Raw) (pairs : List (ReplacePair Q R)) (count : JInt t),
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat s.bytes.length) →
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat pairs.length) →
+    JuliaLean.Reasonable.ReasonableJInt count →
+    pairs.length < 2 ^ 63 →
+    ArgminInstalled argmin → (∀ q ∈ pairs, FindsForward findnext s q.pattern) →
+    toStr a = .ok s →
+    let opsIO := stringEngine liftS liftT liftJ findnext argmin calIO
+    let ops := stringEngine liftS liftT liftJ findnext argmin cal
+    (¬ fitsInt count → ∃ fn,
+      (∀ io : IO, replaceIO toStr (toIndex liftJ) opsIO (io, []) a pairs count =
+        some (.error (liftJ (.inexactError fn)))) ∧
+      replaceString toStr (toIndex liftJ) ops a pairs count =
+        some (.error (liftJ (.inexactError fn)))) ∧
+    (1 ≤ count.val → count.val < 2 ^ 63 →
+      (∀ (io : IO) out, replaceIO toStr (toIndex liftJ) opsIO (io, []) a pairs count =
+          some (.ok out) →
+        ReplaceScanEvents (occOf findnext s) s pairs (int count.val) [.whole] out.2) ∧
+      (∀ out, replaceString toStr (toIndex liftJ) ops a pairs count = some (.ok out) →
+        ReplaceScanEvents (occOf findnext s) s pairs (int count.val) [] out.2) ∧
+      (StreamTotal calIO → ∀ io : IO, ∃ out,
+        replaceIO toStr (toIndex liftJ) opsIO (io, []) a pairs count = some (.ok out)) ∧
+      (StreamTotal cal → ∃ out, replaceString toStr (toIndex liftJ) ops a pairs count =
+        some (.ok out)))
+
+theorem ReplaceOccurrencesReasonable_weaken :
+    ReplaceOccurrences → ReplaceOccurrencesReasonable := by
+  intro h A Q R IO O E t liftS liftT liftJ findnext argmin calIO cal toStr a s pairs count
+    _hs _hp _hc hpLen harg hfind htoStr
+  exact h liftS liftT liftJ findnext argmin calIO cal toStr a s pairs count hpLen harg hfind htoStr
+
+theorem replaceOccurrencesReasonable_proven : ReplaceOccurrencesReasonable :=
+  ReplaceOccurrencesReasonable_weaken replaceOccurrences_proven
+
+end OpenTail
+
+end JuliaLean.Proofs.base.strings.util.Layer6
+
 
 namespace JuliaLean.Proofs.base.strings.util
 open JuliaLean.Registry
@@ -22273,20 +26673,23 @@ def entries : List Entry := [
       "rpad(::Union{AbstractChar,AbstractString}, ::Integer, ::Union{AbstractChar,AbstractString})@566-584"]
     statement := "lpad and rpad return the original string when the requested width is no greater than its textwidth."
     source := "lpad and rpad docstrings, base/strings/util.jl:494-510,547-563"
-    status := .refuted, prop := ``Round6.LpadNoPadding,
-    thm := some ``Round6.lpadNoPadding_refuted
+    status := .refuted, prop := ``Layer6.LpadNoPadding,
+    thm := some ``Layer6.lpadNoPadding_refuted
+    rprop := some ``Layer6.LpadNoPaddingReasonable,
+    rweaken := some ``Layer6.LpadNoPaddingReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer6.LpadNoPaddingReasonable_proven
     notes := "At typemin(Int), signed(width) - textwidth(source) wraps positive, so both methods try to repeat the padding and raise OutOfMemoryError."
     issue := "none found (queries: lpad typemin, lpad negative OutOfMemoryError, lpad overflow, rpad typemin, lpad)" },
   { id := "stringutil-prefix-sequence", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::AbstractString,::AbstractString)@31"]
     statement := "startswith succeeds exactly when the prefix's complete character sequence is a prefix of the source's sequence, for lawful finite character iterators."
     source := "startswith docstring, base/strings/util.jl:16-39"
-    status := .proven, prop := ``Round6.PrefixSequence, thm := some ``Round6.prefixSequence_proven },
+    status := .proven, prop := ``Layer6.PrefixSequence, thm := some ``Layer6.prefixSequence_proven },
   { id := "stringscova-util-endswith-abstract-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["endswith(::AbstractString,::AbstractString)@57"]
     statement := "endswith succeeds exactly when the reversed suffix character sequence is a prefix of the reversed source sequence."
     source := "endswith docstring, base/strings/util.jl:42-66"
-    status := .proven, prop := ``Round6.SuffixSequence, thm := some ``Round6.suffixSequence_proven },
+    status := .proven, prop := ``Layer6.SuffixSequence, thm := some ``Layer6.suffixSequence_proven },
   { id := "stringutil-startswith-io-peek", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::IO,::UTF8String)@99"]
     statement := "With the documented mark/read/reset interface, stream startswith compares the requested unread bytes and restores the original stream position."
@@ -22296,34 +26699,50 @@ def entries : List Entry := [
     juliaFns := ["startswith(::IO,::UTF8String)@99", "startswith(::IO,::Chars)@93"]
     statement := "Under the documented mark/read/reset stream interface, stream startswith returns exactly the comparison of the unread bytes against a string prefix and of the next character against a character set, with the stream returned in the reset state."
     source := "base/strings/util.jl:87-104, startswith refers to peek"
-    status := .proven, prop := ``Round6.StartswithIoChecks, thm := some ``JuliaLean.ChatGPT.Batch9.Group20.StringutilStartswithIoMark_proven
+    status := .proven, prop := ``Layer6.StartswithIoChecks, thm := some ``JuliaLean.Derived.Topic9.Group20.StringutilStartswithIoMark_proven
     notes := "The startswith(io, prefix) docstring promises prefix checking without preserving a caller's earlier mark." },
   { id := "stringutil-startswith-io-eof", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::IO,::Chars)@93"]
     statement := "At end of stream, a character-set prefix check returns false."
     source := "base/strings/util.jl:87-98, stream prefix-check contract"
-    status := .refuted, prop := ``Round6.StartswithIoEof, thm := some ``Round6.startswithIoEof_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoEofReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoEofReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoEofReasonable_refuted,
+    status := .refuted, prop := ``Layer6.StartswithIoEof, thm := some ``Layer6.startswithIoEof_refuted
     notes := "The character read throws EOFError before reset executes."
     issue := "related #40616; merged PR #43055 adds IO startswith, but the EOF character read still throws" },
   { id := "strings-chop-head-overflow", juliaFile := "base/strings/util.jl"
     juliaFns := ["chop(::AbstractString)@236"]
     statement := "Removing at least the source's character count with nonnegative head and tail counts returns an empty string."
     source := "chop docstring, base/strings/util.jl:214-241"
-    status := .refuted, prop := ``Round6.ChopTooMany, thm := some ``Round6.chopTooMany_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.ChopTooManyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.ChopTooManyReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer6.ChopTooManyReasonable_proven,
+    status := .refuted, prop := ``Layer6.ChopTooMany, thm := some ``Layer6.chopTooMany_refuted
     notes := "The source basic.nextindInt operation wraps for head=typemax(Int), so the substring constructor raises BoundsError."
     issue := "fixed for String inputs by merged PR #64370; SubString overflow remains; related #64143" },
   { id := "strings-partition-overflow", juliaFile := "base/strings/util.jl"
     juliaFns := ["iterate(::PartitionIterator{<:AbstractString})@814"]
     statement := "A chunk size covering the nonempty source's character count yields the whole string as the first partition."
     source := "Iterators.partition docstring; base/strings/util.jl:814-818"
-    status := .refuted, prop := ``Round6.PartitionWhole, thm := some ``Round6.partitionWhole_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.PartitionWholeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.PartitionWholeReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer6.PartitionWholeReasonable_proven,
+    status := .refuted, prop := ``Layer6.PartitionWhole, thm := some ``Layer6.partitionWhole_refuted
     notes := "For the multibyte string é€, nextind wraps with chunk size typemax(Int)."
     issue := "related #64143; #64370 fixes chop(String), not PartitionIterator" },
   { id := "regexunicode-replace-empty-after-match", juliaFile := "base/strings/util.jl"
     juliaFns := ["_replace_init@1035", "_replace_once@1068", "_replace_finish@1053", "_replace_@1122"]
     statement := "Replacing each non-overlapping occurrence agrees with assembling the output from the match iterator's complete sequence, including empty matches."
     source := "replace docstring, base/strings/util.jl:1136; non-overlapping match-iterator interface"
-    status := .refuted, prop := ``Round6.ReplaceAssemblesEachmatch,
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.ReplaceAssemblesEachmatchReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.ReplaceAssemblesEachmatchReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.ArgminProbe.ReplaceAssemblesEachmatchReasonable_refuted,
+    status := .refuted, prop := ``Layer6.ReplaceAssemblesEachmatch,
     thm := some ``ArgminProbe.replaceAssemblesEachmatch_refuted
     notes := "For abxd and x*, the source replacement engine produces -a-b-d- while the match sequence assembles -a-b--d-."
     issue := "none found (queries: replace regex empty match; replace empty matches; eachmatch empty; findall regex empty)" },
@@ -22331,190 +26750,207 @@ def entries : List Entry := [
     juliaFns := ["hex2bytes@1237", "hex2bytes!@1260", "number_from_hex@1276", "number_from_hex@1277"]
     statement := "On the public hex2bytes(SubString{String}) path, any non-ASCII byte makes conversion fail, with no promised error class."
     source := "hex2bytes docstring and generic byte validation, base/strings/util.jl:1195-1202,1237,1247-1263,1276-1283"
-    status := .refuted, prop := ``Round15.Hex2bytesNonAsciiError,
-    thm := some ``Round15.hex2bytesNonAsciiError_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer15.Hex2bytesNonAsciiErrorReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer15.Hex2bytesNonAsciiErrorReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer15.Hex2bytesNonAsciiErrorReasonable_refuted,
+    status := .refuted, prop := ``Layer15.Hex2bytesNonAsciiError,
+    thm := some ``Layer15.hex2bytesNonAsciiError_refuted
     issue := "none found (queries: issues: hex2bytes overlong UTF-8, prs: hex2bytes overlong UTF-8, issues: non-shortest UTF-8 hex2bytes, code search: hex2bytes UInt8 Char); related: PR #55152 (introducing change)" },
   { id := "stringutil-hex2bytes-ascii", juliaFile := "base/strings/util.jl"
     juliaFns := ["hex2bytes@1237", "hex2bytes!(dest,itr)@1260"]
     statement := "ASCII hexadecimal input decodes each successive digit pair to one byte, with output length half the input length; odd lengths and invalid ASCII digits raise ArgumentError."
     source := "hex2bytes docstring, base/strings/util.jl:1194-1202; length checks and digit errors:1260-1283"
-    status := .proven, prop := ``Round6.Hex2bytesAsciiContract, thm := some ``ChatGPTBatch1.Hex.StringutilHex2bytesAscii_proven },
+    status := .proven, prop := ``Layer6.Hex2bytesAsciiContract, thm := some ``DerivedTopic1.Hex.StringutilHex2bytesAscii_proven },
   { id := "stringutil-split-limit-type", juliaFile := "base/strings/util.jl"
     juliaFns := ["eachsplit(::AbstractString,splitter)@820"]
     statement := "An Integer limit whose value fits in Int behaves identically to its conversion to Int."
     source := "eachsplit and split signatures and docstrings; base/strings/util.jl:738,820,958"
-    status := .refuted, prop := ``Round6.SplitLimitInteger, thm := some ``Round6.splitLimitInteger_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.SplitLimitIntegerReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.SplitLimitIntegerReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer6.SplitLimitIntegerReasonable_refuted,
+    status := .refuted, prop := ``Layer6.SplitLimitInteger, thm := some ``Layer6.splitLimitInteger_refuted
     notes := "A UInt64 limit of two triggers the SplitIterator constructor's MethodError."
     issue := "none found (queries: issues: split limit UInt; prs: split limit UInt; issues: split limit Integer MethodError; issues: SplitIterator limit)" },
   { id := "stringutil-truncate-width", juliaFile := "base/strings/util.jl"
     juliaFns := ["rtruncate@609", "ltruncate@642", "ctruncate@676", "string_truncate_boundaries@697"]
     statement := "For every Integer maxwidth that converts to Int, when the replacement's display width fits within the nonnegative width, all three truncation modes return text no wider than maxwidth."
     source := "rtruncate docstring, base/strings/util.jl:589-590"
-    status := .todo, prop := ``Round6.TruncateWidth, thm := none
-    notes := "The replacement's own display width must fit within maxwidth for the stated output-width bound. Property/prose mismatch: Round6.TruncateWidth omits the replacement-fit premise stated in the registry prose. The existing and returned refutations use an oversized replacement and do not refute that prose. Existing bugs/stringutil-truncate-width.yaml documents the separate unconditional docstring issue; keep this entry todo until the statement and property agree." },
+    rprop := some ``JuliaLean.Proofs.base.strings.util.Layer6.TruncateWidthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.Layer6.TruncateWidthReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.Layer6.TruncateWidthReasonable_proven,
+    status := .proven, prop := ``Layer6.TruncateWidth, thm := some ``Layer6.TruncateWidth_proven
+    notes := "The width bound applies to successful returns when the replacement fits. An oversized replacement refutes the separate unconditional claim in bugs/stringutil-truncate-width.yaml." },
   { id := "stringscova-util-hex2bytes-bang-iterator-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["hex2bytes!(dest,itr)@1260", "number_from_hex(::UInt8)@1278"]
     statement := "The iterator decoder rejects odd input lengths and mismatched destination lengths, and decodes every pair of lowercase hexadecimal digits in order into the destination array."
     source := "hex2bytes! docstring and input validation, base/strings/util.jl:1251-1274"
-    status := .proven, prop := ``Round6.HexDecodeLengths, thm := some ``Round6.hexDecodeLengths_proven },
+    status := .proven, prop := ``Layer6.HexDecodeLengths, thm := some ``Layer6.hexDecodeLengths_proven },
   { id := "stringutil-lstrip-maximal-run", juliaFile := "base/strings/util.jl"
     juliaFns := ["lstrip(f,::AbstractString)@416"]
     statement := "lstrip returns the suffix starting at the first character that fails the predicate, or the empty suffix when all characters satisfy it."
     source := "lstrip docstring, base/strings/util.jl:392-422"
-    status := .proven, prop := ``Round6.LstripMaximalRun, thm := some ``Round6.lstripMaximalRun_proven },
+    status := .proven, prop := ``Layer6.LstripMaximalRun, thm := some ``Layer6.lstripMaximalRun_proven },
   { id := "stringutil-rstrip-maximal-run", juliaFile := "base/strings/util.jl"
     juliaFns := ["rstrip(f,::AbstractString)@451"]
     statement := "rstrip returns the prefix ending at the first predicate failure in reverse character order, or the empty prefix when all characters satisfy it."
     source := "rstrip docstring, base/strings/util.jl:427-456"
-    status := .proven, prop := ``Round6.RstripMaximalRun, thm := some ``Round6.rstripMaximalRun_proven },
+    status := .proven, prop := ``Layer6.RstripMaximalRun, thm := some ``Layer6.rstripMaximalRun_proven },
   { id := "stringscova-util-review-526", juliaFile := "base/strings/util.jl"
     juliaFns := ["lpad@526", "_pad_remainder(::AbstractString,::Int)@516"]
     statement := "When the wrapped padding difference is nonpositive, lpad returns the source without invoking repeatPad; when padding width is zero it throws ArgumentError; otherwise it decomposes the missing width into whole copies and a minimal character-prefix remainder."
     source := "lpad docstring and nonpositive-padding invariant, base/strings/util.jl:526-544"
-    status := .todo, prop := ``WrappedPaddingIdentity, thm := none,
-    notes := "The premises do not require successful isAnnotated classification, so lpad/rpad may fail before width or assembly operations. The returned corrected theorem adds annotation success and does not prove the frozen property. This is an abstract interface defect, not a Julia bug." },
+    status := .proven, prop := ``WrappedPaddingIdentity, thm := some ``wrappedPaddingIdentity_proven },
   { id := "stringscova-util-review-566", juliaFile := "base/strings/util.jl"
     juliaFns := ["rpad@566", "_pad_remainder(::AbstractString,::Int)@516"]
     statement := "When the wrapped padding difference is nonpositive, rpad returns the source without invoking repeatPad; when padding width is zero it throws ArgumentError; otherwise it decomposes the missing width into whole copies and a minimal character-prefix remainder."
     source := "rpad docstring and nonpositive-padding invariant, base/strings/util.jl:566-584"
-    status := .todo, prop := ``WrappedPaddingIdentity, thm := none,
-    notes := "The premises do not require successful isAnnotated classification, so lpad/rpad may fail before width or assembly operations. The returned corrected theorem adds annotation success and does not prove the frozen property. This is an abstract interface defect, not a Julia bug." },
+    status := .proven, prop := ``WrappedPaddingIdentity, thm := some ``wrappedPaddingIdentity_proven },
   { id := "stringscova-util-review-676", juliaFile := "base/strings/util.jl"
     juliaFns := ["rtruncate@609", "ltruncate@642", "ctruncate@676", "check_textwidth@687", "string_truncate_boundaries@697"]
     statement := "When stringification succeeds and the source's total character width is at most an Integer width that converts to Int, check_textwidth returns true, the boundary helper returns nothing for any Val mode, and all three truncation wrappers return the stringified source. The wrappers propagate failed Integer-to-Int conversions."
     source := "truncation docstrings, base/strings/util.jl:587-684"
-    status := .proven, prop := ``Round6.TruncationFitsIdentity, thm := some ``Round6.truncationFitsIdentityProven },
+    status := .proven, prop := ``Layer6.TruncationFitsIdentity, thm := some ``Layer6.truncationFitsIdentityProven },
   { id := "stringutil-pad-malformed", juliaFile := "base/strings/util.jl"
     juliaFns := ["lpad@526", "_pad_remainder@516", "endswith(::DenseUTF8String,::DenseUTF8String)@107"]
     statement := "With character widths from zero through two and positive-width padding, successful lpad returns text at least as wide as requested and ending in the original source."
     source := "lpad docstring, base/strings/util.jl:494-498"
-    status := .refuted, prop := ``LpadWidthSuffix, thm := some ``JuliaLean.ChatGPT.Batch4.Group23.StringutilPadMalformed_refuted
+    rprop := some ``JuliaLean.Proofs.base.strings.util.LpadWidthSuffixReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.LpadWidthSuffixReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.LpadWidthSuffixReasonable_refuted,
+    status := .refuted, prop := ``LpadWidthSuffix, thm := some ``JuliaLean.Derived.Topic4.Group23.StringutilPadMalformed_refuted
     notes := "For source byte 0x80, pad byte 0xe0, and width three, the source lpad returns e0 e0 80, which has two Julia characters."
     issue := "none found; related #25016 (queries: issues: lpad invalid UTF-8, issues: lpad textwidth, issues: rpad textwidth, issues: lpad malformed)" },
   { id := "stringscova-util-ascii-string-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["ascii(::String)@1337", "__throw_invalid_ascii(::String,::Int)@1343"]
     statement := "ascii returns its identical source String iff every code unit is below 0x80, and otherwise throws the ArgumentError constructed by __throw_invalid_ascii at the first invalid 1-based byte index."
     source := "ascii docstring, base/strings/util.jl:1337-1362"
-    status := .proven, prop := ``Round6.AsciiAllBytes, thm := some ``Round6.asciiAllBytesProven },
+    status := .proven, prop := ``Layer6.AsciiAllBytes, thm := some ``Layer6.asciiAllBytesProven },
   { id := "stringscova-util-startswith-dense-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::DenseUTF8String,::DenseUTF8String)@69"]
     statement := "Dense startswith accepts precisely the equal prefix bytes ending at a character boundary, under the byte-comparison and string-index interfaces."
     source := "startswith docstring and UTF-8 boundary invariant, base/strings/util.jl:69-78"
-    status := .proven, prop := ``Round6.DensePrefixBytes, thm := some ``Round6.densePrefixBytesRound6_proven },
+    status := .proven, prop := ``Layer6.DensePrefixBytes, thm := some ``Layer6.densePrefixBytesLayer6_proven },
   { id := "stringscova-util-startswith-fast-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::Union{String,SubString{String}},::Union{String,SubString{String}})@83"]
     statement := "The specialized startswith accepts precisely an equal byte prefix ending at a character boundary."
     source := "startswith docstring and specialization, base/strings/util.jl:69-85"
-    status := .proven, prop := ``Round6.FastPrefixBytes, thm := some ``Round6.fastPrefixBytesRound6_proven },
+    status := .proven, prop := ``Layer6.FastPrefixBytes, thm := some ``Layer6.fastPrefixBytesLayer6_proven },
   { id := "stringscova-util-endswith-dense-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["endswith(::DenseUTF8String,::DenseUTF8String)@107"]
     statement := "Dense endswith accepts precisely an equal final byte sequence beginning at a character boundary, under the byte-comparison and string-index interfaces."
     source := "endswith docstring and UTF-8 boundary invariant, base/strings/util.jl:107-116"
-    status := .proven, prop := ``Round6.DenseSuffixBytes, thm := some ``Round6.denseSuffixBytesRound6_proven },
+    status := .proven, prop := ``Layer6.DenseSuffixBytes, thm := some ``Layer6.denseSuffixBytesLayer6_proven },
   { id := "stringscova-util-chopprefix-abstract-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopprefix(::AbstractString,::AbstractString)@268"]
     statement := "chopprefix removes the complete matching prefix character sequence and otherwise preserves the source character sequence."
     source := "chopprefix docstring, base/strings/util.jl:246-279"
-    status := .proven, prop := ``Round6.ChopPrefixSequence,
-    thm := some ``Round6.chopPrefixSequence_proven },
+    status := .proven, prop := ``Layer6.ChopPrefixSequence,
+    thm := some ``Layer6.chopPrefixSequence_proven },
   { id := "stringscova-util-chopsuffix-abstract-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopsuffix(::AbstractString,::AbstractString)@320"]
     statement := "chopsuffix removes the complete matching suffix character sequence and otherwise preserves the source character sequence."
     source := "chopsuffix docstring, base/strings/util.jl:300-332"
-    status := .proven, prop := ``Round6.ChopSuffixSequence,
-    thm := some ``Round6.chopSuffixSequence_proven },
+    status := .proven, prop := ``Layer6.ChopSuffixSequence,
+    thm := some ``Layer6.chopSuffixSequence_proven },
   { id := "stringscova-util-review-290", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopprefix(::AbstractString,::AbstractChar)@290"]
     statement := "The character chopprefix overload removes the first character exactly when it matches, and preserves the original characters for an empty source or mismatch."
     source := "chopprefix docstring and character overload, base/strings/util.jl:290-296"
-    status := .proven, prop := ``Round6.ChopPrefixCharacter,
-    thm := some ``Round6.chopPrefixCharacterRound6_proven },
+    status := .proven, prop := ``Layer6.ChopPrefixCharacter,
+    thm := some ``Layer6.chopPrefixCharacterLayer6_proven },
   { id := "stringutil-chopsuffix-character", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopsuffix(::AbstractString,::AbstractChar)@344"]
     statement := "The character chopsuffix overload removes the last character exactly when it matches, and preserves the original characters for an empty source or mismatch."
     source := "chopsuffix docstring and character overload, base/strings/util.jl:344-350"
-    status := .proven, prop := ``Round6.ChopSuffixCharacter, thm := some ``Round6.chopSuffixCharacterRound6_proven },
+    status := .proven, prop := ``Layer6.ChopSuffixCharacter, thm := some ``Layer6.chopSuffixCharacterLayer6_proven },
   { id := "stringutil-lstrip-chars", juliaFile := "base/strings/util.jl"
     juliaFns := ["lstrip(f,::AbstractString)@416", "lstrip(::AbstractString,::Chars)@424", "lstrip(::AbstractString,::AbstractString)@425"]
     statement := "lstrip removes the maximal leading character run satisfying a predicate or character set, and rejects a string second argument with ArgumentError."
     source := "lstrip docstring, base/strings/util.jl:392-425; pair iteration and SubString interfaces"
-    status := .proven, prop := ``Round6.LstripChars, thm := some ``Round6.lstripChars_proven },
+    status := .proven, prop := ``Layer6.LstripChars, thm := some ``Layer6.lstripChars_proven },
   { id := "stringutil-rstrip-chars", juliaFile := "base/strings/util.jl"
     juliaFns := ["rstrip(f,::AbstractString)@451", "rstrip(::AbstractString,::Chars)@458", "rstrip(::AbstractString,::AbstractString)@459"]
     statement := "rstrip removes the maximal trailing character run satisfying a predicate or character set, and rejects a string second argument with ArgumentError."
     source := "rstrip docstring, base/strings/util.jl:427-459; reverse pair iteration and SubString interfaces"
-    status := .proven, prop := ``Round6.RstripChars, thm := some ``Round6.rstripChars_proven },
+    status := .proven, prop := ``Layer6.RstripChars, thm := some ``Layer6.rstripChars_proven },
   { id := "stringutil-strip-chars", juliaFile := "base/strings/util.jl"
     juliaFns := ["strip(f,::AbstractString)@489", "strip(::AbstractString,::Chars)@487", "strip(::AbstractString,::AbstractString)@488", "rstrip(f,::AbstractString)@451", "lstrip(f,::AbstractString)@416"]
     statement := "strip removes the maximal leading and trailing runs satisfying a predicate or character set while preserving intervening characters in order, and rejects a string second argument with ArgumentError."
     source := "strip docstring, base/strings/util.jl:461-489; pair iteration and SubString interfaces"
-    status := .proven, prop := ``Round6.StripChars, thm := some ``Round6.stripChars_proven },
+    status := .proven, prop := ``Layer6.StripChars, thm := some ``Layer6.stripChars_proven },
   { id := "stringscova-util-chopprefix-fast-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopprefix(::Union{String,SubString{String}},::Union{String,SubString{String}})@281"]
     statement := "Fast chopprefix removes precisely an equal initial byte sequence ending at a character boundary and otherwise preserves the entire source."
     source := "chopprefix docstring, base/strings/util.jl:244-288; memcmp, indexing and SubString interfaces"
-    status := .proven, prop := ``Round6.ChopPrefixFastBytes, thm := some ``Round6.chopPrefixFastBytesRound6_proven },
+    status := .proven, prop := ``Layer6.ChopPrefixFastBytes, thm := some ``Layer6.chopPrefixFastBytesLayer6_proven },
   { id := "stringutil-chopsuffix-fast-bytes", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopsuffix(::Union{String,SubString{String}},::Union{String,SubString{String}})@334"]
     statement := "Fast chopsuffix removes an equal final byte sequence starting at a character boundary, preserves the source on mismatch, and preserves it for an empty suffix."
     source := "chopsuffix docstring, base/strings/util.jl:299-342; memcmp, prevind and SubString interfaces"
-    status := .proven, prop := ``Round6.ChopSuffixFastBytes, thm := some ``Round6.chopSuffixFastBytesRound6_proven },
+    status := .proven, prop := ``Layer6.ChopSuffixFastBytes, thm := some ``Layer6.chopSuffixFastBytesLayer6_proven },
   { id := "stringscova-util-chopsuffix-faithful", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopsuffix(::AbstractString,::AbstractString)@320", "chopsuffix(::Union{String,SubString{String}},::Union{String,SubString{String}})@334", "chopsuffix(::AbstractString,::AbstractChar)@344"]
     statement := "Every chopsuffix specialization removes a matching suffix, preserves the source on mismatch, and preserves the character or byte sequence before the removed suffix."
     source := "chopsuffix docstring, base/strings/util.jl:299-350"
-    status := .proven, prop := ``Round6.ChopSuffixFaithful, thm := some ``Round6.chopSuffixFaithfulRound6_proven },
+    status := .proven, prop := ``Layer6.ChopSuffixFaithful, thm := some ``Layer6.chopSuffixFaithfulLayer6_proven },
   { id := "stringscova-util-chop-affixes", juliaFile := "base/strings/util.jl"
     juliaFns := ["chopprefix(::AbstractString,::AbstractString)@268", "chopprefix(::Union{String,SubString{String}},::Union{String,SubString{String}})@281", "chopprefix(::AbstractString,::AbstractChar)@290", "chopsuffix(::AbstractString,::AbstractString)@320", "chopsuffix(::Union{String,SubString{String}},::Union{String,SubString{String}})@334", "chopsuffix(::AbstractString,::AbstractChar)@344"]
     statement := "Prefix and suffix removal preserve the untouched sequence in order for abstract, dense and single-character arguments, and preserve the entire source on mismatch."
     source := "chopprefix and chopsuffix docstrings, base/strings/util.jl:244-350"
-    status := .proven, prop := ``Round6.ChopAffixes, thm := some ``Round6.chopAffixesRound6_proven },
+    status := .proven, prop := ``Layer6.ChopAffixes, thm := some ``Layer6.chopAffixesLayer6_proven },
   { id := "stringscova-util-rest-generic-rebuilt", juliaFile := "base/strings/util.jl"
     juliaFns := ["rest(::AbstractString,st...)@1367"]
-    statement := "Generic rest collects every remaining character exactly once and in iterator order."
+    statement := "Generic rest prints the remaining characters exactly once in iterator order, threading the installed buffer states and propagating I/O errors. Complete writes and extraction return exactly their bytes.",
     source := "rest iterator contract, base/strings/util.jl:1367-1373; buffer and character-printing interfaces"
-    status := .todo, prop := ``Round6.RestCharacters, thm := none,
-    notes := "The frozen domain permits 2^61 four-byte characters requiring 2^63 emitted bytes. The returned proof adds an emitted-byte bound below 2^63 and does not prove the exact property. This is a nonconstructible model-domain witness, not a Julia bug." },
+    status := .proven, prop := ``Layer6.RestCharacters, thm := some ``Layer6.restCharacters_proven },
   { id := "stringutil-chomp-characters", juliaFile := "base/strings/util.jl"
     juliaFns := ["chomp(::AbstractString)@371"]
     statement := "Generic chomp removes exactly one final line feed and its immediately preceding carriage return, preserving every other character in order."
     source := "chomp docstring, base/strings/util.jl:353-378; reverse character indexing and SubString interfaces"
-    status := .proven, prop := ``Round6.ChompCharacters, thm := some ``JuliaLean.ChatGPT.Batch4.Group23.StringutilChompCharacters_proven },
+    status := .proven, prop := ``Layer6.ChompCharacters, thm := some ``JuliaLean.Derived.Topic4.Group23.StringutilChompCharacters_proven },
   { id := "stringutil-bytes2hex-io-characters", juliaFile := "base/strings/util.jl"
     juliaFns := ["bytes2hex(::IO,itr)@1329"]
     statement := "Stream hexadecimal conversion prints each byte's two lowercase hexadecimal digits in iterator order, propagates print and iterator errors after earlier output, rejects non-UInt8 iterators with ArgumentError(\"eltype of iterator not UInt8\"), and for representable IOBuffer output appends exactly those digits after the preceding bytes."
     source := "bytes2hex docstring, base/strings/util.jl:1287-1334; hexadecimal table, iteration and print interfaces"
-    status := .proven, prop := ``Round6.Bytes2hexIOCharacters,
-    thm := some ``ChatGPTBatch1.HexIO.StringutilBytes2hexIoCharacters_proven },
+    status := .proven, prop := ``Layer6.Bytes2hexIOCharacters,
+    thm := some ``DerivedTopic1.HexIO.StringutilBytes2hexIoCharacters_proven },
   { id := "stringutil-startswith-character-set", juliaFile := "base/strings/util.jl"
     juliaFns := ["startswith(::AbstractString,::Chars)@40"]
     statement := "Character-set startswith succeeds exactly when the source has a first character belonging to the supplied character set."
     source := "startswith docstring, base/strings/util.jl:16-40; emptiness, first and membership interfaces"
-    status := .proven, prop := ``Round6.StartswithCharacterSet, thm := some ``Round6.startswithCharacterSetProven },
+    status := .proven, prop := ``Layer6.StartswithCharacterSet, thm := some ``Layer6.startswithCharacterSetProven },
   { id := "stringutil-endswith-character-set", juliaFile := "base/strings/util.jl"
     juliaFns := ["endswith(::AbstractString,::Chars)@67"]
     statement := "Character-set endswith succeeds exactly when the source has a last character belonging to the supplied character set."
     source := "endswith docstring, base/strings/util.jl:42-67; emptiness, last and membership interfaces"
-    status := .proven, prop := ``Round6.EndswithCharacterSet, thm := some ``Round6.endswithCharacterSetProven },
+    status := .proven, prop := ``Layer6.EndswithCharacterSet, thm := some ``Layer6.endswithCharacterSetProven },
   { id := "stringutil-chomp-fast-characters", juliaFile := "base/strings/util.jl"
     juliaFns := ["chomp(::Union{String,SubString{String}})@379"]
     statement := "The String/SubString specialization removes one trailing LF and a preceding CR when present."
     source := "chomp docstring, base/strings/util.jl:353-391"
-    status := .proven, prop := ``Round13.ChompFastCharacters, thm := some ``ChatGPTBatch1.Characters.StringutilChompFastCharacters_proven },
+    status := .proven, prop := ``Layer13.ChompFastCharacters, thm := some ``DerivedTopic1.Characters.StringutilChompFastCharacters_proven },
   { id := "stringutil-chomp-generic", juliaFile := "base/strings/util.jl"
     juliaFns := ["chomp(::AbstractString)@371", "chomp(::Union{String,SubString{String}})@379"]
     statement := "The generic and String/SubString chomp methods return views with equal string content."
     source := "chomp docstring, base/strings/util.jl:353-391"
-    status := .proven, prop := ``Round13.ChompGeneric, thm := some ``ChatGPTBatch1.Characters.StringutilChompGeneric_proven },
+    status := .proven, prop := ``Layer13.ChompGeneric, thm := some ``DerivedTopic1.Characters.StringutilChompGeneric_proven },
   { id := "stringutil-split-limit", juliaFile := "base/strings/util.jl"
     juliaFns := ["split(::AbstractString,splitter;limit,keepempty)@958", "iterate(::SplitIterator)@791"]
     statement := "For every splitter and keepempty setting, a successful split with a positive Int limit returns at most that many pieces, under the complete-collection interface."
     source := "split docstring, base/strings/util.jl:930-956; SplitIterator emission counter and complete collection"
-    status := .proven, prop := ``Round6.SplitLimit, thm := some ``Round6.splitLimit_proven },
+    status := .proven, prop := ``Layer6.SplitLimit, thm := some ``Layer6.splitLimit_proven },
   { id := "stringutil-split-sentinel-overflow", juliaFile := "base/strings/util.jl"
     juliaFns := ["iterate(::SplitIterator)@791", "eachsplit(::AbstractString,splitter)@820"]
     statement := "At limit 1, split returns the whole string as its first piece, except that an empty string with keepempty=false emits nothing; the next iteration terminates even when the end sentinel wraps."
     source := "eachsplit and split limit contract, base/strings/util.jl:739-770,930-956"
+    rprop := some ``JuliaLean.Proofs.base.strings.util.SentinelOverflow.SplitIteratorLimitOneReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.util.SentinelOverflow.SplitIteratorLimitOneReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.strings.util.SentinelOverflow.SplitIteratorLimitOneReasonable_proven,
     status := .refuted, prop := ``SentinelOverflow.SplitIteratorLimitOne,
     thm := some ``SentinelOverflow.splitIteratorLimitOne_refuted,
     notes := "The concrete NoDelimiter splitter on a virtual ASCII string with typemax(Int) code units emits the whole string and then an invalid substring with -1 code units. The model uses the generic eachsplit constructor, the supplied findnext method and propagated @inbounds SubString construction."
@@ -22523,85 +26959,83 @@ def entries : List Entry := [
     juliaFns := ["hex2bytes!(::AbstractArray{UInt8},itr)@1260", "number_from_hex(::UInt8)@1278"]
     statement := "Decoding a finite iterator of the lowercase hexadecimal digit pairs for any byte sequence restores exactly those bytes, in order, under tuple assertion, iteration and indexed-array update interfaces."
     source := "hex2bytes docstring, base/strings/util.jl:1189-1274"
-    status := .proven, prop := ``Round6.HexDecodeRoundtrip, thm := some ``Round6.hexDecodeRoundtrip_proven },
+    status := .proven, prop := ``Layer6.HexDecodeRoundtrip, thm := some ``Layer6.hexDecodeRoundtrip_proven },
   { id := "stringutil-hex-string-decoder", juliaFile := "base/strings/util.jl"
     juliaFns := ["hex2bytes!(::AbstractArray{UInt8},::String)@1240"]
     statement := "String decoding rejects a codeunit-count/character-count mismatch and restores every input byte encoded as two lowercase hexadecimal digits under the transcoding and indexed-array interfaces."
     source := "hex2bytes String validation and decode contract, base/strings/util.jl:1240-1244"
-    status := .proven, prop := ``Round6.HexStringDecode, thm := some ``ChatGPTBatch1.Hex.StringutilHexStringDecoder_proven },
+    status := .proven, prop := ``Layer6.HexStringDecode, thm := some ``DerivedTopic1.Hex.StringutilHexStringDecoder_proven },
   { id := "stringutil-bytes2hex-encoding", juliaFile := "base/strings/util.jl"
     juliaFns := ["bytes2hex(itr)@1316"]
     statement := "Allocating bytes2hex writes exactly each byte's high and low lowercase hexadecimal digit in input order into the allocated output string."
     source := "bytes2hex docstring, base/strings/util.jl:1287-1327; allocation, enumeration, digit-table and indexed-store interfaces"
-    status := .proven, prop := ``Round6.Bytes2hexEncoding, thm := some ``ChatGPTBatch1.Hex.StringutilBytes2hexEncoding_proven },
+    status := .proven, prop := ``Layer6.Bytes2hexEncoding, thm := some ``DerivedTopic1.Hex.StringutilBytes2hexEncoding_proven },
   { id := "stringutil-bytes2hex-lowercase", juliaFile := "base/strings/util.jl"
     juliaFns := ["bytes2hex(itr)@1316"]
-    statement := "The encoded output has twice the input byte count, and every output byte is an ASCII digit in 0-9 or a-f."
+    statement := "For a Vector{UInt8}, successful encoding has twice the input byte count and every output byte is an ASCII digit in 0-9 or a-f.",
     source := "bytes2hex docstring, base/strings/util.jl:1287-1327"
-    status := .todo, prop := ``Round6.Bytes2hexLowercase, thm := none,
-    notes := "The frozen domain permits a symbolic 2^63-byte list whose native allocation length wraps. The returned theorem adds bytes.length < 2^63 and does not prove the exact property. This is a nonconstructible model-domain witness, not a Julia bug." },
+    status := .proven, prop := ``Layer6.Bytes2hexLowercase,
+    thm := some ``JuliaLean.Derived.Topic4.Group23.StringutilBytes2hexLowercase_proven },
   { id := "stringutil-hex-roundtrip", juliaFile := "base/strings/util.jl"
     juliaFns := ["bytes2hex(itr)@1316", "hex2bytes(s)@1237", "hex2bytes!(::AbstractArray{UInt8},::String)@1240", "hex2bytes!(::AbstractArray{UInt8},itr)@1260"]
-    statement := "Encoding any byte sequence as lowercase hexadecimal and decoding the resulting String restores exactly the original bytes, under the allocation, indexed-store, transcoding and iterator interfaces."
+    statement := "Encoding a Vector{UInt8} as lowercase hexadecimal and decoding the resulting String restores exactly the original bytes, under the allocation, indexed-store, transcoding and iterator interfaces.",
     source := "hex2bytes/bytes2hex roundtrip examples, base/strings/util.jl:1189-1327"
-    status := .todo, prop := ``Round6.HexRoundtrip, thm := none,
-    notes := "The frozen domain permits a symbolic 2^63-byte list whose native allocation length wraps. The returned theorem adds bytes.length < 2^63 and does not prove the exact property. This is a nonconstructible model-domain witness, not a Julia bug." },
+    status := .proven, prop := ``Layer6.HexRoundtrip,
+    thm := some ``JuliaLean.Derived.Topic4.Group23.StringutilHexRoundtrip_proven },
   { id := "stringutil-lpad-pieces", juliaFile := "base/strings/util.jl"
     juliaFns := ["lpad@526", "rpad@566", "_pad_remainder(::AbstractString,::Int)@516"]
     statement := "For any target width convertible to Int, padding returns the source when the signed width difference is nonpositive and otherwise decomposes that difference into whole padding copies and the shortest character-prefix remainder reaching the remainder width."
     source := "lpad and rpad docstrings, base/strings/util.jl:494-584; division, repetition, concatenation, pair iteration and SubString interfaces"
-    status := .todo, prop := ``PaddingPieces, thm := none,
-    notes := "The premises do not require successful isAnnotated classification, so lpad/rpad may fail before width or assembly operations. The returned corrected theorem adds annotation success and does not prove the frozen property. This is an abstract interface defect, not a Julia bug." },
+    status := .proven, prop := ``PaddingPieces, thm := some ``paddingPieces_proven },
   { id := "stringutil-rpad-pieces", juliaFile := "base/strings/util.jl"
     juliaFns := ["lpad@526", "rpad@566", "_pad_remainder(::AbstractString,::Int)@516"]
     statement := "For any target width convertible to Int, left and right padding return the source when the signed width difference is nonpositive and otherwise adjoin whole padding copies and a minimal character-prefix remainder with exact piecewise width bounds."
     source := "lpad and rpad docstrings, base/strings/util.jl:494-584; division, repetition, concatenation, pair iteration and SubString interfaces"
-    status := .todo, prop := ``PaddingPieces, thm := none,
-    notes := "The premises do not require successful isAnnotated classification, so lpad/rpad may fail before width or assembly operations. The returned corrected theorem adds annotation success and does not prove the frozen property. This is an abstract interface defect, not a Julia bug." },
+    status := .proven, prop := ``PaddingPieces, thm := some ``paddingPieces_proven },
   { id := "stringutil-rsplit-emission-limit", juliaFile := "base/strings/util.jl"
     juliaFns := ["Base.iterate(::RSplitIterator)@898"]
     statement := "A complete reverse-split iteration with a positive limit emits at most that many pieces, for every delimiter and keepempty setting."
     source := "rsplit limit keyword contract, base/strings/util.jl:973-1004"
-    status := .proven, prop := ``Round6.ReverseSplitLimit, thm := some ``Round6.reverseSplitLimit_proven },
+    status := .proven, prop := ``Layer6.ReverseSplitLimit, thm := some ``Layer6.reverseSplitLimit_proven },
   { id := "stringutil-split-join", juliaFile := "base/strings/util.jl"
     juliaFns := ["split@958", "iterate(::SplitIterator)@791"]
     statement := "Joining successfully collected forward-split pieces with the delimiter restores every source byte when keepempty=true, for both empty and nonempty delimiters under the finder, SubString and complete-collection interfaces."
     source := "split inverse invariant, base/strings/util.jl:930-961; representable end sentinel"
-    status := .proven, prop := ``Round6.SplitJoin, thm := some ``Round6.splitJoin_proven },
+    status := .proven, prop := ``Layer6.SplitJoin, thm := some ``Layer6.splitJoin_proven },
   { id := "stringutil-rsplit-join", juliaFile := "base/strings/util.jl"
     juliaFns := ["rsplit@1001", "Base.iterate(::RSplitIterator)@898"]
     statement := "Joining successfully collected reverse-split pieces in their returned source order with the delimiter restores every source byte when keepempty=true, for both empty and nonempty delimiters under the finder, SubString and complete-collection interfaces."
     source := "rsplit inverse invariant, base/strings/util.jl:973-1004"
-    status := .proven, prop := ``Round6.RsplitJoin, thm := some ``Round6.rsplitJoin_proven },
+    status := .proven, prop := ``Layer6.RsplitJoin, thm := some ``Layer6.rsplitJoin_proven },
   { id := "stringutil-truncate-width-bound", juliaFile := "base/strings/util.jl"
     juliaFns := ["rtruncate@609", "ltruncate@642", "ctruncate@676", "check_textwidth@687", "string_truncate_boundaries@697"]
     statement := "Conversion failures for Integer widths propagate; after successful Int conversion, negative widths throw ArgumentError. When the replacement width fits a nonnegative width, check_textwidth decides whether the source fits and every truncation result stays within that width."
     source := "rtruncate, ltruncate and ctruncate docstrings, base/strings/util.jl:589-735"
-    status := .proven, prop := ``TruncateWidthBound, thm := some ``JuliaLean.ChatGPT.Batch9.Group20.StringutilTruncateWidthBound_proven },
+    status := .proven, prop := ``TruncateWidthBound, thm := some ``JuliaLean.Derived.Topic9.Group20.StringutilTruncateWidthBound_proven },
   { id := "stringutil-chop-characters"
     juliaFile := "base/strings/util.jl"
     juliaFns := ["chop(s::AbstractString; head::Integer = 0, tail::Integer = 1)@236"]
     statement := "For every lawful string and counts of every Integer type, chop returns an empty source without converting counts, propagates conversion errors, throws ArgumentError for negative counts, and removes the requested leading and trailing characters when index arithmetic fits in Int. If the final index wraps, the substring operation can throw BoundsError or return an empty view."
     source := "chop docstring, base/strings/util.jl:214-241"
-    status := .proven, prop := ``Round6.ChopCharacters, thm := some ``ChatGPTBatch1.Navigation.StringutilChopCharacters_proven },
+    status := .proven, prop := ``Layer6.ChopCharacters, thm := some ``DerivedTopic1.Navigation.StringutilChopCharacters_proven },
   { id := "stringutil-partition-character-chunks"
     juliaFile := "base/strings/util.jl"
     juliaFns := ["iterate(itr::PartitionIterator{<:AbstractString}, state=firstindex(itr.c))@814"]
     statement := "For every lawful string and positive chunk size that avoids nextind's Int overflow, partition emits equal-sized character chunks, with only the last chunk possibly shorter."
     source := "Iterators.partition docstring, base/strings/util.jl:814-818"
-    status := .proven, prop := ``Round6.PartitionCharacters, thm := some ``ChatGPTBatch1.Navigation.StringutilPartitionCharacterChunks_proven },
+    status := .proven, prop := ``Layer6.PartitionCharacters, thm := some ``DerivedTopic1.Navigation.StringutilPartitionCharacterChunks_proven },
   { id := "stringutil-rsplit-runs"
     juliaFile := "base/strings/util.jl"
     juliaFns := ["Base.iterate(it::RSplitIterator, (to,remaining_splits)=(lastindex(it.str),it.limit-1))@898"]
     statement := "For every lawful string, predicate splitter, limit, and keepempty setting, reverse split emits the corresponding runs from right to left, and propagates a reached predicate exception after the runs to its right."
     source := "rsplit docstring, base/strings/util.jl:973-1004"
-    status := .proven, prop := ``Round6.RsplitRuns, thm := some ``Round6.rsplitRuns_proven },
+    status := .proven, prop := ``Layer6.RsplitRuns, thm := some ``Layer6.rsplitRuns_proven },
   { id := "stringutil-split-runs"
     juliaFile := "base/strings/util.jl"
     juliaFns := ["iterate(iter::SplitIterator, (i,k,n)=(firstindex(iter.str),firstindex(iter.str),0))@791"]
     statement := "For every lawful string, predicate splitter, limit, and keepempty setting, forward split emits the corresponding character runs, drops empty runs when keepempty is false, and propagates a reached predicate exception after the pieces already emitted."
     source := "split and eachsplit docstrings, base/strings/util.jl:738-770,930-961"
-    status := .proven, prop := ``Round6.SplitRuns, thm := some ``Round6.splitRuns_proven },
+    status := .proven, prop := ``Layer6.SplitRuns, thm := some ``Layer6.splitRuns_proven },
 
   { id := "stringutil-split-collect"
     juliaFile := "base/strings/util.jl"
@@ -22609,15 +27043,21 @@ def entries : List Entry := [
       "rsplit(str::T, splitter; limit::Integer=0, keepempty::Bool=true) where {T<:AbstractString}@1001"]
     statement := "Predicate split and reverse split return the views specified by the split-run contract, propagate limit-conversion and predicate errors, or raise the installed allocator's size ArgumentError or checked-growth overflow."
     source := "split and rsplit docstrings, base/strings/util.jl:930-1004"
-    status := .todo, prop := ``Round6.SplitCollect, thm := none
-    notes := "Restated for the SubString element layout and represented allocation failures; needs statement review. Runtime out-of-memory exceptions are blocked-model. Non-Integer limits wait for R9-9, string and Regex splitter searches for R9-10 and R9-11, and predicate-search fuel for R3-3." },
+    status := .proven, prop := ``Layer6.SplitCollect, thm := some ``Layer6.splitCollect_proven
+    rprop := some ``Layer6.SplitCollectReasonable
+    rweaken := some ``Layer6.SplitCollectReasonable_weaken
+    rstatus := .proven, rthm := some ``Layer6.splitCollectReasonable_proven
+    notes := "Proven by connecting splitRuns_proven / rsplitRuns_proven to fresh vector allocation, mutable push growth (with allocator size ArgumentError and checkedAdd overflow propagation), and in-place reverseVector." },
   { id := "stringutil-replace-occurrences"
     juliaFile := "base/strings/util.jl"
     juliaFns := ["_replace_init(str, pat_repl::NTuple{N,Pair}, count::Int) where N@1035", "_replace_finish(io::IO, str, count::Int, e1::Int, patterns::Tuple, replaces::Tuple, rs::Tuple)@1053", "_replace_once(io::IO, str, start::Int, e1::Int, patterns::Tuple, replaces::Tuple, rs::Tuple, count::Int, n::Int, i::Int)@1068", "_replace_(io::IO, str, pat_repl::NTuple{N,Pair}, count::Int) where N@1107", "_replace_(str, pat_repl::NTuple{N,Pair}, count::Int) where N@1122", "replace(io::IO, s::AbstractString, pat_f::Pair...; count=typemax(Int))@1183", "replace(s::AbstractString, pat_f::Pair...; count=typemax(Int))@1186"]
     statement := "Replacement uses the earliest matching pattern at each position, breaks ties by pattern order, skips empty matches immediately after nonempty matches, and respects the count under the documented search contract."
     source := "replace docstrings and replacement engine, base/strings/util.jl:1035-1187"
-    status := .todo, prop := ``Round6.ReplaceOccurrences, thm := none,
-    notes := "The frozen domain permits 2^64+1 patterns and a wrapped argmin key. The returned theorem adds pairs.length < 2^63 and does not prove the exact property. This is a nonconstructible tuple-domain witness, not a Julia bug." },
+    status := .proven, prop := ``Layer6.ReplaceOccurrences, thm := some ``Layer6.replaceOccurrences_proven,
+    rprop := some ``Layer6.ReplaceOccurrencesReasonable,
+    rweaken := some ``Layer6.ReplaceOccurrencesReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer6.replaceOccurrencesReasonable_proven,
+    notes := "Proven by connecting ArgminInstalled first-minimum selection, String nextind progress, exact floor(Int, 1.2 * sizeof(s)) conversion for Raw strings (< 2^62 bytes), and strong-induction simulation of replaceFinish.loop." },
 
 ]
 

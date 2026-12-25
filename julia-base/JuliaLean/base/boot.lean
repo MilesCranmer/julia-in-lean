@@ -820,156 +820,6 @@ end JuliaLean.BootCov.Types
 
 end
 
-section
-
-/-!
-Memory, `MemoryRef`, `Array`, `SimpleVector` and `Symbol` primitives of
-`base/boot.jl` and `base/essentials.jl` (master `bbfa0ce4150`).
-
-A memory is its list of slots (`none` is an undefined slot); a reference is a
-memory and a 0-based element offset; an array is a reference and its
-dimensions. `maxLen` is the largest element count the runtime can allocate for
-the element type (`jl_alloc_genericmemory` rejects counts with
-`nel >= MAXINTVAL-1` or a byte size that overflows).
--/
-
-namespace JuliaLean.BootCov.Arrays
-
-open JuliaLean
-open JuliaLean.BootCov
-open JuliaLean.BootCov.IntConv
-
-abbrev Mem := List (Option JVal)
-
-structure MRef where
-  mem : Mem
-  /-- 0-based offset of the referenced element. -/
-  off : Nat
-
-structure Arr where
-  ref : MRef
-  dims : List JInt64
-
-/-- `memorynew(self, m)` (`jl_alloc_genericmemory`): `m` is read as `size_t`. -/
-def memorynew (maxLen : Nat) (m : JInt64) : R Mem :=
-  let nel := wrapInt .u64 m.val
-  if nel > maxLen then .error (.argument "invalid GenericMemory size")
-  else .ok (List.replicate nel.toNat none)
-
-/-- `GenericMemory{kind,T,addrspace}(undef, m)`, `(undef, (m,))` and `()`,
-`base/boot.jl:762-765`. -/
-def memoryUndef (maxLen : Nat) (m : JInt64) : R Mem := memorynew maxLen m
-def memoryUndefTuple (maxLen : Nat) (d : JInt64) : R Mem := memoryUndef maxLen d
-def memoryEmpty (maxLen : Nat) : R Mem := memoryUndef maxLen (JInt.lit .i64 0)
-
-/-- `memoryrefnew(mem)`: a reference to the first slot. -/
-def memoryrefnew1 (mem : Mem) : MRef := ⟨mem, 0⟩
-
-/-- `memoryrefnew(mem, i, true)`, `src/builtins.c`: `i - 1` read as `size_t` must be
-below the length. -/
-def memoryrefnewMem (mem : Mem) (i : JInt64) : R MRef :=
-  let k := wrapInt .u64 (i.val - 1)
-  if k ≥ mem.length then .error .bounds else .ok ⟨mem, k.toNat⟩
-
-/-- `memoryrefnew(ref, i, true)`: the shifted offset, computed modulo `2^64`, must be
-below the length. -/
-def memoryrefnewRef (r : MRef) (i : JInt64) : R MRef :=
-  let k := wrapInt .u64 (r.off + wrapInt .u64 (i.val - 1))
-  if k ≥ r.mem.length then .error .bounds else .ok ⟨r.mem, k.toNat⟩
-
-/-- `memoryref(mem)`, `memoryref(mem, i::Integer)`, `memoryref(ref, i::Integer)` and the
-`GenericMemoryRef` aliases, `base/boot.jl:768-773`: `Int(i)` converts first. -/
-def memoryref1 (mem : Mem) : MRef := memoryrefnew1 mem
-def memoryref2 (mem : Mem) (i : BuiltinInt) : R MRef := do
-  let i ← ctor .i64 i
-  memoryrefnewMem mem i
-def memoryrefRef (r : MRef) (i : BuiltinInt) : R MRef := do
-  let i ← ctor .i64 i
-  memoryrefnewRef r i
-def genericMemoryRef1 (mem : Mem) : MRef := memoryref1 mem
-def genericMemoryRef2 (mem : Mem) (i : BuiltinInt) : R MRef := memoryref2 mem i
-def genericMemoryRefRef (r : MRef) (i : BuiltinInt) : R MRef := memoryrefRef r i
-
-/-- `new_as_memoryref(self, m) = memoryref(Memory(undef, m))`, `base/boot.jl:779`. -/
-def newAsMemoryref (maxLen : Nat) (m : JInt64) : R MRef := do
-  let mem ← memoryUndef maxLen m
-  pure (memoryref1 mem)
-
-/-! `Core.checked_dims` and `_checked_mul_dims` (`base/boot.jl:782-818`) are
-`JuliaLean.ReinterpretArrays.checkedDims` and `checkedMulDims`. -/
-open JuliaLean.ReinterpretArrays (checkedDims checkedMulDims)
-
-/-- Read a shared-model result as a result of this area (`ArgumentError` stays one). -/
-def ofJl {α : Type} : Jl α → R α
-  | .ok a => .ok a
-  | .error (.argumentError m) => .error (.argument m)
-  | .error _ => .error (.error "unexpected exception")
-
-/-- `Array{T,1}(undef, m)`, `base/boot.jl:821-824`. -/
-def array1 (maxLen : Nat) (m : JInt64) : R Arr := do
-  let mem ← memoryUndef maxLen m
-  pure ⟨memoryref1 mem, [m]⟩
-/-- `Array{T,2}(undef, m, n)`, `base/boot.jl:825-827`. -/
-def array2 (maxLen : Nat) (m n : JInt64) : R Arr := do
-  let p ← ofJl (checkedDims [m, n])
-  let r ← newAsMemoryref maxLen p
-  pure ⟨r, [m, n]⟩
-/-- `Array{T,3}(undef, m, n, o)`, `base/boot.jl:828-830`. -/
-def array3 (maxLen : Nat) (m n o : JInt64) : R Arr := do
-  let p ← ofJl (checkedDims [m, n, o])
-  let r ← newAsMemoryref maxLen p
-  pure ⟨r, [m, n, o]⟩
-/-- `Array{T,N}(undef, d::Vararg{Int,N})`, `base/boot.jl:831-833`. -/
-def arrayN (maxLen : Nat) (d : List JInt64) : R Arr := do
-  let p ← ofJl (checkedDims d)
-  let r ← newAsMemoryref maxLen p
-  pure ⟨r, d⟩
-
-/-- Method selection among the four `Array{T,N}(undef, dims...)` methods. -/
-def arrayUndef (maxLen : Nat) : List JInt64 → R Arr
-  | [m] => array1 maxLen m
-  | [m, n] => array2 maxLen m n
-  | [m, n, o] => array3 maxLen m n o
-  | d => arrayN maxLen d
-
-/-- `Array{T,N}(undef, d::NTuple{N,Int})`, `base/boot.jl:835-838`: splat the tuple. -/
-def arrayUndefTuple (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndef maxLen d
-/-- `Array{T}(undef, dims...)` and `Array{T}(undef, d::Tuple)`, `base/boot.jl:840-845`:
-`N` is the number of dimensions. -/
-def arrayTUndef (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndef maxLen d
-def arrayTUndefTuple (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndefTuple maxLen d
-/-- `Vector{T}() = Vector{T}(undef, 0)`, `base/boot.jl:847`. -/
-def vectorEmpty (maxLen : Nat) : R Arr := array1 maxLen (JInt.lit .i64 0)
-
-/-- The converting constructors `Array{T,N} where T`, `Array(A)`, `Array{T}(A)` and
-`AbstractArray{T}(A)`, `base/boot.jl:849-854`: each calls the constructor with element
-type `elt` and the source dimensionality `N`. `conv elt N` is that constructor. -/
-def arrayFromAbstract {A B : Type} (conv : String → Nat → A → B) (eltS : String) (N : Nat)
-    (x : A) : B := conv eltS N x
-def arrayOf {A B : Type} (conv : String → Nat → A → B) (eltT : String) (N : Nat) (x : A) : B :=
-  conv eltT N x
-def arrayTOf {A B : Type} (conv : String → Nat → A → B) (T : String) (N : Nat) (x : A) : B :=
-  conv T N x
-def abstractArrayTOf {A B : Type} (conv : String → Nat → A → B) (T : String) (N : Nat)
-    (x : A) : B := conv T N x
-
-/-! ## `Symbol` constructors, `base/boot.jl:858-873` -/
-
-/-- `_Symbol(ptr, sz, root)` (`jl_symbol_n`): a symbol is its byte string; a NUL byte
-throws `ArgumentError`. -/
-def symbolN (bytes : List Nat) : R (List Nat) :=
-  if bytes.contains 0 then .error (.argument "Symbol name may not contain \\0") else .ok bytes
-
-/-- `Symbol(s::String)`: the bytes of `s` (`sizeof(s)` of them). -/
-def symbolOfString (s : List Nat) : R (List Nat) := symbolN (s.take s.length)
-/-- `Symbol(a::Array{UInt8,1})`: `size(a)[1]` bytes starting at the array's reference. -/
-def symbolOfVector (a : List Nat) (off len : Nat) : R (List Nat) := symbolN ((a.drop off).take len)
-/-- `Symbol(s::Symbol) = s`. -/
-def symbolOfSymbol (s : List Nat) : List Nat := s
-
-end JuliaLean.BootCov.Arrays
-
-end
 
 section
 
@@ -3015,16 +2865,18 @@ end
 -/
 def checked_dims0 : I64 := JInt.lit .i64 1
 def checked_dims1 (m : I64) : I64 := m
-def checked_dimsN (d : List I64) : CoreM W L I64 := do
+def checked_dimsN {m : Type → Type} {ε : Type} [Monad m] [MonadExceptOf ε m]
+    (invalidDimensions : ε) (d : List I64) : m I64 := do
   let b := checkedMulDims d
-  if b.2 then throwArgumentError ops "invalid Array dimensions"
-  pure b.1
+  if b.2 then throwThe ε invalidDimensions else pure b.1
 
-/-- The method of `checked_dims(d...)` that dispatch selects for `length(d)` arguments. -/
-def checkedDims : List I64 → CoreM W L I64
+/-- Select the source method by argument count. The exception parameter is the
+data representation of ArgumentError("invalid Array dimensions"). -/
+def checkedDims {m : Type → Type} {ε : Type} [Monad m] [MonadExceptOf ε m]
+    (invalidDimensions : ε) : List I64 → m I64
   | [] => pure checked_dims0
-  | [m] => pure (checked_dims1 m)
-  | d => checked_dimsN ops d
+  | [dimension] => pure (checked_dims1 dimension)
+  | dimensions => checked_dimsN invalidDimensions dimensions
 
 /--
 Julia source: base/boot.jl:820-848 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -3065,13 +2917,16 @@ def Array_1 (self : Value L) (m : I64) : CoreM W L (Value L) := do
   let mem ← GenericMemory_undef ops (← ops.fieldtype (← ops.fieldtype self "ref") "mem") m
   ops.new self [← memoryref1 ops mem, tupleV ops [intV ops m]]
 def Array_2 (self : Value L) (m n : I64) : CoreM W L (Value L) := do
-  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref") (← checked_dimsN ops [m, n])
+  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref")
+    (← checked_dimsN (objV ops (.argumentError (strV ops "invalid Array dimensions"))) [m, n])
   ops.new self [ref, tupleV ops [intV ops m, intV ops n]]
 def Array_3 (self : Value L) (m n o : I64) : CoreM W L (Value L) := do
-  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref") (← checked_dimsN ops [m, n, o])
+  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref")
+    (← checked_dimsN (objV ops (.argumentError (strV ops "invalid Array dimensions"))) [m, n, o])
   ops.new self [ref, tupleV ops [intV ops m, intV ops n, intV ops o]]
 def Array_N (self : Value L) (d : List I64) : CoreM W L (Value L) := do
-  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref") (← checkedDims ops d)
+  let ref ← new_as_memoryref ops (← ops.fieldtype self "ref")
+    (← checkedDims (objV ops (.argumentError (strV ops "invalid Array dimensions"))) d)
   ops.new self [ref, tupleV ops (d.map (intV ops))]
 
 /-- `self(undef, d...)` for `self = Array{T,N}`: the method dispatch selects for `N = length(d)`. -/
@@ -4646,6 +4501,154 @@ def MacroSource (lno syntax_ver : Value L) : Value L := objV ops (.macroSource l
 end
 
 end JuliaLean.base.boot
+section
+
+/-!
+Memory, `MemoryRef`, `Array`, `SimpleVector` and `Symbol` primitives of
+`base/boot.jl` and `base/essentials.jl` (master `bbfa0ce4150`).
+
+A memory is its list of slots (`none` is an undefined slot); a reference is a
+memory and a 0-based element offset; an array is a reference and its
+dimensions. `maxLen` is the largest element count the runtime can allocate for
+the element type (`jl_alloc_genericmemory` rejects counts with
+`nel >= MAXINTVAL-1` or a byte size that overflows).
+-/
+
+namespace JuliaLean.BootCov.Arrays
+
+open JuliaLean
+open JuliaLean.BootCov
+open JuliaLean.BootCov.IntConv
+
+abbrev Mem := List (Option JVal)
+
+structure MRef where
+  mem : Mem
+  /-- 0-based offset of the referenced element. -/
+  off : Nat
+
+structure Arr where
+  ref : MRef
+  dims : List JInt64
+
+/-- `memorynew(self, m)` (`jl_alloc_genericmemory`): `m` is read as `size_t`. -/
+def memorynew (maxLen : Nat) (m : JInt64) : R Mem :=
+  let nel := wrapInt .u64 m.val
+  if nel > maxLen then .error (.argument "invalid GenericMemory size")
+  else .ok (List.replicate nel.toNat none)
+
+/-- `GenericMemory{kind,T,addrspace}(undef, m)`, `(undef, (m,))` and `()`,
+`base/boot.jl:762-765`. -/
+def memoryUndef (maxLen : Nat) (m : JInt64) : R Mem := memorynew maxLen m
+def memoryUndefTuple (maxLen : Nat) (d : JInt64) : R Mem := memoryUndef maxLen d
+def memoryEmpty (maxLen : Nat) : R Mem := memoryUndef maxLen (JInt.lit .i64 0)
+
+/-- `memoryrefnew(mem)`: a reference to the first slot. -/
+def memoryrefnew1 (mem : Mem) : MRef := ⟨mem, 0⟩
+
+/-- `memoryrefnew(mem, i, true)`, `src/builtins.c`: `i - 1` read as `size_t` must be
+below the length. -/
+def memoryrefnewMem (mem : Mem) (i : JInt64) : R MRef :=
+  let k := wrapInt .u64 (i.val - 1)
+  if k ≥ mem.length then .error .bounds else .ok ⟨mem, k.toNat⟩
+
+/-- `memoryrefnew(ref, i, true)`: the shifted offset, computed modulo `2^64`, must be
+below the length. -/
+def memoryrefnewRef (r : MRef) (i : JInt64) : R MRef :=
+  let k := wrapInt .u64 (r.off + wrapInt .u64 (i.val - 1))
+  if k ≥ r.mem.length then .error .bounds else .ok ⟨r.mem, k.toNat⟩
+
+/-- `memoryref(mem)`, `memoryref(mem, i::Integer)`, `memoryref(ref, i::Integer)` and the
+`GenericMemoryRef` aliases, `base/boot.jl:768-773`: `Int(i)` converts first. -/
+def memoryref1 (mem : Mem) : MRef := memoryrefnew1 mem
+def memoryref2 (mem : Mem) (i : BuiltinInt) : R MRef := do
+  let i ← ctor .i64 i
+  memoryrefnewMem mem i
+def memoryrefRef (r : MRef) (i : BuiltinInt) : R MRef := do
+  let i ← ctor .i64 i
+  memoryrefnewRef r i
+def genericMemoryRef1 (mem : Mem) : MRef := memoryref1 mem
+def genericMemoryRef2 (mem : Mem) (i : BuiltinInt) : R MRef := memoryref2 mem i
+def genericMemoryRefRef (r : MRef) (i : BuiltinInt) : R MRef := memoryrefRef r i
+
+/-- `new_as_memoryref(self, m) = memoryref(Memory(undef, m))`, `base/boot.jl:779`. -/
+def newAsMemoryref (maxLen : Nat) (m : JInt64) : R MRef := do
+  let mem ← memoryUndef maxLen m
+  pure (memoryref1 mem)
+
+
+/-- `Array{T,1}(undef, m)`, `base/boot.jl:821-824`. -/
+def array1 (maxLen : Nat) (m : JInt64) : R Arr := do
+  let mem ← memoryUndef maxLen m
+  pure ⟨memoryref1 mem, [m]⟩
+/-- `Array{T,2}(undef, m, n)`, `base/boot.jl:825-827`. -/
+def array2 (maxLen : Nat) (m n : JInt64) : R Arr := do
+  let p ← JuliaLean.base.boot.checkedDims (Exc.argument "invalid Array dimensions") [m, n]
+  let r ← newAsMemoryref maxLen p
+  pure ⟨r, [m, n]⟩
+/-- `Array{T,3}(undef, m, n, o)`, `base/boot.jl:828-830`. -/
+def array3 (maxLen : Nat) (m n o : JInt64) : R Arr := do
+  let p ← JuliaLean.base.boot.checkedDims (Exc.argument "invalid Array dimensions") [m, n, o]
+  let r ← newAsMemoryref maxLen p
+  pure ⟨r, [m, n, o]⟩
+/-- `Array{T,N}(undef, d::Vararg{Int,N})`, `base/boot.jl:831-833`. -/
+def arrayN (maxLen : Nat) (d : List JInt64) : R Arr := do
+  let p ← JuliaLean.base.boot.checkedDims (Exc.argument "invalid Array dimensions") d
+  let r ← newAsMemoryref maxLen p
+  pure ⟨r, d⟩
+
+/-- Method selection among the four `Array{T,N}(undef, dims...)` methods. -/
+def arrayUndef (maxLen : Nat) : List JInt64 → R Arr
+  | [m] => array1 maxLen m
+  | [m, n] => array2 maxLen m n
+  | [m, n, o] => array3 maxLen m n o
+  | d => arrayN maxLen d
+
+/-- `Array{T,N}(undef, d::NTuple{N,Int})`, `base/boot.jl:835-838`: splat the tuple. -/
+def arrayUndefTuple (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndef maxLen d
+/-- `Array{T}(undef, dims...)` and `Array{T}(undef, d::Tuple)`, `base/boot.jl:840-845`:
+`N` is the number of dimensions. -/
+def arrayTUndef (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndef maxLen d
+def arrayTUndefTuple (maxLen : Nat) (d : List JInt64) : R Arr := arrayUndefTuple maxLen d
+/-- `Vector{T}() = Vector{T}(undef, 0)`, `base/boot.jl:847`. -/
+def vectorEmpty (maxLen : Nat) : R Arr := array1 maxLen (JInt.lit .i64 0)
+
+/-- The converting constructors `Array{T,N} where T`, `Array(A)`, `Array{T}(A)` and
+`AbstractArray{T}(A)`, `base/boot.jl:849-854`: each calls the constructor with element
+type `elt` and the source dimensionality `N`. `conv elt N` is that constructor. -/
+def arrayFromAbstract {A B : Type} (conv : String → Nat → A → B) (eltS : String) (N : Nat)
+    (x : A) : B := conv eltS N x
+def arrayOf {A B : Type} (conv : String → Nat → A → B) (eltT : String) (N : Nat) (x : A) : B :=
+  conv eltT N x
+def arrayTOf {A B : Type} (conv : String → Nat → A → B) (T : String) (N : Nat) (x : A) : B :=
+  conv T N x
+def abstractArrayTOf {A B : Type} (conv : String → Nat → A → B) (T : String) (N : Nat)
+    (x : A) : B := conv T N x
+
+/-! ## `Symbol` constructors, `base/boot.jl:858-873` -/
+
+/-- `MAX_SYM_LEN` on the 64-bit Julia ABI: `INTPTR_MAX` less an 8-byte
+tagged header, a 24-byte symbol node, and one terminating NUL byte.
+Source: `src/symbol.c:21`; `src/julia.h:181-189,222-228`. -/
+def maxSymbolNameLength : Nat := IntTy.i64.max.toNat - 8 - 24 - 1
+
+/-- `_Symbol(ptr, sz, root)` (`jl_symbol_n`) rejects NUL before checking
+the name length. Source: `src/symbol.c:79-87,114-118`. -/
+def symbolN (bytes : List Nat) : R (List Nat) :=
+  if bytes.contains 0 then .error (.argument "Symbol name may not contain \\0")
+  else if maxSymbolNameLength < bytes.length then .error (.argument "Symbol name too long")
+  else .ok bytes
+
+/-- `Symbol(s::String)`: the bytes of `s` (`sizeof(s)` of them). -/
+def symbolOfString (s : List Nat) : R (List Nat) := symbolN (s.take s.length)
+/-- `Symbol(a::Array{UInt8,1})`: `size(a)[1]` bytes starting at the array's reference. -/
+def symbolOfVector (a : List Nat) (off len : Nat) : R (List Nat) := symbolN ((a.drop off).take len)
+/-- `Symbol(s::Symbol) = s`. -/
+def symbolOfSymbol (s : List Nat) : List Nat := s
+
+end JuliaLean.BootCov.Arrays
+
+end
 
 
 namespace JuliaLean.base.boot.Models2Group4
@@ -4661,7 +4664,7 @@ a generic Julia helper or a replacement for the caller's algorithm. It adds
 no fields to existing CoreOps and imposes no assumed correctness laws.
 Julia source: base/boot.jl:247 (the Core builtin export);
 base/docs/basedocs.jl:3014-3056 (the builtin's full field-selector contract).
-Required only by base/loading.jl:2855-2865 in this proposal. -/
+Required only by base/loading.jl:2855-2865 here. -/
 -- Source: base/docs/basedocs.jl:3014-3056 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- """
 --     isdefined(m::Module, s::Symbol, [order::Symbol])
@@ -6022,26 +6025,6 @@ structure DimensionTuple where
   values : List I64
   arityBound : values.length ≤ (IntTy.max .u32).toNat
 
-/-- Complete body of the raw vararg method `base/boot.jl:814-818`, including
-explicit invocation with zero or one argument. The scalar method at line813
-deliberately skips validation, but this body always calls `_checked_mul_dims`.
-The already installed closed helper dispatcher selects the actual zero,
-one, two, or variadic multiplication method. On rejection the concrete
-ArgumentError constructor is invoked and that object is thrown.
--/
--- Source: base/boot.jl:814-818 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
--- function checked_dims(d::Int...)
---     b = _checked_mul_dims(d...)
---     getfield(b, 2) && throw(ArgumentError("invalid Array dimensions"))
---     return getfield(b, 1)
--- end
--- /Source
-def checkedDimsVarargs {W L : Type} (ops : CoreOps W L) (d : DimensionTuple) :
-    CoreM W L I64 := do
-  let b := checkedMulDims d.values
-  if b.2 then
-    throw (objV ops (argumentErrorCtor (strV ops "invalid Array dimensions")))
-  pure b.1
 
 end JuliaLean.base.boot.Models2Group1
 
@@ -7037,7 +7020,7 @@ open JuliaLean.Promotion
 
 /-!
 Closed concrete dependencies for the three Float/Bool conversion wrappers in
-`base/boot.jl:1217-1221`, on this packet's 64-bit Julia target.
+`base/boot.jl:1217-1221`, on the target's 64-bit Julia target.
 
 `base/float.lean` is source-available but its import is not prebuilt. This small
 local closure implements only the required Int64/UInt64 constructor instances
@@ -7402,7 +7385,7 @@ open JuliaLean
 Concrete stored metadata for the pointer, AddrSpace and Array-size methods.
 Type-parameter tokens and opaque payloads preserve complete source values and
 identities. Reading a stored tag or field is a projection, not an arbitrary
-typeof/getfield/bitcast callback. The packet targets native Int64/UInt64.
+typeof/getfield/bitcast callback. The target uses native Int64/UInt64.
 -/
 
 /-- A pointer with its actual Ptr parameter retained, including arbitrary
@@ -7579,10 +7562,7 @@ Symbol; only then does allocation/copying occur. The macros are defined in
 src/julia.h:2430-2436, and the exact too-few message is formed by
 src/rtutils.c:102-105. No conversion or user dispatch is performed.
 
-The original C source was recovered from an existing source-download cache,
-not from another group's Lean models. Nine independent C blocks match the
-packet's pinned excerpts at identical line numbers; its SHA256 and provenance
-are recorded in NOTES.md. The successful allocation calls the already completed
+The successful allocation calls the already completed
 identity-preserving allocExpr dependency. Its semantic allocation pair abstracts
 only physical allocation order, GC and resource exhaustion; source-visible
 reference sharing and all argument validation remain explicit.
@@ -10309,10 +10289,9 @@ def arrayNativeLiftMemory {W L A : Type}
   | some (.error (error, after)) => some (.error (.leaf (.memory error), after))
   | some (.ok result) => some (.ok result)
 
-/-- Closed checked_dims dispatcher for native dimensions. The installed
-ReinterpretArrays model has the exact scalar bypass and checked native
-multiplication/overflow/negative handling. No error is dropped or defaulted.
-Source: boot.jl:812-818; called by boot.jl:825-833. -/
+/-- Native Array's exception encoding for the shared source checked_dims
+dispatcher. Scalar dimensions bypass validation; checked products retain the
+exact invalid-dimensions ArgumentError. Source: boot.jl:812-818,825-833. -/
 -- Source: base/boot.jl:812-818 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- checked_dims() = 1
 -- checked_dims(m::Int) = m # defer this check to Memory constructor instead
@@ -10324,9 +10303,9 @@ Source: boot.jl:812-818; called by boot.jl:825-833. -/
 -- /Source
 def arrayNativeCheckedDims {W L : Type} (values : List (JInt .i64)) :
     ArrayNativeM W L (JInt .i64) :=
-  match JuliaLean.ReinterpretArrays.checkedDims values with
-  | .error error => throw (.leaf (.dimensions error))
-  | .ok value => pure value
+  checkedDims (m := ArrayNativeM W L)
+    (.leaf (.dimensions (.argumentError "invalid Array dimensions")) :
+      JuliaLean.base.expr.Value (ArrayNativeException L)) values
 
 /-- The source UInt32 apply boundary for a tuple-only native-dimension splat.
 All input fields are already present native Int values. The tuple-layout bound

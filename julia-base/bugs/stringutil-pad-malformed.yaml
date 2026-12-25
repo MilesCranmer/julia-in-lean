@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.StringUtil.LpadWidthSuffix
   theorem: JuliaLean.StringUtil.lpadWidthSuffix_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.util.LpadWidthSuffixReasonable_refuted (`JuliaLean/Proofs/base/strings/util.lean`)

@@ -51,5 +51,5 @@ duplicates:
     bugs/intfuncs-lcm-array.yaml concerns a separate singleton typemin path.
   queries: ["gh search issues 'lcm Rational overflow' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search prs 'lcm overflow' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search issues 'lcm zero' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search prs 'lcm zero' --repo JuliaLang/julia --limit 100 --json number,title,state,url"]
 lean:
-  property: JuliaLean.Proofs.base.intfuncs.approvedRound5.LcmArrayRealNativeAnyError
-  theorem: JuliaLean.ChatGPT.Batch4.Group12.IntfuncsLcmArrayReal_refuted
+  property: JuliaLean.Proofs.base.intfuncs.approvedLayer5.LcmArrayRealNativeAnyError
+  theorem: JuliaLean.Derived.Topic4.Group12.IntfuncsLcmArrayReal_refuted

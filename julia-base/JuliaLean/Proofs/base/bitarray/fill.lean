@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -15,6 +16,7 @@ import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.reshape
 import JuliaLean.Proofs.base.bitarray.common.shift
+import JuliaLean.Proofs.base.bitarray.copyto_append
 
 namespace JuliaLean.CompletionState2
 
@@ -73,35 +75,35 @@ end JuliaLean.CompletionState2
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Rejected fill conversions leave every part of the state unchanged. -/
 theorem fillConversionError {N : Nat} {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (B : BitArray N) (x : X)
     (e : JuliaLean.base.range.Exc) (s : State)
     (hx : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
-  simp only [fillBitArray, Round5.Round2.convertBoolMutation, hx,
-    Round5.Round2.liftRangeResult, shape_run_bind]
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
+  simp only [fillBitArray, Layer5.Layer2.convertBoolMutation, hx,
+    Layer5.Layer2.liftRangeResult, shape_run_bind]
   rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -233,7 +235,7 @@ theorem fillWordLoopRun (indices : List Nat) (words : List U64) (value : U64) (s
 /-- Filling a canonical chunk vector produces the exact constant-word store. -/
 theorem fillChunkVectorRun (words : List U64) (word : U64) (spare : Nat)
     (hn : words.length ≤ 9223372036854775807) :
-    (Round5.Round2.fillChunkVectorModel 0 word).run (dequeWordStore words spare) =
+    (Layer5.Layer2.fillChunkVectorModel 0 word).run (dequeWordStore words spare) =
       (.ok (), dequeWordStore (List.replicate words.length word) spare) := by
   have hlo := fillWordLoopRun (List.range words.length) words word spare hn
     (by intro i hi; exact List.mem_range.mp hi)
@@ -246,7 +248,7 @@ theorem fillChunkVectorRun (words : List U64) (word : U64) (spare : Nat)
       ((.ok PUnit.unit : Except Error PUnit), dequeWordStore ws spare)) (fillFoldAll words word))
   exact fillChunkVectorFrom 0 word (int words.length) _ _ (dequeWordLength words spare) hl
 
-/-- The frozen true branch fills every word and then writes the masked final word into chunk one. -/
+/-- True fill sets all chunks and then masks the last physical word. -/
 theorem fillTrueFrom {N : Nat} {X : Type} (convert : X → BitMutationM Bool)
     (fill : Nat → U64 → BitMutationM Unit) (B : BitArray N) (x : X)
     (s full out : State) (nc : I64) (word : U64)
@@ -254,14 +256,14 @@ theorem fillTrueFrom {N : Nat} {X : Type} (convert : X → BitMutationM Bool)
     (hf : (fill B.chunks u64Max).run s = (.ok (), full))
     (hl : (mutableLength B.chunks).run full = (.ok nc, full))
     (hr : (mutableGet B.chunks nc).run full = (.ok word, full))
-    (hw : (mutableSet B.chunks (and_int word (maskEndArray B)) (int 1)).run full = (.ok (), out)) :
+    (hw : (mutableSet B.chunks (and_int word (maskEndArray B)) nc).run full = (.ok (), out)) :
     (fillBitArray convert fill B x).run s = (.ok B, out) := by
   simp only [fillBitArray, shape_run_bind, hc, hz, Bool.false_eq_true, ite_false,
     Bool.not_true, hf, hl, hr, hw, shape_run_pure]
 
-/-- The exact word list produced by the frozen true-fill branch, which masks its first word. -/
+/-- Complete words are full; the final word is masked to the logical length. -/
 def fillTrueModelWords (n : Nat) : List U64 :=
-  (List.replicate (wordCount n) u64Max).set 0 (maskEnd (int (n : Int)))
+  (List.replicate (wordCount n) u64Max).set (wordCount n - 1) (maskEnd (int (n : Int)))
 
 /-- Converted false fills are correct for every native-sized logical sequence and rank. -/
 theorem fillFalseRun {N : Nat} (xs : List Bool) (dims : List I64)
@@ -269,7 +271,7 @@ theorem fillFalseRun {N : Nat} (xs : List Bool) (dims : List I64)
     (hn : xs.length ≤ 9223372036854775807)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok false) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
       (initWords (encodeBits xs)) =
         (.ok B, initWords (encodeBits (List.replicate xs.length false))) := by
   let B : BitArray N := ⟨0, int xs.length, dims⟩
@@ -277,26 +279,26 @@ theorem fillFalseRun {N : Nat} (xs : List Bool) (dims : List I64)
   · let words := encodeBits xs
     have hw : words.length ≤ 9223372036854775807 := packedEncoded_lengthBound xs hn
     have hfill := fillChunkVectorRun words (u64 0) 32 hw
-    have hr := fillFalseFrom Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel
+    have hr := fillFalseFrom Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel
       B x (dequeWordStore words 32) _ (scalar_conversion_ok x false _ he)
       (fillPositiveLength xs.length hp hn) hfill
     have hinit := congrArg (fun st : State =>
-      (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run st)
+      (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run st)
       (dequeWordStoreInitial words).symm
     exact hinit.trans (hr.trans (by
       rw [dequeWordStoreInitial, packedEncoded_length, ← fillFalseEncoding]))
   · have hz : xs = [] := List.length_eq_zero_iff.mp (by omega)
     subst xs
-    exact fillEmptyFrom Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel
+    exact fillEmptyFrom Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel
       B x false _ (scalar_conversion_ok x false _ he) rfl
 
-/-- For every nonempty native-sized input, true fill has this exact first-masked-word result. -/
+/-- The words produced by true fill on a nonempty native-sized input. -/
 theorem fillTrueModelRun {N : Nat} (xs : List Bool) (dims : List I64)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (hp : 0 < xs.length) (hn : xs.length ≤ 9223372036854775807)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok true) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
       (initWords (encodeBits xs)) = (.ok B, initWords (fillTrueModelWords xs.length)) := by
   let B : BitArray N := ⟨0, int xs.length, dims⟩
   let words := encodeBits xs
@@ -313,20 +315,21 @@ theorem fillTrueModelRun {N : Nat} (xs : List Bool) (dims : List I64)
   have hget : full.getD (words.length - 1) (u64 0) = u64Max := by
     rw [List.getD_eq_getElem?_getD, List.getElem?_replicate, if_pos (by omega), Option.getD_some]
   rw [show words.length - 1 + 1 = words.length by omega, hget] at hg
-  have hset := dequeWordSet full 32 0 (and_int u64Max (maskEndArray B))
+  have hset := dequeWordSet full 32 (words.length - 1) (and_int u64Max (maskEndArray B))
     (by rw [hflen]; exact hw) (by rw [hflen]; omega)
-  have hset' : (mutableSet 0 (and_int u64Max (maskEndArray B)) (int 1)).run
+  rw [show words.length - 1 + 1 = words.length by omega] at hset
+  have hset' : (mutableSet 0 (and_int u64Max (maskEndArray B)) (int words.length)).run
       (dequeWordStore full 32) =
         (.ok (), dequeWordStore (fillTrueModelWords xs.length) 32) := by
     exact hset.trans (by
       rw [fillAndMax]
       simp only [fillTrueModelWords, full, hcount, maskEndArray, bitArrayLength]
       rfl)
-  have hr := fillTrueFrom Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel
+  have hr := fillTrueFrom Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel
     B x (dequeWordStore words 32) (dequeWordStore full 32) _ (int words.length) u64Max
     (scalar_conversion_ok x true _ he) (fillPositiveLength xs.length hp hn) hfill hl hg hset'
   have hinit := congrArg (fun st : State =>
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run st)
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run st)
     (dequeWordStoreInitial words).symm
   exact hinit.trans (hr.trans (by rw [dequeWordStoreInitial]))
 
@@ -343,14 +346,40 @@ theorem fillTrueModelSingle (n : Nat) (hp : 0 < n) (hn : n ≤ 64) :
   rw [fillTrueModelWords, hw, fillTrueSingleEncoding n hp hn]
   rfl
 
+theorem fillTrueEncoding (n : Nat) (hn : n ≤ 9223372036854775807) :
+    fillTrueModelWords n = encodeBits (List.replicate n true) := by
+  by_cases hp : 0 < n
+  · apply List.ext_getElem
+    · simp only [fillTrueModelWords, List.length_set, List.length_replicate, packedEncoded_length]
+    · intro j hj hj'
+      have hc : j < wordCount n := by simpa only [fillTrueModelWords, List.length_set, List.length_replicate] using hj
+      simp only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range]
+      by_cases hlast : j = wordCount n - 1
+      · subst j
+        rw [show (fillTrueModelWords n)[wordCount n - 1] = maskEnd (int n) by
+          simp [fillTrueModelWords]]
+        apply packedBit_ext
+        intro k hk
+        rw [packedMask_last_bit n k hp hn, packedWord_bit _ _ _ hk, fillReplicateGet]
+        split <;> simp_all
+      · rw [show (fillTrueModelWords n)[j] = u64Max by
+          simp [fillTrueModelWords, List.getElem_set_ne, Ne.symm hlast]]
+        apply packedBit_ext
+        intro k hk
+        have hi : j * 64 + k < n := by unfold wordCount at *; omega
+        rw [packedBit_max, packedWord_bit _ _ _ hk, fillReplicateGet, if_pos hi, decide_eq_true hk]
+  · have hz : n = 0 := by omega
+    subst n
+    exact fillTrueModelFull 0 (by decide) (by decide)
+
 /-- Any converted Boolean is filled correctly in an empty logical array. -/
 theorem fillEmptyRun {N : Nat} (dims : List I64)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     let B : BitArray N := ⟨0, int 0, dims⟩
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
       (initWords (encodeBits [])) = (.ok B, initWords (encodeBits [])) := by
-  exact fillEmptyFrom Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel
+  exact fillEmptyFrom Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel
     _ x value _ (scalar_conversion_ok x value _ he) rfl
 
 /-- True fills are correct for one-word arrays and lengths that occupy complete words. -/
@@ -360,7 +389,7 @@ theorem fillTrueRestrictedRun {N : Nat} (xs : List Bool) (dims : List I64)
     (hscope : xs.length ≤ 64 ∨ xs.length % 64 = 0)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok true) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
       (initWords (encodeBits xs)) =
         (.ok B, initWords (encodeBits (List.replicate xs.length true))) := by
   by_cases hp : 0 < xs.length
@@ -380,9 +409,9 @@ theorem fillFalseCorrect {N : Nat} (xs : List Bool) (dims : List I64)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok false) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
     ∃ (out : State),
-      (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+      (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
         (initWords (encodeBits xs)) = (.ok B, out) ∧
-      bitValues out B = List.replicate xs.length false ∧ Round5.Round2.PackedInvariant out B := by
+      bitValues out B = List.replicate xs.length false ∧ Layer5.Layer2.PackedInvariant out B := by
   refine ⟨initWords (encodeBits (List.replicate xs.length false)), fillFalseRun xs dims x hn he, ?_, ?_⟩
   · have hp := scalar_bits_initial (N := N) (List.replicate xs.length false) dims
       (by simpa only [List.length_replicate] using hn)
@@ -399,9 +428,9 @@ theorem fillTrueRestrictedCorrect {N : Nat} (xs : List Bool) (dims : List I64)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok true) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
     ∃ (out : State),
-      (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+      (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
         (initWords (encodeBits xs)) = (.ok B, out) ∧
-      bitValues out B = List.replicate xs.length true ∧ Round5.Round2.PackedInvariant out B := by
+      bitValues out B = List.replicate xs.length true ∧ Layer5.Layer2.PackedInvariant out B := by
   refine ⟨initWords (encodeBits (List.replicate xs.length true)),
     fillTrueRestrictedRun xs dims x hn hscope he, ?_, ?_⟩
   · have hp := scalar_bits_initial (N := N) (List.replicate xs.length true) dims
@@ -410,153 +439,28 @@ theorem fillTrueRestrictedCorrect {N : Nat} (xs : List Bool) (dims : List I64)
   · have hp := scalar_initial_invariant (N := N) (List.replicate xs.length true) dims
       (by simpa only [List.length_replicate] using hn)
     simpa only [List.length_replicate] using hp
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
-set_option maxRecDepth 4096
-set_option maxHeartbeats 1000000
-
-/-- The frozen true-fill result always has the requested number of visible chunks. -/
-theorem fillTrueModelLength (n : Nat) : (fillTrueModelWords n).length = wordCount n := by
-  simp only [fillTrueModelWords, List.length_set, List.length_replicate]
-
-/-- In a partial final word, the first bit outside its low-bit mask is clear. -/
-theorem fillPartialMaskBit (n : Nat) (hp : 0 < n) (hn : n ≤ 9223372036854775807)
-    (hr : n % 64 ≠ 0) :
-    packedBit (maskEnd (int n)) (n % 64) = false := by
-  rw [packedMask_last_bit n (n % 64) hp hn]
-  have hi : (wordCount n - 1) * 64 + n % 64 = n := by unfold wordCount; omega
-  rw [hi, decide_eq_false (Nat.lt_irrefl n)]
-
-/-- The first chunk is exactly the mask, independently of the input words. -/
-theorem fillTrueModelFirst (n : Nat) (hp : 0 < n) :
-    (fillTrueModelWords n).getD 0 (u64 0) = maskEnd (int n) := by
-  have hw : 0 < wordCount n := by unfold wordCount; omega
-  unfold fillTrueModelWords
-  rw [List.getD_eq_getElem?_getD,
-    List.getElem?_set_self (by rw [List.length_replicate]; exact hw), Option.getD_some]
-
-/-- Logical output inspection returns the selected visible bit within the logical length. -/
-theorem fillLogicalGet {N : Nat} (s : State) (B : BitArray N) (n i : Nat)
-    (hn : n ≤ 9223372036854775807) (hl : B.len = int n) (hi : i < n) :
-    (bitValues s B).getD i false = bitAt s B i := by
-  unfold bitValues
-  rw [hl, packedInt_val n hn, Int.toNat_natCast]
-  rw [List.getD_eq_getElem?_getD, List.getElem?_map,
-    List.getElem?_eq_getElem (by rw [List.length_range]; exact hi)]
-  simp only [Option.map_some, Option.getD_some, List.getElem_range]
-
-/-- Every multiword partial true-fill has a concrete false logical bit in its first word. -/
-theorem fillTruePartialLogicalBit {N : Nat} (n : Nat) (dims : List I64)
-    (hn : n ≤ 9223372036854775807) (hlarge : 64 < n) (hpartial : n % 64 ≠ 0) :
-    (bitValues (initWords (fillTrueModelWords n))
-      (⟨0, int n, dims⟩ : BitArray N)).getD (n % 64) false = false := by
-  have hr : n % 64 < 64 := Nat.mod_lt _ (by decide)
-  have hwords : (fillTrueModelWords n).length ≤ 9223372036854775807 := by
-    rw [fillTrueModelLength]
-    unfold wordCount
-    omega
-  have hc : (n % 64) / 64 < (fillTrueModelWords n).length := by
-    rw [fillTrueModelLength]
-    unfold wordCount
-    omega
-  have hcontents := scalar_initial_contents (fillTrueModelWords n) hwords
-  have hb := scalar_bitAt_contents (initWords (fillTrueModelWords n))
-    (⟨0, int n, dims⟩ : BitArray N) (fillTrueModelWords n) (n % 64) hcontents hc
-  rw [List.getElem_eq_getD (fallback := u64 0)] at hb
-  rw [Nat.div_eq_of_lt hr, Nat.mod_eq_of_lt hr,
-    fillTrueModelFirst n (by omega), fillPartialMaskBit n (by omega) hn hpartial] at hb
-  exact (fillLogicalGet _ (⟨0, int n, dims⟩ : BitArray N) n (n % 64) hn rfl (by omega)).trans hb
-
-/-- The defective multiword partial result cannot equal the requested all-true logical sequence. -/
-theorem fillTruePartialLogicalMismatch {N : Nat} (n : Nat) (dims : List I64)
-    (hn : n ≤ 9223372036854775807) (hlarge : 64 < n) (hpartial : n % 64 ≠ 0) :
-    bitValues (initWords (fillTrueModelWords n)) (⟨0, int n, dims⟩ : BitArray N) ≠
-      List.replicate n true := by
-  intro heq
-  have hget := congrArg (fun bits : List Bool => bits.getD (n % 64) false) heq
-  rw [fillTruePartialLogicalBit n dims hn hlarge hpartial, fillReplicateGet,
-    if_pos (by have := Nat.mod_lt n (by decide : 0 < 64); omega)] at hget
-  cases hget
-
-/-- Exact classification of logical correctness for the frozen true-fill model. -/
-theorem fillTrueLogicalClassification {N : Nat} (n : Nat) (dims : List I64)
-    (hn : n ≤ 9223372036854775807) :
-    bitValues (initWords (fillTrueModelWords n)) (⟨0, int n, dims⟩ : BitArray N) =
-      List.replicate n true ↔ n ≤ 64 ∨ n % 64 = 0 := by
-  constructor
-  · intro heq
-    by_cases hsmall : n ≤ 64
-    · exact Or.inl hsmall
-    · by_cases hfull : n % 64 = 0
-      · exact Or.inr hfull
-      · exact False.elim (fillTruePartialLogicalMismatch n dims hn (by omega) hfull heq)
-  · intro hscope
-    have hencoding : fillTrueModelWords n = encodeBits (List.replicate n true) := by
-      rcases hscope with hsmall | hfull
-      · by_cases hp : 0 < n
-        · exact fillTrueModelSingle n hp hsmall
-        · have hz : n = 0 := by omega
-          subst n
-          exact fillTrueModelFull 0 (by decide) (by decide)
-      · exact fillTrueModelFull n hn hfull
-    rw [hencoding]
-    have hbits := scalar_bits_initial (N := N) (List.replicate n true) dims
-      (by simpa only [List.length_replicate] using hn)
-    simpa only [List.length_replicate] using hbits
-
-/-- Correct true-fill scopes satisfy both logical correctness and the packed invariant. -/
-theorem fillTrueModelCorrectClassification {N : Nat} (n : Nat) (dims : List I64)
-    (hn : n ≤ 9223372036854775807) :
-    (bitValues (initWords (fillTrueModelWords n)) (⟨0, int n, dims⟩ : BitArray N) =
-        List.replicate n true ∧
-      Round5.Round2.PackedInvariant (initWords (fillTrueModelWords n))
-        (⟨0, int n, dims⟩ : BitArray N)) ↔ n ≤ 64 ∨ n % 64 = 0 := by
-  constructor
-  · intro h
-    exact (fillTrueLogicalClassification n dims hn).mp h.1
-  · intro hscope
-    refine ⟨(fillTrueLogicalClassification n dims hn).mpr hscope, ?_⟩
-    have hencoding : fillTrueModelWords n = encodeBits (List.replicate n true) := by
-      rcases hscope with hsmall | hfull
-      · by_cases hp : 0 < n
-        · exact fillTrueModelSingle n hp hsmall
-        · have hz : n = 0 := by omega
-          subst n
-          exact fillTrueModelFull 0 (by decide) (by decide)
-      · exact fillTrueModelFull n hn hfull
-    rw [hencoding]
-    have hi := scalar_initial_invariant (N := N) (List.replicate n true) dims
-      (by simpa only [List.length_replicate] using hn)
-    simpa only [List.length_replicate] using hi
-end JuliaLean.ChatGPT.Batch3.Group1
-end JuliaLean.Proofs.base.bitarray
-
-namespace JuliaLean.Proofs.base.bitarray
-
-open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
-/-- The exact first-masked-word true-fill result also covers the empty input. -/
+/-- The exact true-fill word list also covers the empty input. -/
 theorem fillTrueModelRunAll {N : Nat} (xs : List Bool) (dims : List I64)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (hn : xs.length ≤ 9223372036854775807)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok true) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run
       (initWords (encodeBits xs)) = (.ok B, initWords (fillTrueModelWords xs.length)) := by
   cases xs with
   | nil => exact fillEmptyRun dims x true he
@@ -567,81 +471,79 @@ theorem fillConversionErrorRun {N : Nat} (B : BitArray N) (s : State)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (e : JuliaLean.base.range.Exc)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (fillBitArray Round5.Round2.convertBoolMutation Round5.Round2.fillChunkVectorModel B x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (fillBitArray Layer5.Layer2.convertBoolMutation Layer5.Layer2.fillChunkVectorModel B x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   simp only [fillBitArray, shape_run_bind, scalar_conversion_error x e s he]
 
-/-- The exact frozen per-input fill statement holds on true conversion precisely at the correct length boundary. -/
-theorem fillPublicTrueClassification {N : Nat} (dims : List I64) (xs : List Bool)
+/-- True conversion fills all logical bits and clears packed padding. -/
+theorem fillPublicTrueCorrect {N : Nat} (dims : List I64) (xs : List Bool)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (hRank : dims.length = N) (hDims : ∀ d ∈ dims, int 0 ≤ d)
     (hSize : dims.foldl (· * ·) (int 1) = int xs.length)
     (hn : xs.length ≤ 9223372036854775807)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok true) :
-    Round5.Round2.FillAgrees dims xs x hRank hDims hSize ↔
-      xs.length ≤ 64 ∨ xs.length % 64 = 0 := by
+    Layer5.Layer2.FillAgrees dims xs x hRank hDims hSize := by
   have hr := fillTrueModelRunAll (N := N) xs dims x hn he
-  unfold Round5.Round2.FillAgrees
+  unfold Layer5.Layer2.FillAgrees
   dsimp only
-  rw [he, hr]
-  exact fillTrueModelCorrectClassification xs.length dims hn
+  rw [he, hr, fillTrueEncoding xs.length hn]
+  have hb := scalar_bits_initial (N := N) (List.replicate xs.length true) dims
+    (by simpa only [List.length_replicate] using hn)
+  have hp := scalar_initial_invariant (N := N) (List.replicate xs.length true) dims
+    (by simpa only [List.length_replicate] using hn)
+  exact ⟨by simpa only [List.length_replicate] using hb,
+    by simpa only [List.length_replicate] using hp⟩
 
-/-- Every successful false conversion satisfies the exact frozen per-input fill statement. -/
+/-- Every successful false conversion satisfies the exact per-input fill statement. -/
 theorem fillPublicFalseCorrect {N : Nat} (dims : List I64) (xs : List Bool)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (hRank : dims.length = N) (hDims : ∀ d ∈ dims, int 0 ≤ d)
     (hSize : dims.foldl (· * ·) (int 1) = int xs.length)
     (hn : xs.length ≤ 9223372036854775807)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok false) :
-    Round5.Round2.FillAgrees dims xs x hRank hDims hSize := by
+    Layer5.Layer2.FillAgrees dims xs x hRank hDims hSize := by
   obtain ⟨out, hr, hb, hi⟩ := fillFalseCorrect (N := N) xs dims x hn he
-  unfold Round5.Round2.FillAgrees
+  unfold Layer5.Layer2.FillAgrees
   dsimp only
   rw [he, hr]
   exact ⟨hb, hi⟩
 
-/-- Every failed conversion satisfies the exact frozen error-preservation requirement. -/
+/-- Every failed conversion satisfies the exact error-preservation requirement. -/
 theorem fillPublicErrorCorrect {N : Nat} (dims : List I64) (xs : List Bool)
     {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
     (hRank : dims.length = N) (hDims : ∀ d ∈ dims, int 0 ≤ d)
     (hSize : dims.foldl (· * ·) (int 1) = int xs.length)
     (e : JuliaLean.base.range.Exc)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    Round5.Round2.FillAgrees dims xs x hRank hDims hSize := by
+    Layer5.Layer2.FillAgrees dims xs x hRank hDims hSize := by
   have hr := fillConversionErrorRun (⟨0, int xs.length, dims⟩ : BitArray N)
     (initWords (encodeBits xs)) x e he
-  unfold Round5.Round2.FillAgrees
+  unfold Layer5.Layer2.FillAgrees
   dsimp only
   rw [he, hr]
 
-/-- Complete per-input classification of the frozen fill statement, including every conversion outcome. -/
-theorem fillPublicClassification {N : Nat} (dims : List I64) (xs : List Bool)
-    {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X)
-    (hRank : dims.length = N) (hDims : ∀ d ∈ dims, int 0 ≤ d)
-    (hSize : dims.foldl (· * ·) (int 1) = int xs.length)
-    (hn : xs.length ≤ 9223372036854775807) :
-    Round5.Round2.FillAgrees dims xs x hRank hDims hSize ↔
-      match JuliaLean.base.range.JConvert.convert (T := Bool) x with
-      | .ok true => xs.length ≤ 64 ∨ xs.length % 64 = 0
-      | _ => True := by
+theorem fillAgrees_proven : Layer5.FillAgrees := by
+  intro N dims xs X inst x hRank hDims hSize _ hBound
+  have hn : xs.length ≤ 9223372036854775807 := by
+    change xs.length < 4611686018427387903 at hBound
+    omega
   cases he : JuliaLean.base.range.JConvert.convert (T := Bool) x with
-  | error e =>
-    exact iff_of_true (fillPublicErrorCorrect dims xs x hRank hDims hSize e he) trivial
+  | error e => exact fillPublicErrorCorrect dims xs x hRank hDims hSize e he
   | ok value =>
     cases value with
-    | false => exact iff_of_true (fillPublicFalseCorrect dims xs x hRank hDims hSize hn he) trivial
-    | true => exact fillPublicTrueClassification dims xs x hRank hDims hSize hn he
-end JuliaLean.ChatGPT.Batch3.Group1
+    | false => exact fillPublicFalseCorrect dims xs x hRank hDims hSize hn he
+    | true => exact fillPublicTrueCorrect dims xs x hRank hDims hSize hn he
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -659,7 +561,7 @@ theorem ctor_fill_negative_dimension {N : Nat}
     simp only [falsesIntegerDims, truesIntegerDims, BitArrayUndef,
       List.forIn_cons, hdim, ite_true, shape_run_bind] <;> rfl
 
-/-- True fill has the exact first-masked-word result of the unchanged model. -/
+/-- True fill on newly allocated storage masks the final word. -/
 theorem ctor_fill_true_positive {N : Nat} (s : State) (n : Nat) (dims : List I64)
     (hp : 0 < n) (hn : n ≤ 9223372036854775807) :
     (fillBitArray (fun b => pure b) fillVectorChunks
@@ -681,10 +583,10 @@ theorem ctor_fill_true_positive {N : Nat} (s : State) (n : Nat) (dims : List I64
     (by rw [hflen]; exact hc) (by rw [hflen]; omega)
     (by simp only [full, List.getElem?_replicate, show count - 1 < count by omega, ite_true])
   rw [show count - 1 + 1 = count by omega] at hr
-  have hw := shiftFreshSet s full 0 (and_int u64Max (maskEnd (int n)))
+  have hw := shiftFreshSet s full (count - 1) (and_int u64Max (maskEnd (int n)))
     (by rw [hflen]; exact hc) (by rw [hflen]; omega)
-  rw [fillAndMax] at hw
-  have hout : full.set 0 (some (maskEnd (int n))) = (fillTrueModelWords n).map some := by
+  rw [fillAndMax, show count - 1 + 1 = count by omega] at hw
+  have hout : full.set (count - 1) (some (maskEnd (int n))) = (fillTrueModelWords n).map some := by
     simp only [full, fillTrueModelWords, List.map_set, List.map_replicate]
     rfl
   rw [hout] at hw
@@ -693,9 +595,9 @@ theorem ctor_fill_true_positive {N : Nat} (s : State) (n : Nat) (dims : List I64
     (shiftFreshHeap s (shiftFreshInitial n)) (shiftFreshHeap s full)
     (shiftFreshHeap s ((fillTrueModelWords n).map some)) (int count) u64Max
     rfl (fillPositiveLength n hp hn) hf hl hr ?_
-  simpa only [maskEndArray, bitArrayLength, fillAndMax, Nat.zero_add, Int.natCast_one] using hw
+  simpa only [maskEndArray, bitArrayLength, fillAndMax] using hw
 
-/-- The frozen true-fill word list is correct on its complete supported length classes. -/
+/-- The true-fill word list is correct on its complete supported length classes. -/
 theorem ctor_true_encoding (n : Nat) (hn : n ≤ 9223372036854775807)
     (hscope : n ≤ 64 ∨ n % 64 = 0) :
     fillTrueModelWords n = encodeBits (List.replicate n true) := by
@@ -720,7 +622,7 @@ theorem ctor_fill_pair_from {N : Nat}
   constructor <;>
     simp only [falsesIntegerDims, truesIntegerDims, shape_run_bind, ha, hf, ht]
 
-/-- Validated fill constructors have exact encodings on the frozen true-fill model's valid scope. -/
+/-- Validated fill constructors have exact encodings on the true-fill model's valid scope. -/
 theorem ctor_fill_constructors_run {N : Nat} (s : State) (dims : List I64) (n : Nat)
     (hdims : ∀ d ∈ dims, int 0 ≤ d)
     (hproduct : dims.foldl (· * ·) (int 1) = int n)
@@ -798,20 +700,20 @@ theorem ctor_fill_constructors_bounded (dims : List I64) (n : Nat)
   · have h := ctor_fresh_bits (N := 2) (MutableMemory.initial [])
       (List.replicate n true) dims (by simpa only [List.length_replicate] using hn)
     simpa only [List.length_replicate] using h
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -884,7 +786,7 @@ theorem mtx_fill_native_from (handle : Nat) (s out : State)
   simp only [beq_self_eq_true, ite_true]
   rw [mtx_run_bind_ok hbang]
   rfl
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -957,7 +859,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array
@@ -1059,7 +961,7 @@ theorem bh_fill_shape (chunks : Nat) (value : Bool) (position count : I64) :
         split <;> cases value <;>
           simp only [Bool.false_eq_true, ite_false, ite_true]
         all_goals exact bh_fill_branch chunks k0 k1 _ _ _
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1095,7 +997,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.bitarray.Models1Group15
@@ -1109,7 +1011,7 @@ theorem Models1G15FillChunksStorageAccounting_proven :
   have hle : count ≤ int 0 := hcount
   simp only [JuliaLean.base.bitarray.Models1Group15.fillChunks, hle,
     ite_true, stateExcept_pure, and_self]
-end JuliaLean.ChatGPT.Batch9.Group5
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1172,16 +1074,33 @@ def entriesFill1 : List JuliaLean.Registry.Entry := [
     prop := ``BooleanAxesAllocationErrors, thm := some ``Completion.booleanAxesAllocationErrors },
   { id := "bitarrays-fill", juliaFile := "base/bitarray.jl", juliaFns := ["fill!(::BitArray, x)"],
     statement := "For every valid rank and shape within the size bound, fill! converts x to Bool and fills every logical bit while preserving packed padding; failed conversions leave state unchanged.", source := "base/bitarray.jl:368-379; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .todo, prop := ``Round5.FillAgrees, thm := none, notes := "No complete exact proof returned. the full target is blocked at fill!(falses(65), true), where the model writes its final mask to chunk 1 although the quoted Julia source writes Bc[end]." }
+    status := .proven, prop := ``Layer5.FillAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.fillAgrees_proven }
 ]
-def entriesFill2 : List JuliaLean.Registry.Entry := [
-  { id := "bitarray-fill-bool-storage", juliaFile := "base/bitarray.jl",
-    juliaFns := ["fill!(B::BitArray, x) (Bool-valued specialization)"],
-    statement := "Bool-valued fill! preserves B's header and all cells outside its shared chunk window, fills logical values when sufficient chunks remain, and preserves final physical-chunk padding. It also models alias growth/shrinkage: an empty logical array performs no access, and a nonempty array with zero remaining chunks throws BoundsError only for true.",
-    source := "base/bitarray.jl:368-379; base/array.jl:336-366; doc/src/manual/arrays.md:72", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.FillBoolValuesAndSharedStorage, thm := none,
-    notes := "No complete exact proof returned. The general shared-window frame, offsets and alias-resizing partition remain open." }
-]
+namespace Models1Group15
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+def FillBoolValuesAndSharedStorageReasonable : Prop :=
+  ∀ (N : Nat) (B : BitArray N) (x : Bool) (s : MutableMemory U64),
+    ArrayInput B → HeapInput s →
+    0 ≤ B.len.val → (B.len.val = 0 ∨ s.validVector B.chunks) →
+    let result := (JuliaLean.base.bitarray.Models1Group15.fillBool B x).run s
+    if B.len.val = 0 then result.1 = .ok B ∧ result.2 = s
+    else ∃ header : MutableVector, s.arrays[B.chunks]? = some header ∧
+      if x = true ∧ header.size.val = 0 then
+        result.1 = .error .bounds ∧ result.2 = s
+      else result.1 = .ok B ∧ FilledChunkWindow B x header s result.2
+
+theorem FillBoolValuesAndSharedStorageReasonable_weaken : FillBoolValuesAndSharedStorage → FillBoolValuesAndSharedStorageReasonable := by
+  intro h N B x s _ _
+  apply h N B x s
+
+end Models1Group15
 def entriesFill3 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-fill-chunks-storage-accounting",
     juliaFile := "base/bitarray.jl",
@@ -1190,7 +1109,7 @@ def entriesFill3 : List JuliaLean.Registry.Entry := [
     source := "base/bitarray.jl:235-259",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.FillChunksStorageAccounting,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group5.Models1G15FillChunksStorageAccounting_proven,
+    thm := some ``JuliaLean.Derived.Topic9.Group5.Models1G15FillChunksStorageAccounting_proven,
     notes := "Full signed position/count and arbitrary instrumented heap domain. Invalid unchecked accesses remain obligations at the existing memory boundary." }
 ]
 end JuliaLean.Proofs.base.bitarray
@@ -1223,6 +1142,571 @@ def entriesFill4 : List JuliaLean.Registry.Entry := [
     statement := "Filling propagates the exception and prior effects of a failed element conversion, even for an empty BitArray, without performing any subsequent packed-storage writes.",
     source := "base/bitarray.jl:368-379",
     status := .proven, prop := ``FillConversionErrors, thm := some ``Completion.fillConversionErrors }
+]
+
+end JuliaLean.Proofs.base.bitarray
+
+namespace JuliaLean.Proofs.base.bitarray
+
+namespace Part1BooleanConstruction
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray JuliaLean.Proofs.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Derived.Topic5.Group2
+open JuliaLean.Derived.Topic5.Group4 JuliaLean.Derived.Topic9.Group5
+open JuliaLean.Proofs.base.int
+
+
+private theorem fbZeroFill (handle : Nat) : fillChunkZero handle = fillChunkWord handle (u64 0) := rfl
+
+private theorem fbMathBit (word : U64) (bit : Nat) :
+    (word.val / (2 : Int) ^ bit) % 2 = if packedBit word bit then 1 else 0 := by
+  have h := bh_int_bit word bit
+  rw [pattern_of_nonneg word word.property.1] at h
+  change ((word.val / (2 : Int) ^ bit) % 2 == 1) = packedBit word bit at h
+  have hnonneg := Int.emod_nonneg (word.val / (2 : Int) ^ bit) (by decide : (2 : Int) ≠ 0)
+  have hlt := Int.emod_lt_of_pos (word.val / (2 : Int) ^ bit) (by decide : (0 : Int) < 2)
+  cases hb : packedBit word bit with
+  | false =>
+    rw [hb] at h
+    have hne := beq_eq_false_iff_ne.mp h
+    simp only [hb, Bool.false_eq_true, ite_false]
+    omega
+  | true =>
+    rw [hb] at h
+    have he := beq_iff_eq.mp h
+    simp only [hb, ite_true]
+    exact he
+
+end Part1BooleanConstruction
+
+namespace Part1FillWindow
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Derived.Topic5.Group2
+open JuliaLean.Derived.Topic5.Group4 JuliaLean.Derived.Topic9.Group5
+open JuliaLean.Proofs.base.bitarray.Part1BooleanConstruction
+
+
+private def fwStore (s : State) (memory : Nat)
+    (front cells back : List (Option U64)) : State :=
+  {s with memories := s.memories.set memory (front ++ cells ++ back)}
+
+private theorem fwMemory (s : State) (memory : Nat)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length) :
+    (fwStore s memory front cells back).memories[memory]? = some (front ++ cells ++ back) :=
+  List.getElem?_set_self hm
+
+private theorem fwOriginal (s : State) (memory : Nat)
+    (front cells back : List (Option U64))
+    (hm : s.memories[memory]? = some (front ++ cells ++ back)) :
+    fwStore s memory front cells back = s := by
+  obtain ⟨hbound, hvalue⟩ := List.getElem?_eq_some_iff.mp hm
+  have hset : s.memories.set memory (front ++ cells ++ back) = s.memories := by
+    rw [← hvalue]
+    exact List.set_getElem_self hbound
+  simp only [fwStore, hset]
+
+private theorem fwShape (s : State) (memory : Nat)
+    (front before after back : List (Option U64)) (hm : memory < s.memories.length)
+    (hlen : after.length = before.length) :
+    FixedHeapShape (fwStore s memory front before back) (fwStore s memory front after back) := by
+  refine ⟨rfl, ?_, ?_⟩
+  · simp only [fwStore, List.length_set]
+  · intro m
+    by_cases he : memory = m
+    · subst m
+      rw [fwMemory s memory front before back hm, fwMemory s memory front after back hm]
+      simp only [Option.map_some, List.length_append, hlen]
+    · simp only [fwStore, List.getElem?_set_ne he]
+
+private theorem fwContents (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int)) :
+    (fwStore s memory front cells back).contents handle = cells := by
+  have hbase : (offset.val - 1).toNat = front.length := by rw [hoff]; omega
+  have hsize : count.val.toNat = cells.length := by rw [hn, Int.toNat_natCast]
+  simp only [MutableMemory.contents, show (fwStore s memory front cells back).arrays = s.arrays from rfl,
+    ha, fwMemory s memory front cells back hm, Option.getD_some, hbase, hsize]
+  rw [List.append_assoc]
+  have hdrop : (front ++ (cells ++ back)).drop front.length = cells ++ back :=
+    List.drop_left' rfl
+  rw [hdrop]
+  exact List.take_left
+
+private theorem fwLength (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64))
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩) :
+    (mutableLength handle).run (fwStore s memory front cells back) =
+      (.ok count, fwStore s memory front cells back) := by
+  simp only [mutableLength, mutableVector, shape_run_bind, shape_run_get,
+    show (fwStore s memory front cells back).arrays = s.arrays from rfl, ha, shape_run_pure]
+
+private theorem fwIndexBounds (count i : I64) (size j : Nat)
+    (hc : count.val = (size : Int)) (hi : i.val = ((j + 1 : Nat) : Int))
+    (hj : j < size) : 1 ≤ i.val ∧ i.val ≤ count.val := by
+  rw [hi, hc]
+  exact ⟨by omega, by omega⟩
+
+private theorem fwIndexAddress (offset i : I64) (front j : Nat)
+    (hoff : offset.val = (front : Int) + 1) (hi : i.val = ((j + 1 : Nat) : Int)) :
+    (offset.val + i.val - 2).toNat = front + j := by
+  rw [hoff, hi]
+  omega
+
+private theorem fwIndexAddressSet (offset i : I64) (front j : Nat)
+    (hoff : offset.val = (front : Int) + 1) (hi : i.val = ((j + 1 : Nat) : Int)) :
+    (offset.val - 1 + i.val - 1).toNat = front + j := by
+  rw [show offset.val - 1 + i.val - 1 = offset.val + i.val - 2 by omega]
+  exact fwIndexAddress offset i front j hoff hi
+
+private theorem fwSet (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector handle)
+    (j : Nat) (hj : j < cells.length) (word : U64) :
+    (mutableSet handle word (int ((j + 1 : Nat) : Int))).run
+      (fwStore s memory front cells back) =
+        (.ok (), fwStore s memory front (cells.set j (some word)) back) := by
+  have hm' := fwMemory s memory front cells back hm
+  have hvec : VecAt (fwStore s memory front cells back) handle memory offset count
+      (front ++ cells ++ back) := by
+    have hv' := hv
+    unfold MutableMemory.validVector at hv'
+    simp only [show (fwStore s memory front cells back).arrays = s.arrays from rfl,
+      ha, hm'] at hv'
+    exact ⟨ha, hm', hv'.2.1, hv'.1, hv'.2.2.1, hv'.2.2.2⟩
+  have hc : cells.length ≤ 9223372036854775807 := by
+    have hc := count.property.2
+    change count.val ≤ 9223372036854775807 at hc
+    omega
+  have hi := packedInt_val (j + 1) (by omega : j + 1 ≤ 9223372036854775807)
+  have hbounds := fwIndexBounds count (int ((j + 1 : Nat) : Int)) cells.length j hn hi hj
+  have hindex := fwIndexAddressSet offset (int ((j + 1 : Nat) : Int)) front.length j hoff hi
+  have hwrite := vwSet_run (fwStore s memory front cells back) handle memory offset count
+    (front ++ cells ++ back) hvec (int ((j + 1 : Nat) : Int)) hbounds word
+  have hset : (front ++ cells ++ back).set (front.length + j) (some word) =
+      front ++ cells.set j (some word) ++ back := by
+    rw [List.append_assoc, List.set_append_right _ _ (Nat.le_add_right front.length j),
+      Nat.add_sub_cancel_left, List.set_append_left _ _ hj, ← List.append_assoc]
+  simpa only [hindex, fwStore, List.set_set, hset] using hwrite
+
+private theorem fwGet (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int)) (j : Nat) (hj : j < cells.length)
+    (word : U64) (hword : cells[j]? = some (some word)) :
+    (mutableGet handle (int ((j + 1 : Nat) : Int))).run
+      (fwStore s memory front cells back) =
+        (.ok word, fwStore s memory front cells back) := by
+  have hc : cells.length ≤ 9223372036854775807 := by
+    have hc := count.property.2
+    change count.val ≤ 9223372036854775807 at hc
+    omega
+  have hi := packedInt_val (j + 1) (by omega : j + 1 ≤ 9223372036854775807)
+  have hbounds := fwIndexBounds count (int ((j + 1 : Nat) : Int)) cells.length j hn hi hj
+  have hindex := fwIndexAddress offset (int ((j + 1 : Nat) : Int)) front.length j hoff hi
+  have hget : (front ++ cells ++ back)[front.length + j]? = some (some word) := by
+    rw [List.append_assoc, List.getElem?_append_right (Nat.le_add_right front.length j),
+      Nat.add_sub_cancel_left, List.getElem?_append_left hj, hword]
+  rw [sp_mutableGet_run]
+  simp only [show (fwStore s memory front cells back).arrays = s.arrays from rfl,
+    ha, hbounds, and_self, ite_true, fwMemory s memory front cells back hm, hindex, hget]
+
+private theorem fwWordLoop (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector handle) (word : U64) :
+    (forIn (intRange (int 1) count) PUnit.unit (fun i _ => do
+      mutableSet handle word i
+      pure (ForInStep.yield PUnit.unit))).run (fwStore s memory front cells back) =
+        (.ok PUnit.unit, fwStore s memory front (List.replicate cells.length (some word)) back) := by
+  have hc : cells.length ≤ 9223372036854775807 := by
+    have hc := count.property.2
+    change count.val ≤ 9223372036854775807 at hc
+    omega
+  have hcount : count = int cells.length := Subtype.ext (hn.trans (packedInt_val cells.length hc).symm)
+  have h := dequeForInFold
+    (fun j : Nat => mutableSet handle word (int ((j + 1 : Nat) : Int)))
+    (fun ws j => ws.set j (some word)) (fun ws => fwStore s memory front ws back)
+    (fun ws => ws.length = cells.length) (List.range cells.length)
+    (by
+      intro ws hw j hj
+      exact fwSet s handle memory offset count front ws back hm ha hoff
+        (by rw [hw]; exact hn)
+        (bh_shape_preserves_valid (fwShape s memory front cells ws back hm hw) handle hv)
+        j (by rw [hw]; exact List.mem_range.mp hj) word)
+    (by intro ws hw j hj; rw [List.length_set]; exact hw) cells rfl
+  rw [hcount, packedObserve_intRange cells.length hc, List.forIn_map]
+  exact h.trans (congrArg
+    (fun ws => ((.ok PUnit.unit : Except Error PUnit), fwStore s memory front ws back))
+    (mtx_fillfold_all cells (some word)))
+
+theorem fillChunkWordRun (handle : Nat) (word : U64) (indices : List I64) (s out : State)
+    (hindices : (chunkIndices handle).run s = (.ok indices, s))
+    (hloop : (forIn indices PUnit.unit (fun i _ => do
+      mutableSet handle word i
+      pure (ForInStep.yield PUnit.unit))).run s = (.ok PUnit.unit, out)) :
+    (fillChunkWord handle word).run s = (.ok (), out) := by
+  simp only [fillChunkWord, JuliaLean.base.array.fillBang, ite_true,
+    JuliaLean.base.array.fillTyped, shape_run_bind, hindices, hloop, shape_run_pure]
+
+private theorem fwWordFill (s : State) (handle memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[handle]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector handle) (word : U64) :
+    (fillChunkWord handle word).run (fwStore s memory front cells back) =
+      (.ok (), fwStore s memory front (List.replicate cells.length (some word)) back) := by
+  have hindices : (chunkIndices handle).run (fwStore s memory front cells back) =
+      (.ok (intRange (int 1) count), fwStore s memory front cells back) := by
+    simp only [chunkIndices, JuliaLean.base.abstractarray.eachindexDense, shape_run_bind,
+      fwLength s handle memory offset count front cells back ha, shape_run_pure]
+  exact fillChunkWordRun handle word _ _ _ hindices
+    (fwWordLoop s handle memory offset count front cells back hm ha hoff hn hv word)
+
+private theorem fwWordPost (P : State → Prop) (handle : Nat) (word : U64)
+    (hset : ∀ value index, rc_actionPost P (fun _ => True) (mutableSet handle value index)) :
+    rc_actionPost P (fun _ => True) (fillChunkWord handle word) := by
+  simp only [fillChunkWord, JuliaLean.base.array.fillBang, ite_true,
+    JuliaLean.base.array.fillTyped, chunkIndices,
+    JuliaLean.base.abstractarray.eachindexDense, bind_assoc, pure_bind]
+  apply rc_ap_bind P _ _ _ (rc_ap_length P handle)
+  intro count
+  apply rc_ap_bind P _ _ _ (rc_ap_forIn P _ PUnit.unit _ (by
+    intro index unit
+    apply rc_ap_bind P _ _ _ (hset word index)
+    intro unit
+    exact rc_ap_pure P _ (ForInStep.yield PUnit.unit) True.intro))
+  intro unit
+  exact rc_ap_pure P _ () True.intro
+
+private theorem fwBoolPost {N : Nat} (P : State → Prop) (B : BitArray N) (value : Bool)
+    (hset : ∀ word index, rc_actionPost P (fun _ => True) (mutableSet B.chunks word index)) :
+    rc_actionPost P (fun _ => True) (fillBool B value) := by
+  simp only [fillBool, fillConvert, JuliaLean.base.number.convertSame, pure_bind]
+  split
+  · exact rc_ap_pure P _ B True.intro
+  · cases value with
+    | false =>
+      simp only [Bool.not_false, ite_true, fbZeroFill]
+      apply rc_ap_bind P _ _ _ (fwWordPost P B.chunks (u64 0) hset)
+      intro unit
+      exact rc_ap_pure P _ B True.intro
+    | true =>
+      simp only [Bool.not_true, Bool.false_eq_true, ite_false]
+      apply rc_ap_bind P _ _ _ (fwWordPost P B.chunks u64Max hset)
+      intro unit
+      apply rc_ap_bind P _ _ _ (rc_ap_length P B.chunks)
+      intro index
+      apply rc_ap_bind P _ _ _ (rc_ap_get P B.chunks index)
+      intro word
+      apply rc_ap_bind P _ _ _ (hset (and_int word (maskEndArray B)) index)
+      intro unit
+      exact rc_ap_pure P _ B True.intro
+
+private theorem fwFrame {N : Nat} (s : State) (B : BitArray N) (value : Bool) :
+    DestinationFrame s ((fillBool B value).run s).2 B.chunks := by
+  have hp := fwBoolPost (fun after => DestinationFrame s after B.chunks) B value
+    (fun word index => bh_ap_frame_set s B.chunks word index)
+  exact (hp s (sp_frame_refl s B.chunks)).1
+
+private def fwResultWords {N : Nat} (B : BitArray N) (value : Bool) (count : Nat) : List (Option U64) :=
+  if value then (List.replicate count (some u64Max)).set (count - 1) (some (maskEndArray B))
+  else List.replicate count (some (u64 0))
+
+private theorem fwResultLength {N : Nat} (B : BitArray N) (value : Bool) (count : Nat) :
+    (fwResultWords B value count).length = count := by
+  cases value <;> simp only [fwResultWords, Bool.false_eq_true, ite_false, ite_true,
+    List.length_set, List.length_replicate]
+
+private theorem fwFalseRun {N : Nat} (s : State) (B : BitArray N) (memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[B.chunks]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector B.chunks)
+    (hz : (B.len == int 0) = false) :
+    (fillBool B false).run (fwStore s memory front cells back) =
+      (.ok B, fwStore s memory front (fwResultWords B false cells.length) back) := by
+  have hf := fwWordFill s B.chunks memory offset count front cells back hm ha hoff hn hv (u64 0)
+  simp only [fillBool, fillConvert, JuliaLean.base.number.convertSame,
+    shape_run_bind, shape_run_pure, hz, Bool.false_eq_true, ite_false,
+    Bool.not_false, ite_true, fbZeroFill, hf, fwResultWords]
+
+private theorem fwTrueRun {N : Nat} (s : State) (B : BitArray N) (memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[B.chunks]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector B.chunks)
+    (hz : (B.len == int 0) = false) (hp : 0 < cells.length) :
+    (fillBool B true).run (fwStore s memory front cells back) =
+      (.ok B, fwStore s memory front (fwResultWords B true cells.length) back) := by
+  let full := List.replicate cells.length (some u64Max)
+  have hfull : full.length = cells.length := List.length_replicate
+  have hvalid := bh_shape_preserves_valid (fwShape s memory front cells full back hm hfull) B.chunks hv
+  have hc : cells.length ≤ 9223372036854775807 := by
+    have h := count.property.2
+    change count.val ≤ 9223372036854775807 at h
+    omega
+  have hcount : count = int cells.length := Subtype.ext (hn.trans (packedInt_val cells.length hc).symm)
+  have hidx : cells.length - 1 + 1 = cells.length := by omega
+  have hf := fwWordFill s B.chunks memory offset count front cells back hm ha hoff hn hv u64Max
+  have hl := fwLength s B.chunks memory offset count front full back ha
+  have hr := fwGet s B.chunks memory offset count front full back hm ha hoff
+    (by rw [hfull]; exact hn) (cells.length - 1) (by rw [hfull]; omega) u64Max
+    (by simp only [full, List.getElem?_replicate, show cells.length - 1 < cells.length by omega, ite_true])
+  have hw := fwSet s B.chunks memory offset count front full back hm ha hoff
+    (by rw [hfull]; exact hn) hvalid (cells.length - 1) (by rw [hfull]; omega) (maskEndArray B)
+  rw [hidx, ← hcount] at hr hw
+  dsimp only [full] at hl hr hw
+  simp only [fillBool, fillConvert, JuliaLean.base.number.convertSame,
+    shape_run_bind, shape_run_pure, hz, Bool.false_eq_true, ite_false,
+    Bool.not_true, hf, hl, hr, fillAndMax, hw, fwResultWords, ite_true]
+
+private theorem fwTrueZeroRun {N : Nat} (s : State) (B : BitArray N) (memory : Nat) (offset count : I64)
+    (front cells back : List (Option U64)) (hm : memory < s.memories.length)
+    (ha : s.arrays[B.chunks]? = some ⟨(memory, offset), count⟩)
+    (hoff : offset.val = (front.length : Int) + 1)
+    (hn : count.val = (cells.length : Int))
+    (hv : (fwStore s memory front cells back).validVector B.chunks)
+    (hz : (B.len == int 0) = false) (hc : count.val = 0) :
+    (fillBool B true).run (fwStore s memory front cells back) =
+      (.error .bounds, fwStore s memory front cells back) := by
+  have hempty : cells = [] := List.length_eq_zero_iff.mp (by omega)
+  have hcount : count = int 0 := Subtype.ext hc
+  subst cells
+  subst count
+  have hf := fwWordFill s B.chunks memory offset (int 0) front [] back hm ha hoff hn hv u64Max
+  have hl := fwLength s B.chunks memory offset (int 0) front [] back ha
+  have hr : (mutableGet B.chunks (int 0)).run (fwStore s memory front [] back) =
+      (.error .bounds, fwStore s memory front [] back) := by
+    rw [sp_mutableGet_run]
+    simp only [show (fwStore s memory front [] back).arrays = s.arrays from rfl, ha,
+      show ¬ (1 ≤ (int 0).val ∧ (int 0).val ≤ (int 0).val) by decide, ite_false]
+  simp only [fillBool, fillConvert, JuliaLean.base.number.convertSame,
+    shape_run_bind, shape_run_pure, hz, Bool.false_eq_true, ite_false,
+    Bool.not_true, hf, List.length_nil, List.replicate_zero, hl, hr]
+
+private theorem fwMaskBit {N : Nat} (B : BitArray N) (hB : 0 ≤ B.len.val) (bit : Nat) :
+    packedBit (maskEndArray B) bit = decide (bit < FinalChunkBitCount B.len) := by
+  let n := B.len.val.toNat
+  have hn : (n : Int) = B.len.val := Int.toNat_of_nonneg hB
+  have hmax := B.len.property.2
+  change B.len.val ≤ 9223372036854775807 at hmax
+  have hnmax : n ≤ 9223372036854775807 := by omega
+  have hlen : B.len = int n := Subtype.ext (by rw [packedInt_val n hnmax]; exact hn.symm)
+  simp only [maskEndArray, bitArrayLength, hlen, packedMask_bit n bit hnmax,
+    FinalChunkBitCount, packedInt_val n hnmax]
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq]
+  split <;> omega
+
+private theorem fwWordsMeaning {N : Nat} (B : BitArray N) (value : Bool) (count : Nat)
+    (hB : 0 ≤ B.len.val) (j : Nat) (hj : j < count) :
+    ∃ word : U64, (fwResultWords B value count)[j]? = some (some word) ∧
+      ∀ bit : Nat, bit < 64 →
+        (word.val / (2 : Int) ^ bit) % 2 =
+          (if value ∧ (j + 1 < count ∨ bit < FinalChunkBitCount B.len) then 1 else 0) := by
+  cases value with
+  | false =>
+    refine ⟨u64 0, ?_, ?_⟩
+    · simp only [fwResultWords, Bool.false_eq_true, ite_false, List.getElem?_replicate, hj, ite_true]
+    · intro bit hb
+      rw [fbMathBit, packedBit_zero]
+      simp only [Bool.false_eq_true, false_and, ite_false]
+  | true =>
+    by_cases he : count - 1 = j
+    · subst j
+      refine ⟨maskEndArray B, ?_, ?_⟩
+      · simp only [fwResultWords, ite_true]
+        exact List.getElem?_set_self (by rw [List.length_replicate]; omega)
+      · intro bit hb
+        rw [fbMathBit, fwMaskBit B hB bit]
+        simp only [show ¬ count - 1 + 1 < count by omega, false_or,
+          true_and, decide_eq_true_eq]
+    · refine ⟨u64Max, ?_, ?_⟩
+      · simp only [fwResultWords, ite_true, List.getElem?_set_ne he,
+          List.getElem?_replicate, hj, ite_true]
+      · intro bit hb
+        rw [fbMathBit, packedBit_max]
+        simp only [hb, decide_true, ite_true,
+          show j + 1 < count by omega, true_or, true_and]
+
+private theorem fwLogicalTail (len : I64) (count position : Nat) (hlen : 0 ≤ len.val)
+    (hcover : len.val ≤ 64 * (count : Int)) (hi : position < len.val.toNat) :
+    position / 64 + 1 < count ∨ position % 64 < FinalChunkBitCount len := by
+  unfold FinalChunkBitCount
+  split <;> omega
+
+private theorem fwLogicalBits {N : Nat} (after : State) (B : BitArray N) (value : Bool)
+    (count : Nat) (hB : 0 ≤ B.len.val)
+    (hcontents : after.contents B.chunks = fwResultWords B value count)
+    (hcover : B.len.val ≤ 64 * (count : Int)) : LogicalBitsEqual after B value := by
+  intro position hi
+  have hk : position / 64 < count := by omega
+  obtain ⟨word, hget, hbit⟩ := fwWordsMeaning B value count hB (position / 64) hk
+  have htail := fwLogicalTail B.len count position hB hcover hi
+  dsimp only [PackedBitValue]
+  rw [hcontents, hget]
+  change some (word.val / 2 ^ (position % 64) % 2) = _
+  rw [hbit (position % 64) (Nat.mod_lt _ (by decide))]
+  cases value <;> simp only [Bool.false_eq_true, false_and, ite_false, htail, and_true, ite_true]
+
+private theorem fwComplete {N : Nat} (B : BitArray N) (value : Bool) (s : State)
+    (hlen : 0 ≤ B.len.val) (hinput : B.len.val = 0 ∨ s.validVector B.chunks) :
+    let result := (fillBool B value).run s
+    if B.len.val = 0 then result.1 = .ok B ∧ result.2 = s
+    else ∃ header : MutableVector, s.arrays[B.chunks]? = some header ∧
+      if value = true ∧ header.size.val = 0 then
+        result.1 = .error .bounds ∧ result.2 = s
+      else result.1 = .ok B ∧ FilledChunkWindow B value header s result.2 := by
+  dsimp only
+  by_cases hzero : B.len.val = 0
+  · rw [if_pos hzero]
+    have hz : B.len = int 0 := Subtype.ext hzero
+    simp only [fillBool, fillConvert, JuliaLean.base.number.convertSame,
+      shape_run_bind, shape_run_pure, hz, beq_self_eq_true, ite_true, and_self]
+  · rw [if_neg hzero]
+    have hv : s.validVector B.chunks := hinput.resolve_left hzero
+    have hz : (B.len == int 0) = false := by
+      apply beq_eq_false_iff_ne.mpr
+      intro he
+      exact hzero (congrArg Subtype.val he)
+    cases ha : s.arrays[B.chunks]? with
+    | none => simp only [MutableMemory.validVector, ha] at hv
+    | some header =>
+      cases hm : s.memories[header.reference.1]? with
+      | none => simp only [MutableMemory.validVector, ha, hm] at hv
+      | some slots =>
+        have hg : 0 ≤ header.size.val ∧ 1 ≤ header.reference.2.val ∧
+            header.reference.2.val - 1 + header.size.val ≤ (slots.length : Int) ∧
+            slots.length < 2 ^ 63 := by
+          simpa only [MutableMemory.validVector, ha, hm] using hv
+        let start := (header.reference.2.val - 1).toNat
+        let count := header.size.val.toNat
+        let front := slots.take start
+        let cells := (slots.drop start).take count
+        let back := (slots.drop start).drop count
+        have hs : (start : Int) = header.reference.2.val - 1 := Int.toNat_of_nonneg (by omega)
+        have hn : (count : Int) = header.size.val := Int.toNat_of_nonneg hg.1
+        have hstart : start ≤ slots.length := by omega
+        have hcount : count ≤ slots.length - start := by omega
+        have hfront : front.length = start := by
+          simp only [front, List.length_take, Nat.min_eq_left hstart]
+        have hcells : cells.length = count := by
+          simp only [cells, List.length_take, List.length_drop, Nat.min_eq_left hcount]
+        have hsum : front ++ cells ++ back = slots := by
+          dsimp only [front, cells, back]
+          rw [List.append_assoc, List.take_append_drop, List.take_append_drop]
+        have hmemory : header.reference.1 < s.memories.length :=
+          (List.getElem?_eq_some_iff.mp hm).choose
+        have hnativeCount : header.size.val = (cells.length : Int) := by rw [hcells]; exact hn.symm
+        have hoffset : header.reference.2.val = (front.length : Int) + 1 := by
+          rw [hfront]
+          omega
+        have horiginal : fwStore s header.reference.1 front cells back = s :=
+          fwOriginal s header.reference.1 front cells back (by rw [hsum]; exact hm)
+        have hvalid : (fwStore s header.reference.1 front cells back).validVector B.chunks := by
+          rw [horiginal]
+          exact hv
+        refine ⟨header, rfl, ?_⟩
+        by_cases hbad : value = true ∧ header.size.val = 0
+        · rw [if_pos hbad]
+          rcases hbad with ⟨rfl, hcountzero⟩
+          have hr := fwTrueZeroRun s B header.reference.1 header.reference.2 header.size
+            front cells back hmemory ha hoffset hnativeCount hvalid hz hcountzero
+          rw [horiginal] at hr
+          exact ⟨congrArg Prod.fst hr, congrArg Prod.snd hr⟩
+        · rw [if_neg hbad]
+          let after := fwStore s header.reference.1 front (fwResultWords B value cells.length) back
+          have hr : (fillBool B value).run s = (.ok B, after) := by
+            cases value with
+            | false =>
+              have h := fwFalseRun s B header.reference.1 header.reference.2 header.size
+                front cells back hmemory ha hoffset hnativeCount hvalid hz
+              simpa only [horiginal] using h
+            | true =>
+              have hp : 0 < cells.length := by
+                have hne : header.size.val ≠ 0 := fun he => hbad ⟨rfl, he⟩
+                omega
+              have h := fwTrueRun s B header.reference.1 header.reference.2 header.size
+                front cells back hmemory ha hoffset hnativeCount hvalid hz hp
+              simpa only [horiginal] using h
+          rw [hr]
+          refine ⟨rfl, ?_⟩
+          have hframe := fwFrame s B value
+          rw [hr] at hframe
+          have hcontents : after.contents B.chunks = fwResultWords B value cells.length := by
+            exact fwContents s B.chunks header.reference.1 header.reference.2 header.size
+              front (fwResultWords B value cells.length) back hmemory ha hoffset
+              (by rw [fwResultLength]; exact hnativeCount)
+          refine ⟨hframe.1.1, hframe.1.2.1, hframe.1.2.2, ?_, ?_, ?_, ?_⟩
+          · intro memory position houtside
+            exact hframe.2 header ha hv memory position houtside
+          · rw [hcontents, fwResultLength, hcells]
+          · intro j hj
+            change j < count at hj
+            rw [← hcells] at hj
+            rw [hcontents]
+            simpa only [hcells] using fwWordsMeaning B value cells.length hlen j hj
+          · intro hcover
+            apply fwLogicalBits after B value cells.length hlen hcontents
+            simpa only [hnativeCount] using hcover
+
+end Part1FillWindow
+
+namespace Models1Group15
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean.Proofs.base.bitarray.Part1FillWindow
+
+
+theorem FillBoolValuesAndSharedStorageReasonable_proven :
+    FillBoolValuesAndSharedStorageReasonable := by
+  intro N B value s _ _ hlen hinput
+  exact fwComplete B value s hlen hinput
+
+theorem FillBoolValuesAndSharedStorage_proven : FillBoolValuesAndSharedStorage := by
+  intro N B value s hlen hinput
+  exact fwComplete B value s hlen hinput
+
+end Models1Group15
+
+def entriesFill2 : List JuliaLean.Registry.Entry := [
+  { id := "bitarray-fill-bool-storage", juliaFile := "base/bitarray.jl",
+    juliaFns := ["fill!(B::BitArray, x) (Bool-valued specialization)"],
+    statement := "Bool-valued fill! preserves B's header and all cells outside its shared chunk window, fills logical values when sufficient chunks remain, and preserves final physical-chunk padding. It also models alias growth/shrinkage: an empty logical array performs no access, and a nonempty array with zero remaining chunks throws BoundsError only for true.",
+    source := "base/bitarray.jl:368-379; base/array.jl:336-366; doc/src/manual/arrays.md:72", status := .proven,
+    rprop := some ``Models1Group15.FillBoolValuesAndSharedStorageReasonable,
+    rweaken := some ``Models1Group15.FillBoolValuesAndSharedStorageReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models1Group15.FillBoolValuesAndSharedStorageReasonable_proven,
+    prop := ``Models1Group15.FillBoolValuesAndSharedStorage,
+    thm := some ``Models1Group15.FillBoolValuesAndSharedStorage_proven }
 ]
 
 end JuliaLean.Proofs.base.bitarray

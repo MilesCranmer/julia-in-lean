@@ -6,6 +6,8 @@ import JuliaLean.base.strings.basic
 import JuliaLean.base.strings.string
 import JuliaLean.base.toml.parser
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.toml.InvalidEscapeLeaf
 
 
 section
@@ -822,7 +824,7 @@ open JuliaLean
 open JuliaLean.Registry
 open JuliaLean.base.toml.parser
 
-namespace Round1
+namespace Layer1
 
 set_option linter.unusedVariables false
 
@@ -854,8 +856,8 @@ def ParseInvalidInitialBareKey : Prop :=
       runP o (parse o) p = some (.error (.parserError err)) ∧
       err.type = .ErrInvalidBareKeyCharacter
 
-end Round1
-namespace Round2
+end Layer1
+namespace Layer2
 
 set_option linter.unusedVariables false
 
@@ -913,6 +915,36 @@ def ParseInvalidInitialBareKeyLocation : Prop :=
       err.line = some (i64 1) ∧
       err.column = some (i64 1)
 
+def TryparseInvalidInitialBareKeyLocationReasonable : Prop :=
+  ∀ {X Y E D CI CF} (o : Ops X Y E D CI CF) (suffix : String)
+    (p : Parser X D CI CF),
+    let input := String.singleton '@' ++ suffix
+    JuliaLean.Reasonable.ReasonableInt (input.utf8ByteSize : Int) →
+    Parser_new o (lit input) = some (.ok (.ok (), p)) →
+    ∃ after err,
+      runP o (tryparse o) p = some (.ok (.error err, after)) ∧
+      err.str = some (lit input) ∧ err.line = some (i64 1) ∧ err.column = some (i64 1)
+
+def ParseInvalidInitialBareKeyLocationReasonable : Prop :=
+  ∀ {X Y E D CI CF} (o : Ops X Y E D CI CF) (suffix : String)
+    (p : Parser X D CI CF),
+    let input := String.singleton '@' ++ suffix
+    JuliaLean.Reasonable.ReasonableInt (input.utf8ByteSize : Int) →
+    Parser_new o (lit input) = some (.ok (.ok (), p)) →
+    ∃ err,
+      runP o (parse o) p = some (.error (.parserError err)) ∧
+      err.str = some (lit input) ∧ err.line = some (i64 1) ∧ err.column = some (i64 1)
+
+theorem TryparseInvalidInitialBareKeyLocationReasonable_weaken :
+    TryparseInvalidInitialBareKeyLocation → TryparseInvalidInitialBareKeyLocationReasonable := by
+  intro h X Y E D CI CF o suffix p input _ hnew
+  apply h o suffix p hnew
+
+theorem ParseInvalidInitialBareKeyLocationReasonable_weaken :
+    ParseInvalidInitialBareKeyLocation → ParseInvalidInitialBareKeyLocationReasonable := by
+  intro h X Y E D CI CF o suffix p input _ hnew
+  apply h o suffix p hnew
+
 /-- Every valid whitespace-only TOML document returns the root table
 (`TOML.tryparse` docs, `stdlib/TOML/docs/src/index.md:42-44`; TOML 1.0 `Spec`, raw lines 45-46,
 and `Table`, raw lines 746-748; `base/toml/parser.jl:599-616`). -/
@@ -935,8 +967,8 @@ def ParseWhitespaceOnlyReturnsRoot : Prop :=
       runP o (parse o) p = some (.ok (.ok root, after)) ∧
       root = after.root
 
-end Round2
-namespace Round5
+end Layer2
+namespace Layer5
 
 set_option linter.unusedVariables false
 
@@ -974,11 +1006,51 @@ def ParseInvalidNonnewlineEscapeInQuotedKey : Prop :=
     ∃ err,
       runP o (parse o) p = some (.error (.parserError err))
 
-end Round5
+open JuliaLean.Reasonable in
+def TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable : Prop :=
+  ∀ {X Y E D CI CF} (o : Ops X Y E D CI CF) (c : Char) (suffix : String)
+    (p : Parser X D CI CF),
+    c ≠ 'b' → c ≠ 't' → c ≠ 'n' → c ≠ 'f' → c ≠ 'r' → c ≠ 'e' →
+    c ≠ '"' → c ≠ '\\' → c ≠ 'x' → c ≠ 'u' → c ≠ 'U' →
+    c ≠ '\n' → c ≠ '\r' →
+    let input := String.singleton '"' ++ String.singleton '\\' ++ String.singleton c ++ suffix
+    ReasonableInt (input.utf8ByteSize : Int) →
+    input.utf8ByteSize < 2 ^ 62 →
+    Parser_new o (lit input) = some (.ok (.ok (), p)) →
+    ∃ after err, runP o (tryparse o) p = some (.ok (.error err, after))
+
+open JuliaLean.Reasonable in
+def ParseInvalidNonnewlineEscapeInQuotedKeyReasonable : Prop :=
+  ∀ {X Y E D CI CF} (o : Ops X Y E D CI CF) (c : Char) (suffix : String)
+    (p : Parser X D CI CF),
+    c ≠ 'b' → c ≠ 't' → c ≠ 'n' → c ≠ 'f' → c ≠ 'r' → c ≠ 'e' →
+    c ≠ '"' → c ≠ '\\' → c ≠ 'x' → c ≠ 'u' → c ≠ 'U' →
+    c ≠ '\n' → c ≠ '\r' →
+    let input := String.singleton '"' ++ String.singleton '\\' ++ String.singleton c ++ suffix
+    ReasonableInt (input.utf8ByteSize : Int) →
+    input.utf8ByteSize < 2 ^ 62 →
+    Parser_new o (lit input) = some (.ok (.ok (), p)) →
+    ∃ err, runP o (parse o) p = some (.error (.parserError err))
+
+theorem TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken :
+    TryparseInvalidNonnewlineEscapeInQuotedKey →
+      TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable := by
+  intro h X Y E D CI CF o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr
+    input _ hsize hnew
+  apply h o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr hsize hnew
+
+theorem ParseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken :
+    ParseInvalidNonnewlineEscapeInQuotedKey →
+      ParseInvalidNonnewlineEscapeInQuotedKeyReasonable := by
+  intro h X Y E D CI CF o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr
+    input _ hsize hnew
+  apply h o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr hsize hnew
+
+end Layer5
 
 
 
-namespace Round4
+namespace Layer4
 
 open _root_.JuliaLean.base.toml.parser
 
@@ -1039,11 +1111,11 @@ def ParseEmptyBareKey : Prop :=
     Parser_new o (lit ("=" ++ suffix)) = some (.ok (.ok (), p)) →
     ∃ err, runP o (parse o) p = some (.error (.parserError err))
 
-end Round4
+end Layer4
 
 /-! ## ParserMonad -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
@@ -1159,12 +1231,12 @@ variable {X Y E D CI CF : Type} (o : Ops X Y E D CI CF)
   rfl
 
 end
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## UnicodeWhitespace -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
 
@@ -1191,9 +1263,9 @@ theorem wsBytes_toList_data (bs : ByteArray) : bs.toList = bs.data.toList := by
   rfl
 
 theorem wsBytes_characters (cs : List Char) :
-    Round2.tomlWhitespaceOnly cs →
+    Layer2.tomlWhitespaceOnly cs →
     ∀ c ∈ cs, c = ' ' ∨ c = '\t' ∨ c = '\n' ∨ c = '\r' := by
-  induction cs using Round2.tomlWhitespaceOnly.induct with
+  induction cs using Layer2.tomlWhitespaceOnly.induct with
   | case1 =>
     intro _ c hc
     cases hc
@@ -1207,8 +1279,8 @@ theorem wsBytes_characters (cs : List Char) :
   | case3 a rest hn ih =>
     intro h c hc
     have hparts : (a = ' ' ∨ a = '\t' ∨ a = '\n') ∧
-        Round2.tomlWhitespaceOnly rest := by
-      simpa only [Round2.tomlWhitespaceOnly, hn] using h
+        Layer2.tomlWhitespaceOnly rest := by
+      simpa only [Layer2.tomlWhitespaceOnly, hn] using h
     rcases List.mem_cons.mp hc with rfl | hc
     · rcases hparts.1 with h | h | h
       · exact Or.inl h
@@ -1239,18 +1311,18 @@ theorem wsBytes_encode (cs : List Char)
         decide
     · exact ih htail b hb
 
-theorem wsBytes_lit (text : String) (h : Round2.tomlWhitespaceOnly text.toList) :
+theorem wsBytes_lit (text : String) (h : Layer2.tomlWhitespaceOnly text.toList) :
     ∀ b ∈ lit text, b = (9 : UInt8) ∨ b = 10 ∨ b = 13 ∨ b = 32 := by
   have hall := wsBytes_encode text.toList (wsBytes_characters text.toList h)
   simpa only [lit, String.toUTF8_eq_toByteArray, wsBytes_toList_data,
     String.utf8Encode_toList] using hall
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## CharacterConstants -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 
@@ -1317,12 +1389,12 @@ theorem cc_eof_ne_bom : (EOF_CHAR == jc '\ufeff') = false := by
   rw [cc_eof, cc_jc_bom]
   decide
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## Cursor -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 
@@ -1366,12 +1438,12 @@ theorem inv_unsigned_offset (index : JInt64) (hpos : 0 < index.val) :
     (JInt.rem .u64 index - JInt.lit .u64 1).val = index.val - 1 := by
   exact inv_int_unsigned_offset index.val hpos index.property.2
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## WhitespaceTerminal -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
@@ -1449,12 +1521,12 @@ theorem ws_tryparse_eof (p : Parser X D CI CF)
 
 end
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## Invalid -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 
@@ -1608,12 +1680,12 @@ theorem ib_new_eof_at_wrapped_size {X Y E D CI CF : Type}
     Parser_new o str = some (.ok (.ok (), ib_eofParser o str)) :=
   ib_new_eof_of_nonpositive o str (ib_wrapped_size_nonpositive str hsize)
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## InvalidResults -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 
@@ -1641,12 +1713,12 @@ theorem ib_drivers_root_at_wrapped_size {X Y E D CI CF : Type}
       runP o (parse o) p = some (.ok (.ok 0, p)) :=
   ib_drivers_root_of_nonpositive o str (ib_wrapped_size_nonpositive str hsize)
 
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## EmptyLocation -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
 
@@ -1928,7 +2000,7 @@ def el_exampleOps : Ops Unit Unit Unit Unit Unit Unit := {
 
 /-- The two-byte public Julia counterexample is an invalid key followed by LF. -/
 theorem TomlR1TryparseErrorLocation_refuted :
-    ¬ JuliaLean.Proofs.base.toml.parser.Round2.TryparseInvalidInitialBareKeyLocation := by
+    ¬ JuliaLean.Proofs.base.toml.parser.Layer2.TryparseInvalidInitialBareKeyLocation := by
   intro h
   have hnew : Parser_new el_exampleOps (lit (String.singleton '@' ++ "\n")) =
       some (.ok (.ok (), el_inputParser el_exampleOps)) := by
@@ -1943,7 +2015,7 @@ theorem TomlR1TryparseErrorLocation_refuted :
 
 /-- The throwing API preserves the same incorrect line location. -/
 theorem TomlR1ParseErrorLocation_refuted :
-    ¬ JuliaLean.Proofs.base.toml.parser.Round2.ParseInvalidInitialBareKeyLocation := by
+    ¬ JuliaLean.Proofs.base.toml.parser.Layer2.ParseInvalidInitialBareKeyLocation := by
   intro h
   have hnew : Parser_new el_exampleOps (lit (String.singleton '@' ++ "\n")) =
       some (.ok (.ok (), el_inputParser el_exampleOps)) := by
@@ -1956,12 +2028,34 @@ theorem TomlR1ParseErrorLocation_refuted :
   have hbad : (i64 2) = i64 1 := Option.some.inj hline
   exact (by decide : i64 2 ≠ i64 1) hbad
 
-end JuliaLean.ChatGPT.Batch2.Group1
+theorem TomlR1TryparseErrorLocationReasonable_refuted :
+    ¬ Layer2.TryparseInvalidInitialBareKeyLocationReasonable := by
+  intro h
+  obtain ⟨after, err, hr, _, hline, _⟩ :=
+    h el_exampleOps "\n" (el_inputParser el_exampleOps) (by decide)
+      (el_input_parser_new el_exampleOps)
+  have hp := Except.ok.inj (Option.some.inj ((el_input_tryparse el_exampleOps).symm.trans hr))
+  have he := Except.error.inj (congrArg Prod.fst hp)
+  rw [← he] at hline
+  exact (by decide : i64 2 ≠ i64 1) (Option.some.inj hline)
+
+theorem TomlR1ParseErrorLocationReasonable_refuted :
+    ¬ Layer2.ParseInvalidInitialBareKeyLocationReasonable := by
+  intro h
+  obtain ⟨err, hr, _, hline, _⟩ :=
+    h el_exampleOps "\n" (el_inputParser el_exampleOps) (by decide)
+      (el_input_parser_new el_exampleOps)
+  have hparse := el_parse_error_of_tryparse el_exampleOps _ _ _ (el_input_tryparse el_exampleOps)
+  have he := Thrown.parserError.inj (Except.error.inj (Option.some.inj (hparse.symm.trans hr)))
+  rw [← he] at hline
+  exact (by decide : i64 2 ≠ i64 1) (Option.some.inj hline)
+
+end JuliaLean.Derived.Topic2.Group1
 
 
 /-! ## Whitespace -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group1
+namespace JuliaLean.Derived.Topic2.Group1
 
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
@@ -2286,7 +2380,7 @@ theorem ws_new_fields (o : Ops X Y E D CI CF) (str : Bytes)
 
 
 theorem TomlR1TryparseWhitespaceRoot_proven :
-    JuliaLean.Proofs.base.toml.parser.Round2.TryparseWhitespaceOnlyReturnsRoot := by
+    JuliaLean.Proofs.base.toml.parser.Layer2.TryparseWhitespaceOnlyReturnsRoot := by
   intro X Y E D CI CF o text p hwhite hnew
   have hb : ∀ b ∈ lit text, wsByteGood b := wsBytes_lit text hwhite
   obtain ⟨hstr, hcomments, hcurrent⟩ := ws_new_fields o (lit text) p hb hnew
@@ -2295,20 +2389,20 @@ theorem TomlR1TryparseWhitespaceRoot_proven :
   exact ⟨q, q.root, hrun, rfl⟩
 
 theorem TomlR1ParseWhitespaceRoot_proven :
-    JuliaLean.Proofs.base.toml.parser.Round2.ParseWhitespaceOnlyReturnsRoot := by
+    JuliaLean.Proofs.base.toml.parser.Layer2.ParseWhitespaceOnlyReturnsRoot := by
   intro X Y E D CI CF o text p hwhite hnew
   obtain ⟨q, root, hrun, hroot⟩ := TomlR1TryparseWhitespaceRoot_proven o text p hwhite hnew
   exact ⟨q, root, el_parse_ok_of_tryparse o p q root hrun, hroot⟩
 
 end
-end JuliaLean.ChatGPT.Batch2.Group1
+end JuliaLean.Derived.Topic2.Group1
 end JuliaLean.Proofs.base.toml.parser
 
 set_option maxRecDepth 4096
-namespace JuliaLean.ChatGPT.Batch3.Group4
+namespace JuliaLean.Derived.Topic3.Group4
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
-open JuliaLean.Proofs.base.toml.parser.JuliaLean.ChatGPT.Batch2.Group1
+open JuliaLean.Proofs.base.toml.parser.JuliaLean.Derived.Topic2.Group1
 
 theorem TomlByteList (bs : ByteArray) : bs.toList = bs.data.toList := by
   have loop : ∀ (i : Nat) (acc : List UInt8),
@@ -3054,7 +3148,7 @@ end
 
 /-- toml-r1-tryparse-invalid-barekey: the initialized parser rejects any invalid initial scalar. -/
 theorem TomlR1TryparseInvalidBarekey_proven :
-    JuliaLean.Proofs.base.toml.parser.Round4.TryparseInvalidInitialBareKey := by
+    JuliaLean.Proofs.base.toml.parser.Layer4.TryparseInvalidInitialBareKey := by
   intro X Y E D CI CF o c suffix p hbare hdquote hsquote hequals hbracket hhash _hbom
     hspace hnewline hsize hnew
   obtain ⟨hcomments, hchar⟩ := TomlNewHead o c suffix p hsize hnew
@@ -3074,7 +3168,7 @@ theorem TomlR1TryparseInvalidBarekey_proven :
 
 /-- toml-r1-parse-invalid-barekey: parse throws the error returned by tryparse. -/
 theorem TomlR1ParseInvalidBarekey_proven :
-    JuliaLean.Proofs.base.toml.parser.Round4.ParseInvalidInitialBareKey := by
+    JuliaLean.Proofs.base.toml.parser.Layer4.ParseInvalidInitialBareKey := by
   intro X Y E D CI CF o c suffix p hbare hdquote hsquote hequals hbracket hhash hbom
     hspace hnewline hsize hnew
   obtain ⟨after, err, hrun, htype⟩ := TomlR1TryparseInvalidBarekey_proven o c suffix p
@@ -3085,7 +3179,7 @@ theorem TomlR1ParseInvalidBarekey_proven :
 
 /-- toml-r1-tryparse-empty-barekey: a leading equals sign is rejected as an empty key. -/
 theorem TomlR1TryparseEmptyBarekey_proven :
-    JuliaLean.Proofs.base.toml.parser.Round4.TryparseEmptyBareKey := by
+    JuliaLean.Proofs.base.toml.parser.Layer4.TryparseEmptyBareKey := by
   intro X Y E D CI CF o suffix p hsize hnew
   have hs : String.singleton '=' = "=" := rfl
   have hsize' : (String.singleton '=' ++ suffix).utf8ByteSize < 2 ^ 62 := by
@@ -3099,22 +3193,22 @@ theorem TomlR1TryparseEmptyBarekey_proven :
 
 /-- toml-r1-parse-empty-barekey: parse propagates the concrete empty-key parser error. -/
 theorem TomlR1ParseEmptyBarekey_proven :
-    JuliaLean.Proofs.base.toml.parser.Round4.ParseEmptyBareKey := by
+    JuliaLean.Proofs.base.toml.parser.Layer4.ParseEmptyBareKey := by
   intro X Y E D CI CF o suffix p hsize hnew
   obtain ⟨after, err, hrun⟩ := TomlR1TryparseEmptyBarekey_proven o suffix p hsize hnew
   exact ⟨err, el_parse_error_of_tryparse o p after err hrun⟩
 
-end JuliaLean.ChatGPT.Batch3.Group4
+end JuliaLean.Derived.Topic3.Group4
 namespace JuliaLean.Proofs.base.toml.parser
 open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.toml.parser
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean JuliaLean.base.toml.parser
 open JuliaLean.Proofs.base.toml.parser
-open JuliaLean.Proofs.base.toml.parser.JuliaLean.ChatGPT.Batch2.Group1
-open JuliaLean.ChatGPT.Batch3.Group4
+open JuliaLean.Proofs.base.toml.parser.JuliaLean.Derived.Topic2.Group1
+open JuliaLean.Derived.Topic3.Group4
 
 set_option maxRecDepth 8192
 
@@ -3328,10 +3422,219 @@ theorem g17TomlQuotedKeyThenError {α : Type} (finish : Bytes → PM o α)
   rw [el_bind_run, ha]
   exact TomlBindError o _ finish q after err hs
 
+private theorem quoteCursor {X D CI CF : Type} (p : Parser X D CI CF) (c : JChar)
+    (pos : JInt64) (h : iterateStr p.str p.pos = some (c, pos)) :
+    (wsAfter p).current_char = c ∧ (wsAfter p).pos = pos := by
+  unfold wsAfter
+  rw [h]
+  cases hc : (c == jc '\n') <;> simp only [wsAfterWith, hc, Bool.false_eq_true, ↓reduceIte, and_self]
+
+private theorem slashChar : jc '\\' = 0x5c000000 := by
+  unfold jc
+  rw [wsBytes_toList_data]
+  rfl
+
+private theorem slashRead (bytes : Bytes) (hlen : (34 :: 92 :: bytes).length < 2 ^ 62) :
+    iterateStr (34 :: 92 :: bytes) (i64 2) = some (jc '\\', i64 3) := by
+  have hsize := TomlIxLength (34 :: 92 :: bytes).length hlen
+  have hguard : decide ((JInt.rem .u64 (i64 2) - JInt.lit .u64 1).val <
+      (JuliaLean.Strings.ix ((34 :: 92 :: bytes).length : Int)).val) = true := by
+    rw [hsize]
+    change decide ((1 : Int) < ((34 :: 92 :: bytes).length : Int)) = true
+    apply decide_eq_true
+    simp only [List.length_cons, Int.natCast_add, Int.natCast_one]
+    omega
+  have byte : (34 :: 92 :: bytes).getD ((i64 2).val.toNat - 1) 0 = 92 := rfl
+  have next : i64 2 + JuliaLean.Strings.ix 1 = i64 3 := rfl
+  have ascii : JuliaLean.base.strings.string.between (· ≤ ·) (92 : UInt8) 0x80 0xf7 = false :=
+    by decide
+  simp only [iterateStr, JuliaLean.base.strings.string.iterateString, hguard, byte, ascii, next,
+    Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte, slashChar] <;> rfl
+
+private theorem quoteStart (bytes : Bytes) (hlen : (34 :: 92 :: bytes).length < 2 ^ 62)
+    (p : Parser X D CI CF)
+    (hnew : Parser_new o (34 :: 92 :: bytes) = some (.ok (.ok (), p))) :
+    p.comments = none ∧ p.str = 34 :: 92 :: bytes ∧
+      p.current_char = jc '"' ∧ p.pos = i64 2 := by
+  rw [ws_new_after] at hnew
+  have hp := (Prod.mk.inj (Except.ok.inj (Option.some.inj hnew))).2
+  rw [← hp]
+  refine ⟨ws_after_comments _, ws_after_str _, ?_⟩
+  apply quoteCursor
+  rw [cc_jc_doublequote]
+  exact TomlIterOne 34 (92 :: bytes) (by decide) hlen
+
+private theorem escapeRun (p q : Parser X D CI CF) (hslash : p.current_char = jc '\\')
+    (hstep : wsAfter p = q)
+    (hline : (q.current_char == jc '\n' || q.current_char == jc '\r') = false)
+    (hhex : (q.current_char == jc 'x' || q.current_char == jc 'u' ||
+      q.current_char == jc 'U') = false)
+    (hinvalid : (q.current_char != jc 'b' && q.current_char != jc 't' &&
+      q.current_char != jc 'n' && q.current_char != jc 'f' && q.current_char != jc 'r' &&
+      q.current_char != jc 'e' && q.current_char != jc '"' && q.current_char != jc '\\') = true) :
+    runP o (parse_string_start o false false) p =
+      some (.ok (.error (ParserError_1 .ErrInvalidEscapeCharacter), wsAfter q)) := by
+  have heof : (p.current_char == EOF_CHAR) = false := by rw [hslash, slashChar, cc_eof]; decide
+  have hnl : (p.current_char == jc '\n') = false := by rw [hslash, slashChar, cc_jc_lf]; decide
+  have hstop : stop_candidates_singleline p.current_char = false := by
+    rw [hslash, stop_candidates_singleline, slashChar, cc_jc_doublequote, cc_jc_lf]
+    decide
+  have hbatch := el_batch_stops o p (.fn stop_candidates_singleline)
+    (el_accept_stops o p _ heof hstop)
+  have hread : runP o (eat_char o) p = some (.ok (.ok p.current_char, q)) := by
+    rw [ws_eat_run, hstep]
+  have hloop := InvalidEscapeLeaf.run o p q (wsAfter q) p.prevpos q.current_char heof hnl
+    (by rw [hslash]; exact BEq.rfl) hbatch hread hline (ws_eat_run o q) hhex hinvalid
+  have hquote : runP o (accept o (.ch (jc '"'))) p = some (.ok (.ok false, p)) :=
+    el_accept_stops o p _ heof (by
+      change (p.current_char == jc '"') = false
+      rw [hslash, slashChar, cc_jc_doublequote]
+      decide)
+  unfold parse_string_start parse_string_continue
+  simpa only [el_bind_run, el_get_run, el_pure_run, Bool.false_eq_true, ↓reduceIte, hquote] using hloop
+
+private theorem quotedKeyError (p first after : Parser X D CI CF) (err : ParserError)
+    (hcomments : p.comments = none) (hquote : p.current_char = jc '"')
+    (hstep : wsAfter { p with dotted_keys := [] } = first)
+    (herror : runP o (parse_string_start o false false) first = some (.ok (.error err, after))) :
+    runP o (tryparse o) p = some (.ok (.error (el_decorateError after err), after)) := by
+  have heof : (p.current_char == EOF_CHAR) = false := by rw [hquote, cc_jc_doublequote, cc_eof]; decide
+  have hwhite : iswhitespace p.current_char = false := by
+    rw [hquote, iswhitespace, cc_jc_doublequote, cc_jc_space, cc_jc_tab]
+    decide
+  apply TomlTryparseInitialError o p after err hcomments heof hwhite
+    (by rw [hquote, isnewline, cc_jc_doublequote, cc_jc_lf, cc_jc_cr]; decide)
+    (by rw [hquote, cc_jc_doublequote, cc_jc_hash]; decide)
+    (by rw [hquote, cc_jc_doublequote, cc_jc_bracket]; decide)
+  let q : Parser X D CI CF := { p with dotted_keys := [] }
+  have hskip := el_batch_stops o q (.fn iswhitespace) (el_accept_stops o q _ heof hwhite)
+  have heq := el_accept_stops o q (chr '=') heof (by
+    change (p.current_char == jc '=') = false
+    rw [hquote, cc_jc_doublequote, cc_jc_equals]
+    decide)
+  have hread : runP o (eat_char o) q = some (.ok (.ok q.current_char, first)) := by
+    rw [ws_eat_run, show wsAfter q = first from hstep]
+  have ha := wr_accept_yes o (chr '"') q first q.current_char heof
+    (by change (p.current_char == jc '"') = true; rw [hquote]; exact BEq.rfl) hread
+  unfold parse_key
+  apply TomlBindOk o (modifyP o fun l => {l with dotted_keys := []}) _ p q () _
+    (el_modify_run o _ p)
+  apply TomlKeyErrorFromChecks o q after err hskip rfl heq
+  exact g17TomlQuotedKeyThenError o (TomlKeyTail o) q first after err ha herror
+
+private theorem invalidEscapeInputBytes (c : Char) (suffix : String) :
+    lit (String.singleton '"' ++ String.singleton '\\' ++ String.singleton c ++ suffix) =
+      34 :: 92 :: lit (String.singleton c ++ suffix) := by
+  have hquote : String.utf8EncodeChar '"' = [34] := by decide
+  have hslash : String.utf8EncodeChar '\\' = [92] := by decide
+  simp only [TomlLitAppend, TomlLitSingleton, hquote, hslash, List.append_assoc]
+  rfl
+
+private theorem invalidEscapeFromCursors
+    (p first second : Parser X D CI CF)
+    (hcomments : p.comments = none) (hquote : p.current_char = jc '"')
+    (hfirst : wsAfter {p with dotted_keys := []} = first) (hsecond : wsAfter first = second)
+    (hslash : first.current_char = jc '\\')
+    (hline : (second.current_char == jc '\n' || second.current_char == jc '\r') = false)
+    (hhex : InvalidEscapeLeaf.hexEscape second.current_char = false)
+    (hinvalid : InvalidEscapeLeaf.invalidSimpleEscape second.current_char = true) :
+    ∃ after err, runP o (tryparse o) p = some (.ok (.error err, after)) := by
+  let err := ParserError_1 .ErrInvalidEscapeCharacter
+  exact ⟨wsAfter second, el_decorateError (wsAfter second) err,
+    quotedKeyError o p first (wsAfter second) err hcomments hquote hfirst
+      (escapeRun o first second hslash hsecond hline hhex hinvalid)⟩
+
+private theorem invalidEscapeFromReads (bytes : Bytes) (c : Char) (pos : JInt64)
+    (p : Parser X D CI CF)
+    (hcomments : p.comments = none) (hstr : p.str = bytes)
+    (hquote : p.current_char = jc '"') (hpos : p.pos = i64 2)
+    (hreadQuote : iterateStr bytes (i64 2) = some (jc '\\', i64 3))
+    (hreadSlash : iterateStr bytes (i64 3) = some (jc c, pos))
+    (hline : (jc c == jc '\n' || jc c == jc '\r') = false)
+    (hhex : InvalidEscapeLeaf.hexEscape (jc c) = false)
+    (hinvalid : InvalidEscapeLeaf.invalidSimpleEscape (jc c) = true) :
+    ∃ after err, runP o (tryparse o) p = some (.ok (.error err, after)) := by
+  let q : Parser X D CI CF := { p with dotted_keys := [] }
+  let first := wsAfterWith q (some (jc '\\', i64 3))
+  let second := wsAfterWith first (some (jc c, pos))
+  have hs : iterateStr q.str q.pos = some (jc '\\', i64 3) :=
+    (congrArg (fun s => iterateStr s p.pos) hstr).trans
+      ((congrArg (iterateStr bytes) hpos).trans hreadQuote)
+  have hfirst : wsAfter q = first := congrArg (wsAfterWith q) hs
+  have hfirstStr : first.str = bytes := (ws_afterWith_str q _).trans hstr
+  have hslashNL : (jc '\\' == jc '\n') = false := by rw [slashChar, cc_jc_lf]; decide
+  have hfirstPos : first.pos = i64 3 := by
+    simp only [first, wsAfterWith, hslashNL, Bool.false_eq_true, ite_false]
+  have hs' : iterateStr first.str first.pos = some (jc c, pos) :=
+    (congrArg (fun s => iterateStr s first.pos) hfirstStr).trans
+      ((congrArg (iterateStr bytes) hfirstPos).trans hreadSlash)
+  have hsecond : wsAfter first = second := congrArg (wsAfterWith first) hs'
+  have hchar : second.current_char = jc c := by
+    have hc : (jc c == jc '\n') = false :=
+      (Bool.or_eq_false_iff.mp hline).1
+    simp only [second, wsAfterWith, hc, Bool.false_eq_true, ite_false]
+  exact invalidEscapeFromCursors o p first second hcomments hquote hfirst hsecond
+    (by simp only [first, wsAfterWith, hslashNL, Bool.false_eq_true, ite_false])
+    ((congrArg (fun a => (a == jc '\n' || a == jc '\r')) hchar).trans hline)
+    ((congrArg InvalidEscapeLeaf.hexEscape hchar).trans hhex)
+    ((congrArg InvalidEscapeLeaf.invalidSimpleEscape hchar).trans hinvalid)
+
+private theorem invalidEscapeFromBytes (c : Char) (suffix : String)
+    (p : Parser X D CI CF)
+    (hlen : (34 :: 92 :: lit (String.singleton c ++ suffix)).length < 2 ^ 62)
+    (hnew : Parser_new o (34 :: 92 :: lit (String.singleton c ++ suffix)) = some (.ok (.ok (), p)))
+    (hline : (jc c == jc '\n' || jc c == jc '\r') = false)
+    (hhex : InvalidEscapeLeaf.hexEscape (jc c) = false)
+    (hinvalid : InvalidEscapeLeaf.invalidSimpleEscape (jc c) = true) :
+    ∃ after err, runP o (tryparse o) p = some (.ok (.error err, after)) := by
+  obtain ⟨hcomments, hstr, hquote, hpos⟩ := quoteStart o _ hlen p hnew
+  have hlen' : 2 + (String.singleton c ++ suffix).utf8ByteSize < 2 ^ 62 := by
+    have hl := TomlLitLength (String.singleton c ++ suffix)
+    simp only [List.length_cons] at hlen
+    omega
+  obtain ⟨pos, hiter⟩ := g17TomlIterLiteralHead3 c suffix hlen'
+  exact invalidEscapeFromReads o _ c pos p hcomments hstr hquote hpos
+    (slashRead _ hlen) hiter hline hhex hinvalid
+
+theorem TomlR1TryparseInvalidEscape_proven :
+    Layer5.TryparseInvalidNonnewlineEscapeInQuotedKey := by
+  intro X Y E D CI CF o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr input hsize hnew
+  have hbytes : lit input = 34 :: 92 :: lit (String.singleton c ++ suffix) := invalidEscapeInputBytes c suffix
+  have hlen : (34 :: 92 :: lit (String.singleton c ++ suffix)).length < 2 ^ 62 :=
+    (congrArg List.length hbytes) ▸ (TomlLitLength input).symm ▸ hsize
+  apply invalidEscapeFromBytes o c suffix p hlen
+  · exact hbytes ▸ hnew
+  · simp only [TomlJcNeAscii c '\n' (by decide) hlf, TomlJcNeAscii c '\r' (by decide) hcr,
+      Bool.false_or]
+  · simp only [InvalidEscapeLeaf.hexEscape, TomlJcNeAscii c 'x' (by decide) hx,
+      TomlJcNeAscii c 'u' (by decide) hu, TomlJcNeAscii c 'U' (by decide) hU, Bool.false_or]
+  · simp only [InvalidEscapeLeaf.invalidSimpleEscape, bne,
+      TomlJcNeAscii c 'b' (by decide) hb, TomlJcNeAscii c 't' (by decide) ht,
+      TomlJcNeAscii c 'n' (by decide) hn, TomlJcNeAscii c 'f' (by decide) hf,
+      TomlJcNeAscii c 'r' (by decide) hr, TomlJcNeAscii c 'e' (by decide) he,
+      TomlJcNeAscii c '"' (by decide) hdq, TomlJcNeAscii c '\\' (by decide) hbs,
+      Bool.not_false, Bool.true_and]
+
+
+theorem TomlR1ParseInvalidEscape_proven :
+    Layer5.ParseInvalidNonnewlineEscapeInQuotedKey := by
+  intro X Y E D CI CF o c suffix p hb ht hn hf hr he hdq hbs hx hu hU hlf hcr input hsize hnew
+  obtain ⟨after, err, hrun⟩ := TomlR1TryparseInvalidEscape_proven o c suffix p
+    hb ht hn hf hr he hdq hbs hx hu hU hlf hcr hsize hnew
+  exact ⟨err, el_parse_error_of_tryparse o p after err hrun⟩
+
+theorem TomlR1TryparseInvalidEscapeReasonable_proven :
+    Layer5.TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable :=
+  Layer5.TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken TomlR1TryparseInvalidEscape_proven
+
+theorem TomlR1ParseInvalidEscapeReasonable_proven :
+    Layer5.ParseInvalidNonnewlineEscapeInQuotedKeyReasonable :=
+  Layer5.ParseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken TomlR1ParseInvalidEscape_proven
+
 
 end
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
 namespace JuliaLean.Proofs.base.toml.parser
 open JuliaLean.Registry
@@ -3440,40 +3743,44 @@ def entries : List Entry := [
     statement := "A bounded, parser-initialized input with an invalid initial bare-key character makes tryparse return ErrInvalidBareKeyCharacter."
     source := "TOML 1.0 Keys, raw spec lines 102-109; base/toml/parser.jl:599-616; stdlib/TOML/docs/src/index.md:42-44; JuliaLean/base/toml/parser.lean:1045-1075,2722-2744,3325-3340"
     status := .proven
-    prop := ``Round4.TryparseInvalidInitialBareKey
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group4.TomlR1TryparseInvalidBarekey_proven },
+    prop := ``Layer4.TryparseInvalidInitialBareKey
+    thm := some ``JuliaLean.Derived.Topic3.Group4.TomlR1TryparseInvalidBarekey_proven },
   { id := "toml-r1-parse-invalid-barekey"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["parse(l::Parser)@593"]
     statement := "A bounded, parser-initialized input with an invalid initial bare-key character makes parse throw ParserError caused by ErrInvalidBareKeyCharacter."
     source := "TOML 1.0 Keys, raw spec lines 102-109; base/toml/parser.jl:593-597,812-846; stdlib/TOML/src/TOML.jl:115-132; JuliaLean/base/toml/parser.lean:1045-1075,2722-2744,3387-3391"
     status := .proven
-    prop := ``Round4.ParseInvalidInitialBareKey
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group4.TomlR1ParseInvalidBarekey_proven },
+    prop := ``Layer4.ParseInvalidInitialBareKey
+    thm := some ``JuliaLean.Derived.Topic3.Group4.TomlR1ParseInvalidBarekey_proven },
   { id := "toml-r1-tryparse-empty-barekey"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["tryparse(l::Parser)@599"]
     statement := "A bounded, parser-initialized input beginning with an empty bare key makes tryparse return ParserError."
     source := "TOML 1.0 Keys, raw lines 130-136; base/toml/parser.jl:599-616,812-818; stdlib/TOML/docs/src/index.md:42-44; JuliaLean/base/toml/parser.lean:1045-1075,2722-2727,3325-3340"
     status := .proven
-    prop := ``Round4.TryparseEmptyBareKey
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group4.TomlR1TryparseEmptyBarekey_proven },
+    prop := ``Layer4.TryparseEmptyBareKey
+    thm := some ``JuliaLean.Derived.Topic3.Group4.TomlR1TryparseEmptyBarekey_proven },
   { id := "toml-r1-parse-empty-barekey"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["parse(l::Parser)@593"]
     statement := "A bounded, parser-initialized input beginning with an empty bare key makes parse throw ParserError."
     source := "TOML 1.0 Keys, raw lines 130-136; base/toml/parser.jl:593-597,812-818; stdlib/TOML/src/TOML.jl:115-132; JuliaLean/base/toml/parser.lean:1045-1075,2722-2727,3387-3391"
     status := .proven
-    prop := ``Round4.ParseEmptyBareKey
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group4.TomlR1ParseEmptyBarekey_proven },
+    prop := ``Layer4.ParseEmptyBareKey
+    thm := some ``JuliaLean.Derived.Topic3.Group4.TomlR1ParseEmptyBarekey_proven },
   { id := "toml-r1-tryparse-error-location"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["tryparse(l::Parser)@599"]
     statement := "For every source beginning @, tryparse reports the original source at line 1, column 1."
     source := "TOML.tryparse diagnostic example, stdlib/TOML/docs/src/index.md:42-61; TOML 1.0 bare-key alphabet, raw lines 107-109; base/toml/parser.jl:599-616"
     status := .refuted
-    prop := ``Round2.TryparseInvalidInitialBareKeyLocation
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group1.TomlR1TryparseErrorLocation_refuted,
+    prop := ``Layer2.TryparseInvalidInitialBareKeyLocation
+    thm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1TryparseErrorLocation_refuted,
+    rprop := some ``Layer2.TryparseInvalidInitialBareKeyLocationReasonable
+    rweaken := some ``Layer2.TryparseInvalidInitialBareKeyLocationReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1TryparseErrorLocationReasonable_refuted
     issue := "none found (queries: issues: TOML ParserError column -1; issues: TOML error location line column; issues: TOML parse error wrong line)" },
   { id := "toml-r1-parse-error-location"
     juliaFile := "base/toml/parser.jl"
@@ -3481,8 +3788,12 @@ def entries : List Entry := [
     statement := "For every source beginning @, parse throws ParserError with the original source at line 1, column 1."
     source := "TOML.parse docs, stdlib/TOML/src/TOML.jl:116-120; TOML 1.0 bare-key alphabet, raw lines 107-109; base/toml/parser.jl:593-616"
     status := .refuted
-    prop := ``Round2.ParseInvalidInitialBareKeyLocation
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group1.TomlR1ParseErrorLocation_refuted,
+    prop := ``Layer2.ParseInvalidInitialBareKeyLocation
+    thm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1ParseErrorLocation_refuted,
+    rprop := some ``Layer2.ParseInvalidInitialBareKeyLocationReasonable
+    rweaken := some ``Layer2.ParseInvalidInitialBareKeyLocationReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1ParseErrorLocationReasonable_refuted
     issue := "none found (queries: issues: TOML ParserError column -1; issues: TOML error location line column; issues: TOML parse error wrong line)" },
   { id := "toml-r1-tryparse-whitespace-root"
     juliaFile := "base/toml/parser.jl"
@@ -3490,32 +3801,40 @@ def entries : List Entry := [
     statement := "Every valid whitespace-only document using space, tab, LF, or CRLF returns its root table."
     source := "TOML.tryparse docs, stdlib/TOML/docs/src/index.md:42-44; TOML 1.0 Spec raw lines 45-46 and Table raw lines 746-748; base/toml/parser.jl:599-616"
     status := .proven
-    prop := ``Round2.TryparseWhitespaceOnlyReturnsRoot
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group1.TomlR1TryparseWhitespaceRoot_proven },
+    prop := ``Layer2.TryparseWhitespaceOnlyReturnsRoot
+    thm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1TryparseWhitespaceRoot_proven },
   { id := "toml-r1-parse-whitespace-root"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["parse(l::Parser)@593"]
     statement := "The same valid whitespace-only documents return their root table."
     source := "TOML.parse docs, stdlib/TOML/src/TOML.jl:116-132; TOML 1.0 raw lines 45-46 and 746-748; base/toml/parser.jl:593-597"
     status := .proven
-    prop := ``Round2.ParseWhitespaceOnlyReturnsRoot
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group1.TomlR1ParseWhitespaceRoot_proven },
+    prop := ``Layer2.ParseWhitespaceOnlyReturnsRoot
+    thm := some ``JuliaLean.Derived.Topic2.Group1.TomlR1ParseWhitespaceRoot_proven },
   { id := "toml-r1-tryparse-invalid-escape"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["tryparse(l::Parser)@599"]
     statement := "An unrecognized non-newline escape in a basic quoted key returns ParserError."
     source := "TOML.tryparse docs, stdlib/TOML/docs/src/index.md:42-44; TOML 1.1 String, toml-lang/toml/1.1.0/toml.md:250-355; base/toml/parser.jl:1383-1446"
-    status := .todo
-    prop := ``Round5.TryparseInvalidNonnewlineEscapeInQuotedKey
-    thm := none, notes := "The all-width UTF-8 invalid-escape parser-loop proof is incomplete." },
+    status := .proven
+    prop := ``Layer5.TryparseInvalidNonnewlineEscapeInQuotedKey
+    thm := some ``JuliaLean.Derived.Topic4.Group17.TomlR1TryparseInvalidEscape_proven
+    rprop := some ``Layer5.TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable
+    rweaken := some ``Layer5.TryparseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken
+    rstatus := .proven
+    rthm := some ``JuliaLean.Derived.Topic4.Group17.TomlR1TryparseInvalidEscapeReasonable_proven },
   { id := "toml-r1-parse-invalid-escape"
     juliaFile := "base/toml/parser.jl"
     juliaFns := ["parse(l::Parser)@593"]
     statement := "The same unrecognized non-newline escape inputs throw ParserError."
     source := "TOML.parse docs, stdlib/TOML/src/TOML.jl:116-120; TOML 1.1 String, toml-lang/toml/1.1.0/toml.md:250-355; base/toml/parser.jl:1383-1446"
-    status := .todo
-    prop := ``Round5.ParseInvalidNonnewlineEscapeInQuotedKey
-    thm := none, notes := "The parse endpoint depends on the unproved all-width invalid-escape tryparse contract." }
+    status := .proven
+    prop := ``Layer5.ParseInvalidNonnewlineEscapeInQuotedKey
+    thm := some ``JuliaLean.Derived.Topic4.Group17.TomlR1ParseInvalidEscape_proven
+    rprop := some ``Layer5.ParseInvalidNonnewlineEscapeInQuotedKeyReasonable
+    rweaken := some ``Layer5.ParseInvalidNonnewlineEscapeInQuotedKeyReasonable_weaken
+    rstatus := .proven
+    rthm := some ``JuliaLean.Derived.Topic4.Group17.TomlR1ParseInvalidEscapeReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.toml.parser

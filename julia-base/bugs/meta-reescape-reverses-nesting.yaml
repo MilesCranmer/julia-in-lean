@@ -1,0 +1,120 @@
+id: meta-reescape-reverses-nesting
+title: "Meta.reescape reverses nested :escape / :var\"hygienic-scope\" wrappers (and drops escaping inside single-statement :block)"
+priority: P1
+kind: wrong-result
+area: Meta
+files: [base/meta.jl]
+functions:
+  - "Base.Meta.reescape"
+  - "Base.Meta.unescape"
+  - "Base.Meta.unblock"
+summary: |
+  `Meta.reescape(unescaped_expr, original_expr)` is documented as the inverse of `Meta.unescape`,
+  re-wrapping `unescaped_expr` with the same escaping as `original_expr`. However, its recursive
+  implementation (`base/meta.jl:666-675`) wraps `unescaped_expr` on the way down instead of on
+  the way back up:
+  ```julia
+  return reescape(Expr(:escape, unescaped_expr), original_expr.args[1])
+  ```
+  Consequently:
+  1. Every multi-layer combination of `:escape` and `:var"hygienic-scope"` is **inverted**:
+     `Expr(:var"hygienic-scope", Expr(:escape, :x), Main)` becomes
+     `Expr(:escape, Expr(:var"hygienic-scope", :x, Main))`, and nested `:var"hygienic-scope"`
+     wrappers swap their module contexts (`ModA` outer / `ModB` inner becomes `ModB` outer /
+     `ModA` inner). Because `:var"hygienic-scope"` and `:escape` do not commute (a macro's
+     `hygienic-scope(esc(x), M)` resolves `x` in the caller's scope, whereas `esc(hygienic-scope(x, M))`
+     forces resolution in `M`), this silently breaks macro hygiene.
+  2. Unlike `Meta.unescape` (which peels redundant `:block` nodes via `Meta.unblock`),
+     `Meta.reescape` stops immediately on `:block`, silently dropping all inner `:escape` /
+     `:var"hygienic-scope"` layers inside a single-statement block such as `quote $(esc(:x)) end`.
+likelihood: |
+  High for any macro author using `Meta.unescape` followed by `Meta.reescape` on expressions
+  coming from nested macros or `quote ... end` blocks: macro hygiene scopes are silently inverted
+  or dropped.
+maybe_intended: ""
+reproducer: |
+  ex1 = Expr(:var"hygienic-scope", Expr(:escape, :x), Main)
+  Meta.reescape(Meta.unescape(ex1), ex1)
+  # returns Expr(:escape, Expr(:var"hygienic-scope", :x, Main)) != ex1
+
+  module _ModA end; module _ModB end
+  ex2 = Expr(:var"hygienic-scope", Expr(:var"hygienic-scope", :x, _ModB), _ModA)
+  Meta.reescape(Meta.unescape(ex2), ex2)
+  # returns Expr(:var"hygienic-scope", Expr(:var"hygienic-scope", :x, _ModA), _ModB) != ex2
+
+  ex3 = Expr(:block, LineNumberNode(1, :none), Expr(:escape, :x))
+  Meta.reescape(Meta.unescape(ex3), ex3)
+  # returns :x (drops :escape completely)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    ex1 = $(Expr(Symbol("hygienic-scope"), :($(Expr(:escape, :x))), Main))
+    reescape(unescape(ex1), ex1) = $(Expr(:escape, :($(Expr(Symbol("hygienic-scope"), :x, Main)))))
+    ex2 = $(Expr(Symbol("hygienic-scope"), :($(Expr(Symbol("hygienic-scope"), :x, Main._ModB))), Main._ModA))
+    reescape(unescape(ex2), ex2) = $(Expr(Symbol("hygienic-scope"), :($(Expr(Symbol("hygienic-scope"), :x, Main._ModA))), Main._ModB))
+    ex3 = begin
+        #= none:1 =#
+        $(Expr(:escape, :x))
+    end
+    reescape(unescape(ex3), ex3) = x
+    REPRODUCED meta-reescape-reverses-nesting
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    ex1 = $(Expr(Symbol("hygienic-scope"), :($(Expr(:escape, :x))), Main))
+    reescape(unescape(ex1), ex1) = $(Expr(:escape, :($(Expr(Symbol("hygienic-scope"), :x, Main)))))
+    ex2 = $(Expr(Symbol("hygienic-scope"), :($(Expr(Symbol("hygienic-scope"), :x, Main._ModB))), Main._ModA))
+    reescape(unescape(ex2), ex2) = $(Expr(Symbol("hygienic-scope"), :($(Expr(Symbol("hygienic-scope"), :x, Main._ModA))), Main._ModB))
+    ex3 = begin
+        #= none:1 =#
+        $(Expr(:escape, :x))
+    end
+    reescape(unescape(ex3), ex3) = x
+    REPRODUCED meta-reescape-reverses-nesting
+reproduced: {release: true, nightly: true}
+expected: |
+  `Meta.reescape(Meta.unescape(ex), ex)` preserves the original nesting order of `:escape` and
+  `:var"hygienic-scope"` wrappers (and handles single-statement `:block` wrappers consistently
+  with `Meta.unescape`).
+promised_by: |
+  `Meta.reescape` docstring (`base/meta.jl:659-665`):
+  "Re-wrap `unescaped_expr` with the same level of escaping as `original_expr` had. This is the
+  inverse operation of `unescape` - if the original expression was escaped, the unescaped
+  expression is wrapped in `:escape` again."
+cause: |
+  `base/meta.jl:666-675` applies each outer wrapper to `unescaped_expr` before recursing into
+  `original_expr.args[1]`, acting as a stack reversal instead of rebuilding wrappers from the
+  inside out (`Expr(:escape, reescape(unescaped_expr, original_expr.args[1]))`), and does not
+  descend through single-statement `:block` nodes stripped by `Meta.unblock`.
+possible_fix: |
+  Rebuild wrappers on return from recursion:
+  ```julia
+  function reescape(@nospecialize(unescaped_expr), @nospecialize(original_expr))
+      if isexpr(original_expr, :escape)
+          return Expr(:escape, reescape(unescaped_expr, original_expr.args[1]))
+      elseif isexpr(original_expr, :var"hygienic-scope")
+          next, ctx... = original_expr.args
+          return Expr(:var"hygienic-scope", reescape(unescaped_expr, next), ctx...)
+      elseif isexpr(original_expr, :block)
+          exs = filter(e -> !(isa(e, LineNumberNode) || isexpr(e, :line)), original_expr.args)
+          return length(exs) == 1 ? reescape(unescaped_expr, exs[1]) : unescaped_expr
+      else
+          return unescaped_expr
+      end
+  end
+  ```
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia Meta.reescape OR reescape"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaReescapeReversesNesting.ReescapeInvertsUnescape
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaReescapeReversesNesting.ReescapeInvertsUnescape_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaReescapeReversesNesting.ReescapeInvertsUnescape_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaReescapeReversesNesting.ReescapeInvertsUnescapeReasonable_refuted
+    Also proved concrete witnesses for `hygienic-scope(escape(x), Main)` (`witness_hygesc_inverted`),
+    swapped nested `hygienic-scope` modules (`witness_nested_scopes_swapped`), and dropped `:escape`
+    inside `:block` (`witness_block_esc_dropped`) in JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

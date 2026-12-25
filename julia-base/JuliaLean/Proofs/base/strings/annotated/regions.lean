@@ -3,6 +3,7 @@ import JuliaLean.Proofs.base.strings.string.indices
 import JuliaLean.Proofs.base.strings.string.properties
 import JuliaLean.Registry.Types
 import JuliaLean.base.strings.annotated
+import JuliaLean.Reasonable
 
 /-!
 # AnnotatedString regions
@@ -419,6 +420,76 @@ theorem eachregionEmpty_refuted : ¬ EachregionEmpty := by
   have := (h e ⟨e, ix 0, ix 0⟩ (ix 1, ix 0) rfl rfl).trans hs
   exact ok_ne _ [] (fun l => l.isEmpty) rfl (by decide) this
 
+open JuliaLean.Reasonable
+
+private def reasonableAnnotated (x : AStr) : Prop :=
+  ReasonableInt (x.str.bytes.length : Int) ∧
+  ∀ a ∈ x.anns, ReasonableJInt a.lo ∧ ReasonableJInt a.hi
+
+def ReverseKeepsCharsReasonable : Prop :=
+  ∀ x : AStr, reasonableAnnotated x →
+    (validIndices (areverse x).str).map (fun i => labelsAt (areverse x) (ix i)) =
+      ((validIndices x.str).map (fun i => labelsAt x (ix i))).reverse
+
+theorem reverseKeepsCharsReasonable_weaken : ReverseKeepsChars → ReverseKeepsCharsReasonable :=
+  fun h x _ => h x
+
+theorem reverseKeepsCharsReasonable_refuted : ¬ ReverseKeepsCharsReasonable := by
+  intro h
+  have bad := h ⟨strAE, [⟨ix 1, ix 1, 1⟩]⟩ (by
+    refine ⟨by decide, ?_⟩
+    intro a ha
+    simp only [List.mem_singleton] at ha
+    subst a
+    decide)
+  revert bad
+  decide
+
+def SubAnnotationsPosRelativeReasonable : Prop :=
+  ∀ (x : AStr) (off n plo phi : JInt64), reasonableAnnotated x →
+    ReasonableJInt off → ReasonableJInt n → ReasonableJInt plo → ReasonableJInt phi →
+    0 ≤ off.val → 0 ≤ n.val →
+    off.val + n.val ≤ x.str.bytes.length → 1 ≤ plo.val → plo.val ≤ phi.val → phi.val ≤ n.val →
+    annotationsSubRange ⟨x, off, n⟩ (urange plo phi) =
+      annsRange (urange plo phi) (annotationsSub ⟨x, off, n⟩)
+
+theorem subAnnotationsPosRelativeReasonable_weaken :
+    SubAnnotationsPosRelative → SubAnnotationsPosRelativeReasonable :=
+  fun h x off n plo phi _ _ _ _ _ => h x off n plo phi
+
+theorem subAnnotationsPosRelativeReasonable_refuted : ¬ SubAnnotationsPosRelativeReasonable := by
+  intro h
+  have bad := h ⟨strAbcdef, [⟨ix 1, ix 6, 1⟩]⟩ (ix 2) (ix 2) (ix 1) (ix 2)
+    (by
+      refine ⟨by decide, ?_⟩
+      intro a ha
+      simp only [List.mem_singleton] at ha
+      subst a
+      decide)
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  revert bad
+  decide
+
+def EachregionEmptyReasonable : Prop :=
+  ∀ (x : AStr) (ss : ASub) (pos : Region),
+    reasonableAnnotated x → reasonableAnnotated ss.parent → ReasonableJInt ss.offset →
+    ReasonableJInt ss.ncu → ReasonableJInt pos.1 → ReasonableJInt pos.2 →
+    x.str.bytes = [] → ss.ncu.val = 0 →
+    eachregion x (defaultRegion x) = eachregionSub ss pos
+
+theorem eachregionEmptyReasonable_weaken : EachregionEmpty → EachregionEmptyReasonable :=
+  fun h x ss pos _ _ _ _ _ _ => h x ss pos
+
+theorem eachregionEmptyReasonable_refuted : ¬ EachregionEmptyReasonable := by
+  intro h
+  let e : AStr := ⟨JStr.empty, []⟩
+  have he : reasonableAnnotated e := ⟨by decide, fun _ hm => False.elim (List.not_mem_nil hm)⟩
+  have hs : eachregionSub ⟨e, ix 0, ix 0⟩ (ix 1, ix 0) = .ok [] := rfl
+  have bad := (h e ⟨e, ix 0, ix 0⟩ (ix 1, ix 0) he he
+    (by decide) (by decide) (by decide) (by decide) rfl rfl).trans hs
+  exact ok_ne _ [] (fun l => l.isEmpty) rfl (by decide) bad
+
 /-! ## Registry -/
 
 def annotatedEntries : List Entry := [
@@ -430,6 +501,8 @@ def annotatedEntries : List Entry := [
     status := .refuted
     prop := ``ReverseKeepsChars
     thm := some ``reverseKeepsChars_refuted
+    rprop := some ``ReverseKeepsCharsReasonable, rweaken := some ``reverseKeepsCharsReasonable_weaken
+    rstatus := .refuted, rthm := some ``reverseKeepsCharsReasonable_refuted
     issue := "none found (queries: issues: reverse AnnotatedString, prs: reverse AnnotatedString, issues: AnnotatedString reverse annotations, issues: reverse annotated, issues: AnnotatedString region multibyte, issues: AnnotatedString (30 most relevant titles read))"
     notes := "reverse(AnnotatedString(\"aé\", [(1:1, :A, 1)])) is \"éa\" with region 2:2, a continuation byte, so neither character carries :A. Regions are reflected with lastindex(s) instead of ncodeunits(s) and per byte instead of per character (base/strings/annotated.jl:346-355)." },
   { id := "stringutil-annotated-substring-pos"
@@ -440,6 +513,8 @@ def annotatedEntries : List Entry := [
     status := .refuted
     prop := ``SubAnnotationsPosRelative
     thm := some ``subAnnotationsPosRelative_refuted
+    rprop := some ``SubAnnotationsPosRelativeReasonable, rweaken := some ``subAnnotationsPosRelativeReasonable_weaken
+    rstatus := .refuted, rthm := some ``subAnnotationsPosRelativeReasonable_refuted
     issue := "none found (queries: issues: annotations SubString position, issues: annotations SubString offset, issues: annotations SubString, prs: annotations SubString, issues: AnnotatedString (30 most relevant titles read))"
     notes := "AnnotatedString(\"abcdef\", [(1:6, :A, 1)]), ss = SubString(s, 3, 4), pos = 1:2: annotations(ss, pos) has region 3:4 (parent coordinates) while annotations(ss) has 1:2. base/strings/annotated.jl:447-451 do not subtract s.offset." },
   { id := "stringutil-eachregion-empty"
@@ -450,6 +525,8 @@ def annotatedEntries : List Entry := [
     status := .refuted
     prop := ``EachregionEmpty
     thm := some ``eachregionEmpty_refuted
+    rprop := some ``EachregionEmptyReasonable, rweaken := some ``eachregionEmptyReasonable_weaken
+    rstatus := .refuted, rthm := some ``eachregionEmptyReasonable_refuted
     issue := "none found (queries: issues: eachregion empty, prs: eachregion empty, issues: eachregion, prs: eachregion)"
     notes := "eachregion(AnnotatedString(\"\")) yields the single region 1:0: `isempty(s) || isempty(subregion) && return ...` parses as `isempty(s) || (isempty(subregion) && return ...)`." },
   { id := "stringutil-annotated-concat"

@@ -87,4 +87,7 @@ duplicates:
     is known.
 lean:
   property: JuliaLean.Proofs.base.array.ArrayMembershipAgreement
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.ArrayFindallInArrayIsequal_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.ArrayFindallInArrayIsequal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.ArrayMembershipAgreementReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

@@ -82,3 +82,6 @@ duplicates:
 lean:
   property: JuliaLean.VersionNumbers.TryparseNothrow
   theorem: JuliaLean.VersionNumbers.tryparseNothrow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.VersionNumbers.TryparseNothrowReasonable_refuted (`JuliaLean/Proofs/base/version.lean`)

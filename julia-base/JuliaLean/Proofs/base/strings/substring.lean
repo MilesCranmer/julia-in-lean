@@ -1,5 +1,6 @@
 import JuliaLean.base.strings.substring
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/strings/substring.jl`
@@ -1042,6 +1043,58 @@ theorem emptySubstringOffset_refuted : ¬ EmptySubstringOffset := by
   change zero.val = (int 2).val - 1 at he
   omega
 
+open JuliaLean.Reasonable
+
+def RawSubstringIteratesReasonable : Prop :=
+  ∀ (s : JuliaLean.base.strings.basic.StringData)
+    (first count : Index) (ss : SubString JuliaLean.base.strings.basic.StringData),
+    ReasonableInt (s.bytes.length : Int) → ReasonableJInt first → ReasonableJInt count →
+    rawSubstring concreteOps s first count = .ok ss →
+      let result := collectSubString
+        (iterateSubString (fun i n => decide (i.val = n.val)) checkedView
+          (fun off i => .ok (off + i)) JuliaLean.base.strings.basic.stringDataOps.iterateAt)
+        JuliaLean.base.strings.basic.firstindexString ss
+      (∃ chars, result = .ok chars ∧
+        chars = (SelectedParentSpans s first count).map (·.char) ∧
+        (∀ span ∈ SelectedParentSpans s first count, span.after.val ≤ first.val + count.val) ∧
+        lengthSubString concreteOps ss = .ok (int (Int.ofNat chars.length))) ∨
+      (¬EndpointsAreCharacterBoundaries s first count ∧
+        result = .error (.methodError "StringIndexError"))
+
+theorem rawSubstringIteratesReasonable_weaken : RawSubstringIterates → RawSubstringIteratesReasonable :=
+  fun h s i n ss _ _ _ => h s i n ss
+
+theorem rawSubstringIteratesReasonable_refuted : ¬ RawSubstringIteratesReasonable := by
+  intro h
+  have hr : rawSubstring concreteOps accent (int 1) (int 1) =
+      .ok ⟨accent, int 0, int 1⟩ := by decide
+  have he : collectSubString
+      (iterateSubString (fun i n => decide (i.val = n.val)) checkedView
+        (fun off i => .ok (off + i))
+        JuliaLean.base.strings.basic.stringDataOps.iterateAt)
+      JuliaLean.base.strings.basic.firstindexString ⟨accent, int 0, int 1⟩ = .error .boundsError := by decide
+  rcases h accent _ _ _ (by decide) (by decide) (by decide) hr with hsuccess | herror
+  · obtain ⟨_, hc, _⟩ := hsuccess
+    rw [he] at hc
+    cases hc
+  · rw [he] at herror
+    cases herror.2
+
+def EmptySubstringOffsetReasonable : Prop :=
+  ∀ {S C CT E : Type} (ops : SubStringOps S C CT E) (s : S)
+    (i j : Index) (ss : SubString S),
+    ReasonableJInt (ops.ncodeunits s) → ReasonableJInt i → ReasonableJInt j →
+    typedSubString ops s i j = .ok ss → j.val < i.val → ss.offset.val = i.val - 1
+
+theorem emptySubstringOffsetReasonable_weaken : EmptySubstringOffset → EmptySubstringOffsetReasonable :=
+  fun h {_ _ _ _} ops s i j ss _ _ _ => h ops s i j ss
+
+theorem emptySubstringOffsetReasonable_refuted : ¬ EmptySubstringOffsetReasonable := by
+  intro h
+  have bad := h concreteOps accent (int 2) (int 1) ⟨accent, zero, zero⟩
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact (by decide : ¬ zero.val = (int 2).val - 1) bad
+
 theorem viewConstructorPreservesParent_proven : ViewConstructorPreservesParent := by
   constructor
   · intro S C CT E ops s i j next ss hi hij hjn hb hvi hvj hn h
@@ -1467,6 +1520,8 @@ def entries : List Entry := [
     statement := "Iteration yields exactly the parent characters inside a character-aligned byte view. Truncated endpoints permit StringIndexError, but never a different exception, wrong character, or character extending outside the view."
     source := "base/strings/substring.jl:11-16: truncated characters are well-defined; accessing characters truncated by SubString may throw StringIndexError"
     status := .refuted, prop := ``RawSubstringIterates, thm := some ``rawSubstringIterates_refuted
+    rprop := some ``RawSubstringIteratesReasonable, rweaken := some ``rawSubstringIteratesReasonable_weaken
+    rstatus := .refuted, rthm := some ``rawSubstringIteratesReasonable_refuted
     issue := "existing runtime reproducer; see bugs/strings-raw-substring-iterate.yaml" },
   { id := "memsafety-strings-substring-index", juliaFile := "base/strings/substring.jl"
     juliaFns := ["SubString", "codeunit(::SubString)", "getindex(::SubString)", "isvalid(::SubString)"]
@@ -1478,6 +1533,8 @@ def entries : List Entry := [
     statement := "An empty SubString preserves the requested insertion offset, so its stored offset is first minus one."
     source := "base/strings/substring.jl:76-84"
     status := .refuted, prop := ``EmptySubstringOffset, thm := some ``emptySubstringOffset_refuted
+    rprop := some ``EmptySubstringOffsetReasonable, rweaken := some ``emptySubstringOffsetReasonable_weaken
+    rstatus := .refuted, rthm := some ``emptySubstringOffsetReasonable_refuted
     issue := "#52877" },
   { id := "stringscova-sub-parentindices-rebuilt", juliaFile := "base/strings/substring.jl"
     juliaFns := ["parentindices(::SubString)"]

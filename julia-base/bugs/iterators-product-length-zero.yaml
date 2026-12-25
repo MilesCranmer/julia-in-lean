@@ -1,6 +1,6 @@
 id: iterators-product-length-zero
 title: length of an empty Iterators.product throws when earlier dimensions overflow
-priority: P3
+priority: P2
 kind: wrong-exception
 area: Iterators
 files:
@@ -8,29 +8,38 @@ files:
 functions:
   - length(::ProductIterator)
 summary: |
-  length(product(1:2^32, 1:2^32, 1:0)) throws OverflowError although the
-  product contains zero elements. Moving the empty factor to the front gives
-  length 0. isempty and collecting the empty product also give the expected
-  empty result. The checked multiplication overflows before reaching zero.
+  length(product(r, r, r, 1:0)) throws OverflowError for the ordinary lazy
+  range r = 1:2^21, although the product is empty. The first multiplication
+  reaches 2^42, then multiplying by 2^21 overflows before the final zero factor.
+  Moving the empty factor to the front returns zero, and isempty returns true.
+  The same ordering bug appears with larger 2^32 factors.
 likelihood: |
-  Requires huge lazy factors followed by an empty factor. The inputs occupy
-  little memory, but this combination is uncommon.
+  Empty products arise routinely. The three preceding lazy ranges each contain
+  about two million integers and occupy little memory, so the failure does not
+  require extreme inputs or allocation.
 maybe_intended: |
   PR #43429 deliberately introduced checked multiplication for genuinely
   unrepresentable product lengths. Here the final element count is exactly
   zero and fits in Int; only an intermediate multiplication overflows.
 reproducer: |
+  r = 1:2^21
+  p_reasonable = Iterators.product(r, r, r, 1:0)
+  isempty(p_reasonable)  # true
+  length(Iterators.product(1:0, r, r, r))  # 0
+  length(p_reasonable)   # throws OverflowError
   p = Iterators.product(1:2^32, 1:2^32, 1:0)
-  isempty(p)  # true
-  length(Iterators.product(1:0, 1:2^32, 1:2^32))  # 0
-  length(p)   # throws OverflowError
+  length(p)              # same ordering defect at a larger scale
 output:
   release: |
+    length(product(1:2^21, 1:2^21, 1:2^21, 1:0)) = OverflowError: 4398046511104 * 2097152 overflowed for type Int64
+    reasonable isempty = true, empty-first length = 0
     length(product(1:2^32, 1:2^32, 1:0)) = OverflowError: 4294967296 * 4294967296 overflowed for type Int64
     isempty = true, size = (4294967296, 4294967296, 0), length(collect) = 0
     length(product(1:0, 1:2^32, 1:2^32)) = 0
     REPRODUCED iterators-product-length-zero
   nightly: |
+    length(product(1:2^21, 1:2^21, 1:2^21, 1:0)) = OverflowError: 4398046511104 * 2097152 overflowed for type Int64
+    reasonable isempty = true, empty-first length = 0
     length(product(1:2^32, 1:2^32, 1:0)) = OverflowError: 4294967296 * 4294967296 overflowed for type Int64
     isempty = true, size = (4294967296, 4294967296, 0), length(collect) = 0
     length(product(1:0, 1:2^32, 1:2^32)) = 0
@@ -39,7 +48,8 @@ reproduced:
   release: true
   nightly: true
 expected: |
-  length(p) should return 0 regardless of where the empty factor occurs.
+  length should return 0 for both products, regardless of where the empty
+  factor occurs.
 promised_by: |
   Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027:
   base/abstractarray.jl:285: "Return the number of elements in the collection."
@@ -72,4 +82,8 @@ duplicates:
     - ProductIterator zero
 lean:
   property: JuliaLean.Proofs.base.iterators.ProductLengthExact
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsProductLengthZero_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsProductLengthZero_refuted
+  notes: |
+    The reasonable-input statement is refuted by
+    JuliaLean.Proofs.base.iterators.ProductLengthExactReasonable_refuted using
+    the 1:2^21 witness recorded above.

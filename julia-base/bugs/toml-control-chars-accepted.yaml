@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.ControlCharsRejected
   theorem: JuliaLean.Toml.controlCharsRejected_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.ControlCharsRejectedReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

@@ -1,0 +1,92 @@
+id: intfuncs-prevpow-unsigned-overflow
+title: "prevpow(UInt64(4), typemax(UInt64)) returns zero instead of 4^31"
+priority: P1
+kind: wrong-result
+area: IntArith
+files: [base/intfuncs.jl]
+functions: ["prevpow(::UInt64, ::UInt64)"]
+summary: |
+  prevpow(UInt64(4), typemax(UInt64)) returns UInt64(0), although the
+  greatest power of four below the input is UInt64(1) << 62. Both arguments
+  satisfy the documented domain, and the correct result fits the base type.
+likelihood: |
+  Code rounding an unsigned size limit down to a power can encounter this
+  boundary. The call uses two scalar UInt64 values and needs no large allocation.
+maybe_intended: |
+  Integer exponentiation normally wraps, but prevpow promises the greatest
+  power not above the input, and the correct predecessor is representable.
+  The existing checked multiplication handles overflow of the next trial;
+  it does not handle overflow of the initial trial after logarithm rounding.
+reproducer: |
+  a = UInt64(4)
+  x = typemax(UInt64)
+  logarithm = log(a, x)
+  seed = floor(Integer, logarithm)
+  result = prevpow(a, x)
+  expected = UInt64(1) << 62
+  @show a x logarithm seed result typeof(result) expected
+  println("PREVPOW_RESULT_MATCHES=", result == expected)
+  @assert expected <= x && big(expected) * a > x
+  @assert logarithm == 32.0 && seed == 32
+  @assert result isa UInt64 && iszero(result)
+  println("REPRODUCED intfuncs-prevpow-unsigned-overflow")
+output:
+  release: |
+    a = 0x0000000000000004
+    x = 0xffffffffffffffff
+    logarithm = 32.0
+    seed = 32
+    result = 0x0000000000000000
+    typeof(result) = UInt64
+    expected = 0x4000000000000000
+    PREVPOW_RESULT_MATCHES=false
+    REPRODUCED intfuncs-prevpow-unsigned-overflow
+  nightly: |
+    a = 0x0000000000000004
+    x = 0xffffffffffffffff
+    logarithm = 32.0
+    seed = 32
+    result = 0x0000000000000000
+    typeof(result) = UInt64
+    expected = 0x4000000000000000
+    PREVPOW_RESULT_MATCHES=false
+    REPRODUCED intfuncs-prevpow-unsigned-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  UInt64(0x4000000000000000), which is 4^31. In exact arithmetic,
+  4^31 <= typemax(UInt64) < 4^32, so neither a range rejection nor
+  an overflow error is needed for the documented result.
+promised_by: |
+  base/intfuncs.jl:674-675 at f755f49a9e41380d7da126b3c1db9fe7f83dd027:
+  "The largest `a^n` not greater than `x`, where `n` is a non-negative integer."
+  "`a` must be greater than 1, and `x` must not be less than 1."
+cause: |
+  At base/intfuncs.jl:699, the logarithm rounds to 32.0, one exponent
+  above the exact floor. Line 701 computes UInt64(4)^32, which wraps to
+  zero. The input is not greater than typemax(UInt64), so lines 702-703
+  do not reject it. At lines 705-706, multiplying four by zero reports no
+  overflow and returns zero before the correction at lines 711-712.
+
+  The recorded output is from the reproducer on:
+  JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+  JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+possible_fix: |
+  Detect overflow in the initial a^n calculation before comparing or
+  multiplying its wrapped value, and retry a^(n-1) when appropriate.
+duplicates:
+  issues:
+    - {number: 45880, state: open, relation: related}
+    - {number: 59681, state: closed, relation: related}
+    - {number: 43410, state: merged, relation: related}
+    - {number: 45067, state: merged, relation: related}
+  queries:
+    - "issues: prevpow"
+    - "issues: prevpow UInt64"
+    - "issues: prevpow typemax"
+    - "issues: prevpow overflow"
+    - "pull requests: prevpow"
+    - "pull requests: prevpow overflow"
+    - "pull requests: prevpow UInt"
+lean:
+  property: JuliaLean.Proofs.base.intfuncs.PrevpowRoundedSeedExact
+  theorem: JuliaLean.Proofs.base.intfuncs.prevpowRoundedSeedExact_refuted

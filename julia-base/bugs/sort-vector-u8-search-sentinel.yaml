@@ -83,3 +83,7 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.sort.WindowSearchInBounds
   theorem: JuliaLean.Proofs.base.sort.windowSearchInBounds_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.WindowSearchInBoundsReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)
+    - JuliaLean.Proofs.base.sort.WindowSearchCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

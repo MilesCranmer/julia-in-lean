@@ -77,5 +77,8 @@ duplicates:
     - 'issues and PRs: gcdx bounds'
     - 'issues and PRs: gcdx'
 lean:
-  property: JuliaLean.Proofs.base.gmp.Round1.ExtendedGCDExactAndMinimal
-  theorem: JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpExtendedGcd_refuted
+  property: JuliaLean.Proofs.base.gmp.Layer1.ExtendedGCDExactAndMinimal
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpExtendedGcd_refuted
+  notes: |
+    JuliaLean.Proofs.base.gmp.Layer1.ExtendedGCDExactAndMinimalReasonable_refuted
+    (`JuliaLean/Proofs/base/gmp.lean`) compiles with the same witness.

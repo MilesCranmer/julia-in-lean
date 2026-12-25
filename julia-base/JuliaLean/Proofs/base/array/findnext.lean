@@ -1,4 +1,5 @@
 import JuliaLean.base.array
+import JuliaLean.Reasonable
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
 import JuliaLean.base.operators
@@ -1310,7 +1311,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1424,7 +1425,7 @@ def sortedFindinFloat (v w : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.do
   sortedfindin vectorKeys vectorKeys (mutableAllocate (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout) 0 zero)
     (fun v k => liftM (vectorGet v k)) (fun w k => liftM (vectorGet w k))
     floatLess floatLess (mutablePush (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout)) v w
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1436,7 +1437,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1455,7 +1456,7 @@ def firstInRest (keep : List α) : List α → List α
   | [] => keep
   | x :: xs => if x ∈ keep then firstInRest (keep.erase x) xs else firstInRest keep xs
 end VectorSets
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1467,7 +1468,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1478,7 +1479,7 @@ section NewStatements
 def lastStored (pairs : List (I × α)) (p : Nat) : Option α :=
   (pairs.reverse.find? (fun q => decide (q.1.val = (p : Int) + 1))).map Prod.snd
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1490,7 +1491,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1884,7 +1885,7 @@ theorem findAllStarts_refuted : ¬ FindAllStarts := by
       (IntegerValue.bit .i64 zero).val = .ok (some 2) := by decide
   rw [actual, expected] at bad
   cases bad
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1896,12 +1897,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section lifts
 variable {E U α β : Type}
 
@@ -1910,7 +1911,7 @@ def liftArray (x : JuliaLean.base.abstractarray.Result β) : M E U α β :=
   | .ok b => pure b
   | .error e => fail (.array e)
 end lifts
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -1925,14 +1926,14 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayRange
+namespace DerivedTopic1.ArrayRange
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
 /-- Bounds checking a generic one-based integer interval. -/
-theorem batch1_checkOneTo (ops : BigIntegerOps) (ho : ops.Lawful)
+theorem topic1_checkOneTo (ops : BigIntegerOps) (ho : ops.Lawful)
     (n : I) (i : IntegerValue) (hi : 1 ≤ i.val ∧ i.val ≤ n.val) :
     JuliaLean.base.abstractarray.checkindexReal
       (fun r => .ok (JuliaLean.base.range.first_OneTo r))
@@ -1949,15 +1950,15 @@ theorem batch1_checkOneTo (ops : BigIntegerOps) (ho : ops.Lawful)
     change (JInt.wrap .i64 1).val = 1
     exact ival_wrap _ (by omega)
   have hlo : IntegerValue.intLe ops (JuliaLean.base.range.JOneunit.oneunit : I) i = true := by
-    rw [batch1_integer_intLe ops ho]
+    rw [topic1_integer_intLe ops ho]
     exact decide_eq_true (by rw [hone]; exact hi.1)
   have hhi : IntegerValue.leInt ops i n = true := by
-    rw [batch1_integer_leInt ops ho]
+    rw [topic1_integer_leInt ops ho]
     exact decide_eq_true hi.2
   simp only [JuliaLean.base.abstractarray.checkindexReal,
     JuliaLean.base.range.first_OneTo, hlast, Bind.bind, Pure.pure, Except.bind,
     Except.pure, hlo, hhi, Bool.true_and]
-end ChatGPTBatch1.ArrayRange
+end DerivedTopic1.ArrayRange
 end
 end JuliaLean.Proofs.base.array
 
@@ -1967,7 +1968,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -1989,7 +1990,7 @@ theorem ArraycovIndexinIsequal_refuted :
   change (Except.ok [some none] : Except Error (List (Option (Option I)))) =
     .ok [some (some one)] at bad
   cases bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -1998,7 +1999,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -2018,7 +2019,7 @@ theorem MultidimFindfirstEmptyMatrix_refuted :
   simp only [hkeys, List.not_mem_nil, ite_false, Bind.bind, Except.bind,
     List.find?_nil] at bad
   cases bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2027,7 +2028,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -2169,7 +2170,7 @@ theorem MultidimcovArrayV2FindPure_proven :
 theorem MultidimcovArrayV2FindBool_proven :
     JuliaLean.Proofs.base.array.FindBoolSpec :=
   ⟨ArraySearchBoolStart_proven, findallGenericSpec, findallBoolSpec⟩
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2181,21 +2182,21 @@ section
 
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.src.genericmemory_c
 
 /-- Boolean indices fail before the vector is accessed. -/
 theorem unsetIntegerBool {α : Type} (runtime : DictLayout)
-    (ops : round4.BigIntegerOps) (s : MutableMemory α) (a : Nat) (b : Bool) :
+    (ops : layer4.BigIntegerOps) (s : MutableMemory α) (a : Nat) (b : Bool) :
     ∃ message,
-      (unsetindexInteger (fun i => round4.stateExceptLift (round4.arrayToIndex ops i))
+      (unsetindexInteger (fun i => layer4.stateExceptLift (layer4.arrayToIndex ops i))
         (fun a i => do mutableUnset runtime a i; pure a) a (.bool b)).run s =
         (.error (.argument message), s) := by
   refine ⟨"invalid index: " ++ toString b ++ " of type Bool",
     unsetIntegerConversionError runtime ops s a (.bool b) _ ?_⟩
   rfl
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2213,7 +2214,7 @@ set_option maxRecDepth 4096
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 /-- Same-element-type conversion bypasses every allocation, axis, and conversion operation. -/
@@ -2345,7 +2346,7 @@ theorem allocationArrayCollectionOnDomain {Tag α Style Indices : Type}
   · intro hnone
     rw [hrun, collectReadSlot_undefined xs hnone]
     rfl
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2377,9 +2378,9 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
@@ -2392,14 +2393,14 @@ theorem filterVectorFirstPredicateError {σ K : Type} (v : VectorOf σ K)
     (hrange : intRange first last = first :: rest)
     (hread : (v.ops.getAt first).run s = (.ok x, afterRead))
     (hwrite : (v.ops.setAt x first).run afterRead = (.ok (), afterWrite))
-    (hpred : round4.boolResult f x = .error e) :
-    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v) s =
+    (hpred : layer4.boolResult f x = .error e) :
+    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v) s =
       (.error e, afterWrite) := by
   unfold setVecRunG
   rw [filterVectorExpand]
   simp only [filterBindRun, filterLiftRun, hfirst, hlast, Except.map, hrange,
     filterIndexLoopPredicateError v f first first rest _ s afterRead afterWrite x e hread hwrite hpred]
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3055,6 +3056,378 @@ theorem JuliaLean.Proofs.base.array.Completion.FindlastArrayPredicateProtocol_pr
   | rfl
   | (repeat' (apply And.intro)) <;> intros <;> (try simp_all [JuliaLean.base.array.Completion.findlastArrayPredicate, JuliaLean.Proofs.base.array.Completion.call, JuliaLean.Proofs.base.array.Completion2.call, JuliaLean.Proofs.base.array.Completion3.call, ExceptT.run, ExceptT.mk, ExceptT.bind, ExceptT.bindCont, ExceptT.pure, ExceptT.lift, StateT.run, StateT.bind, StateT.pure, StateT.map, StateT.modifyGet, MonadStateOf.modifyGet, MonadState.modifyGet, MonadLiftT.monadLift, MonadLift.monadLift, MonadExceptOf.throw, Functor.map, throw, throwThe, modify, modifyGet, bind, pure, List.append_assoc]) <;> (try rfl)
 
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private def reasonableMemory {α : Type} (s : MutableMemory α) : Prop :=
+  reasonableNat s.memories.length ∧ reasonableNat s.arrays.length ∧
+  (∀ slots ∈ s.memories, reasonableNat slots.length) ∧
+  ∀ a ∈ s.arrays,
+    reasonableNat a.reference.1 ∧ ReasonableJInt a.reference.2 ∧ ReasonableJInt a.size
+
+private theorem reasonableMemory_empty {α : Type} :
+    reasonableMemory (⟨[], []⟩ : MutableMemory α) := by
+  simp [reasonableMemory, reasonableNat, ReasonableInt]
+private def reasonableFloatList
+    (xs : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double)) : Prop :=
+  reasonableNat xs.length ∧ ∀ x ∈ xs, ReasonableFl x
+
+private theorem reasonableFloatList_zero (sign : Bool) :
+    reasonableFloatList [JuliaLean.Promotion.Fl.zero sign] := by
+  constructor
+  · change ReasonableInt 1
+    decide
+  · intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    subst x
+    exact Or.inr (Or.inl (by cases sign <;> rfl))
+
+private def RangeZeroSearchReasonable : Prop :=
+  ∀ (t : IntTy) (lo hi : JInt t),
+    ReasonableJInt lo → ReasonableJInt hi → lo.val ≤ 0 → 0 ≤ hi.val →
+    ∃ k : I, findfirstZeroRange (m := Except Error) Prod.fst (fun _ => JInt.wrap t 0)
+        (unitRangeFind t) (lo, hi) = .ok (some k) ∧
+      1 ≤ k.val ∧ lo.val + (k.val - 1) = 0
+
+private theorem RangeZeroSearchReasonable_weaken : RangeZeroSearch → RangeZeroSearchReasonable := by
+  intro h t lo hi _ _ hl hh
+  apply h t lo hi hl hh
+
+private def RangeOneSearchReasonable : Prop :=
+  ∀ (t : IntTy) (lo hi : JInt t),
+    ReasonableJInt lo → ReasonableJInt hi → lo.val ≤ 1 → 1 ≤ hi.val →
+    ∃ k : I, findfirstOneRange (m := Except Error) Prod.fst (fun _ => JInt.wrap t 1)
+        (unitRangeFind t) (lo, hi) = .ok (some k) ∧
+      1 ≤ k.val ∧ lo.val + (k.val - 1) = 1
+
+private theorem RangeOneSearchReasonable_weaken : RangeOneSearch → RangeOneSearchReasonable := by
+  intro h t lo hi _ _ hl hh
+  apply h t lo hi hl hh
+
+private def RangeLastUnitSearchReasonable : Prop :=
+  ∀ (t : IntTy) (lo hi x : JInt t),
+    ReasonableJInt lo → ReasonableJInt hi → ReasonableJInt x → lo.val ≤ x.val → x.val ≤ hi.val →
+    ∃ k : I, findlastRange2723 (m := Except Error) (unitRangeFind t) x (lo, hi) = .ok (some k) ∧
+      1 ≤ k.val ∧ lo.val + (k.val - 1) = x.val
+
+private theorem RangeLastUnitSearchReasonable_weaken : RangeLastUnitSearch → RangeLastUnitSearchReasonable := by
+  intro h t lo hi x _ _ _ hl hh
+  apply h t lo hi x hl hh
+
+private def RangeLastStepSearchReasonable : Prop :=
+  ∀ (t : IntTy) (lo step hi x : JInt t) (n : Nat),
+    ReasonableJInt lo → ReasonableJInt step → ReasonableJInt hi → ReasonableJInt x →
+    reasonableNat n → 0 < step.val → lo.val ≤ hi.val →
+    (hi.val - lo.val) % step.val = 0 → x.val = lo.val + n * step.val → x.val ≤ hi.val →
+    ∃ k : I, findlastRange2728 (m := Except Error) (stepRangeFind t) x (lo, step, hi) =
+        .ok (some k) ∧
+      1 ≤ k.val ∧ lo.val + (k.val - 1) * step.val = x.val
+
+private theorem RangeLastStepSearchReasonable_weaken : RangeLastStepSearch → RangeLastStepSearchReasonable := by
+  intro h t lo step hi x n _ _ _ _ _ hs hl hn hx hh
+  apply h t lo step hi x n hs hl hn hx hh
+
+def TupleMembershipAgreementReasonable : Prop :=
+  ∀ (xs ys : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double)) (initial : MutableMemory I),
+    reasonableFloatList xs → reasonableFloatList ys → reasonableMemory initial →
+    let operation := findallIn2962 (m := MutationM I)
+      (fun _ => false) id (fun values => pure values)
+      (mutableAllocate (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout) 0 zero)
+      (fun values => (values.zipIdx 1).map (fun p => (JInt.wrap .i64 (p.2 : Int), p.1)))
+      (fun x values => pure (values.any (JuliaLean.C.jlFpiseq x)))
+      (mutablePush (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout)) ys xs
+    let result := operation.run initial
+    result.1.map (fun handle => result.2.contents handle) =
+      .ok (((xs.zipIdx 1).filter (fun p => ys.any (JuliaLean.C.jlEqFloat p.1))).map
+        (fun p => some (JInt.wrap .i64 (p.2 : Int))))
+
+theorem TupleMembershipAgreementReasonable_weaken : TupleMembershipAgreement → TupleMembershipAgreementReasonable := by
+  intro h xs ys initial _ _ _
+  apply h xs ys initial
+
+def IndexinMembershipAgreementReasonable : Prop :=
+  ∀ (xs ys : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double)) (initial : MutableMemory (Option I)),
+    reasonableFloatList xs → reasonableFloatList ys → reasonableMemory initial →
+    let operation := indexin
+      (m := StateT (List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double × I))
+        (MutationM (Option I)))
+      (fun values => pure ((List.range values.length).map (fun (i : Nat) => JInt.wrap .i64 ((i : Int) + 1))))
+      (pure ()) List.zip
+      (fun _ value key => dictInsertFirst JuliaLean.C.jlFpiseq value key)
+      (fun _ value default => dictGet JuliaLean.C.jlFpiseq value default)
+      (fun _ => ())
+      (listLookupCollectOps (pure 0) (typedLiteral (fun n => liftM (mutableAllocate (α := Option I) (some ⟨8, false, true⟩) 0 n))
+        (fun a value i => liftM (mutableTypedSet (α := Option I) a value i)) true)) xs ys
+    let result := (operation.run []).run initial
+    result.1.map (fun (handle, _) => result.2.contents handle) =
+      .ok (xs.map (fun x => some (((ys.zipIdx 1).find? (fun p => JuliaLean.C.jlEqFloat x p.1)).map
+        (fun p => JInt.wrap .i64 (p.2 : Int)))))
+
+theorem IndexinMembershipAgreementReasonable_weaken : IndexinMembershipAgreement → IndexinMembershipAgreementReasonable := by
+  intro h xs ys initial _ _ _
+  apply h xs ys initial
+
+def ArrayMembershipAgreementReasonable : Prop :=
+  ∀ (xs ys : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double)) (initial : MutableMemory I),
+    reasonableFloatList xs → reasonableFloatList ys → reasonableMemory initial →
+    let operation := findallIn2961 (m := MutationM I)
+      (fun _ => false) id (fun values => pure values)
+      (mutableAllocate (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout) 0 zero)
+      (fun values => (values.zipIdx 1).map (fun p => (JInt.wrap .i64 (p.2 : Int), p.1)))
+      (fun x values => pure (values.any (JuliaLean.C.jlFpiseq x)))
+      (mutablePush (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout)) ys xs
+    let result := operation.run initial
+    result.1.map (fun handle => result.2.contents handle) =
+      .ok (((xs.zipIdx 1).filter (fun p => ys.any (JuliaLean.C.jlEqFloat p.1))).map
+        (fun p => some (JInt.wrap .i64 (p.2 : Int))))
+
+theorem ArrayMembershipAgreementReasonable_weaken : ArrayMembershipAgreement → ArrayMembershipAgreementReasonable := by
+  intro h xs ys initial _ _ _
+  apply h xs ys initial
+
+def SortedMembershipAgreementReasonable : Prop :=
+  ∀ (xs ys : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.double)) (initial : MutableMemory I),
+    reasonableFloatList xs → reasonableFloatList ys → reasonableMemory initial →
+    let operation := findallInSorted (m := MutationM I) forwardSortedFloat forwardSortedFloat
+      sortedFindinFloat setFindinFloat ys xs
+    let result := operation.run initial
+    result.1.map (fun handle => result.2.contents handle) =
+      .ok (((xs.zipIdx 1).filter (fun p => ys.any (JuliaLean.C.jlEqFloat p.1))).map
+        (fun p => some (JInt.wrap .i64 (p.2 : Int))))
+
+theorem SortedMembershipAgreementReasonable_weaken : SortedMembershipAgreement → SortedMembershipAgreementReasonable := by
+  intro h xs ys initial _ _ _
+  apply h xs ys initial
+
+theorem TupleMembershipAgreementReasonable_refuted : ¬ TupleMembershipAgreementReasonable := by
+  intro h
+  have bad := h [JuliaLean.Promotion.Fl.zero true]
+    [JuliaLean.Promotion.Fl.zero false] ⟨[], []⟩
+    (reasonableFloatList_zero true) (reasonableFloatList_zero false) reasonableMemory_empty
+  change (Except.ok [] : Except Error (List (Option I))) = .ok [some one] at bad
+  cases bad
+
+theorem IndexinMembershipAgreementReasonable_refuted : ¬ IndexinMembershipAgreementReasonable := by
+  intro h
+  have bad := h [JuliaLean.Promotion.Fl.zero true]
+    [JuliaLean.Promotion.Fl.zero false] ⟨[], []⟩
+    (reasonableFloatList_zero true) (reasonableFloatList_zero false) reasonableMemory_empty
+  change (Except.ok [some none] : Except Error (List (Option (Option I)))) =
+    .ok [some (some one)] at bad
+  cases bad
+
+theorem ArrayMembershipAgreementReasonable_refuted : ¬ ArrayMembershipAgreementReasonable := by
+  intro h
+  have bad := h [JuliaLean.Promotion.Fl.zero true]
+    [JuliaLean.Promotion.Fl.zero false] ⟨[], []⟩
+    (reasonableFloatList_zero true) (reasonableFloatList_zero false) reasonableMemory_empty
+  change (Except.ok [] : Except Error (List (Option I))) = .ok [some one] at bad
+  cases bad
+
+theorem SortedMembershipAgreementReasonable_refuted : ¬ SortedMembershipAgreementReasonable := by
+  intro h
+  have bad := h [JuliaLean.Promotion.Fl.zero true] [JuliaLean.Promotion.Fl.zero false] ⟨[], []⟩
+    (reasonableFloatList_zero true) (reasonableFloatList_zero false) reasonableMemory_empty
+  have hsorted : findallInSorted (m := MutationM I) forwardSortedFloat forwardSortedFloat
+      sortedFindinFloat setFindinFloat [JuliaLean.Promotion.Fl.zero false]
+      [JuliaLean.Promotion.Fl.zero true] = (mutableAllocate (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout) 0 zero >>= fun out => pure out) := by
+    simp only [findallInSorted]
+    have hc : (forwardSortedFloat [JuliaLean.Promotion.Fl.zero true] &&
+        forwardSortedFloat [JuliaLean.Promotion.Fl.zero false]) = true := rfl
+    rw [if_pos hc]
+    exact sortedFindinFloat_signedZero
+  dsimp only at bad
+  rw [hsorted] at bad
+  change (Except.ok [] : Except Error (List (Option I))) = .ok [some one] at bad
+  cases bad
+
+def FindfirstCartesianReasonable : Prop :=
+  ∀ (dims : List Nat) (values : List I → Bool),
+    reasonableNat dims.length → (∀ n ∈ dims, reasonableNat n) →
+    (∀ n ∈ dims, n < 2 ^ 20) →
+    findfirstArray (m := Except Error)
+      (fun shape => .ok (shape.map (fun _ => one)))
+      (fun shape => shape.map (fun _ => one))
+      (fun shape => shape.map (fun (n : Nat) => JInt.wrap .i64 (n : Int)))
+      (fun _ i => .ok i) cartesianGreater
+      (fun shape key => if key ∈ cartesianKeys shape then .ok (values key) else .error .bounds)
+      (cartesianRank dims) (cartesianNext dims)
+      (fun value => .ok value) dims =
+        .ok ((cartesianKeys dims).find? values)
+
+theorem FindfirstCartesianReasonable_weaken : FindfirstCartesian → FindfirstCartesianReasonable := by
+  intro h dims values _ _ hb
+  apply h dims values hb
+
+theorem FindfirstCartesianReasonable_refuted : ¬ FindfirstCartesianReasonable := by
+  intro h
+  have bad := h [0, 2] (fun _ => false) (by decide)
+    (by intro n hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+        rcases hn with rfl | rfl <;> decide) (by decide)
+  have hkeys : cartesianKeys [0, 2] = [] := rfl
+  have hcompare : cartesianGreater [one, one]
+      [JInt.wrap .i64 0, JInt.wrap .i64 2] = false := by decide
+  simp only [findfirstArray, findnext, List.map_cons, List.map_nil,
+    hcompare, Bool.false_eq_true, ite_false, Bind.bind, Except.bind] at bad
+  rw [findnext.loop] at bad
+  simp only [hkeys, List.not_mem_nil, ite_false, Bind.bind, Except.bind,
+    List.find?_nil] at bad
+  cases bad
+
+
+def RangeTargetSearchSpecReasonable : Prop :=
+  RangeZeroSearchReasonable ∧ RangeOneSearchReasonable ∧
+    RangeLastUnitSearchReasonable ∧ RangeLastStepSearchReasonable
+
+theorem RangeTargetSearchSpecReasonable_weaken :
+    RangeTargetSearchSpec → RangeTargetSearchSpecReasonable := by
+  intro h
+  apply And.intro
+  · apply RangeZeroSearchReasonable_weaken
+    apply h.1
+  · apply And.intro
+    · apply RangeOneSearchReasonable_weaken
+      apply h.2.1
+    · apply And.intro
+      · apply RangeLastUnitSearchReasonable_weaken
+        apply h.2.2.1
+      · apply RangeLastStepSearchReasonable_weaken
+        apply h.2.2.2
+
+theorem RangeTargetSearchSpecReasonable_refuted : ¬ RangeTargetSearchSpecReasonable := by
+  intro h
+  obtain ⟨k, hk, hp, _⟩ := h.1 .i8 (JInt.wrap .i8 (-128)) (JInt.wrap .i8 127)
+    (by decide) (by decide) (by decide) (by decide)
+  have actual : findfirstZeroRange (m := Except Error) Prod.fst (fun _ => JInt.wrap .i8 0)
+      (unitRangeFind .i8) (JInt.wrap .i8 (-128), JInt.wrap .i8 127) =
+        .ok (some (JInt.wrap .i64 (-127))) := by rfl
+  rw [actual] at hk
+  cases hk
+  exact (by decide : ¬ (1 ≤ (JInt.wrap .i64 (-127)).val)) hp
+
+def RangeFindfirstPositiveReasonable : Prop :=
+  (∀ (V X Diff : Type) (value : V → Int) (xValue : X → Int)
+    (subtract : X → V → Diff) (convertDifference : Diff → Except Error I)
+    (lo hi : V) (x : X),
+    ReasonableInt (value lo) → ReasonableInt (value hi) → ReasonableInt (xValue x) →
+    value lo ≤ xValue x → xValue x ≤ value hi →
+    ∃ k : I,
+      findfirstUnitRange (m := Except Error)
+        (fun r : V × V => r.1) Prod.snd value xValue
+        (fun _ => .ok one) subtract (fun _ => convertDifference) (· + ·)
+        x (lo, hi) = .ok (some k) ∧ 1 ≤ k.val) ∧
+  (∀ (V X Step Diff Rem Quot : Type)
+    (value : V → Int) (xValue : X → Int) (stepValue : Step → Int)
+    (subtract : X → V → Diff) (remainder : Diff → Step → Except Error Rem)
+    (iszero : Rem → Bool) (divide : Diff → Step → Except Error Quot)
+    (plusOne : Quot → Quot) (convertKey : Quot → Except Error I)
+    (lo hi : V) (step : Step) (x : X),
+    ReasonableInt (value lo) → ReasonableInt (value hi) →
+    ReasonableInt (stepValue step) → ReasonableInt (xValue x) →
+    stepValue step ≠ 0 →
+    min (value lo) (value hi) ≤ xValue x →
+    xValue x ≤ max (value lo) (value hi) →
+    (∃ n : Nat, xValue x = value lo + n * stepValue step) →
+    ∃ k : I,
+      findfirstStepRange (m := Except Error)
+        (fun r : V × Step × V =>
+          if 0 < stepValue r.2.1 then decide (value r.2.2 < value r.1)
+          else decide (value r.1 < value r.2.2))
+        (fun r => if value r.1 ≤ value r.2.2 then r.1 else r.2.2)
+        (fun r => if value r.1 ≤ value r.2.2 then r.2.2 else r.1)
+        (fun r => r.1) (fun r => r.2.1)
+        (fun a b => decide (value a ≤ xValue b))
+        (fun a b => decide (xValue a ≤ value b))
+        subtract remainder iszero divide plusOne convertKey x (lo, step, hi) =
+          .ok (some k) ∧ 1 ≤ k.val)
+
+theorem RangeFindfirstPositiveReasonable_weaken :
+    RangeFindfirstPositive → RangeFindfirstPositiveReasonable := by
+  intro h
+  apply And.intro
+  · intro V X Diff value xValue subtract convertDifference lo hi x _ _ _ hl hh
+    apply h.1 V X Diff value xValue subtract convertDifference lo hi x hl hh
+  · intro V X Step Diff Rem Quot value xValue stepValue subtract remainder iszero divide
+      plusOne convertKey lo hi step x _ _ _ _ hs hl hh hn
+    apply h.2 V X Step Diff Rem Quot value xValue stepValue subtract remainder iszero divide
+      plusOne convertKey lo hi step x hs hl hh hn
+
+theorem RangeFindfirstPositiveReasonable_refuted : ¬ RangeFindfirstPositiveReasonable := by
+  intro h
+  obtain ⟨k, hk, hp⟩ := h.2 (JInt .i8) (JInt .i8) (JInt .i8)
+    (JInt .i8) (JInt .i8) (JInt .i8)
+    Subtype.val Subtype.val Subtype.val (· - ·)
+    (fun a b => .ok (JInt.wrap .i8 (a.val.tmod b.val)))
+    (fun a => a.val == 0)
+    (fun a b => .ok (JInt.wrap .i8 (a.val.tdiv b.val)))
+    (fun a => a + JInt.wrap .i8 1) indexConvert
+    (JInt.wrap .i8 (-100)) (JInt.wrap .i8 120) (JInt.wrap .i8 2) (JInt.wrap .i8 100)
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) ⟨100, by decide⟩
+  have actual :
+      findfirstStepRange (m := Except Error)
+        (fun r : JInt .i8 × JInt .i8 × JInt .i8 =>
+          if 0 < r.2.1.val then decide (r.2.2.val < r.1.val)
+          else decide (r.1.val < r.2.2.val))
+        (fun r => if r.1.val ≤ r.2.2.val then r.1 else r.2.2)
+        (fun r => if r.1.val ≤ r.2.2.val then r.2.2 else r.1)
+        (fun r => r.1) (fun r => r.2.1)
+        (fun a b => decide (a.val ≤ b.val)) (fun a b => decide (a.val ≤ b.val)) (· - ·)
+        (fun a b => .ok (JInt.wrap .i8 (a.val.tmod b.val)))
+        (fun a => a.val == 0)
+        (fun a b => .ok (JInt.wrap .i8 (a.val.tdiv b.val)))
+        (fun a => a + JInt.wrap .i8 1) indexConvert (JInt.wrap .i8 100)
+        (JInt.wrap .i8 (-100), JInt.wrap .i8 2, JInt.wrap .i8 120) =
+          .ok (some (JInt.wrap .i64 (-27))) := by rfl
+  rw [actual] at hk
+  cases hk
+  exact (by decide : ¬ (1 ≤ (JInt.wrap .i64 (-27)).val)) hp
+
+namespace SearchStarts
+open JuliaLean.Proofs.base.array.layer4
+
+def FindAllStartsReasonable : Prop :=
+  ∀ (α : Type) (ops : BigIntegerOps), ops.Lawful →
+  ∀ (test : α → Bool) (xs : List (Option α)) (hn : xs.length < 2 ^ 62) (i : IntegerValue),
+    reasonableNat xs.length → ReasonableInt i.val →
+    let f := fun a => (Except.ok (test a) : Except Error Bool)
+    (¬ i.fits → integerFindnext ops xs hn f i = .error .inexact ∧
+      integerFindprev ops xs f i = .error .inexact) ∧
+    (i.fits → (integerFindnext ops xs hn f i).map (Option.map Subtype.val) =
+      slotSearchNext test xs i.val) ∧
+    (i.fits → (integerFindprev ops xs f i).map (Option.map Subtype.val) =
+      slotSearchPrev test xs i.val)
+
+theorem FindAllStartsReasonable_weaken :
+    JuliaLean.Proofs.base.array.layer4.FindAllStarts → FindAllStartsReasonable := by
+  intro h α ops hops test xs hn i _ _
+  apply h α ops hops test xs hn i
+
+theorem FindAllStartsReasonable_refuted : ¬ FindAllStartsReasonable := by
+  intro h
+  have hn : ([some 1, some 2] : List (Option Int)).length < 2 ^ 62 := by decide
+  have bad := (h Int exactIntegerOps exactIntegerOps_lawful (fun x => x % 2 == 0) [some 1, some 2] hn
+    (.bit .i64 zero) (by decide) (by decide)).2.1 (by unfold IntegerValue.fits; decide)
+  have actual : integerFindnext exactIntegerOps [some (1 : Int), some 2] hn
+      (fun a => Except.ok (a % 2 == 0)) (.bit .i64 zero) = .error .bounds := by
+    have htoInt : IntegerValue.toInt exactIntegerOps (.bit .i64 zero) = .ok zero := by decide
+    simp only [integerFindnext, findnext, htoInt, bind, Except.bind]
+    rw [findnext.loop.eq_1]
+    rfl
+  have expected : slotSearchNext (fun x : Int => x % 2 == 0) [some 1, some 2]
+      (IntegerValue.bit .i64 zero).val = .ok (some 2) := by decide
+  rw [actual, expected] at bad
+  cases bad
+
+end SearchStarts
+
+end JuliaLean.Proofs.base.array.Part2
+
 namespace JuliaLean.Proofs.base.array
 def entriesFindnext1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-find-pure", juliaFile := "base/array.jl",
@@ -3063,14 +3436,14 @@ def entriesFindnext1 : List JuliaLean.Registry.Entry := [
       "findall(testf::Function, A)", "findall(testf::F, A::AbstractArray) where {F<:Function}"],
     statement := "`multidimcov-array-v2-find-pure`: the predicate searches (`findnext`, `findprev`, `findfirst`, `findlast` on vectors with unassigned slots and starts of every `Integer` type, and `findfirst` on arrays of every nonempty shape) and `findall(f, A)` for every collection through either `collect` path and through `testf.(A)`.",
     source := "base/array.jl:2441-2469,2484-2517,2587-2665,2680-2710,2733-2783 (docstrings),2784-2791", status := .proven,
-    prop := ``FindPureSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2FindPure_proven,
-    notes := "expected refuted: the file states ¬ FindPureSpec (theorem findPureSpec_refuted); repro/multidimcov-array-v2-find-pure.jl" },
+    prop := ``FindPureSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2FindPure_proven,
+    notes := "" },
   { id := "multidimcov-array-v2-find-bool", juliaFile := "base/array.jl",
     juliaFns := ["findnext(A, start)", "findfirst(A)", "findprev(A, start)", "findlast(A)",
       "findall(A)", "findall(A::AbstractArray{Bool})"],
     statement := "`multidimcov-array-v2-find-bool`: the `Bool` searches and `findall(A)` for `Bool` arrays of every shape (generic and `AbstractArray{Bool}` methods).",
     source := "base/array.jl:2367-2398,2401-2435,2552-2585,2588-2623,2795-2832 (docstrings),2833-2849", status := .proven,
-    prop := ``FindBoolSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2FindBool_proven,
+    prop := ``FindBoolSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2FindBool_proven,
     notes := "" }
 ]
 def entriesFindnext2 : List JuliaLean.Registry.Entry := [
@@ -3080,14 +3453,14 @@ def entriesFindnext2 : List JuliaLean.Registry.Entry := [
       "findlast(testf::Function, A::Union{AbstractArray, AbstractString})"],
     statement := "`findnext(f, A, i)`, `findprev(f, A, i)`, `findfirst(f, A::AbstractArray)` and `findlast(f, A::AbstractArray)` (array.jl:2470, 2666, 2526, 2719; docstrings at 2441-2469, 2629-2665, 2483-2517, 2679-2710: \"Find the next index after or including `i` of an element of `A` for which `predicate` returns `true`, or `nothing` if not found\") for every start of any `Integer` type inside the keys: on a `Vector` whose slots may be unassigned, a forward search from `i ∈ 1:length(A)` returns the least matching position at or after `i` and a backward search the greatest one at or before `i`, `nothing` when there is none, and `UndefRefError` when an unassigned slot is read before a match; `findfirst`/`findlast` search the whole vector. On an array of any shape with no empty dimension, `findfirst` returns the first Cartesian key, in column-major order, whose element passes the test.",
     source := "base/array.jl:2470", status := .proven,
-    prop := ``VectorStartSearchSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayopsFindInrange_proven,
+    prop := ``VectorStartSearchSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayopsFindInrange_proven,
     notes := "" },
   { id := "array-search-bool-start", juliaFile := "base/array.jl",
     juliaFns := ["findnext(A, start)", "findprev(A, start)", "findfirst(A::AbstractArray)",
       "findlast(A::AbstractArray)"],
     statement := "`findnext(A, i)`, `findprev(A, i)`, `findfirst(A::AbstractArray)` and `findlast(A::AbstractArray)` (array.jl:2399, 2586, 2439, 2627; docstrings at 2367-2398, 2552-2585, 2401-2435, 2588-2623: \"Find the next index after or including `i` of a `true` element of `A`, or `nothing` if not found\") on `Bool` arrays (which have no unassigned slot): `findnext(A, i) = findnext(identity, A, i)` and `findprev` likewise, for every start of any `Integer` type with an equal `Int` (any value: before, inside or after the keys), find the least `true` position at or after `i` (respectively the greatest at or before `i`), and `findfirst(A)`/`findlast(A)` search the whole vector; on a `Bool` array of any shape with no empty dimension, `findfirst(A)` returns the first Cartesian key of a `true` element in column-major order. The model's `findnextBool`/`findprevBool` forward a start of the key type unchanged, so the forwarders are stated for `Int` starts and the searches they reach for every `Integer` start.",
     source := "base/array.jl:2399", status := .proven,
-    prop := ``BoolVectorStartSearchSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArraySearchBoolStart_proven,
+    prop := ``BoolVectorStartSearchSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArraySearchBoolStart_proven,
     notes := "" },
   { id := "array-search-boolean-positions", juliaFile := "base/array.jl",
     juliaFns := ["findfirst(A::AbstractArray{Bool})", "findlast(A::AbstractArray{Bool})"],
@@ -3110,7 +3483,7 @@ def entriesFindnext3 : List JuliaLean.Registry.Entry := [
     juliaFns := ["findfirst(equalto, r::OneTo)", "findfirst(iszero, r::OneTo)", "findfirst(isone, r::OneTo)"],
     statement := "`findfirst(==(x), r::OneTo)` / `findfirst(isequal(x), r::OneTo)`, `findfirst(iszero, ::OneTo)` and `findfirst(isone, r::OneTo)` (array.jl:2529, 2532, 2533; `findfirst` docstring at array.jl:2483-2517: the first key of a matching element, or `nothing`) for a target of any `Integer` type and a `OneTo` of any BitInteger type (a normalized, nonnegative stop): the key is `convert(keytype(r), x)` exactly when `1 ≤ x ≤ stop`, and `nothing` otherwise; `iszero` is never found; `isone` is found at key `1` exactly when `r` is nonempty.",
     source := "base/array.jl:2483-2517, array.jl:2529", status := .proven,
-    prop := ``OneToFirstSearchSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArraySearchOnetoFirst_proven,
+    prop := ``OneToFirstSearchSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArraySearchOnetoFirst_proven,
     notes := "" }
 ]
 def entriesFindnext4 : List JuliaLean.Registry.Entry := [
@@ -3119,7 +3492,11 @@ def entriesFindnext4 : List JuliaLean.Registry.Entry := [
     statement := "`findall(in(b), x::Tuple)` (array.jl:2962) and `findall(in(b), x::AbstractArray)` (array.jl:2961), through `_findin` with set.jl's `Set` (docstrings of `findall(f, A)` at array.jl:2733-2783 and of `in`): for every element type, the result holds the positions of the elements of `x` that are `==` to an element of `b`, in order.",
     source := "base/array.jl:2733-2783, array.jl:2961, array.jl:2962", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64153, #29124, #52639, #46222; see bugs/tuples-findall-in-isequal.yaml",
-    prop := ``TupleMembershipAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.TuplesFindallInIsequal_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.TupleMembershipAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.TupleMembershipAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.TupleMembershipAgreementReasonable_refuted,
+    prop := ``TupleMembershipAgreement, thm := some ``JuliaLean.Derived.Topic4.Group2.TuplesFindallInIsequal_refuted,
     notes := "expected refuted: the file states ¬ TupleMembershipAgreement (theorem tupleMembershipAgreement_refuted); repro/tuples-findall-in-isequal.jl" }
 ]
 def entriesFindnext5 : List JuliaLean.Registry.Entry := [
@@ -3128,7 +3505,11 @@ def entriesFindnext5 : List JuliaLean.Registry.Entry := [
     statement := "`findfirst(A)` / `findfirst(f, A)` (array.jl:2439, 2526; docstrings at array.jl:2401-2435 and 2483-2517: the first key of a `true`/matching element in the order of `keys(A)`, or `nothing`) on a multidimensional array of any shape, empty dimensions included (every dimension an `Int`): the result is the first Cartesian key in column-major order whose element passes the test, and no out-of-bounds element is read.",
     source := "base/array.jl:2401-2435, array.jl:2439", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #36938, #40120; see bugs/multidim-findfirst-empty-matrix.yaml",
-    prop := ``FindfirstCartesian, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimFindfirstEmptyMatrix_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.FindfirstCartesianReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.FindfirstCartesianReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.FindfirstCartesianReasonable_refuted,
+    prop := ``FindfirstCartesian, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimFindfirstEmptyMatrix_refuted,
     notes := "expected refuted: the file states ¬ FindfirstCartesian (theorem findfirstCartesian_refuted); repro/multidim-findfirst-empty-matrix.jl" }
 ]
 def entriesFindnext6 : List JuliaLean.Registry.Entry := [
@@ -3137,12 +3518,20 @@ def entriesFindnext6 : List JuliaLean.Registry.Entry := [
     statement := "`indexin(a, b::AbstractArray)` (array.jl:2887; docstring at array.jl:2856-2886: \"Return an array containing the first index in `b` for each value in `a` that is a member of `b`. The output array contains `nothing` wherever `a` is not a member of `b`.\"), with dict.jl's `Dict` (`get!` keeping the first index, `get` with default `nothing`) for every element type: the result holds, for each value of `a`, the first index of `b` whose element is `==` to it (`in`'s membership), or `nothing`.",
     source := "base/array.jl:2856-2886, array.jl:2887", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #10593; see bugs/arraycov-indexin-isequal.yaml",
-    prop := ``IndexinMembershipAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArraycovIndexinIsequal_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.IndexinMembershipAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.IndexinMembershipAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.IndexinMembershipAgreementReasonable_refuted,
+    prop := ``IndexinMembershipAgreement, thm := some ``JuliaLean.Derived.Topic4.Group2.ArraycovIndexinIsequal_refuted,
     notes := "expected refuted: the file states ¬ IndexinMembershipAgreement (theorem indexinMembershipAgreement_refuted); repro/arraycov-indexin-isequal.jl" },
   { id := "ranges-operations-findfirst-overflow", juliaFile := "base/array.jl",
     juliaFns := ["findfirst(==(::Integer), ::StepRange)", "findfirst(==(::Integer), ::AbstractUnitRange)"],
     statement := "A matching integer in an integer range returns a positive search index.",
     source := "base/array.jl:2484-2523 (docstring),2535-2547", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.RangeFindfirstPositiveReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.RangeFindfirstPositiveReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.RangeFindfirstPositiveReasonable_refuted,
     prop := ``RangeFindfirstPositive, thm := some ``rangeFindfirstPositive_refuted,
     issue := "none found (queries: findfirst StepRange Int8 overflow)",
     notes := "findfirst(==(Int8(100)), Int8(-100):Int8(2):Int8(120)) returns -27." },
@@ -3153,7 +3542,11 @@ def entriesFindnext6 : List JuliaLean.Registry.Entry := [
     statement := "The documented search contract of `findfirst(iszero, r)`, `findfirst(isone, r)` (array.jl:2549, 2550, through `findfirst(==(zero(first(r))), r)`), `findlast(==(x), r)` (array.jl:2723, 2728, through `findfirst`) and the unit- and step-range `findfirst(==(x), r)` methods (array.jl:2535, 2541) they reach (`findfirst`/`findlast` docstrings at array.jl:2483-2517, 2679-2710: the first or last key of a matching element, or `nothing`): on a unit range `lo:hi` of any BitInteger element type, a target of any `Integer` type inside the range is found at the key `k` with `lo + (k - 1) = x`, and a target outside it gives `nothing`; on a step range of any BitInteger type with a nonzero step of either sign and a normalized stop, a value of the range (zero, one, or any `x`) is found at the key `k` whose element `start + (k - 1)*step` is that value, and a value not in the range gives `nothing`.",
     source := "base/array.jl:2483-2517, array.jl:2535, array.jl:2549, array.jl:2723", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64122, #63399; see bugs/array-range-target-search-overflow.yaml",
-    prop := ``RangeTargetSearchSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayRangeTargetSearchOverflow_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.RangeTargetSearchSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.RangeTargetSearchSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.RangeTargetSearchSpecReasonable_refuted,
+    prop := ``RangeTargetSearchSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayRangeTargetSearchOverflow_refuted,
     notes := "expected refuted: the file states ¬ RangeTargetSearchSpec (theorem rangeTargetSearchSpec_refuted); repro/array-range-target-search-overflow.jl" },
   { id := "array-findall-in-array-isequal", juliaFile := "base/array.jl",
     juliaFns := ["findall(pred::Fix2{typeof(in)}, x::AbstractArray)", "_findin(a::Union{AbstractArray, Tuple}, b::AbstractSet)",
@@ -3161,7 +3554,11 @@ def entriesFindnext6 : List JuliaLean.Registry.Entry := [
     statement := "`findall(in(b), x::AbstractArray)` (array.jl:2961) through `_findin(x, Set(b))` for every element type: the positions of the elements of `x` that are `==` to an element of `b`.",
     source := "base/array.jl:2961", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64153, #29124, #52639; see bugs/array-findall-in-array-isequal.yaml",
-    prop := ``ArrayMembershipAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayFindallInArrayIsequal_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.ArrayMembershipAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.ArrayMembershipAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.ArrayMembershipAgreementReasonable_refuted,
+    prop := ``ArrayMembershipAgreement, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayFindallInArrayIsequal_refuted,
     notes := "expected refuted: the file states ¬ ArrayMembershipAgreement (theorem arrayMembershipAgreement_refuted); repro/array-findall-in-array-isequal.jl" },
   { id := "array-findall-in-sorted-isless", juliaFile := "base/array.jl",
     juliaFns := ["findall(pred::Fix2{typeof(in),<:Union{Array{<:Real},Real}}, x::Array{<:Real})",
@@ -3169,7 +3566,11 @@ def entriesFindnext6 : List JuliaLean.Registry.Entry := [
     statement := "`findall(in(b), x)` for `x::Array{<:Real}` and `b::Array{<:Real}` (array.jl:2952) for every `Real` element type (its `==`, `isless`, `hash` and `isequal` parameters; every float, integer, `Rational`, `BigFloat` or user `Real`): through the sorted merge `_sortedfindin` when both are sorted and `_findin` with set.jl's `Set` otherwise, the positions of the elements of `x` that are `==` to an element of `b`.",
     source := "base/array.jl:2952", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64153, #46222; see bugs/array-findall-in-sorted-isless.yaml",
-    prop := ``SortedMembershipAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayFindallInSortedIsless_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.SortedMembershipAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.SortedMembershipAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.SortedMembershipAgreementReasonable_refuted,
+    prop := ``SortedMembershipAgreement, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayFindallInSortedIsless_refuted,
     notes := "expected refuted: the file states ¬ SortedMembershipAgreement (theorem sortedMembershipAgreement_refuted); repro/array-findall-in-sorted-isless.jl" }
 ]
 def entriesFindnext7 : List JuliaLean.Registry.Entry := [
@@ -3177,7 +3578,11 @@ def entriesFindnext7 : List JuliaLean.Registry.Entry := [
     juliaFns := ["findnext(predicate, A, start)", "findprev(predicate, A, start)"],
     statement := "`findnext(f, A, i)` and `findprev(f, A, i)` (array.jl:2470, 2666; docstrings at array.jl:2441-2469 and 2629-2665: \"Find the next index after or including `i` of an element of `A` for which `predicate` returns `true`, or `nothing` if not found\"; \"Find the previous index before or including `i` ...\") on a vector whose slots may be unassigned, for a start of every `Integer` type and every value: a start with no equal `Int` (the key type) raises `InexactError`; otherwise the forward search returns the least matching position at or after `i` and the backward search the greatest one at or before `i` (for every `i`, including starts before the first index and after the last), `nothing` when there is none, and `UndefRefError` when an unassigned slot is read before a match.",
     source := "base/array.jl:2441-2469, array.jl:2470", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.array.round4.FindAllStarts, thm := some ``JuliaLean.Proofs.base.array.round4.findAllStarts_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.SearchStarts.FindAllStartsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.SearchStarts.FindAllStartsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.SearchStarts.FindAllStartsReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.array.layer4.FindAllStarts, thm := some ``JuliaLean.Proofs.base.array.layer4.findAllStarts_refuted,
     issue := "#40120 open (duplicate); #54584 open (related); #33100 closed (related)",
     notes := "expected refuted: the file states ¬ FindAllStarts (theorem findAllStarts_refuted); repro/arrayops-findnext-start-below.jl" }
 ]
@@ -3274,7 +3679,7 @@ def entriesFindnext11 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-range-find-oneto", juliaFile := "base/array.jl", juliaFns := ["findfirst(p::Fix2{==/isequal}, r::OneTo)",
       "findfirst(::typeof(iszero), ::OneTo)", "findfirst(::typeof(isone), r::OneTo)"],
     statement := "For OneTo(n) with n <= typemax(Int), findfirst(==(x)), findfirst(isequal(x)) for any integer x, findfirst(iszero) and findfirst(isone) agree with the scan of collect(OneTo(n)).", source := "findfirst docstring base/array.jl:2489", status := .proven,
-    prop := ``OneToFirstSearchSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArraySearchOnetoFirst_proven }
+    prop := ``OneToFirstSearchSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArraySearchOnetoFirst_proven }
 ]
 end JuliaLean.Proofs.base.array.LegacyRetired
 
@@ -3300,13 +3705,427 @@ end JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
+namespace JuliaLean.Proofs.base.array.Models1Group14
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group14
+open JuliaLean.Reasonable
+
+private theorem fnExecBind {U W X Y : Type}
+    (action : FindallM U W X) (next : X → FindallM U W Y) (before : W) :
+    (action >>= next) before =
+      match action before with
+      | none => none
+      | some (.error e, after) => some (.error e, after)
+      | some (.ok x, after) => next x after := by
+  cases h : action before with
+  | none => simp [bind, JuliaLean.base.iterators.bind, h]
+  | some result =>
+    rcases result with ⟨answer, after⟩
+    cases answer <;> simp [bind, JuliaLean.base.iterators.bind, h]
+
+private theorem fnExecPure {U W X : Type} (x : X) (before : W) :
+    (pure x : FindallM U W X) before = some (.ok x, before) := rfl
+
+private theorem fnStateBind {W X Y : Type}
+    (action : ExceptT Error (StateM W) X)
+    (next : X → ExceptT Error (StateM W) Y) (before : W) :
+    (action >>= next).run before =
+      match action.run before with
+      | (.error e, after) => (.error e, after)
+      | (.ok x, after) => (next x).run after := stateExcept_bind action next before
+
+private theorem fnStatePure {W X : Type} (x : X) (before : W) :
+    (pure x : ExceptT Error (StateM W) X).run before = (.ok x, before) := rfl
+
+private theorem fnHeadAppend {X : Type} (xs ys : List X) (h : xs ≠ []) :
+    (xs ++ ys).head? = xs.head? := by
+  cases xs with
+  | nil => exact False.elim (h rfl)
+  | cons x xs => rfl
+
+private theorem fnHeadReverse {X : Type} (xs : List X) :
+    xs.reverse.head? = xs.getLast? := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases xs with
+    | nil => rfl
+    | cons y ys =>
+      have hne : (y :: ys).reverse ≠ [] := by
+        intro h
+        have hl := congrArg List.length h
+        simp at hl
+      rw [List.reverse_cons, fnHeadAppend _ _ hne]
+      simpa only [List.getLast?_cons_cons] using ih
+
+private theorem fnFilterReverse {X : Type} (xs : List X) (p : X → Bool) :
+    xs.reverse.filter p = (xs.filter p).reverse := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.reverse_cons, List.filter_append, ih]
+    cases hx : p x <;> simp [hx]
+
+private theorem fnFirstCons {K E : Type} (test : E → Bool)
+    (k : K) (value : E) (ps : List (K × E)) :
+    JuliaLean.base.array.findfirst (m := Except Error)
+      (fun x => pure (test x)) ((k, value) :: ps) =
+    if test value then .ok (some k)
+    else JuliaLean.base.array.findfirst (m := Except Error)
+      (fun x => pure (test x)) ps := by
+  cases h : test value <;>
+    simp [JuliaLean.base.array.findfirst, List.forIn_cons, h, Bind.bind, Pure.pure, Except.bind, Except.pure]
+
+private theorem fnFirstSelection {K E : Type} (ps : List (K × E)) (test : E → Bool) :
+    JuliaLean.base.array.findfirst (m := Except Error)
+      (fun x => pure (test x)) ps =
+      .ok (((ps.filter (fun pair => test pair.2)).head?).map Prod.fst) := by
+  induction ps with
+  | nil => rfl
+  | cons pair ps ih =>
+    rcases pair with ⟨k, value⟩
+    rw [fnFirstCons]
+    cases h : test value <;> simp only [List.filter_cons, h, ih, if_true, if_false,
+      Bool.false_eq_true, List.head?_cons, Option.map_some]
+
+private def fnScalarAfter (before : MutableMemory I) (keep : Bool) : MutableMemory I :=
+  { memories := before.memories ++ [if keep then [some one] else []]
+    arrays := before.arrays ++
+      [⟨(before.memories.length, one), if keep then one else zero⟩] }
+
+private theorem fnScalarAllocateZero (before : MutableMemory I) :
+    (mutableAllocate (some scalarIntLayout) 0 zero).run before =
+      (.ok before.arrays.length, fnScalarAfter before false) := rfl
+
+private theorem fnScalarAllocateOne (before : MutableMemory I) :
+    (mutableAllocate (some scalarIntLayout) 0 one).run before =
+      (.ok before.arrays.length,
+        { memories := before.memories ++ [[none]]
+          arrays := before.arrays ++ [⟨(before.memories.length, one), one⟩] }) := rfl
+
+private theorem fnScalarSetOne (before : MutableMemory I) :
+    (mutableTypedSet before.arrays.length one one).run
+      { memories := before.memories ++ [[none]]
+        arrays := before.arrays ++ [⟨(before.memories.length, one), one⟩] } =
+      (.ok before.arrays.length, fnScalarAfter before true) := by
+  let s : MutableMemory I :=
+    { memories := before.memories ++ [[none]]
+      arrays := before.arrays ++ [⟨(before.memories.length, one), one⟩] }
+  let a : MutableVector := ⟨(before.memories.length, one), one⟩
+  have ha : s.arrays[before.arrays.length]? = some a := by
+    simp [s, a, List.getElem?_append]
+  have hm : s.memories[before.memories.length]? = some [none] := by
+    simp [s, List.getElem?_append]
+  have hb : (mutableBounds before.arrays.length one).run s = (.ok (), s) := by
+    simp only [mutableBounds, mutableInBounds, stateExcept_bind,
+      mutableLength_run s _ a ha, stateExcept_pure]
+    rfl
+  have href : one + one - one = one := by decide
+  have hmref := mutableMemoryref_run s _ a ha one
+  have hw := memoryWrite_run s _ [none] hm one (by decide) (some one)
+  change (mutableTypedSet before.arrays.length one one).run s = _
+  simp only [mutableTypedSet, setindexTyped, stateExcept_bind, stateExcept_pure, hb, hmref,
+    a, href, hw]
+  simp [s, fnScalarAfter, List.set_append, ival_one]
+private theorem fnScalarDispatch (before : MutableMemory I) (keep : Bool) :
+    (JuliaLean.base.array.findallBoolDispatch
+      (mutableAllocate (some scalarIntLayout) 0) mutableTypedSet keep).run before =
+      (.ok before.arrays.length, fnScalarAfter before keep) := by
+  cases keep with
+  | false => exact fnScalarAllocateZero before
+  | true =>
+    change (vectTyped (mutableAllocate (some scalarIntLayout) 0)
+      mutableTypedSet [one]).run before = _
+    simp only [vectTyped, List.length_cons, List.length_nil,
+      show JInt.wrap .i64 ((0 + 1 : Nat) : Int) = one from rfl,
+      fnStateBind, fnScalarAllocateOne, writeValues, List.foldlM_cons,
+      List.foldlM_nil, fnStatePure, fnScalarSetOne]
+
+private theorem fnScalarObservation (before : MutableMemory I) (keep : Bool) :
+    ScalarFindallObservation (.ok (some keep), before)
+      (.ok before.arrays.length, fnScalarAfter before keep) := by
+  change ∃ handle, _
+  refine ⟨before.arrays.length, rfl, Nat.le_refl _, ?_, ?_, ?_, ?_⟩
+  · cases keep <;>
+      simp [fnScalarAfter, MutableMemory.validVector, List.getElem?_append,
+        ival_zero, ival_one]
+  · cases keep <;>
+      simp [fnScalarAfter, MutableMemory.contents, List.getElem?_append,
+        ival_zero, ival_one]
+  · simp [fnScalarAfter]
+  · simp [fnScalarAfter]
+
+private theorem fnRequireNone (before : MutableMemory I) :
+    (requireBool (m := MutationM I) none).run before =
+      (.error (.typeError "non-boolean condition"), before) := rfl
+
+private theorem fnRequireSome (before : MutableMemory I) (keep : Bool) :
+    (requireBool (m := MutationM I) (some keep)).run before = (.ok keep, before) := rfl
+
+private theorem fnScalarCondition
+    (condition : MutationM I (Option Bool)) (initial : MutableMemory I) :
+    ScalarFindallObservation (condition.run initial)
+      ((do
+        let value ← condition
+        let keep ← requireBool value
+        JuliaLean.base.array.findallBoolDispatch
+          (mutableAllocate (some scalarIntLayout) 0) mutableTypedSet keep).run initial) := by
+  cases h : condition.run initial with
+  | mk answer after =>
+    cases answer with
+    | error e => simp [ScalarFindallObservation, fnStateBind, h]
+    | ok value =>
+      cases value with
+      | none =>
+        simp [ScalarFindallObservation, fnStateBind, fnRequireNone, h]
+      | some keep =>
+        simpa only [fnStateBind, h, fnRequireSome, fnScalarDispatch] using
+          fnScalarObservation after keep
+
+private def fnReasonableMemory (before : MutableMemory I) : Prop :=
+  ReasonableInt (before.memories.length : Int) ∧
+  ReasonableInt (before.arrays.length : Int) ∧
+  (∀ slots ∈ before.memories, ReasonableInt (slots.length : Int)) ∧
+  (∀ slots ∈ before.memories, ∀ value, some value ∈ slots → ReasonableJInt value) ∧
+  (∀ header ∈ before.arrays,
+    ReasonableInt (header.reference.1 : Int) ∧
+    ReasonableJInt header.reference.2 ∧ ReasonableJInt header.size)
+
+end JuliaLean.Proofs.base.array.Models1Group14
+
+namespace JuliaLean.Proofs.base.array.Models1Group14
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group14
+open JuliaLean.Reasonable
+
+/-- No exposed numerical inputs are used by this boundary statement. Its
+observed runtime results, including all states, remain unrestricted. -/
+def FindallDeferredConstructionInvariantReasonable : Prop :=
+  FindallDeferredConstructionInvariant
+
+theorem FindallDeferredConstructionInvariantReasonable_weaken :
+    FindallDeferredConstructionInvariant →
+      FindallDeferredConstructionInvariantReasonable := by
+  intro h
+  apply h
+
+theorem FindallDeferredConstructionInvariantReasonable_proven :
+    FindallDeferredConstructionInvariantReasonable := by
+  intro UserError World A Pairs Pair Value Key State Raw Keys Tag B Mem Ref Shape Size
+    ops vectors dormant a initial
+  dsimp only
+  constructor
+  · unfold FindallFailureObservation
+    split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+      fnExecBind, fnExecPure]
+  · intro ps afterPairs hp
+    constructor
+    · unfold FindallFailureObservation
+      split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+        fnExecBind, fnExecPure]
+    · intro tag afterType ht
+      constructor
+      · intro hb
+        constructor
+        · unfold FindallFailureObservation
+          split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+            fnExecBind, fnExecPure]
+        · intro keyTag afterKeyType hk
+          unfold FindallFailureObservation
+          split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+            collectTyped, collectUnknown, JuliaLean.base.iterators.filterIteratorSize,
+            fnExecBind, fnExecPure]
+      · intro hb
+        constructor
+        · unfold FindallFailureObservation
+          split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+            fnExecBind, fnExecPure]
+        · intro inferred afterInference hi
+          unfold FindallFailureObservation
+          split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+            findallCollectGenerator, collectGenerator,
+            JuliaLean.base.iterators.filterIteratorSize, fnExecBind, fnExecPure]
+
+theorem FindallDeferredConstructionInvariant_proven :
+    FindallDeferredConstructionInvariant :=
+  FindallDeferredConstructionInvariantReasonable_proven
+
+/-- Opaque collection values are not given additional arithmetic structure.
+All outputs of the repeated key calls stay unrestricted. -/
+def FindallRepeatedKeysInvariantReasonable : Prop := FindallRepeatedKeysInvariant
+
+theorem FindallRepeatedKeysInvariantReasonable_weaken :
+    FindallRepeatedKeysInvariant → FindallRepeatedKeysInvariantReasonable := by
+  intro h
+  apply h
+
+theorem FindallRepeatedKeysInvariantReasonable_proven :
+    FindallRepeatedKeysInvariantReasonable := by
+  intro UserError World A Pairs Pair Value Key State Raw Keys Tag B Mem Ref Shape Size
+    ops vectors dormant a initial
+  dsimp only
+  intro ps afterPairs hp
+  intro tag afterType ht hb
+  constructor
+  · unfold FindallFailureObservation
+    split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+      findallDefaultEltypeExpression, fnExecBind, fnExecPure]
+  · intro firstKeys afterFirst hfirst
+    constructor
+    · cases hg : ops.keysIsGenerator firstKeys <;>
+        unfold FindallFailureObservation <;>
+        split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+          findallDefaultEltypeExpression, fnExecBind, fnExecPure]
+    · intro hg secondKeys afterSecond hsecond
+      constructor
+      · unfold FindallFailureObservation
+        split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+          findallDefaultEltypeExpression, fnExecBind, fnExecPure]
+      · intro functionValue afterField hfield
+        cases hf : ops.isType functionValue <;>
+          unfold FindallFailureObservation <;>
+          split <;> simp_all [JuliaLean.base.array.Models1Group14.findallPredicate,
+            findallDefaultEltypeExpression, fnExecBind, fnExecPure]
+
+theorem FindallRepeatedKeysInvariant_proven : FindallRepeatedKeysInvariant :=
+  FindallRepeatedKeysInvariantReasonable_proven
+
+/-- The native count is an observed output, not an original numeric input.
+In particular, neither count nor later runtime outputs are bounded here. -/
+def BoolArrayFindallBoundaryInvariantReasonable : Prop :=
+  BoolArrayFindallBoundaryInvariant
+
+theorem BoolArrayFindallBoundaryInvariantReasonable_weaken :
+    BoolArrayFindallBoundaryInvariant → BoolArrayFindallBoundaryInvariantReasonable := by
+  intro h
+  apply h
+
+theorem BoolArrayFindallBoundaryInvariantReasonable_proven :
+    BoolArrayFindallBoundaryInvariantReasonable := by
+  intro World A Keys Tag Pairs K B Mem Ref iteration count keys keyType pairs vectors a initial
+  dsimp only
+  letI := iteration
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro error afterCount hc
+    simp [JuliaLean.base.array.Models1Group14.findallBoolArray, fnStateBind, hc]
+  · intro n afterCount error afterKeys hc hk
+    simp [JuliaLean.base.array.Models1Group14.findallBoolArray, fnStateBind, hc, hk]
+  · intro n afterCount ks afterKeys error afterType hc hk ht
+    simp [JuliaLean.base.array.Models1Group14.findallBoolArray, fnStateBind, hc, hk, ht]
+  · intro n afterCount ks afterKeys t afterType error afterAllocation hc hk ht ha
+    simp [JuliaLean.base.array.Models1Group14.findallBoolArray, fnStateBind, hc, hk, ht, ha]
+  · intro n afterCount ks afterKeys t afterType allocated afterAllocation hc hk ht ha
+    constructor
+    · intro error afterPairs hp
+      simp [JuliaLean.base.array.Models1Group14.findallBoolArray,
+        fnStateBind, hc, hk, ht, ha, hp]
+    · intro returned final hr
+      simp only [JuliaLean.base.array.Models1Group14.findallBoolArray,
+        fnStateBind, fnStatePure, hc, hk, ht, ha] at hr
+      split at hr
+      · cases hr
+      · split at hr
+        · cases hr
+        · simpa only [fnStatePure, Prod.mk.injEq, Except.ok.injEq, and_comm, eq_comm] using (Prod.mk.inj hr).1
+
+theorem BoolArrayFindallBoundaryInvariant_proven : BoolArrayFindallBoundaryInvariant :=
+  BoolArrayFindallBoundaryInvariantReasonable_proven
+
+def PairSearchFiniteSelectionSpecReasonable : Prop :=
+  ∀ (K E : Type) (ps : List (K × E)) (test : E → Bool),
+    ReasonableInt (ps.length : Int) →
+    ps.length < 2 ^ 63 →
+    let selected := ps.filter (fun pair => test pair.2)
+    (JuliaLean.base.array.Models1Group14.findfirst (m := Except Error)
+      (fun (_ : Unit) => pure ps) (fun value => pure (test value)) ()) =
+        .ok (selected.head?.map Prod.fst) ∧
+    (JuliaLean.base.array.Models1Group14.findlast (m := Except Error)
+      (fun (_ : Unit) => pure ps) (fun pairs => pure pairs.reverse)
+      (fun value => pure (test value)) ()) =
+        .ok (selected.getLast?.map Prod.fst)
+
+theorem PairSearchFiniteSelectionSpecReasonable_weaken :
+    PairSearchFiniteSelectionSpec → PairSearchFiniteSelectionSpecReasonable := by
+  intro h K E ps test _ hsize
+  apply h K E ps test hsize
+
+theorem PairSearchFiniteSelectionSpecReasonable_proven :
+    PairSearchFiniteSelectionSpecReasonable := by
+  intro K E ps test _ _
+  constructor
+  · change JuliaLean.base.array.findfirst (m := Except Error)
+      (fun value => pure (test value)) ps = _
+    exact fnFirstSelection ps test
+  · change JuliaLean.base.array.findfirst (m := Except Error)
+      (fun value => pure (test value)) ps.reverse = _
+    rw [fnFirstSelection, fnFilterReverse, fnHeadReverse]
+
+theorem PairSearchFiniteSelectionSpec_proven : PairSearchFiniteSelectionSpec := by
+  intro K E ps test _
+  constructor
+  · change JuliaLean.base.array.findfirst (m := Except Error)
+      (fun value => pure (test value)) ps = _
+    exact fnFirstSelection ps test
+  · change JuliaLean.base.array.findfirst (m := Except Error)
+      (fun value => pure (test value)) ps.reverse = _
+    rw [fnFirstSelection, fnFilterReverse, fnHeadReverse]
+
+/-- Bounds apply to the initial store, including its concrete Int payloads.
+Predicate effects and all later stores remain unrestricted. -/
+def FindallNumberEffectsAndAllocationReasonable : Prop :=
+  ∀ (Number : Type) (test : Number → MutationM I (Option Bool))
+    (x : Number) (initial : MutableMemory I),
+    fnReasonableMemory initial →
+    ScalarFindallObservation ((test x).run initial)
+      ((JuliaLean.base.array.Models1Group14.findallNumberHeap test x).run initial)
+
+theorem FindallNumberEffectsAndAllocationReasonable_weaken :
+    FindallNumberEffectsAndAllocation → FindallNumberEffectsAndAllocationReasonable := by
+  intro h Number test x initial _
+  apply h Number test x initial
+
+theorem FindallNumberEffectsAndAllocationReasonable_proven :
+    FindallNumberEffectsAndAllocationReasonable := by
+  intro Number test x initial _
+  exact fnScalarCondition (test x) initial
+
+theorem FindallNumberEffectsAndAllocation_proven : FindallNumberEffectsAndAllocation := by
+  intro Number test x initial
+  exact fnScalarCondition (test x) initial
+
+def FindallInNumberEffectsAndAllocationReasonable : Prop :=
+  ∀ (Number Collection : Type)
+    (contains : Number → Collection → MutationM I (Option Bool))
+    (collection : Collection) (x : Number) (initial : MutableMemory I),
+    fnReasonableMemory initial →
+    ScalarFindallObservation ((contains x collection).run initial)
+      ((JuliaLean.base.array.Models1Group14.findallInNumberHeap contains collection x).run initial)
+
+theorem FindallInNumberEffectsAndAllocationReasonable_weaken :
+    FindallInNumberEffectsAndAllocation → FindallInNumberEffectsAndAllocationReasonable := by
+  intro h Number Collection contains collection x initial _
+  apply h Number Collection contains collection x initial
+
+theorem FindallInNumberEffectsAndAllocationReasonable_proven :
+    FindallInNumberEffectsAndAllocationReasonable := by
+  intro Number Collection contains collection x initial _
+  exact fnScalarCondition (contains x collection) initial
+
+theorem FindallInNumberEffectsAndAllocation_proven : FindallInNumberEffectsAndAllocation := by
+  intro Number Collection contains collection x initial
+  exact fnScalarCondition (contains x collection) initial
+
+end JuliaLean.Proofs.base.array.Models1Group14
+
 namespace JuliaLean.Proofs.base.array
 def entriesFindnext13 : List JuliaLean.Registry.Entry := [
 { id := "array-scalar-findall-effects", juliaFile := "base/array.jl",
     juliaFns := ["findall(testf::Function, x::Number)"],
     statement := "Scalar findall observes the predicate once. Its errors and non-Bool TypeError preserve predicate effects without allocating a result; a Bool result produces a fresh valid Int vector containing exactly key 1 when true and no keys when false, preserving existing array headers and memory records after predicate effects.",
-    source := "base/array.jl:2852; base/array.jl:2733–2783,2795–2832; base/number.jl:93,99; doc/src/manual/control-flow.md:180–207" , status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocation, thm := none,
+    source := "base/array.jl:2852; base/array.jl:2733–2783,2795–2832; base/number.jl:93,99; doc/src/manual/control-flow.md:180–207" , status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocation, thm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocation_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocationReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocationReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallNumberEffectsAndAllocationReasonable_proven,
     notes := "All predicate observations and states are quantified, with no correctness law. Uses actual shared-store allocation/store models. Fresh array identity is required; fresh empty backing Memory is not promised." },
 { id := "array-scalar-findall-boundary-errors", juliaFile := "base/array.jl",
     juliaFns := ["findall(testf::Function, x::Number)", "findall(p::Fix2{typeof(in)}, x::Number)"],
@@ -3318,8 +4137,12 @@ def entriesFindnext13 : List JuliaLean.Registry.Entry := [
 { id := "array-scalar-membership-findall-effects", juliaFile := "base/array.jl",
     juliaFns := ["findall(p::Fix2{typeof(in)}, x::Number)"],
     statement := "Scalar membership findall observes membership once, propagates its errors and non-Bool TypeError with effects intact, and otherwise returns a fresh valid Int vector with exactly the selected scalar key while preserving pre-existing array headers and memory records after membership effects.",
-    source := "base/array.jl:2853; base/array.jl:2733–2783,2795–2832; base/number.jl:93,99; doc/src/manual/control-flow.md:180–207" , status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocation, thm := none,
+    source := "base/array.jl:2853; base/array.jl:2733–2783,2795–2832; base/number.jl:93,99; doc/src/manual/control-flow.md:180–207", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocation,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocation_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocationReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocationReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallInNumberEffectsAndAllocationReasonable_proven,
     notes := "Membership remains the existing user-extensible interface. No Set/membership correctness law is assumed; all Bool/non-Bool/exception outcomes are included." }
 ]
 def entriesFindnext14 : List JuliaLean.Registry.Entry := [
@@ -3327,25 +4150,31 @@ def entriesFindnext14 : List JuliaLean.Registry.Entry := [
     juliaFns := ["findall(testf::Function, A)"],
     statement := "Generic predicate findall propagates failures and divergence in pair construction, type discovery and chosen result allocation before deferred element callbacks run. Exceptions retain their exact error channel, payload and mutation state. The statement quantifies all typed collections, arbitrary keys, user errors, runtime interfaces and states, with no finite-iteration restriction or callee correctness law.",
     source := "base/array.jl:2784-2787,684-694,821-853; deferred generator and allocation/error ordering",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallDeferredConstructionInvariant,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallDeferredConstructionInvariant_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallDeferredConstructionInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallDeferredConstructionInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallDeferredConstructionInvariantReasonable_proven,
     notes := "Uses actual Filter/Generator iteration and typed/generic collect bodies, with growFirst/pushWiden and native Vector allocation/push/sizehint/append/copy bodies. General looping uses the installed Exec flat partial-fixpoint domain. Compiler/type operations and Storage primitives retain their explicit baseline boundary. Unchecked because Lean cannot initialize in this executor." },
 { id := "array-findall-repeated-keys", juliaFile := "base/array.jl",
     juliaFns := ["findall(testf::Function, A)"],
     statement := "When generic findall chooses its bottom-inferred typed branch, default_eltype preserves repeated evaluation of keys(A): failure of the second call, and of the third call after a Generator-valued first result and successful function-field observation, is propagated with the exact resulting state. Calls are not shared or hoisted.",
     source := "base/array.jl:2784-2787,821-831; macro argument evaluation and error ordering",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.FindallRepeatedKeysInvariant,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallRepeatedKeysInvariant_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallRepeatedKeysInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallRepeatedKeysInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.FindallRepeatedKeysInvariantReasonable_proven,
     notes := "Every current typed interface and state is quantified. A returned Keys value may change between evaluations; the function-field interface retains errors. Existing compiler/type operations remain explicit runtime interfaces; no property assumes their correctness. Unchecked." },
 { id := "array-findall-bool-array-boundary", juliaFile := "base/array.jl",
     juliaFns := ["findall(A::AbstractArray{Bool})"],
     statement := "For every Bool-array interface and full mutable world, findall observes count, keys and the actual key object's element type before native result allocation, then constructs its live pairs iterator. The first error in any initial phase is returned with exactly its preceding effects. Every successful result is the vector allocated with that key type and native count.",
     source := "base/array.jl:2838-2849; base/array.jl:2793-2803; doc/src/manual/interfaces.md:9-54",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.BoolArrayFindallBoundaryInvariant,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.BoolArrayFindallBoundaryInvariant_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.BoolArrayFindallBoundaryInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.BoolArrayFindallBoundaryInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.BoolArrayFindallBoundaryInvariantReasonable_proven,
     notes := "Independent phase/error and result-handle invariant over arbitrary shared state and custom interfaces, with no count-consistency or no-alias premise. The body uses actual arrayUndef1 and typed Array stores. Count is the existing native-Int boundary; keys, type discovery and live pair iteration remain explicitly documented interfaces rather than claimed complete callee models." },
 { id := "array-pair-search-construction", juliaFile := "base/array.jl",
     juliaFns := ["findfirst(testf::Function, A)", "findlast(testf::Function, A)"],
@@ -3359,9 +4188,11 @@ def entriesFindnext14 : List JuliaLean.Registry.Entry := [
     juliaFns := ["findfirst(testf::Function, A)", "findlast(testf::Function, A)"],
     statement := "For every machine-sized finite sequence of pairs with arbitrary keys and a pure Boolean predicate, generic first/last search returns the first/last matching key, or nothing when no pair matches.",
     source := "base/array.jl:2483-2523,2679-2716; documented first/last matching-key contracts",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group14.PairSearchFiniteSelectionSpec,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group14.PairSearchFiniteSelectionSpec_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group14.PairSearchFiniteSelectionSpecReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group14.PairSearchFiniteSelectionSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group14.PairSearchFiniteSelectionSpecReasonable_proven,
     notes := "Supplementary concrete List/Except interface instance; mathematical filtering gives the expected answer. The separate construction invariants cover effects/errors in the generic boundary." }
 ]
 end JuliaLean.Proofs.base.array

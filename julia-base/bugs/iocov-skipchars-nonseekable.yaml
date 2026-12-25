@@ -73,3 +73,6 @@ duplicates:
 lean:
   property: JuliaLean.IOCov.Io.SkipcharsStreams
   theorem: JuliaLean.IOCov.Io.skipcharsStreams_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.IOCov.Io.SkipcharsStreamsReasonable_refuted (`JuliaLean/Proofs/base/io/IOCov.lean`)

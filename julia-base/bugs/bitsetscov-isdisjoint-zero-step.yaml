@@ -47,5 +47,5 @@ duplicates:
     - {number: 47796, state: closed, relation: related}
   queries: ["isdisjoint DivideError", "isdisjoint StepRangeLen", "isdisjoint zero step", "isdisjoint range", "PRs: isdisjoint zero step (#46356 added the range method)"]
 lean:
-  property: JuliaLean.BitSetsCov.RangeIsdisjointSpec
-  theorem: JuliaLean.BitSetsCov.rangeIsdisjointSpec_refuted
+  property: JuliaLean.Proofs.base.abstractset.RangeIsdisjointSpec
+  theorem: JuliaLean.Proofs.base.abstractset.RangeIsdisjointSpec_refuted

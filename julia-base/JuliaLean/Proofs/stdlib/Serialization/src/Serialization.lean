@@ -6,10 +6,41 @@ import JuliaLean.Proofs.stdlib.Serialization.src.Serialization.Refutations
 import JuliaLean.Proofs.stdlib.Serialization.src.Serialization.Validation
 import JuliaLean.Proofs.stdlib.Serialization.src.Serialization.Basic
 import JuliaLean.Proofs.stdlib.Serialization.src.Serialization.Proofs
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Serialization
 
 open JuliaLean.Registry
+
+open JuliaLean JuliaLean.Reasonable
+
+def CharRoundTripReasonable : Prop :=
+  ∀ c : Nat, c < 2 ^ 32 → ∀ n : Int, ReasonableInt n → InRange .i32 n →
+    deserialize (serialize (.tup [.char c, .int .i32 n])) = .ok (.v (.tup [.char c, .int .i32 n]), [])
+
+theorem charRoundTripReasonable_weaken : CharRoundTrip → CharRoundTripReasonable :=
+  fun h c hc n _ => h c hc n
+
+theorem charRoundTripReasonable_refuted : ¬ CharRoundTripReasonable := by
+  intro h
+  have hc := h 0xc0000000 (by decide) 1 (by decide)
+    (by simp [InRange, IntTy.min, IntTy.max, IntTy.signed, IntTy.bits])
+  have he := charPair_eof
+  rw [hc] at he
+  exact absurd he (by decide)
+
+def PrimitiveRoundTripReasonable : Prop :=
+  ∀ (P : PrimTy) (u : Nat), ReasonableInt (P.nbytes : Int) → ReasonableInt (u : Int) →
+    u < 256 ^ P.nbytes → primRoundTrip P u = .ok u
+
+theorem primitiveRoundTripReasonable_weaken : PrimitiveRoundTrip → PrimitiveRoundTripReasonable :=
+  fun h P u _ _ => h P u
+
+theorem primitiveRoundTripReasonable_refuted : ¬ PrimitiveRoundTripReasonable := by
+  intro h
+  have bad := h (.user [66, 105, 116, 115, 51, 50] 4) 0x01020304
+    (by decide) (by decide) (by decide)
+  simp [primRoundTrip, writePrim, bind, Except.bind] at bad
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -45,6 +76,8 @@ def entries : List Entry := [
     statement := "For every Char bit pattern c and Int32 n, deserialize(serialize((c, n))) == (c, n) and consumes exactly the serialized bytes."
     source := "serialize docstring, Serialization.jl:959-961; base/char.jl:18-19 (Char encodes invalid byte streams losslessly)", status := .refuted
     prop := ``CharRoundTrip, thm := some ``charRoundTrip_refuted
+    rprop := some ``CharRoundTripReasonable, rweaken := some ``charRoundTripReasonable_weaken
+    rstatus := .refuted, rthm := some ``charRoundTripReasonable_refuted
     issue := "none found (queries: serialize Char invalid, serialize malformed Char, deserialize Char EOFError, Serialization invalid Char, read(io, Char) continuation, Serialization Char, serialize Char, deserialize Char)"
     notes := "('\\xc0', Int32(1)): write(io, '\\xc0') emits one byte and read(io, Char) also takes the tag byte 0xbf of Int32(1), so deserialize throws EOFError; with 42 serialized after it, the first deserialize returns ('\\xc0\\xbf', 42). Same on 1.13.2." },
   { id := "serialization-primitive-type", juliaFile := "stdlib/Serialization/src/Serialization.jl"
@@ -52,6 +85,8 @@ def entries : List Entry := [
     statement := "Every value of a primitive type round-trips through the primitive branch of serialize_any and deserialize."
     source := "serialize docstring, Serialization.jl:959-961 (\"Write an arbitrary value\")", status := .refuted
     prop := ``PrimitiveRoundTrip, thm := some ``primitiveRoundTrip_refuted
+    rprop := some ``PrimitiveRoundTripReasonable, rweaken := some ``primitiveRoundTripReasonable_weaken
+    rstatus := .refuted, rthm := some ``primitiveRoundTripReasonable_refuted
     issue := "none found (queries: serialize primitive type write MethodError, serialize custom primitive type, Serialization primitive type, isprimitivetype serialize); related #53544 (closed)"
     notes := "primitive type Bits32 32 end: serialize(io, x) throws MethodError: no method matching write(::IOBuffer, ::Bits32) (base/io.jl:897); Vector{Bits32} works because arrays are written raw. Same on 1.13.2." }
 ]

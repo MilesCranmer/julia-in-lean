@@ -1,0 +1,65 @@
+id: sort-range-nan-issorted-sortperm
+title: "An all-NaN floating range is reported unsorted and gets a reversed stable permutation"
+priority: P2
+kind: wrong-result
+area: Sort
+files: [base/range.jl, base/sort.jl]
+functions: ["issorted(::AbstractRange)", "sortperm(::AbstractRange)"]
+summary: |
+  range(1.0; step=NaN, length=3) materializes as [NaN, NaN, NaN]. The range shortcut
+  reports issorted=false, while the vector is sorted under Julia's default isless order.
+  sortperm(range) consequently returns 3:-1:1, violating sortperm's stable-permutation
+  guarantee for three equivalent NaN values; sortperm(collect(range)) returns [1, 2, 3].
+likelihood: |
+  Moderate: NaN steps can arise from failed or missing floating-point calculations.
+  The input is a three-element standard range. Generic code that validates sorted input
+  or relies on stable index order silently receives a different answer after collection.
+maybe_intended: |
+  Julia deliberately supports sorting NaN values under isless, as the sort documentation
+  demonstrates. All three materialized values are equivalent, so they are sorted and a
+  stable permutation must retain ascending indices.
+reproducer: |
+  r = range(1.0; step=NaN, length=3)
+  v = collect(r)
+  @assert !issorted(r) && issorted(v)
+  @assert collect(sortperm(r)) == [3, 2, 1]
+  @assert sortperm(v) == [1, 2, 3]
+  println("REPRODUCED sort-range-nan-issorted-sortperm")
+output:
+  release: |
+    range = [NaN, NaN, NaN]
+    issorted(range) = false
+    issorted(collect(range)) = true
+    sortperm(range) = 3:-1:1
+    sortperm(collect(range)) = [1, 2, 3]
+    REPRODUCED sort-range-nan-issorted-sortperm
+  nightly: |
+    range = [NaN, NaN, NaN]
+    issorted(range) = false
+    issorted(collect(range)) = true
+    sortperm(range) = 3:-1:1
+    sortperm(collect(range)) = [1, 2, 3]
+    REPRODUCED sort-range-nan-issorted-sortperm
+reproduced: {release: true, nightly: true}
+expected: |
+  issorted(r) returns true and sortperm(r) returns 1:1:3, matching the materialized
+  vector and preserving the ascending order of equivalent elements.
+promised_by: |
+  The sort contract at base/sort.jl:1652-1658 defines equivalent values as those for
+  which isless is false in both directions; NaNs are equivalent. The sortperm docstring
+  at lines 1922-1926 guarantees ascending indices for equal elements. Julia's documented
+  default sort example at lines 1715-1721 explicitly handles NaNs.
+cause: |
+  base/range.jl:1448 decides sortedness from step(r) >= zero(step(r)), which is false
+  for NaN. That numeric partial-order test does not match the default total ordering
+  based on isless. Line 1456 interprets false as descending and reverses every index.
+possible_fix: |
+  Define the range shortcut using the active default ordering, for example by testing
+  whether the step is less than zero rather than whether it is greater than or equal
+  to zero, so a NaN step is not classified as descending.
+duplicates:
+  issues: []
+  queries: ["issues: issorted range NaN", "issues: sortperm range NaN stable", "issues: NaN step range sort", "prs: issorted range NaN", "prs: sortperm NaN range"]
+lean:
+  property: ""
+  theorem: ""

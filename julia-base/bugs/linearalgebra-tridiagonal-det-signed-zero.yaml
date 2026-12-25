@@ -1,0 +1,63 @@
+id: linearalgebra-tridiagonal-det-signed-zero
+title: "det of a Tridiagonal matrix loses a negative zero sign"
+priority: P3
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["det(::Tridiagonal)", "det_usmani"]
+summary: |
+  det(Tridiagonal([0.0], [-0.0, 1.0], [0.0])) returns +0.0. The equal dense
+  matrix and equivalent Diagonal and Bidiagonal representations all return -0.0.
+likelihood: |
+  Signed zeros arise naturally at singular limits and encode the side of an
+  underflow or cancellation. Tridiagonal matrices are common in discretizations,
+  and determinant signs feed log-determinant and orientation-sensitive code.
+maybe_intended: |
+  No. Every equivalent matrix representation tested preserves the negative sign,
+  while only the Tridiagonal determinant specialization changes it.
+reproducer: |
+  Stored at repro/linearalgebra-tridiagonal-det-signed-zero.jl. Run with
+  `julia repro/linearalgebra-tridiagonal-det-signed-zero.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    det(A) = 0.0, bits = 0000000000000000000000000000000000000000000000000000000000000000
+    det(Matrix(A)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    det(Diagonal(...)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    det(Bidiagonal(...)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    REPRODUCED linearalgebra-tridiagonal-det-signed-zero
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    det(A) = 0.0, bits = 0000000000000000000000000000000000000000000000000000000000000000
+    det(Matrix(A)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    det(Diagonal(...)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    det(Bidiagonal(...)) = -0.0, bits = 1000000000000000000000000000000000000000000000000000000000000000
+    REPRODUCED linearalgebra-tridiagonal-det-signed-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  det(A) returns -0.0, matching the exact diagonal product and all equivalent
+  dense and structured representations.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  tridiag.jl:473-485 implements the determinant recurrence, and tridiag.jl:982
+  dispatches det(::Tridiagonal) to it.
+cause: |
+  det_usmani initializes theta_b as b[1] + shift, where the omitted shift defaults
+  to the positive integer zero. Adding +0 to -0.0 changes it to +0.0 before the
+  principal-minor recurrence starts.
+possible_fix: |
+  Avoid adding the default zero shift, or initialize from b[1] directly when the
+  shift is zero, so the recurrence preserves an input signed zero.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl Tridiagonal determinant signed zero'
+    - 'repo:JuliaLang/LinearAlgebra.jl Tridiagonal det negative zero'
+    - 'repo:JuliaLang/julia Tridiagonal determinant signed zero'
+    - 'repo:JuliaLang/julia det Tridiagonal negative zero'
+  notes: No exact or related upstream issue or pull request was identified.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

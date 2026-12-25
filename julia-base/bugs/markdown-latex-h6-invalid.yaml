@@ -51,3 +51,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.LatexHeaderCommands
   theorem: JuliaLean.Markdown.latexHeaderCommands_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.LatexHeaderCommandsReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

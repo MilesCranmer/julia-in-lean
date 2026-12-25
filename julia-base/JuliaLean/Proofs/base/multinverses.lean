@@ -4,11 +4,13 @@ import JuliaLean.base.div
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.div
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.multinverses
 
 open JuliaLean JuliaLean.base.multinverses JuliaLean.Registry
 open JuliaLean.Proofs.base.int
+open JuliaLean.Reasonable
 
 
 /-- Supplemental type-dispatch facts retained from the existing aggregate contracts. -/
@@ -178,7 +180,7 @@ def MultiplicativeInversePublicAPI : Prop :=
 def UnsignedMultiplicativeInverseCorrect : Prop :=
   UnsignedInverseDivision ∧ InverseRemainderAndModulus
 
-def SignedInverseDivisionAndDivremRound3 : Prop :=
+def SignedInverseDivisionAndDivremLayer3 : Prop :=
   SignedInverseDivision ∧ InverseDivremMatchesBase
 
 def SignedInverseDivisionAndDivrem : Prop :=
@@ -3706,7 +3708,7 @@ end JuliaLean.Proofs.base.multinverses
 
 namespace JuliaLean.Proofs.base.multinverses
 
-theorem round3SignedInverseDivision_proven : SignedInverseDivision := by
+theorem layer3SignedInverseDivision_proven : SignedInverseDivision := by
   intro t h d hd
   obtain ⟨inv, hc, hdv, hall⟩ := signedInverse_exact t h d hd
   have htmin : (JInt.typemin t).val = t.min := by cases t <;> decide
@@ -3726,7 +3728,7 @@ end JuliaLean.Proofs.base.multinverses
 
 namespace JuliaLean.Proofs.base.multinverses
 
-theorem round3InverseDivremMatchesBase_proven : InverseDivremMatchesBase := by
+theorem layer3InverseDivremMatchesBase_proven : InverseDivremMatchesBase := by
   constructor
   · intro t h d hd
     obtain ⟨inv, hc, hdv, hall⟩ := signedInverse_exact t h d hd
@@ -3767,7 +3769,7 @@ namespace JuliaLean.Proofs.base.multinverses
 open JuliaLean JuliaLean.base.multinverses JuliaLean.Registry
 open JuliaLean.Proofs.base.int
 
-theorem round3SignedPublicAPI_proven : SignedPublicAPIBehavior := by
+theorem layer3SignedPublicAPI_proven : SignedPublicAPIBehavior := by
   intro t h d hd
   obtain ⟨inv, hc, hdv, hall⟩ := signedInverse_exact t h d hd
   have htmin : (JInt.typemin t).val = t.min := by cases t <;> decide
@@ -3792,7 +3794,7 @@ theorem round3SignedPublicAPI_proven : SignedPublicAPIBehavior := by
   refine ⟨⟨inv, hc, hdv, fun a => ⟨hdiv a, hrem a⟩⟩,
     ⟨inv, hc, hdv, fun a => ⟨hdiv a, hrem a⟩⟩⟩
 
-theorem round3UnsignedPublicAPI_proven : UnsignedPublicAPIBehavior := by
+theorem layer3UnsignedPublicAPI_proven : UnsignedPublicAPIBehavior := by
   intro t h d hd
   obtain ⟨inv, hc, hdv, hall⟩ := unsignedInverse_exact t h d hd
   have hdiv (a : JInt t) :
@@ -3812,7 +3814,7 @@ theorem round3UnsignedPublicAPI_proven : UnsignedPublicAPIBehavior := by
   refine ⟨⟨inv, hc, hdv, fun a => ⟨hdiv a, hrem a⟩⟩,
     ⟨inv, hc, hdv, fun a => ⟨hdiv a, hrem a⟩⟩⟩
 
-theorem round3MultiplicativeInverseDispatchPreservesDivisor_proven :
+theorem layer3MultiplicativeInverseDispatchPreservesDivisor_proven :
     MultiplicativeInverseDispatchPreservesDivisor := by
   constructor
   · intro t h d hd
@@ -3830,15 +3832,15 @@ theorem round3MultiplicativeInverseDispatchPreservesDivisor_proven :
     rw [hc]
     simp [Functor.map, Except.map, hdv]
 
-theorem round3MultiplicativeInversePublicAPI_proven : MultiplicativeInversePublicAPI :=
-  ⟨zeroDivisorsRejected_proven, round3SignedPublicAPI_proven,
-    round3UnsignedPublicAPI_proven, unsignedTypeSpecification_proven⟩
+theorem layer3MultiplicativeInversePublicAPI_proven : MultiplicativeInversePublicAPI :=
+  ⟨zeroDivisorsRejected_proven, layer3SignedPublicAPI_proven,
+    layer3UnsignedPublicAPI_proven, unsignedTypeSpecification_proven⟩
 
-theorem round3SignedInverseDivisionAndDivrem_proven : SignedInverseDivisionAndDivremRound3 :=
-  ⟨round3SignedInverseDivision_proven, round3InverseDivremMatchesBase_proven⟩
+theorem layer3SignedInverseDivisionAndDivrem_proven : SignedInverseDivisionAndDivremLayer3 :=
+  ⟨layer3SignedInverseDivision_proven, layer3InverseDivremMatchesBase_proven⟩
 
 /-- `div(typemin(Int), multiplicativeinverse(-1))` returns typemin instead of throwing. -/
-theorem round4SignedInverseDivisionAndDivrem_refuted :
+theorem layer4SignedInverseDivisionAndDivrem_refuted :
     ¬ SignedInverseDivisionAndDivrem := by
   intro h
   let d : JInt .i64 := JInt.lit .i64 (-1)
@@ -3869,12 +3871,80 @@ theorem round4SignedInverseDivisionAndDivrem_refuted :
   change Except.ok _ = Except.error JuliaLean.JlError.divideError at hclaim
   cases hclaim
 
-theorem round3MultiplicativeInverseSourceBehavior_proven :
+/-- Reasonable-input tier for `SignedInverseDivisionAndDivrem`: divisors and dividends have
+magnitude at most `2^31`. Narrow signed types (`Int8`, `Int16`, `Int32`) still include
+`typemin(T)` within `2^31`, so `div(Int8(-128), multiplicativeinverse(Int8(-1)))` still fails. -/
+def SignedInverseDivisionAndDivremReasonable : Prop :=
+  (∀ (t : IntTy) (h : t.signed = true) (d : JInt t), JuliaLean.Reasonable.ReasonableJInt d → d.val ≠ 0 →
+    ∃ inverse : SignedMultiplicativeInverse JInt bitDomains t,
+      multiplicativeinverseSigned bitDomains
+        (bitsCallees JuliaLean.base.intfuncs.divremBits) h d = some (.ok inverse) ∧
+      inverse.divisor = d ∧
+      ∀ a : JInt t, JuliaLean.Reasonable.ReasonableJInt a →
+        divSignedInverse (bitsCallees JuliaLean.base.intfuncs.divremBits) a inverse =
+          (JuliaLean.base.int.divSame a d).map (fun q => (⟨t, q⟩ : Bits)) ∧
+        divremInverse (bitsCallees JuliaLean.base.intfuncs.divremBits) a
+          (signedView (bitsCallees JuliaLean.base.intfuncs.divremBits) inverse) =
+            (JuliaLean.base.intfuncs.divremBits a d).map
+              (fun (q, r) => ((⟨t, q⟩ : Bits), (⟨t, r⟩ : Bits)))) ∧
+  (∀ (t : IntTy) (h : t.signed = false) (d : JInt t), JuliaLean.Reasonable.ReasonableJInt d → d.val ≠ 0 →
+    ∃ inverse : UnsignedMultiplicativeInverse JInt bitDomains t,
+      unsignedInverseConstructor bitDomains
+        (bitsCallees JuliaLean.base.intfuncs.divremBits) h d = some (.ok inverse) ∧
+      ∀ a : JInt t, JuliaLean.Reasonable.ReasonableJInt a →
+        divremInverse (bitsCallees JuliaLean.base.intfuncs.divremBits) a
+          (unsignedView (bitsCallees JuliaLean.base.intfuncs.divremBits) inverse) =
+            (JuliaLean.base.intfuncs.divremBits a d).map
+              (fun (q, r) => ((⟨t, q⟩ : Bits), (⟨t, r⟩ : Bits))))
+
+theorem SignedInverseDivisionAndDivremReasonable_weaken :
+    SignedInverseDivisionAndDivrem → SignedInverseDivisionAndDivremReasonable := by
+  intro h
+  refine ⟨fun t hs d _ hd => ?_, fun t hs d _ hd => ?_⟩
+  · obtain ⟨inv, hc, hdv, ha⟩ := h.1 t hs d hd
+    exact ⟨inv, hc, hdv, fun a _ => ha a⟩
+  · obtain ⟨inv, hc, ha⟩ := h.2 t hs d hd
+    exact ⟨inv, hc, fun a _ => ha a⟩
+
+/-- `div(typemin(Int8), multiplicativeinverse(Int8(-1)))` uses `-128` and `-1`, both reasonable
+integers (`|x| ≤ 2^31`), yet returns `Int8(-128)` instead of throwing `DivideError`. -/
+theorem SignedInverseDivisionAndDivremReasonable_refuted :
+    ¬ SignedInverseDivisionAndDivremReasonable := by
+  intro h
+  let d : JInt .i8 := JInt.lit .i8 (-1)
+  let a : JInt .i8 := JuliaLean.base.int.typemin .i8
+  have hd : d.val ≠ 0 := by decide
+  obtain ⟨inverse, hpublicCtor, _, hdiv⟩ := h.1 .i8 rfl d (by decide) hd
+  obtain ⟨actual, hactualCtor, _, hactualDiv⟩ := signedInverse_div .i8 rfl d hd
+  have hconstructor : signedInverseConstructor bitDomains
+      (bitsCallees JuliaLean.base.intfuncs.divremBits) (T := .i8) rfl d =
+        some (Except.ok inverse) := by
+    simpa [multiplicativeinverseSigned, signedMultiplicativeInverse] using hpublicCtor
+  have hsome := hconstructor.symm.trans hactualCtor
+  have hinverse : inverse = actual := by
+    have hresult : Except.ok inverse = Except.ok actual := Option.some.inj hsome
+    exact Except.ok.inj hresult
+  have hdval : d.val = -1 := by
+    change JuliaLean.wrapInt .i8 (-1) = -1
+    exact JuliaLean.wrapInt_of_inRange .i8 (-1) (by decide)
+  have haval : a.val = IntTy.i8.min := by
+    change JuliaLean.wrapInt .i8 IntTy.i8.min = IntTy.i8.min
+    exact JuliaLean.wrapInt_of_inRange .i8 _ (by decide)
+  have hbase : JuliaLean.base.int.divSame a d = .error .divideError := by
+    change JuliaLean.base.int.checked_sdiv_int a d = .error .divideError
+    rw [JuliaLean.Proofs.base.int.checked_sdiv_int_eq rfl]
+    simp [hdval, haval]
+  have hclaim := (hdiv a (by decide)).1
+  rw [hinverse, hactualDiv a, hbase] at hclaim
+  change Except.ok _ = Except.error JuliaLean.JlError.divideError at hclaim
+  cases hclaim
+
+theorem layer3MultiplicativeInverseSourceBehavior_proven :
     MultiplicativeInverseSourceBehavior :=
-  ⟨round3MultiplicativeInversePublicAPI_proven, round3SignedInverseDivision_proven,
+  ⟨layer3MultiplicativeInversePublicAPI_proven, layer3SignedInverseDivision_proven,
     unsignedInverseDivision_proven, inverseRemainderAndModulus_proven,
-    round3InverseDivremMatchesBase_proven,
-    round3MultiplicativeInverseDispatchPreservesDivisor_proven⟩
+    layer3InverseDivremMatchesBase_proven,
+    layer3MultiplicativeInverseDispatchPreservesDivisor_proven⟩
 
 end JuliaLean.Proofs.base.multinverses
 namespace JuliaLean.Proofs.base.multinverses
@@ -3893,7 +3963,7 @@ def entries : List Entry := [
     statement := "Every nonzero signed BitInteger divisor produces an inverse retaining its divisor. For dividends other than typemin(T) divided by -1, inverse division agrees with checked Base div."
     source := "base/multinverses.jl:19-45,53-88,137-141; base/div.jl div contract"
     status := .proven, prop := ``SignedInverseDivision,
-    thm := some ``round3SignedInverseDivision_proven },
+    thm := some ``layer3SignedInverseDivision_proven },
   { id := "reinterpretarrays-smi-rem-mod", juliaFile := "base/multinverses.jl"
     juliaFns := ["SignedMultiplicativeInverse{T}(d)", "UnsignedMultiplicativeInverse{T}(d)",
       "rem(::T, ::MultiplicativeInverse{T})", "mod(::T, ::SignedMultiplicativeInverse{T})",
@@ -3909,7 +3979,11 @@ def entries : List Entry := [
     statement := "For every signed BitInteger type and every nonzero divisor, the public signed inverse constructor succeeds and retains the divisor. For every dividend, inverse div and divrem return the same values or errors as Base div and divrem with the plain divisor, including typemin(T) divided by -1. Unsigned inverse divrem agrees with Base for every dividend and nonzero divisor."
     source := "base/div.jl:5-14,255-273; base/multinverses.jl:53-90,98-135,137-154,163-164"
     status := .refuted, prop := ``SignedInverseDivisionAndDivrem,
-    thm := some ``round4SignedInverseDivisionAndDivrem_refuted,
+    thm := some ``layer4SignedInverseDivisionAndDivrem_refuted,
+    rprop := some ``SignedInverseDivisionAndDivremReasonable,
+    rweaken := some ``SignedInverseDivisionAndDivremReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``SignedInverseDivisionAndDivremReasonable_refuted,
     issue := "none found (queries: SignedMultiplicativeInverse, multiplicativeinverse, MultiplicativeInverses, multiplicative inverse typemin)" },
   { id := "intfuncscov-multiplicative-inverse-source", juliaFile := "base/multinverses.jl"
     juliaFns := ["unsigned", "SignedMultiplicativeInverse", "UnsignedMultiplicativeInverse",
@@ -3917,7 +3991,7 @@ def entries : List Entry := [
     statement := "For the modeled BitInteger widths, zero divisors make the constructors return an error and nonzero constructors retain their divisor. Signed inverse division and divrem match checked Base results when defined; remainder, modulus and unsigned arithmetic match Base methods, and type conversion and signedness dispatch retain their modeled behavior."
     source := "base/multinverses.jl:8-164; base/div.jl div and divrem contracts; base/int.jl mod contract"
     status := .proven, prop := ``MultiplicativeInverseSourceBehavior,
-    thm := some ``round3MultiplicativeInverseSourceBehavior_proven },
+    thm := some ``layer3MultiplicativeInverseSourceBehavior_proven },
   { id := "multinverses-zero-argumenterror", juliaFile := "base/multinverses.jl"
     juliaFns := ["unsigned", "SignedMultiplicativeInverse{T}(d)", "SignedMultiplicativeInverse(x::Signed)",
       "UnsignedMultiplicativeInverse{T}(d)", "UnsignedMultiplicativeInverse(x::Unsigned)",
@@ -3927,7 +4001,7 @@ def entries : List Entry := [
     statement := "Across the modeled BitInteger widths, inner and public inverse constructors return an error for a zero divisor. Nonzero construction retains the divisor; signed inverse division agrees with checked Base div outside its typemin(T) divided by -1 error case, and signed remainder and unsigned division and remainder agree with Base. Unsigned type dispatch and Union{} MethodError arguments are preserved."
     source := "base/multinverses.jl:8-15,53-54,90,98-99,135,137-149,163-164; base/div.jl div contract"
     status := .proven, prop := ``MultiplicativeInversePublicAPI,
-    thm := some ``round3MultiplicativeInversePublicAPI_proven },
+    thm := some ``layer3MultiplicativeInversePublicAPI_proven },
   { id := "multinverses-signed-ordinary-arithmetic", juliaFile := "base/multinverses.jl"
     juliaFns := ["multiplicativeinverse(x::Signed)", "SignedMultiplicativeInverse(x::Signed)",
       "SignedMultiplicativeInverse{T}(d)", "div(::T, ::SignedMultiplicativeInverse{T})",

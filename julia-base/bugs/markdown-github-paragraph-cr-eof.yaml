@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.GithubParagraphTotal
   theorem: JuliaLean.Markdown.githubParagraphTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.GithubParagraphTotalReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

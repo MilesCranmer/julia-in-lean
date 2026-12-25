@@ -1,0 +1,47 @@
+id: gaps-f64-both-endpoints
+title: "Float64 endpoint range loses the smallest subnormal stop"
+priority: P2
+kind: wrong-result
+area: Base
+files: [base/twiceprecision.jl]
+functions: ["range_start_stop_length(::Float64, ::Float64, ::Int64)"]
+summary: |
+  `range(0.0, stop=nextfloat(0.0), length=3)` constructs three zeros. The final
+  value therefore differs from the finite nonzero stop supplied by the caller.
+likelihood: |
+  The public constructor and finite values are ordinary, but the witness uses
+  the smallest positive Float64 subnormal.
+maybe_intended: ""
+reproducer: |
+  stop = nextfloat(0.0)
+  r = range(0.0, stop=stop, length=3)
+  values = collect(r)
+  reproduced = last(r) == 0.0 && last(r) != stop
+  println("supplied stop = ", stop, ", values = ", values)
+  println(reproduced ? "REPRODUCED gaps-f64-both-endpoints" : "NOT_REPRODUCED gaps-f64-both-endpoints")
+output:
+  release: |
+    supplied stop = 5.0e-324, values = [0.0, 0.0, 0.0]
+    REPRODUCED gaps-f64-both-endpoints
+  nightly: |
+    supplied stop = 5.0e-324, values = [0.0, 0.0, 0.0]
+    REPRODUCED gaps-f64-both-endpoints
+reproduced: {release: true, nightly: true}
+expected: |
+  A successful finite endpoint/length construction preserves the supplied first
+  and last values.
+promised_by: |
+  Endpoint construction in `base/twiceprecision.jl:648-668,702-712,737-750`
+  exists to preserve the supplied endpoints.
+cause: |
+  The computed step underflows to zero, and endpoint indexing then reconstructs
+  the stop from that zero step instead of retaining the supplied stop.
+possible_fix: |
+  Preserve and return the supplied endpoint when step computation underflows.
+duplicates:
+  issues: []
+  queries: ["Float64 range smallest subnormal endpoint", "range endpoint Float64"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.BothEndpointsExact
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.Endpoints.bothEndpointsExact_refuted
+covers: []

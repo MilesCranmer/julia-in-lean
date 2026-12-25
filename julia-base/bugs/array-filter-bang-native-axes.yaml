@@ -1,4 +1,6 @@
 id: array-filter-bang-native-axes
+covers:
+  - multidimcov-array-v2-filter-bang
 title: "filter!(f, a::AbstractVector) throws BoundsError when the last index is typemax(Int)"
 priority: P3
 kind: wrong-exception
@@ -79,5 +81,5 @@ duplicates:
     - "PRs: AbstractVector typemax"
     - "PRs: deleteat! BoundsError axes"
 lean:
-  property: JuliaLean.Proofs.base.array.round7.NativeAxisFilterBangSpec
-  theorem: JuliaLean.Proofs.base.array.round7.nativeAxisFilterBangSpec_refuted
+  property: JuliaLean.Proofs.base.array.layer7.NativeAxisFilterBangSpec
+  theorem: JuliaLean.Proofs.base.array.layer7.nativeAxisFilterBangSpec_refuted

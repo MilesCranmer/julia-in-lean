@@ -31,7 +31,7 @@ def InversePositions (input output : List Int) : Prop :=
 
 end JuliaLean.Proofs.base.combinatorics
 
-namespace JuliaLean.Proofs.base.combinatorics.Round1
+namespace JuliaLean.Proofs.base.combinatorics.Layer1
 
 open JuliaLean.Proofs.base.combinatorics
 open JuliaLean
@@ -72,7 +72,7 @@ def NativeSmallTupleInverse : Prop :=
       JuliaLean.base.combinatorics.invperm_small nativeSmallIsperm p =
         .error (.argumentError "argument is not a permutation")
 
-end JuliaLean.Proofs.base.combinatorics.Round1
+end JuliaLean.Proofs.base.combinatorics.Layer1
 
 namespace JuliaLean.Proofs.base.combinatorics
 
@@ -80,7 +80,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.combinatorics
 
-namespace JuliaLean.ChatGPT.Batch4.Group22
+namespace JuliaLean.Derived.Topic4.Group22
 open JuliaLean JuliaLean.Proofs.base.combinatorics
 
 theorem tuplePairPermutationCases (a b : Int) :
@@ -105,14 +105,14 @@ theorem tuplePairPermutationCases (a b : Int) :
     · exact .swap ..
 
 /-- combinatorics-two-tuple-permutation -/
-theorem CombinatoricsTwoTuplePermutation_proven : JuliaLean.Proofs.base.combinatorics.Round1.TupleTwoPermutation := by
+theorem CombinatoricsTwoTuplePermutation_proven : JuliaLean.Proofs.base.combinatorics.Layer1.TupleTwoPermutation := by
   intro a b
   rw [tuplePairPermutationCases]
   simp only [JuliaLean.base.combinatorics.isperm_Tuple2, Bool.or_eq_true,
     Bool.and_eq_true, beq_iff_eq]
 
 /-- combinatorics-one-tuple-permutation -/
-theorem CombinatoricsOneTuplePermutation_proven : JuliaLean.Proofs.base.combinatorics.Round1.TupleOnePermutation := by
+theorem CombinatoricsOneTuplePermutation_proven : JuliaLean.Proofs.base.combinatorics.Layer1.TupleOnePermutation := by
   intro a
   simp only [JuliaLean.base.combinatorics.isperm_Tuple1, beq_iff_eq,
     List.singleton_perm_singleton]
@@ -187,7 +187,7 @@ theorem tupleSmallInversePositions (p : NativeSmallTuple)
       exact tupleTwoReverseInversePositions
 
 /-- combinatorics-native-small-tuple-inverse -/
-theorem CombinatoricsNativeSmallTupleInverse_proven : JuliaLean.Proofs.base.combinatorics.Round1.NativeSmallTupleInverse := by
+theorem CombinatoricsNativeSmallTupleInverse_proven : JuliaLean.Proofs.base.combinatorics.Layer1.NativeSmallTupleInverse := by
   intro p
   split
   · rename_i hp
@@ -201,7 +201,7 @@ theorem CombinatoricsNativeSmallTupleInverse_proven : JuliaLean.Proofs.base.comb
       | true => exact False.elim (hp ((tupleSmallPermutation p).mp he))
     simp only [JuliaLean.base.combinatorics.invperm_small, hb, Bool.false_eq_true, ite_false]
 
-end JuliaLean.ChatGPT.Batch4.Group22
+end JuliaLean.Derived.Topic4.Group22
 
 namespace JuliaLean.Proofs.base.combinatorics
 
@@ -211,17 +211,17 @@ def entries : List Entry := [
     juliaFns := ["isperm(::Tuple{Int,Int})"],
     statement := "A pair of native integers passes isperm exactly when its values permute [1, 2].",
     source := "base/combinatorics.jl:62-89; doc/src/base/arrays.md:209 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.combinatorics.Round1.TupleTwoPermutation, thm := some ``JuliaLean.ChatGPT.Batch4.Group22.CombinatoricsTwoTuplePermutation_proven },
+    prop := ``JuliaLean.Proofs.base.combinatorics.Layer1.TupleTwoPermutation, thm := some ``JuliaLean.Derived.Topic4.Group22.CombinatoricsTwoTuplePermutation_proven },
   { id := "combinatorics-one-tuple-permutation", juliaFile := "base/combinatorics.jl",
     juliaFns := ["isperm(::Tuple{Int})"],
     statement := "A singleton native integer tuple passes isperm exactly when its value permutes [1].",
     source := "base/combinatorics.jl:62-88; doc/src/base/arrays.md:209 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.combinatorics.Round1.TupleOnePermutation, thm := some ``JuliaLean.ChatGPT.Batch4.Group22.CombinatoricsOneTuplePermutation_proven },
+    prop := ``JuliaLean.Proofs.base.combinatorics.Layer1.TupleOnePermutation, thm := some ``JuliaLean.Derived.Topic4.Group22.CombinatoricsOneTuplePermutation_proven },
   { id := "combinatorics-native-small-tuple-inverse", juliaFile := "base/combinatorics.jl",
     juliaFns := ["invperm(::Union{Tuple{},Tuple{Int},Tuple{Int,Int}})"],
     statement := "Native tuples of length at most two are accepted exactly when they are permutations and return their mathematical inverse; invalid tuples raise ArgumentError.",
     source := "base/combinatorics.jl:245-301; doc/src/base/arrays.md:208 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.combinatorics.Round1.NativeSmallTupleInverse, thm := some ``JuliaLean.ChatGPT.Batch4.Group22.CombinatoricsNativeSmallTupleInverse_proven }
+    prop := ``JuliaLean.Proofs.base.combinatorics.Layer1.NativeSmallTupleInverse, thm := some ``JuliaLean.Derived.Topic4.Group22.CombinatoricsNativeSmallTupleInverse_proven }
 ]
 
 end JuliaLean.Proofs.base.combinatorics

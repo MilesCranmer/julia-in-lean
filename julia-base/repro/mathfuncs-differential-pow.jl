@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/MathFuncs/CheckPow.lean: prints the `ff` corpus lines
+# Differential oracle for JuliaLean/Proofs/base/special/pow/Check.lean: prints the `ff` corpus lines
 # (x::Float64 ^ y::Float64) followed by the `fi` corpus lines (x::Float64 ^ n::Integer).
 
 lcg(s::UInt64) = s * 0x5851f42d4c957f2d + 0x14057b7ef767814f

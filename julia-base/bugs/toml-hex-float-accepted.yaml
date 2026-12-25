@@ -47,3 +47,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.NoHexFloat
   theorem: JuliaLean.Toml.noHexFloat_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.NoHexFloatReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

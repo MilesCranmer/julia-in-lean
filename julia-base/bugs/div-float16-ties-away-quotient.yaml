@@ -1,0 +1,110 @@
+id: div-float16-ties-away-quotient
+covers:
+  - div-ieee-ties-remainder
+  - div-ieee-rounded-quotient
+title: "Float16 ties-away division returns -1 for ordinary quotients above -1/2"
+priority: P2
+kind: wrong-result
+area: Div
+files: [base/div.jl, base/float.jl, base/floatfuncs.jl]
+functions: ["div(::AbstractFloat, ::AbstractFloat, ::RoundingMode)", "rem(::AbstractFloat, ::AbstractFloat, ::RoundingMode)"]
+summary: |
+  On nightly, div(Float16(-31.98), Float16(64), RoundNearestTiesAway)
+  returns -1 although the exact quotient is just above -1/2 and rounds to zero.
+  The matching remainder is 32 instead of -31.98. The same defect occurs for
+  Float16(-2047) / Float16(4096). Julia 1.13.2 returns signed zero for div and
+  lacks the three-argument rem method, so this is a nightly-only wrong-result
+  regression.
+likelihood: |
+  The first witness uses moderate ordinary Float16 operands. The bug affects
+  RoundNearestTiesAway or RoundNearestTiesUp whenever rounding the directed
+  remainder to Float16 changes which side of the half-divisor boundary it
+  appears on. These rounding modes are less common than truncating division.
+maybe_intended: |
+  The div docstring promises the mathematically rounded quotient without
+  intermediate rounding and guarantees floating-point accuracy in this safe
+  range. PR #60918 intended to add the previously missing ties-away remainder
+  operation; it did not document a weaker Float16 result.
+reproducer: |
+  x, y = reinterpret(Float16, 0xcfff), Float16(64) # about -31.98 / 64
+  q = div(x, y, RoundNearestTiesAway)               # nightly: -1
+  r = rem(x, y, RoundNearestTiesAway)               # nightly: 32
+  div(Float32(x), Float32(y), RoundNearestTiesAway) # numeric zero
+  # A second witness:
+  div(Float16(-2047), Float16(4096), RoundNearestTiesAway)
+output:
+  release: |
+    div: Float16(-0.0)  rem: MethodError(rem, (Float16(-2.047e3), Float16(4.096e3), RoundingMode{:NearestTiesAway}()), 0x000000000000994f)
+    Float32 reference div: -0.0
+    reasonable div: Float16(-0.0)  rem: MethodError
+    reasonable Float32 div: -0.0f0; signbit = true
+  nightly: |
+    div: Float16(-1.0)  rem: Float16(2.048e3)
+    Float32 reference div: 0.0
+    reasonable div: Float16(-1.0)  rem: Float16(32.0)
+    reasonable Float32 div: 0.0f0; signbit = false
+    REPRODUCED div-float16-ties-away-quotient
+reproduced: {release: false, nightly: true}
+expected: |
+  div returns a zero Float16 because both exact quotients lie strictly between
+  -1/2 and zero. rem preserves x when the rounded quotient is zero.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/div.jl:6-13 defines div as round(x/y, r) without intermediate rounding.
+  Lines 46-50 guarantee accurate floating-point results when eps(x/y) <= 1;
+  this input has eps(x/y) = 1/4096. Lines 80-87 define rem as
+  x - y*round(x/y, r), also without intermediate rounding.
+cause: |
+  Merged PR #60918 added the AbstractFloat ties-away remainder method now at
+  base/div.jl:139-149. It begins with mod(x, y) at line 141. For this input,
+  Float16 mod uses the path at base/float.jl:600-612: adding the divisor to the
+  truncating remainder gives exact 2049, which rounds to Float16(2048). The
+  comparison at base/div.jl:144 then sees 2r == y and mistakes the non-tie for
+  a tie; line 148 selects the positive remainder 2048. The float div method at
+  line 480 computes round(x/y - rem(x,y,r)/y), so the wrong remainder turns the
+  quotient into -1. Float16 arithmetic stays in its source type at
+  base/float.jl:487-490, and the final generic ties-away round is at
+  base/floatfuncs.jl:151-154.
+possible_fix: |
+  Decide the nearest quotient from the truncating remainder before adding the
+  divisor can round away its distance from the half-divisor boundary. Compare
+  in widened or exact arithmetic for Float16, then construct the remainder from
+  that quotient. Do not treat a rounded mod result equal to y/2 as proof that
+  the exact quotient was tied.
+duplicates:
+  issues:
+    - number: 60916
+      state: open
+      relation: related
+  prs:
+    - number: 60918
+      state: merged
+      relation: introduced
+    - number: 60497
+      state: merged
+      relation: related
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "Float16 div RoundNearestTiesAway"'
+    - 'gh search issues --repo JuliaLang/julia "Float16 rem RoundNearestTiesAway"'
+    - 'gh search issues --repo JuliaLang/julia "div float rounding quotient wrong"'
+    - 'gh search issues --repo JuliaLang/julia "RoundNearestTiesAway" "Float16"'
+    - 'gh search issues --repo JuliaLang/julia "RoundNearestTiesAway" remainder'
+    - 'gh search prs --repo JuliaLang/julia "Float16 div RoundNearestTiesAway"'
+    - 'gh search prs --repo JuliaLang/julia "Float16 rem RoundNearestTiesAway"'
+    - 'gh search prs --repo JuliaLang/julia "RoundNearestTiesAway" "Float16"'
+    - 'gh search prs --repo JuliaLang/julia "RoundNearestTiesAway" remainder'
+  notes: |
+    No direct duplicate was found. Issue #60916 reports that ties-away rem was
+    missing, and PR #60918 added the flawed method. That method also made the
+    remainder-corrected div formula from PR #60497 applicable to these modes.
+    For the widened Float32 control, this changes negative zero on release to
+    positive zero on nightly. The div docstring promises the numeric rounded
+    integer but does not specify the sign bit of a zero result, so that sign
+    change is not included as a separate bug.
+lean:
+  property: JuliaLean.Proofs.base.div.ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable
+  theorem: JuliaLean.Proofs.base.div.ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)
+    - JuliaLean.Proofs.base.div.ArchiveSectionBLayer1.IEEEFloatDivisionContractReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

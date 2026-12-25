@@ -388,6 +388,11 @@ def getindexIntegerCodeUnits {α : Type} (shiftRight : α → Int → α)
     (modUInt8 : α → UInt8) (units : IntegerCodeUnits α) (i : Int) : UInt8 :=
   modUInt8 (shiftRight units.uvalue (8 * (i - 1)))
 
+/-- Native `Int` codeunit indices wrap before the logical shift. -/
+def getindexIntegerCodeUnitsNative {α : Type} (shiftRight : α → JInt .i64 → α)
+    (modUInt8 : α → UInt8) (units : IntegerCodeUnits α) (i : JInt .i64) : UInt8 :=
+  modUInt8 (shiftRight units.uvalue (JInt.lit .i64 8 * (i - JInt.lit .i64 1)))
+
 /--
 Julia source: base/hashing.jl:94-94 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -407,6 +412,17 @@ Julia source: base/hashing.jl:95-95 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 def loadLEArrayU32Units {α : Type} (shiftRight : α → Int → α)
     (modUInt32 : α → Word32) (units : IntegerCodeUnits α) (idx : Int) : Word32 :=
   modUInt32 (shiftRight units.uvalue (8 * (idx - 1)))
+
+/-- The `idx` argument has the subtraction and promoted multiplication of its own dispatch. -/
+def loadLEArrayU64UnitsDispatch {α I D Sh : Type} (subOne : I → D) (timesEight : D → Sh)
+    (shiftRight : α → Sh → α) (modUInt64 : α → Word)
+    (units : IntegerCodeUnits α) (idx : I) : Word :=
+  modUInt64 (shiftRight units.uvalue (timesEight (subOne idx)))
+
+def loadLEArrayU32UnitsDispatch {α I D Sh : Type} (subOne : I → D) (timesEight : D → Sh)
+    (shiftRight : α → Sh → α) (modUInt32 : α → Word32)
+    (units : IntegerCodeUnits α) (idx : I) : Word32 :=
+  modUInt32 (shiftRight units.uvalue (timesEight (subOne idx)))
 
 /--
 Julia source: base/hashing.jl:99-99 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -626,6 +642,9 @@ _hash_shl!(x, n) = (x << n)
 ```
 -/
 def hashShl {α : Type} (shl : α → Nat → α) (x : α) (n : Nat) : α := shl x n
+
+/-- Signed and unsigned shift counts are a dispatch input, not a natural-number coercion. -/
+def hashShlDispatch {A Count : Type} (shl : A → Count → A) (x : A) (n : Count) : A := shl x n
 
 /--
 Julia source: base/hashing.jl:200-245 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

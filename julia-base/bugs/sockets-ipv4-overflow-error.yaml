@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.IPv4ErrorIsArgument
   theorem: JuliaLean.Sockets.ipv4ErrorIsArgument_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.IPv4ErrorIsArgumentReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

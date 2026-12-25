@@ -18,6 +18,7 @@ import JuliaLean.base.anyall
 import JuliaLean.base.abstractarray
 import JuliaLean.base.array
 import JuliaLean.base.bool
+import JuliaLean.base.lock
 import JuliaLean.base.hashing
 import JuliaLean.base.operators
 import JuliaLean.base.tuple
@@ -1337,7 +1338,8 @@ def env_project_file (o : LOps X Y E D CI CF V) (env : Bytes) : LM o (Bool ⊕ B
   let project_file ← do
     if (← liftL o (o.fs.isdir env)) then
       locate_project_file o env
-    else if project_names.contains (← basename o env) && (← isfile_casesensitive o env) then
+    else if ← (do return project_names.contains (← basename o env)) <&&>
+        isfile_casesensitive o env then
       pure (.inr env)
     else
       pure (.inl false)
@@ -1366,7 +1368,7 @@ def base_project_step (o : LOps X Y E D CI CF V) (home_dir project_dir : Bytes) 
   -- Stop if we've reached root
   if parent_dir == current_dir then return some none
   -- Stop if we started in home and have now left it
-  if started_in_home && !(← startswith o parent_dir home_dir) then return some none
+  if ← pure started_in_home <&&> (do return !(← startswith o parent_dir home_dir)) then return some none
   let base_project_file ← env_project_file o parent_dir
   match base_project_file with
   | .inr base_project_file =>
@@ -2257,7 +2259,8 @@ def deps_entry_outcome (o : LOps X Y E D CI CF V) (wh : PkgId) (name dep_name : 
       -- Check if we're trying to load into an extension of this package
       let extensions ← tget o entry (lit "extensions")
       if let some extensions := extensions then
-        if (← anyHaskey o extensions wh.name) && wh.uuid == some (uuid5 o (← UUIDof o uuid) wh.name) then
+        if ← anyHaskey o extensions wh.name <&&>
+            (do return wh.uuid == some (uuid5 o (← UUIDof o uuid) wh.name)) then
           if name == dep_name then
             -- Extension loads its base package
             return .ret (some (JuliaLean.base.pkgid.PkgId_UUID id (← UUIDof o uuid) name))
@@ -2516,7 +2519,8 @@ def ext_entry_hit (o : LOps X Y E D CI CF V) (pkg : PkgId) (entry : TOMLDictRef)
   let extensions ← asDictOpt o (← tget o entry (lit "extensions"))
   match extensions, uuid with
   | some ex, some u =>
-    if (← thaskey o ex pkg.name) && some (uuid5 o (← UUIDof o u) pkg.name) == pkg.uuid then
+    if ← thaskey o ex pkg.name <&&>
+        (do return some (uuid5 o (← UUIDof o u) pkg.name) == pkg.uuid) then
       return some u
     return none
   | _, _ => return none
@@ -3163,7 +3167,7 @@ def identify_package_env_PkgId (o : LOps X Y E D CI CF V) (wh : PkgId) (name : B
   -- Main part: Search through all environments in the load path to see if we have
   -- a matching entry.
   let mut pkg_env ← identify_where_loop o wh name (← load_path o)
-  if pkg_env.isNone && (← is_stdlib o wh) then
+  if ← pure pkg_env.isNone <&&> is_stdlib o wh then
     -- if not found it could be that manifests are from a different julia version/commit
     -- where stdlib dependencies have changed, so look up deps based on the stdlib Project.toml
     -- as a fallback
@@ -3925,7 +3929,8 @@ def ext_manifest_entries_loop (o : LOps X Y E D CI CF V) (d : TOMLDictRef) (pkg 
     | none => ext_manifest_entries_loop o d pkg rest
     | some uuid =>
       if some (← UUIDof o uuid) == pkg.uuid then
-        if (← tget o entry (lit "path")).isNone && (← tget o entry (lit "git-tree-sha1")).isNone then
+        if ← (do return (← tget o entry (lit "path")).isNone) <&&>
+            (do return (← tget o entry (lit "git-tree-sha1")).isNone) then
           -- a stdlib entry is loaded from Sys.STDLIB (see `explicit_manifest_uuid_path`), and
           -- the manifest may have been resolved by a Julia version whose copy of the stdlib
           -- had different extensions, so take them from the stdlib's own Project.toml
@@ -5210,7 +5215,7 @@ def tracked_dir_loop (o : LOps X Y E D CI CF V) (ops : CoverageOps o) (tracked :
   | [] => pure false
   | dir :: rest => do
     let underDir ← path_is_tracked o ops dir tracked
-    if underDir || (← path_is_tracked o ops tracked dir) then return true
+    if ← pure underDir <||> path_is_tracked o ops tracked dir then return true
     tracked_dir_loop o ops tracked rest
 
 /-- `any(file -> path_is_tracked(file, tracked), files)`. -/
@@ -7115,7 +7120,7 @@ def checksums_invalid_file {Stream : Type} (o : LOps X Y E D CI CF V)
           if unverifiedFiles.contains cachefile then unverifiedFiles else unverifiedFiles ++ [cachefile]
         return (false, reasons, some unverifiedFiles)
       let (invalid, reasons) ← checksums_invalid_io o ops stream cachefile ocachefile reasons
-      if !invalid && !(← state.generatingOutput) then state.rememberChecksum key
+      if ← pure (!invalid) <&&> (do return !(← state.generatingOutput)) then state.rememberChecksum key
       return (invalid, reasons, some unverifiedFiles)) (ops.close stream)
 
 /--
@@ -7346,11 +7351,16 @@ Julia source: base/loading.jl:3102-3102 @ f755f49a9e41380d7da126b3c1db9fe7f83dd0
 root_module(key::PkgId) = @lock require_lock loaded_modules[key]
 ```
 -/
+def root_module_selected {m : Type → Type} {Key Mod : Type}
+    (withLock : m Mod → m Mod) (getindex : Key → m Mod) (key : Key) : m Mod :=
+  withLock (getindex key)
+
 def root_module_by_key {Mod : Type} (o : LOps X Y E D CI CF V)
-    (ops : ModuleRegistryOps o Mod) (key : PkgId) : LM o Mod := withLock o do
-  match ← ops.loadedModule key with
-  | some module => return module
-  | none => throwL o (.keyErrorPkgId key)
+    (ops : ModuleRegistryOps o Mod) (key : PkgId) : LM o Mod :=
+  root_module_selected (withLock o) (fun key => do
+    match ← ops.loadedModule key with
+    | some module => return module
+    | none => throwL o (.keyErrorPkgId key)) key
 
 /--
 Julia source: base/loading.jl:3103-3107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -7374,9 +7384,14 @@ Julia source: base/loading.jl:3108-3108 @ f755f49a9e41380d7da126b3c1db9fe7f83dd0
 root_module_exists(key::PkgId) = @lock require_lock haskey(loaded_modules, key)
 ```
 -/
+def root_module_exists_selected {m : Type → Type} {Key : Type}
+    (withLock : m Bool → m Bool) (haskey : Key → m Bool) (key : Key) : m Bool :=
+  withLock (haskey key)
+
 def root_module_exists {Mod : Type} (o : LOps X Y E D CI CF V)
-    (ops : ModuleRegistryOps o Mod) (key : PkgId) : LM o Bool := withLock o do
-  return (← ops.loadedModule key).isSome
+    (ops : ModuleRegistryOps o Mod) (key : PkgId) : LM o Bool :=
+  root_module_exists_selected (withLock o) (fun key => do
+    return (← ops.loadedModule key).isSome) key
 
 
 /--
@@ -8100,7 +8115,7 @@ end
 -/
 def __precompile__ {Mod : Type} (o : LOps X Y E D CI CF V)
     (ops : ModuleRegistryOps o Mod) (isprecompilable : Bool := true) : LM o Unit := do
-  if !isprecompilable && (← ops.generatingOutput false) then
+  if ← pure (!isprecompilable) <&&> ops.generatingOutput false then
     throwL o .precompilableError
 
 /-- A Julia `Vector` is traversed through its installed value and display models. -/
@@ -8446,7 +8461,7 @@ def precompile_type {Function FunctionType ArgTypes Signature Method StaticParam
     (ops : CompilerMethodOps o Function FunctionType ArgTypes Signature Method StaticParams MethodInstance)
     (argtype : Signature) : LM o Bool := do
   let compiled := (← ops.compileHint argtype).val != 0
-  if !compiled && (← ops.warningsEnabled) then ops.warnInactive argtype
+  if ← pure (!compiled) <&&> ops.warningsEnabled then ops.warnInactive argtype
   return compiled
 
 /--
@@ -8625,9 +8640,9 @@ def _include_dependency_record {Mod DepList : Type} (o : LOps X Y E D CI CF V)
     | some previous =>
         normpath o (← joinpath o [← dirname o previous, sourcePath])
   if !trackDependencies then
-    if !pathMayBeDir && !(← liftL o (o.fs.isfile path)) then
+    if ← pure (!pathMayBeDir) <&&> (do return !(← liftL o (o.fs.isfile path))) then
       throwL o (ops.systemError (lit "opening file") path)
-    if pathMayBeDir && !(← ops.isReadable path) then
+    if ← pure pathMayBeDir <&&> (do return !(← ops.isReadable path)) then
       throwL o (ops.systemError (lit "opening file or folder") path)
   else
     withLock o do
@@ -9907,7 +9922,7 @@ def any_includes_stale {Stream : Type} (o : LOps X Y E D CI CF V)
     let stat ← ops.io.statPath path
     if !stat.isPath then
       let fixed ← ops.fixupStdlibPath path
-      if fixed != path && (← ops.io.isFile fixed) && ops.isStdlibPath fixed then
+      if ← pure (fixed != path) <&&> ops.io.isFile fixed <&&> pure (ops.isStdlibPath fixed) then
         continue
       ops.io.logDebug (lit "Rejecting stale cache file " ++ cachefile ++
         lit " because file " ++ path ++ lit " does not exist")
@@ -9926,7 +9941,7 @@ def any_includes_stale {Stream : Type} (o : LOps X Y E D CI CF V)
           lit " because file size of " ++ path ++ lit " has changed")
         reasons := recordReasonMaybe reasons (lit "fsize_changed")
         return (true, reasons)
-      if !stat.isDirectory && ops.isReadOnly stat && (← ops.inPackageStore path) then
+      if ← pure (!stat.isDirectory && ops.isReadOnly stat) <&&> ops.inPackageStore path then
         continue
       let hash ← if stat.isDirectory then ops.directoryHash path else ops.fileHash path
       if hash != «include».hash then
@@ -10405,8 +10420,9 @@ def stale_cachefile {Stream Mod Reason PrefValue : Type}
         match dependency.loadedModule with
         | none => pure ()
         | some _ =>
-          if !(← ops.inSysimage requiredPkg) &&
-              !(currentRequest && (← plain_coverage_cache_accepted o ops.coverage requiredBuildId)) then
+          if ← (do return !(← ops.inSysimage requiredPkg)) <&&>
+              (do return !(← pure currentRequest <&&>
+                plain_coverage_cache_accepted o ops.coverage requiredBuildId)) then
             ops.io.logDebug (lit "Rejecting cache file with uncovered loaded dependency " ++ cachefile)
             return reject (recordReasonMaybe reasons (lit "flags_mismatch")) unverified
     let concreteDependencies ← ops.concreteDependencies
@@ -10429,7 +10445,8 @@ def stale_cachefile {Stream Mod Reason PrefValue : Type}
         | none => throwL o .boundsError
       if !(← ops.io.sameFile «include».filename modspec.path) then
         let fixed ← ops.fixupStdlibPath «include».filename
-        if !(← ops.io.isReadable fixed) || !(← ops.io.sameFile fixed modspec.path) then
+        if ← (do return !(← ops.io.isReadable fixed)) <||>
+            (do return !(← ops.io.sameFile fixed modspec.path)) then
           ops.io.logDebug (lit "Rejecting cache file from a different source path " ++ cachefile)
           return reject (recordReasonMaybe reasons (lit "source_path_changed")) unverified
       for (moduleKey, requiredPkg) in header.requiredPackages do
@@ -11027,8 +11044,8 @@ def requireSearchTryCandidate {Stream Mod Reason PrefValue Task Condition Callba
                           end_loading o ops.packageLoading depKey (some module)
                           ops.attempt.setDependency state index (.loaded module)
                           ops.attempt.setStartedLoading state (index + 1)
-                          if staleCheck && (← register_reused_module o
-                              ops.freshest.staleness.registry module) then
+                          if ← pure staleCheck <&&> register_reused_module o
+                              ops.freshest.staleness.registry module then
                             ops.attempt.pushNewDependency state depKey
                           dependencyFound := true
                       | none =>
@@ -11361,15 +11378,15 @@ def tryrequireFromSerializedByPackage {Stream Mod Reason PrefValue Task Conditio
   else
     match initial with
     | some module =>
-        if (← module_build_id o ops.search.freshest.staleness.registry module) == buildId &&
-            (← register_reused_module o ops.search.freshest.staleness.registry module) then
+        if ← (do return (← module_build_id o ops.search.freshest.staleness.registry module) == buildId) <&&>
+            register_reused_module o ops.search.freshest.staleness.registry module then
           insert_extension_triggers_PkgId o modkey
           run_package_callbacks o ops.search.callbacks modkey
     | none => pure ()
   match loaded with
   | some module =>
-      if root_module_key ops.search.freshest.staleness.registry module == modkey &&
-          (← module_build_id o ops.search.freshest.staleness.registry module) == buildId then
+      if ← pure (root_module_key ops.search.freshest.staleness.registry module == modkey) <&&>
+          (do return (← module_build_id o ops.search.freshest.staleness.registry module) == buildId) then
         return .module module
   | none => pure ()
   return .exception (ops.search.«include».exceptionFromMessage
@@ -11609,8 +11626,8 @@ end
 -/
 def requireModule {Mod Raw : Type} (o : LOps X Y E D CI CF V)
     (ops : RequireModuleOps o Mod Raw) (into : Mod) (mod : Bytes) : LM o Mod := do
-  if ops.moduleRegistry.sameModule into ops.topLevelModule &&
-      (← ops.moduleRegistry.generatingOutput true) then
+  if ← pure (ops.moduleRegistry.sameModule into ops.topLevelModule) <&&>
+      ops.moduleRegistry.generatingOutput true then
     throwL o (.errorExceptionBytes
       (lit "`using/import " ++ ops.symbolString mod ++
         lit "` outside of a Module detected. Importing a package outside of a module is not allowed during package precompilation."))
@@ -12848,8 +12865,8 @@ def __require_prelocked {Mod Task Condition Stream Reason PrefValue Callback Att
         throwL o (.errorExceptionBytes
           (lit "Precompiled image " ++ (← ops.pkgLog.reprPlainPkg pkg) ++
             lit " not available with flags " ++ flags ++ reasonText))
-      if useCompiled.val == 1 &&
-          !(← ops.search.freshest.staleness.registry.generatingOutput false) then
+      if ← pure (useCompiled.val == 1) <&&>
+          (do return !(← ops.search.freshest.staleness.registry.generatingOutput false)) then
         if ← ops.waitForPendingPackage pkg then
           continue
         let cacheAttempt ← maybe_cachefile_lock o ops.cacheLock (do
@@ -12869,13 +12886,13 @@ def __require_prelocked {Mod Task Condition Stream Reason PrefValue Callback Att
                 pure (← ops.cacheFetch.hook).isSome
             let afterFetchAttempt := {baseAttempt with
               cacheFetchAttempted := baseAttempt.cacheFetchAttempted || hookAvailable}
-            if hookAvailable && (← maybe_fetch_cache o ops.cacheFetch pkg path) then
+            if ← pure hookAvailable <&&> maybe_fetch_cache o ops.cacheFetch pkg path then
               return {afterFetchAttempt with outcome := .retry}
-            let shouldPrecompile :=
-              !(← ops.cacheFetch.generatingOutput) &&
-              !afterFetchAttempt.parallelPrecompileAttempted &&
-              !(← ops.search.freshest.staleness.registry.disableParallelPrecompile) &&
-              (← ops.precompilationDefined)
+            let shouldPrecompile ←
+              (do return !(← ops.cacheFetch.generatingOutput)) <&&>
+              pure (!afterFetchAttempt.parallelPrecompileAttempted) <&&>
+              (do return !(← ops.search.freshest.staleness.registry.disableParallelPrecompile)) <&&>
+              ops.precompilationDefined
             let (afterPrecompileAttempt, precompiled) ← if shouldPrecompile then do
               let attempted := {afterFetchAttempt with parallelPrecompileAttempted := true}
               let fullReasons ← list_reasons o ops.reasonText reasons ops.orderedReasons true
@@ -12934,7 +12951,8 @@ def __require_prelocked {Mod Task Condition Stream Reason PrefValue Callback Att
                 | .exception error =>
                     ops.warnSerializedFailure pkg error
                     finished := true
-        if finished && loaded.isNone && (← ops.incremental).val != 0 then
+        let missingLoadedModule := finished && loaded.isNone
+        if ← pure missingLoadedModule <&&> (do return (← ops.incremental).val != 0) then
           throwL o .precompilableError
       else
         finished := true
@@ -14272,12 +14290,8 @@ def wordBindings (ops : JuliaLean.base.tuple.Ops Word) :
       (JuliaLean.base.hashing.hashUInt64 value
         (JInt.wrap .u64 (Int.ofNat seed))).val.toNat }
 
-/-- Concrete specialization of UUID hashing, base/uuid.jl:34-37.
-The installed hashUUID interface quantifies an arbitrary dispatcher over every
-Lean Type, which cannot be concretely bound to these two heterogeneous calls.
-This local dependency preserves that body while binding each actual selected
-callee: convertUUIDToTuple2, tuple.hashTupleMethod and hashing.hashUInt64.
-The old model is untouched. -/
+/-- UUID hashing binds the selected UInt64 and two-word tuple methods to the
+installed UUID body, base/uuid.jl:34-37. -/
 -- Source: base/uuid.jl:34-37 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- let
 --     uuid_hash_seed = UInt === UInt64 ? 0xd06fa04f86f11b53 : 0x96a1f36d
@@ -14286,11 +14300,9 @@ The old model is untouched. -/
 -- /Source
 def hashUUID (ops : JuliaLean.base.tuple.Ops Word) (ns : UUID)
     (seed : Word) : Word :=
-  let uuidHashSeed := JInt.wrap .u64 0xd06fa04f86f11b53
-  let words := JuliaLean.base.uuid.convertUUIDToTuple2 ns
-  let tupleHash := JInt.wrap .u64 (Int.ofNat (JuliaLean.base.tuple.hashTupleMethod
-    (wordBindings ops) [words.1, words.2] seed.val.toNat))
-  JuliaLean.base.hashing.hashUInt64 uuidHashSeed tupleHash
+  JuliaLean.base.uuid.hashUUIDSelected JuliaLean.base.hashing.hashUInt64
+    (fun words seed => JInt.wrap .u64 (Int.ofNat (JuliaLean.base.tuple.hashTupleMethod
+      (wordBindings ops) [words.1, words.2] seed.val.toNat))) ns seed
 
 /-- Source-faithful fake uuid5, base/loading.jl:150-160, with actual UUID and
 String hashing bound. The source sizeof/division/range operations are retained
@@ -14482,7 +14494,7 @@ instance bufferErrors : MonadExceptOf JuliaLean.base.iobuffer.IOErr
 /-- Actual jl_alloc_string size checks and raw allocation outcome,
 base/strings/string.jl:184-185. Bytes in fresh uninitialized storage are arbitrary.
 This directly repairs the always-successful allocator in the old installed
-strings.io.newBufferState without changing that frozen declaration. -/
+strings.io.newBufferState without changing that declaration. -/
 -- Source: base/strings/string.jl:184-185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 1, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
@@ -16674,7 +16686,7 @@ structure OriginRef where
   slot : Nat
   deriving DecidableEq, Repr
 
-/-- A local extension of the frozen loading world for base/loading.jl:3027-3033.
+/-- A local extension of the loading world for base/loading.jl:3027-3033.
 The list is a finite allocation ledger, not a Julia Vector. Registry entries
 hold references and may alias the same object; object cells retain identity
 when fields change. No global heap can be placed in loading.World's X
@@ -17444,9 +17456,9 @@ def precompile_type {X Y E D CI CF V Function FunctionType ArgTypes Signature
 end JuliaLean.base.loading.Models1Group10
 
 /-!
-## Models batch 2, group 4: open loading dispatch
+## Open loading dispatch
 
-These additive models retain the untyped domains of the early loading methods.
+These models retain the untyped domains of the early loading methods.
 The selected generic filesystem calls may return non-Bool values, mutate state,
 throw, or diverge. The concrete Base fallback's catch remains an actual body.
 No native-path implementation or callee-correctness law is assumed.
@@ -20357,7 +20369,7 @@ def hintTuple {W L : Type} (core : JuliaLean.base.boot.CoreOps W L)
 
 /-- Core operations accept full runtime values for both object and selector;
 invalid selectors and indices retain the actual builtin errors. IsDefinedOps
-is the separately proposed additive two-argument Core.isdefined boundary.
+is the two-argument Core.isdefined boundary.
 parentmodule dispatches on the unfixed into type and is independently effectful
 at each reached occurrence. The native Module test remains Core.isa.
 Julia source: base/loading.jl:2855-2865. -/
@@ -21380,7 +21392,7 @@ type parameterization, which neither caller fixes. Method denotes the full
 native Method reference domain. Both selected targets may return arbitrary
 values, throw with mutation or diverge. These are the exact final calls, not
 the caller bodies or a callback for type construction. No concrete Base
-precompile binding is claimed; in particular the frozen eager-warning model
+precompile binding is claimed; in particular the eager-warning model
 is not reused as a purported faithful instantiation.
 Julia source: base/loading.jl:5220-5246. -/
 -- Source: base/loading.jl:5220-5246 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -21541,6 +21553,78 @@ def precompileTypeMethod {W L : Type} (ops : PrecompileMethodOps W L)
   ops.call .precompile [specialized]
 
 end JuliaLean.base.loading.Models2Group4
+
+namespace JuliaLean.base.loading.NativeRegistry
+open JuliaLean
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.hashing (Word)
+
+structure Key where
+  uuid : Option JuliaLean.base.uuid.UUID
+  name : JuliaLean.Strings.JStr
+
+def Key.value (key : Key) : PkgId := ⟨key.uuid, key.name.bytes⟩
+
+/-- The remaining primitive is the runtime object identity of the singleton nothing. -/
+def hashKey (tupleOps : JuliaLean.base.tuple.Ops Word) (nothingObjectId : Word)
+    (key : Key) : Word :=
+  JuliaLean.base.hashing.hashAny
+    (fun key seed => JuliaLean.base.pkgid.hashWithUUID
+      (Models1Group9.Uuid5.hashUUID tupleOps)
+      (JuliaLean.base.hashing.hashFallback (fun (_ : Unit) => nothingObjectId)
+        JuliaLean.base.hashing.hashUInt64 ())
+      (fun _ seed => Models1Group9.Uuid5.hashString key.name seed) key.value seed) key
+
+def equalKey (left right : Key) : Bool :=
+  JuliaLean.base.operators.isequalDefault JuliaLean.base.pkgid.eq left.value right.value
+
+structure Store (W RL Mod : Type) where
+  requireLock : RL
+  loadedModules : W → JuliaLean.base.dict.DictState Key Mod
+
+inductive Error (E : Type) where
+  | runtime (error : E)
+  | keyError (key : PkgId)
+  | dictionary (error : JuliaLean.base.dict.DictError)
+
+def dictionaryError {E : Type} (key : Key) : JuliaLean.base.dict.DictError → Error E
+  | .keyError => .keyError key.value
+  | error => .dictionary error
+
+section
+variable {E W RL Task Queue Spin Entry Slot Source Token LockState Value Mod : Type}
+variable (runtime : JuliaLean.base.lock.Runtime (Error E) W RL Task Queue Spin Entry Slot Source Token LockState Value)
+variable (tupleOps : JuliaLean.base.tuple.Ops Word) (nothingObjectId : Word)
+variable (store : Store W RL Mod)
+
+/--
+Julia source: base/loading.jl:3102-3102 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+root_module(key::PkgId) = @lock require_lock loaded_modules[key]
+```
+-/
+def rootModule (key : Key) : JuliaLean.base.locks_mt.M (Error E) W Mod :=
+  root_module_selected (fun body => JuliaLean.base.lock.lockReentrantBody runtime body store.requireLock)
+    (fun key world => match JuliaLean.base.dict.getindex (hashKey tupleOps nothingObjectId) equalKey
+        (store.loadedModules world) key with
+      | .ok module => some (.ok (module, world))
+      | .error error => some (.error (dictionaryError key error, world))) key
+
+/--
+Julia source: base/loading.jl:3108-3108 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+root_module_exists(key::PkgId) = @lock require_lock haskey(loaded_modules, key)
+```
+-/
+def rootModuleExists (key : Key) : JuliaLean.base.locks_mt.M (Error E) W Bool :=
+  root_module_exists_selected (fun body => JuliaLean.base.lock.lockReentrantBody runtime body store.requireLock)
+    (fun key world => match JuliaLean.base.dict.haskey (hashKey tupleOps nothingObjectId) equalKey
+        (store.loadedModules world) key with
+      | .ok present => some (.ok (present, world))
+      | .error error => some (.error (dictionaryError key error, world))) key
+
+end
+end JuliaLean.base.loading.NativeRegistry
 
 
 /-!
@@ -23226,3 +23310,1553 @@ def method5244 (methodMatches : Bool) (compile : Unit → Bool) : Bool := method
 def method5248 (tupleMatches : Bool) (compile : Unit → Bool) : Bool := tupleMatches && compile ()
 
 end JuliaLean.Loading.Coverage.Cache
+
+namespace JuliaLean.base.loading
+
+/-- The typed two-argument TOMLCache constructor retains the supplied parser
+and installs the dictionary returned by checked conversion. The conversion
+may invoke user-defined methods and has its own exception and state effects. -/
+-- Source: base/loading.jl:295-295 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- TOMLCache(p::TOML.Parser, d::Dict{String, Dict{String, Any}}) = TOMLCache(p, convert(Dict{String, CachedTOMLDict}, d))
+-- /Source
+def TOMLCache_fromDict {X Y E D CI CF V S Input : Type}
+    (o : LOps X Y E D CI CF V)
+    (convert : Input → TCM o S (TOMLField S (AMap Bytes (TOMLField S CachedTOMLDict))))
+    (parser : TOMLField S (JuliaLean.base.toml.parser.Parser X D CI CF))
+    (source : Input) : TCM o S (TOMLCacheRef S X D CI CF) := do
+  let dictionary ← convert source
+  pure ⟨parser, dictionary⟩
+
+/-- The two generated digest constructors share the vector length check.
+The digest stores an immutable copy of the UInt8 elements in index order. -/
+-- Source: base/loading.jl:114-123 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
+--     @eval begin
+--         struct $name
+--             bytes::NTuple{$numbytes, UInt8}
+--         end
+--         function $name(bytes::Vector{UInt8})
+--             length(bytes) == $numbytes ||
+--                 throw(ArgumentError("wrong number of bytes for " * string($namestr) * ": Expected " * string($numbytes) * " bytes, got $(length(bytes))"))
+--             return $name(ntuple(i->bytes[i], Val($numbytes)))
+--         end
+-- /Source
+def Models1Group9.SHAHash.Kind.label : Models1Group9.SHAHash.Kind → String
+  | .sha1 => "SHA1"
+  | .sha256 => "SHA256"
+
+def shaFromNativeVector {E : Type} (kind : Models1Group9.SHAHash.Kind) (bytes : Bytes) :
+    Except (LErr E) (SHA kind.width) :=
+  if bytes.length = kind.width then .ok ⟨bytes⟩
+  else .error (.argumentError
+    s!"wrong number of bytes for {kind.label}: Expected {kind.width} bytes, got {bytes.length}")
+
+/-- Julia evaluates the omitted `cachepaths` and `sourcespec` keywords before
+the method acquires `require_lock`. An explicit `sourcespec=nothing` skips
+lookup. Cache-path lookup uses non-mutating `get` even on a miss. -/
+-- Source: base/loading.jl:2206-2222 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cachepaths::Vector{String}=get(() -> find_all_in_cache_path(pkg), cachepath_cache, pkg),
+-- sourcespec::Union{PkgLoadSpec,Nothing}=Base.locate_package_load_spec(pkg),
+-- ...
+-- isnothing(sourcespec) && error("Cannot locate source for $(repr(MIME\"text/plain\"(), pkg))")
+-- @lock require_lock begin
+-- /Source
+def compilecacheFreshestPathSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheFreshestOps o Stream Mod Reason PrefValue)
+    (pkg : JuliaLean.base.pkgid.PkgId) (ignoreLoaded : Bool := false)
+    (cachePaths : Option (List Bytes) := none)
+    (sourceSpec : Option (Option PkgLoadSpec) := none) (flags : Option CacheFlags := none)
+    (verifyChecksums : Bool := true) (unverified : Option (List Bytes) := none)
+    (reasons : Option (AMap Bytes JInt64) := none) : LM o (Option Bytes) := do
+  let paths ← match cachePaths with
+    | some paths => pure paths
+    | none =>
+      match ← ops.cachePathsGet pkg with
+      | some paths => pure paths
+      | none => find_all_in_cache_path o ops.candidates pkg
+  let source ← match sourceSpec with
+    | some source => pure source
+    | none => ops.staleness.locatePackageLoadSpec pkg
+  let flags := flags.getD (defaultCacheFlags o ops.staleness.coverage)
+  let some spec := source | throwL o (.errorExceptionBytes
+    (lit "Cannot locate source for " ++ ops.formatPkgId pkg))
+  withLock o do
+    let setCache ← ops.beginLoadingCache
+    tryFinallyL o (do
+      let mut buildIds := [JInt.wrap .u128 0]
+      if !ignoreLoaded then
+        for module in (← ops.staleness.registry.loadedPrecompiles pkg).getD [] do
+          buildIds := (← module_build_id o ops.staleness.registry module) :: buildIds
+      let mut tried := i64 0
+      let mut reasonsState := reasons
+      let mut unverifiedState := unverified
+      for buildId in buildIds do
+        for path in paths do
+          tried := JuliaLean.base.int.add tried (i64 1)
+          let candidate ← stale_cachefile o ops.staleness pkg buildId spec path
+            ignoreLoaded flags reasonsState true false true none
+          reasonsState := candidate.reasons
+          ops.updateReasons reasons reasonsState
+          if candidate.stale then continue
+          let mut valid := true
+          for dependency in candidate.dependencies do
+            if dependency.loadedModule.isSome then continue
+            let some depSpec := dependency.loadSpec | throwL o .boundsError
+            let depPaths ← match ← ops.cachePathsGet dependency.package with
+              | some depPaths => pure depPaths
+              | none => find_all_in_cache_path o ops.candidates dependency.package
+            let mut found := false
+            for depPath in depPaths do
+              let key : CacheFreshKey :=
+                ⟨dependency.package, dependency.buildId, depSpec, depPath, ignoreLoaded, flags⟩
+              let stale ← match ← ops.staleCacheGet key with
+                | some stale => pure stale
+                | none => do
+                  let result ← stale_cachefile o ops.staleness dependency.package dependency.buildId
+                    depSpec depPath ignoreLoaded flags none true verifyChecksums true none
+                  ops.staleCacheSet key result.stale
+                  pure result.stale
+              if !stale then
+                found := true
+                break
+            if !found then
+              valid := false
+              break
+          if !valid then continue
+          if verifyChecksums then
+            let (invalid, updatedReasons, updatedUnverified) ← checksums_invalid_file
+              o ops.staleness.io ops.staleness.validation path candidate.objectCache
+              candidate.buildId reasonsState unverifiedState true
+            reasonsState := updatedReasons
+            unverifiedState := updatedUnverified
+            ops.updateReasons reasons reasonsState
+            ops.updateUnverified unverified unverifiedState
+            if invalid then continue
+          ops.staleCacheSet ⟨pkg, candidate.buildId, spec, path, ignoreLoaded, flags⟩ false
+          if tried.val > 1 then touch_cachefile o pkg path
+          return some path
+      return none
+    ) (ops.endLoadingCache setCache)
+
+-- Source: base/loading.jl:2289-2292 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function isprecompiled(pkg::PkgId; ignore_loaded::Bool=false)
+--     path = compilecache_freshest_path(pkg; ignore_loaded, verify_checksums=false)
+--     return !isnothing(path)
+-- end
+-- /Source
+def isPrecompiledSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheFreshestOps o Stream Mod Reason PrefValue)
+    (pkg : JuliaLean.base.pkgid.PkgId) (ignoreLoaded : Bool := false) : LM o Bool := do
+  return (← compilecacheFreshestPathSource o ops pkg ignoreLoaded (verifyChecksums := false)).isSome
+
+/-- Test the stored include names before performing any depot relocation. -/
+-- Source: base/loading.jl:2303-2322 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- _, (includes, includes_srcfiles, _), _... = _parse_cache_header(io, path)
+-- for inc in includes
+--     !startswith(inc.filename, "@depot") && return false
+--     if inc ∉ includes_srcfiles
+--         track_content = inc.mtime == -1.0
+--         track_content || return false
+--     end
+-- end
+-- /Source
+def cacheHeaderRelocatable (header : ParsedCacheHeader) : Bool :=
+  header.includes.all fun inc =>
+    -- This call looks up a CacheHeaderIncludes record in a Set{String}.
+    (lit "@depot").isPrefixOf inc.filename &&
+      JuliaLean.base.float.eq_float inc.mtime
+        (JuliaLean.base.float.floatOfInt .f64 (i64 (-1)))
+
+def isRelocatableSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheFreshestOps o Stream Mod Reason PrefValue)
+    (pkg : JuliaLean.base.pkgid.PkgId) : LM o Bool := do
+  let some path ← compilecacheFreshestPathSource o ops pkg (verifyChecksums := false)
+    | return false
+  withValidCacheHeader o ops.staleness.io path fun stream => do
+    return cacheHeaderRelocatable (← _parse_cache_header o ops.staleness.io stream path)
+
+-- Source: base/loading.jl:4913-4918 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- @constprop :none function stale_cachefile(modpath::String, cachefile::String; kwargs...)
+--     return stale_cachefile(PkgLoadSpec(modpath, VERSION_EDITION), cachefile; kwargs...)
+-- end
+-- @constprop :none function stale_cachefile(modspec::PkgLoadSpec, cachefile::String; ignore_loaded::Bool = false, requested_flags::CacheFlags=CacheFlags(), reasons=nothing, verify_checksums::Bool=true)
+--     return stale_cachefile(PkgId(""), UInt128(0), modspec, cachefile; ignore_loaded, requested_flags, reasons, verify_checksums)
+-- end
+-- /Source
+def staleCachefileSpecSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
+    (spec : PkgLoadSpec) (cachefile : Bytes) (ignoreLoaded : Bool := false)
+    (flags : Option CacheFlags := none) (reasons : Option (AMap Bytes JInt64) := none)
+    (verifyChecksums : Bool := true) : LM o (CacheStaleDecision Mod) :=
+  stale_cachefile o ops (JuliaLean.base.pkgid.PkgId_1 id []) (JInt.lit .u128 0)
+    spec cachefile ignoreLoaded (flags.getD (defaultCacheFlags o ops.coverage)) reasons
+    true verifyChecksums true none
+
+def staleCachefilePathSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
+    (modpath cachefile : Bytes) (ignoreLoaded : Bool := false) (flags : Option CacheFlags := none)
+    (reasons : Option (AMap Bytes JInt64) := none) (verifyChecksums : Bool := true) :
+    LM o (CacheStaleDecision Mod) :=
+  staleCachefileSpecSource o ops ⟨modpath, o.VERSION_EDITION⟩ cachefile
+    ignoreLoaded flags reasons verifyChecksums
+
+section
+open JuliaLean.base.iterators (TupleVals ZipCalls zipIterateAll tupleMap)
+
+private def tomlArrayZipEqual {K : Type} {I Element S : K → Type} {left right : K}
+    (o : LOps X Y E D CI CF V) (calls : ZipCalls (LM o) I Element S)
+    (arrays : TupleVals I [left, right])
+    (compare : Element left → Element right → LM o Bool)
+    (states : TupleVals (fun k => Option (S k)) [left, right]) : LM o Bool := do
+  match ← zipIterateAll calls arrays states with
+  | none => return true
+  | some (.cons a (.cons b .nil), next) =>
+      if ← compare a b then
+        tomlArrayZipEqual o calls arrays compare (tupleMap (fun _ s => some s) next)
+      else
+        return false
+partial_fixpoint
+
+-- Source: base/loading.jl:4868-4874 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function toml_egal(A::AbstractArray, B::AbstractArray)
+--     axes(A) != axes(B) && return false
+--     for (a, b) in zip(A, B)
+--         !toml_egal(a, b) && return false
+--     end
+--     return true
+-- end
+-- /Source
+def tomlArrayEqualSource {K AxesLeft AxesRight : Type}
+    {I Element S : K → Type} {left right : K}
+    (o : LOps X Y E D CI CF V) (calls : ZipCalls (LM o) I Element S)
+    (axesLeft : I left → LM o AxesLeft) (axesRight : I right → LM o AxesRight)
+    (differentAxes : AxesLeft → AxesRight → LM o Bool)
+    (compare : Element left → Element right → LM o Bool)
+    (a : I left) (b : I right) : LM o Bool := do
+  if ← differentAxes (← axesLeft a) (← axesRight b) then return false
+  tomlArrayZipEqual o calls (.cons a (.cons b .nil)) compare (.cons none (.cons none .nil))
+
+end
+
+-- Source: base/loading.jl:2970-2976 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function require(uuidkey::PkgId)
+--     world = _require_world_age[]
+--     if world == typemax(UInt)
+--         world = get_world_counter()
+--     end
+--     return invoke_in_world(world, __require, uuidkey)
+-- end
+-- /Source
+def requirePkgIdSource {Mod : Type} (o : LOps X Y E D CI CF V)
+    (readWorld counter : LM o (JInt .u64))
+    (invoke : JInt .u64 → JuliaLean.base.pkgid.PkgId → LM o Mod)
+    (pkg : JuliaLean.base.pkgid.PkgId) : LM o Mod := do
+  let age ← readWorld
+  let age ← if age.val == IntTy.max .u64 then counter else pure age
+  invoke age pkg
+
+-- Source: base/loading.jl:2922-2945 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- for env in load_path()
+--     project_file = env_project_file(env)
+--     project_file isa String || continue # no project file
+--     manifest_file = project_file_manifest_path(project_file)
+--     manifest_file isa String || continue # no manifest file
+--     m = parsed_toml(manifest_file)
+--     man_julia_version = get(m, "julia_version", nothing)
+--     @label check begin
+--         man_julia_version isa String || break check
+--         man_julia_version = VersionNumber(man_julia_version)
+--         thispatch(man_julia_version) != thispatch(VERSION) && break check
+--         isempty(man_julia_version.prerelease) != isempty(VERSION.prerelease) && break check
+--         isempty(man_julia_version.prerelease) && continue
+--         man_julia_version.prerelease[1] != VERSION.prerelease[1] && break check
+--         if VERSION.prerelease[1] == "DEV"
+--             # manifests don't store the 2nd part of prerelease, so cannot check further
+--             # so treat them specially in the warning
+--             push!(dev_manifests, manifest_file)
+--         end
+--         continue
+--     end
+--     push!(unsuitable_manifests, string(manifest_file, " (v", man_julia_version, ")"))
+-- end
+-- return unsuitable_manifests, dev_manifests
+-- /Source
+def findUnsuitableManifestVersionsSource {Raw : Type} (o : LOps X Y E D CI CF V)
+    (ops : ManifestVersionOps o Raw) : LM o (List Bytes × List Bytes) := do
+  let current ← ops.currentVersion
+  let mut unsuitable := []
+  let mut dev := []
+  for env in (← ops.loadPath) do
+    let some project ← ops.projectFile env | continue
+    let some manifest ← ops.manifestFile project | continue
+    let raw ← ops.manifestVersion manifest
+    let shown ← match raw.bind ops.stringValue with
+      | none => pure (ops.renderVersionValue raw)
+      | some text => do
+        let version ← ops.parseVersion text
+        if ops.versionParts version == ops.versionParts current then
+          match ops.prerelease version, ops.prerelease current with
+          | [], [] => continue
+          | head :: _, currentHead :: _ =>
+            if head == currentHead then
+              if currentHead == lit "DEV" then dev := manifest :: dev
+              continue
+          | _, _ => pure ()
+        pure (ops.showVersion version)
+    unsuitable := (manifest ++ lit " (v" ++ shown ++ lit ")") :: unsuitable
+  return (unsuitable.reverse, dev.reverse)
+
+-- Source: base/loading.jl:2948-2968 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function collect_manifest_warnings()
+--     unsuitable_manifests, dev_manifests = find_unsuitable_manifests_versions()
+--     msg = ""
+--     if !isempty(unsuitable_manifests)
+--         msg *= """
+--         - Note that the following manifests in the load path were resolved with a different
+--           julia version, which may be the cause of the error. Try to re-resolve them in the
+--           current version, or consider deleting them if that fails:
+--             $(join(unsuitable_manifests, "\n    "))
+--         """
+--     end
+--     if !isempty(dev_manifests)
+--         msg *= """
+--         - Note that the following manifests in the load path were resolved with a potentially
+--           different DEV version of the current version, which may be the cause of the error.
+--           Try to re-resolve them in the current version, or consider deleting them if that fails:
+--             $(join(dev_manifests, "\n    "))
+--         """
+--     end
+--     return msg
+-- end
+-- /Source
+def collectManifestWarningsSource {Raw : Type} (o : LOps X Y E D CI CF V)
+    (ops : ManifestVersionOps o Raw) : LM o Bytes := do
+  let (unsuitable, dev) ← findUnsuitableManifestVersionsSource o ops
+  let mismatch :=
+    if unsuitable.isEmpty then [] else
+      lit "- Note that the following manifests in the load path were resolved with a different\n" ++
+      lit "  julia version, which may be the cause of the error. Try to re-resolve them in the\n" ++
+      lit "  current version, or consider deleting them if that fails:\n    " ++
+      joinWithBytes (lit "\n    ") unsuitable ++ lit "\n"
+  let development :=
+    if dev.isEmpty then [] else
+      lit "- Note that the following manifests in the load path were resolved with a potentially\n" ++
+      lit "  different DEV version of the current version, which may be the cause of the error.\n" ++
+      lit "  Try to re-resolve them in the current version, or consider deleting them if that fails:\n    " ++
+      joinWithBytes (lit "\n    ") dev ++ lit "\n"
+  return mismatch ++ development
+
+private def liftOriginLoading {A : Type} (o : LOps X Y E D CI CF V) (action : LM o A) :
+    Models1Group10.OriginM o A :=
+  ExceptT.mk fun state =>
+    (action.run state.loading).map fun (reply, loading) => (reply, { state with loading })
+
+-- Source: base/loading.jl:3126-3135 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function set_pkgorigin_version_path(pkg::PkgId, path::String)
+--     assert_havelock(require_lock)
+--     pkgorigin = get!(PkgOrigin, pkgorigins, pkg)
+--     # Pkg needs access to the version of packages in the sysimage.
+--     if generating_output(#=incremental=#false)
+--         pkgorigin.version = get_pkgversion_from_path(joinpath(dirname(path), ".."))
+--     end
+--     pkgorigin.path = path
+--     nothing
+-- end
+-- /Source
+def setPkgOriginVersionPathSource
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (jlGeneratingOutput : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (optionsIncremental : JuliaLean.base.io.M (World X D CI CF) Bool)
+    (pkg : JuliaLean.base.pkgid.PkgId) (path : Bytes) : Models1Group10.OriginM o Unit := do
+  liftOriginLoading o (assert_havelock o)
+  let registry := (← get).pkgorigins
+  let ref ← match registry.get pkg with
+    | some ref => pure ref
+    | none => do
+      let ref ← Models1Group10.PkgOrigin_new o
+      modify fun state => {state with pkgorigins := state.pkgorigins.set pkg ref}
+      pure ref
+  if ← liftOriginLoading o (Models1Group10.liftIO o
+      (JuliaLean.base.runtime_internals.generatingOutput jlGeneratingOutput optionsIncremental (some false))) then
+    let version ← liftOriginLoading o (do
+      let directory ← dirname o path
+      get_pkgversion_from_path o (← joinpath o [directory, lit ".."]))
+    let state ← get
+    let some cell := state.objects[ref.slot]? | throw (.boundsError : LErr JuliaLean.base.io.Error)
+    set {state with objects := state.objects.set ref.slot {cell with version}}
+  let state ← get
+  let some cell := state.objects[ref.slot]? | throw (.boundsError : LErr JuliaLean.base.io.Error)
+  set {state with objects := state.objects.set ref.slot {cell with path := some path}}
+
+/-- Copy the module-order vector while holding the lock. The allocation and
+memory callbacks are the runtime operations of the installed Array copy. -/
+-- Source: base/loading.jl:3111-3111 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- loaded_modules_array() = @lock require_lock copy(loaded_modules_order)
+-- /Source
+def loadedModulesArraySource {Array Ref Mem : Type} (o : LOps X Y E D CI CF V)
+    (loadedModulesOrder : LM o Array)
+    (ref : Array → LM o Ref) (length : Array → LM o JInt64)
+    (allocateMemory : Ref → JInt64 → LM o Mem) (memoryref : Mem → LM o Ref)
+    (copySlots : Ref → Ref → JInt64 → LM o Unit)
+    (size : Array → LM o (JInt64 × Unit)) (newArray : Ref → (JInt64 × Unit) → LM o Array) :
+    LM o Array := withLock o do
+  JuliaLean.base.abstractarray.ArrayCallees.copyArray
+    ref length allocateMemory memoryref copySlots size newArray (← loadedModulesOrder)
+
+section
+open JuliaLean.base.toml.parser (TOMLDictRef Val)
+
+-- Source: base/loading.jl:1807-1820 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- This local closure captures the manifest dictionary and its project file.
+def expandDepsSourceLoop (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (projectFile : Bytes)
+    (deps : List Bytes) (out : TOMLDictRef) : List (Bytes × Val X) → LM o Unit
+  | [] => pure ()
+  | (name, value) :: rest => do
+    if deps.contains name then
+      match ← asVectorAny o value with
+      | [entry] =>
+        let dict ← asDict o entry
+        let uuid ← asString o (← tgetindex o dict (lit "uuid"))
+        tsetindex o out name (.str uuid)
+      | _ =>
+        let dep ← reprString name
+        let project ← reprString projectFile
+        throwL o (.errorExceptionBytes (lit "expected a single entry for " ++ dep ++
+          lit " in " ++ project))
+    expandDepsSourceLoop o reprString projectFile deps out rest
+
+def expandDepsSource (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (projectFile : Bytes)
+    (manifest : TOMLDictRef) (deps : List Bytes) : LM o TOMLDictRef := do
+  let out ← tnew o
+  let table ← tableOf o manifest
+  expandDepsSourceLoop o reprString projectFile deps out (o.toml.dict.pairs table)
+  return out
+
+end
+
+structure CacheHeaderIncludeWithPath (PathVector : Type) where
+  id : JuliaLean.base.pkgid.PkgId
+  filename : Bytes
+  fsize : CacheU64
+  hash : CacheU32
+  mtime : JuliaLean.base.float.FV .f64
+  modpath : PathVector
+
+-- Source: base/loading.jl:4144-4146 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- PkgId(dep_tuple[1]) is computed before allocating the empty String vector.
+def cacheHeaderIncludeSource {Mod PathVector : Type} (o : LOps X Y E D CI CF V)
+    (modules : ModuleRegistryOps o Mod) (allocateStrings : JInt64 → LM o PathVector)
+    (module : Mod) (filename : Bytes) (fsize : CacheU64) (hash : CacheU32)
+    (mtime : JuliaLean.base.float.FV .f64) : LM o (CacheHeaderIncludeWithPath PathVector) := do
+  let pkg := root_module_key modules module
+  let paths ← allocateStrings (i64 0)
+  return ⟨pkg, filename, fsize, hash, mtime, paths⟩
+
+-- Source: base/loading.jl:2847-2853 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- Compiler/src/timing.jl:19-34,41-44 installs one of two macro expansions.
+def requireModuleSymbolSource {Mod Block : Type} (o : LOps X Y E D CI CF V)
+    (readWorld counter : LM o (JInt .u64))
+    (invoke : JInt .u64 → Mod → Bytes → LM o Mod)
+    (timing : Option ((Bytes → LM o Block) × (Block → LM o Unit)))
+    (into : Mod) (name : Bytes) : LM o Mod := do
+  let age ← readWorld
+  let age ← if age.val == IntTy.max .u64 then counter else pure age
+  match timing with
+  | none => invoke age into name
+  | some (start, stop) =>
+    let block ← start (lit "LOAD_Require")
+    tryFinallyL o (invoke age into name) (stop block)
+
+structure CachePidFileLockSourceOps (o : LOps X Y E D CI CF V) (Result Pid : Type) where
+  mkpidlockDefined : LM o Bool
+  trymkpidlockDefined : LM o Bool
+  parsePidfileDefined : LM o Bool
+  pidfilePath : JuliaLean.base.pkgid.PkgId → LM o Bytes
+  tryLatest : LM o Result → Bytes → JInt64 → LM o (Option Result)
+  parseLatest : Bytes → LM o (Pid × Bytes)
+  isInteractive : LM o Bool
+  hostname : LM o Bytes
+  logMessage : Bool → LM o Bytes → LM o Unit
+  renderPid : Pid → LM o Bytes
+  reprPkgId : JuliaLean.base.pkgid.PkgId → LM o Bytes
+  waitLatest : LM o Result → Bytes → JInt64 → LM o Result
+  nothingValue : Result
+  staleAge : JInt64
+
+-- Source: base/loading.jl:4669-4690 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- `tryLatest` reports the literal `false` result as none; all other hook
+-- returns pass through unchanged. `logMessage` evaluates its argument only
+-- if the installed logger requests the message.
+def maybeCachefileLockSource {Result Pid : Type} (o : LOps X Y E D CI CF V)
+    (ops : CachePidFileLockSourceOps o Result Pid) (f : LM o Result)
+    (pkg : JuliaLean.base.pkgid.PkgId) (_sourcePath : Bytes)
+    (staleAge : Option JInt64 := none) : LM o Result := do
+  let staleAge := staleAge.getD ops.staleAge
+  if !(← ops.mkpidlockDefined) then return ← f
+  if !(← ops.trymkpidlockDefined) then return ← f
+  if !(← ops.parsePidfileDefined) then return ← f
+  let path ← ops.pidfilePath pkg
+  match ← ops.tryLatest f path staleAge with
+  | some result => return result
+  | none =>
+    let (pid, host) ← ops.parseLatest path
+    let interactive ← ops.isInteractive
+    let sameHost ← if host.isEmpty then pure true else do
+      let localHost ← ops.hostname
+      pure (host == localHost)
+    let messageStart := if sameHost then lit "Waiting for another process (pid: "
+      else lit "Waiting for another machine (hostname: " ++ host ++ lit ", pid: "
+    ops.logMessage interactive (do
+      let pidText ← ops.renderPid pid
+      let pkgText ← ops.reprPkgId pkg
+      return messageStart ++ pidText ++ lit ") to finish precompiling " ++ pkgText ++
+        lit ". Pidfile: " ++ path)
+    ops.waitLatest (pure ops.nothingValue) path staleAge
+
+section
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+open JuliaLean.base.dict (DictState dictEmpty)
+
+structure LoadingCacheRefs (Paths : Type) (Dict : Type → Type → Type) where
+  loadPath : Paths
+  dummyUuid : Dict Bytes UUID
+  projectFile : Dict Bytes (Sum Bool Bytes)
+  manifestPath : Dict Bytes (Option Bytes)
+  parsedProjects : Dict Bytes Unit
+  identifiedWhere : Dict (PkgId × Bytes) (Option (PkgId × Bytes))
+  identified : Dict Bytes (Option (PkgId × Bytes))
+  located : Dict (PkgId × Option Bytes) (Option (PkgLoadSpec × Bytes))
+
+-- Source: base/loading.jl:278-287 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- The Set field holds the freshly allocated backing Dict{String,Nothing}.
+def loadingCacheSource {Paths : Type} {Dict : Type → Type → Type} (o : LOps X Y E D CI CF V)
+    (loadPath : LM o Paths)
+    (allocateDict : ∀ {K V : Type}, DictState K V → LM o (Dict K V)) :
+    LM o (LoadingCacheRefs Paths Dict) := do
+  let paths ← loadPath
+  let dummyUuid ← allocateDict (dictEmpty Bytes UUID)
+  let projectFile ← allocateDict (dictEmpty Bytes (Sum Bool Bytes))
+  let manifestPath ← allocateDict (dictEmpty Bytes (Option Bytes))
+  let parsedProjects ← allocateDict (dictEmpty Bytes Unit)
+  let identifiedWhere ← allocateDict (dictEmpty (PkgId × Bytes) (Option (PkgId × Bytes)))
+  let identified ← allocateDict (dictEmpty Bytes (Option (PkgId × Bytes)))
+  let located ← allocateDict (dictEmpty (PkgId × Option Bytes) (Option (PkgLoadSpec × Bytes)))
+  return ⟨paths, dummyUuid, projectFile, manifestPath, parsedProjects, identifiedWhere, identified, located⟩
+
+end
+
+-- Source: base/loading.jl:5190-5194 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- Keep the module-order vector and compact it in place as filter! does.
+def prepareCompilerStubImageSource {Mod Vector : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V) [ForIn (LM o) Vector Mod]
+    (registry : ModuleRegistryOps o Mod)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool)
+    (compiler : Mod) (addInit : Mod → LM o Unit) (loaded : LM o Vector)
+    (setIndex : Vector → Mod → JInt64 → LM o Unit) (length : Vector → LM o JInt64)
+    (resize sizehint : Vector → JInt64 → LM o Unit) : LM o Vector := do
+  addInit compiler
+  Models1Group10.register_root_module o registry generating incremental compiler
+  let modules ← loaded
+  let mut next := i64 1
+  for module in modules do
+    setIndex modules module next
+    if !registry.sameModule module compiler then
+      next := JuliaLean.base.int.add next (i64 1)
+  unless next > (← length modules) do
+    let n := JuliaLean.base.int.sub next (i64 1)
+    resize modules n
+    sizehint modules n
+  return modules
+
+-- Source: base/loading.jl:2977-2987 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def requirePackageIdSource {Paths Mod Task Condition Callback : Type}
+    {Dict : Type → Type → Type} (o : LOps X Y E D CI CF V)
+    (readCache : LM o (Option (LoadingCacheRefs Paths Dict)))
+    (writeCache : Option (LoadingCacheRefs Paths Dict) → LM o Unit)
+    (loadPath : LM o Paths)
+    (allocateDict : ∀ {K V : Type}, JuliaLean.base.dict.DictState K V → LM o (Dict K V))
+    (ops : RequireLoadingOps o Mod Task Condition Callback)
+    (requireBody : JuliaLean.base.pkgid.PkgId → Option Bytes → LM o Mod)
+    (pkg : JuliaLean.base.pkgid.PkgId) : LM o (Option Mod) := withLock o do
+  let create := (← readCache).isNone
+  if create then
+    writeCache (some (← loadingCacheSource o loadPath allocateDict))
+  tryFinallyL o (require_prelocked o ops requireBody pkg) do
+    if create then writeCache none
+
+section
+open JuliaLean.base.toml.parser (TOMLDictRef)
+open JuliaLean.base.pkgid (PkgId)
+
+private def expandExtensionStanza (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (project : Bytes) (manifest : TOMLDictRef) :
+    Stanza → LM o TOMLDictRef
+  | .dict dict => pure dict
+  | .names names => expandDepsSource o reprString project manifest names
+  | .nothing => throwL o .typeError
+
+def insertExtensionTriggersStepSource (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (env : Bytes) (pkg : PkgId) : LM o Bool := do
+  let project ← env_project_file o env
+  if project == .inl false then return false
+  let implicitProject ← match project with
+    | .inr file => pure (some file)
+    | .inl _ => Prod.snd <$> entry_point_and_project_file o env pkg.name
+  let some implicitProject := implicitProject | return false
+  if JuliaLean.base.pkgid.eq pkg (← project_file_name_uuid o implicitProject pkg.name) then
+    let dict ← parsed_toml o implicitProject
+    let some extensions ← asDictOpt o (← tget o dict (lit "extensions")) | return false
+    let weakdeps ← asDict o (← tgetOrNew o dict (lit "weakdeps"))
+    let deps ← asDict o (← tgetOrNew o dict (lit "deps"))
+    _insert_extension_triggers o pkg extensions (← tmerge o weakdeps deps)
+    return false
+  let .inr project := project | return false
+  let some manifest ← project_file_manifest_path o project | return false
+  let dict ← get_deps o (← parsed_toml o manifest)
+  for (_, entries) in o.toml.dict.pairs (← tableOf o dict) do
+    for entry in (← asVectorAny o entries) do
+      let entry ← asDict o entry
+      let some id ← asStringOpt o (← tget o entry (lit "uuid")) | continue
+      if some (← UUIDof o id) == pkg.uuid then
+        if ← (do return (← tget o entry (lit "path")).isNone) <&&>
+            (do return (← tget o entry (lit "git-tree-sha1")).isNone) then
+          return true
+        let some extensions ← asDictOpt o (← tget o entry (lit "extensions")) | return false
+        let weakdeps ← asStanza o (some (← tgetOrNew o entry (lit "weakdeps")))
+        let deps ← asStanza o (some (← tgetOrNew o entry (lit "deps")))
+        let weakdeps ← expandExtensionStanza o reprString project dict weakdeps
+        let deps ← expandExtensionStanza o reprString project dict deps
+        _insert_extension_triggers o pkg extensions (← tmerge o weakdeps deps)
+        return false
+  return false
+
+-- Source: base/loading.jl:1761-1836 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def insertExtensionTriggersSource (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (env : Bytes) (pkg : PkgId) : LM o Unit := do
+  if ← insertExtensionTriggersStepSource o reprString env pkg then
+    insertExtensionTriggersSource o reprString o.STDLIB pkg
+partial_fixpoint
+
+end
+
+private def cacheFlagPairsSource {Leaf : Type} (o : LOps X Y E D CI CF V)
+    (propertyArgs : JuliaLean.base.expr.Value Leaf → LM o (List (JuliaLean.base.expr.Value Leaf)))
+    (convertKey : JuliaLean.base.expr.Value Leaf → LM o Bytes) :
+    AMap Bytes (JuliaLean.base.expr.Value Leaf) →
+      List (JuliaLean.base.expr.Value Leaf) → LM o (AMap Bytes (JuliaLean.base.expr.Value Leaf))
+  | params, [] => pure params
+  | params, parameter :: rest => do
+    let args ← match parameter with
+      | .expr _ args => pure args
+      | other => propertyArgs other
+    let key :: value :: _ := args | throwL o .boundsError
+    let key ← convertKey key
+    cacheFlagPairsSource o propertyArgs convertKey (params.set key value) rest
+
+-- Source: base/loading.jl:2126-2145 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- Validate coverage_path before calling the typed CacheFlags keyword constructor.
+def parseCacheFlagsSource {Leaf : Type} (o : LOps X Y E D CI CF V)
+    (parseOps : CacheFlagParseOps o Leaf)
+    (propertyArgs : JuliaLean.base.expr.Value Leaf → LM o (List (JuliaLean.base.expr.Value Leaf)))
+    (convertKey : JuliaLean.base.expr.Value Leaf → LM o Bytes)
+    (runtime : CacheFlagsRuntimeOps o) (coverage : CoverageOps o) (source : Bytes) :
+    LM o CacheFlags := do
+  let parameters ← match ← parseOps.metaParse source with
+    | .expr "call" [.symbol "CacheFlags", .expr "parameters" args] =>
+      cacheFlagPairsSource o propertyArgs convertKey [] args
+    | _ => throwL o (.argumentError "Malformed CacheFlags string")
+  let path ← match parameters.get (lit "coverage_path") with
+    | none => pure none
+    | some value =>
+      if parseOps.isNothingSymbol value then pure none
+      else match parseOps.stringValue value with
+        | some path => pure (some path)
+        | none => throwL o (.argumentError "Malformed CacheFlags string")
+  let pkgimages ← cacheFlagBoolean o parseOps parameters (lit "use_pkgimages")
+  let debug ← cacheFlagInteger o parseOps parameters (lit "debug_level")
+  let bounds ← cacheFlagInteger o parseOps parameters (lit "check_bounds")
+  let inlineFlag ← cacheFlagBoolean o parseOps parameters (lit "inline")
+  let optimization ← cacheFlagInteger o parseOps parameters (lit "opt_level")
+  let coverageFlag ← cacheFlagInteger o parseOps parameters (lit "coverage")
+  CacheFlags_withOptions o runtime coverage none
+    { use_pkgimages := pkgimages, debug_level := debug, check_bounds := bounds,
+      inline := inlineFlag, opt_level := optimization, coverage := coverageFlag,
+      coverage_path := some path }
+
+-- Source: base/loading.jl:1612-1643 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def registerRestoredModulesSource {Mod Vector Value InitVector Init Reports IO Color SV : Type}
+    (o : LOps X Y E D CI CF V) [ForIn (LM o) Vector Value] [ForIn (LM o) InitVector Init]
+    (modules : ModuleRegistryOps o Mod)
+    (moduleInit : ModuleInitOps o Init Reports) (time : TimeImportsOps o Init IO Color)
+    (readRestored : SV → LM o Vector) (readInits : SV → LM o InitVector)
+    (initsEmpty : InitVector → LM o Bool) (asModule : Value → LM o Mod)
+    (hasDocs : Mod → LM o Bool) (pushDocs : Mod → LM o Unit)
+    (sv : SV) (pkg : JuliaLean.base.pkgid.PkgId) (path : Bytes)
+    (reports : Option Reports := none) : Models1Group10.OriginM o Vector := do
+  let restored ← liftOriginLoading o (do
+    assert_havelock o
+    let vector ← readRestored sv
+    for value in vector do
+      let module ← asModule value
+      if ← hasDocs module then pushDocs module
+      if modules.isRootModule module then
+        modules.pushLoadedModulesOrder module
+        modules.pushLoadedPrecompile pkg module
+    pure vector)
+  let ref ← match (← get).pkgorigins.get pkg with
+    | some ref => pure ref
+    | none => do
+      let ref ← Models1Group10.PkgOrigin_new o
+      modify fun state => {state with pkgorigins := state.pkgorigins.set pkg ref}
+      pure ref
+  let state ← get
+  let some origin := state.objects[ref.slot]? | throw (.boundsError : LErr E)
+  set {state with objects := state.objects.set ref.slot {origin with cachepath := some path}}
+  liftOriginLoading o (do
+    let inits ← readInits sv
+    if !(← initsEmpty inits) then
+      modifyW o fun state => {state with require_lock := state.require_lock - 1}
+      tryFinallyL o (do
+        let mut index := i64 1
+        for init in inits do
+          run_module_init o moduleInit time init index reports
+          index := JuliaLean.base.int.add index (i64 1))
+        (modifyW o fun state => {state with require_lock := state.require_lock + 1}))
+  return restored
+
+section
+open JuliaLean.base.toml.parser (TOMLDictRef Val)
+open JuliaLean.base.uuid (UUID)
+
+-- Source: base/loading.jl:4612-4640 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def getPreferencesBlobSource {KeySet Buffer : Type} (o : LOps X Y E D CI CF V)
+    (emptyKeySet : LM o KeySet) (pushKey : KeySet → Bytes → LM o Unit)
+    (collectSorted : KeySet → LM o (Val X)) (uuidText : UUID → LM o Bytes)
+    (newBuffer : LM o Buffer) (printTOML : Buffer → TOMLDictRef → Bool → LM o Unit)
+    (takeString : Buffer → LM o Bytes) : LM o Bytes := do
+  let preferences := (← getW o).compiletime_preferences
+  if preferences.isEmpty then return []
+  let observed ← tnew o
+  let unset ← tnew o
+  let mut unsetSets : AMap Bytes KeySet := []
+  for (uuid, keys) in preferences do
+    let current ← get_preferences o (some uuid)
+    let uuid ← uuidText uuid
+    for key in keys do
+      match ← tget o current key with
+      | some value =>
+        let dict ← match ← tget o observed uuid with
+          | some dict => asDict o dict
+          | none => do
+            let dict ← tnew o
+            tsetindex o observed uuid (.table dict)
+            pure dict
+        tsetindex o dict key value
+      | none =>
+        match unsetSets.get uuid with
+        | some keys => pushKey keys key
+        | none =>
+          let keys ← emptyKeySet
+          unsetSets := unsetSets.set uuid keys
+          pushKey keys key
+  for (uuid, keys) in unsetSets do
+    tsetindex o unset uuid (← collectSorted keys)
+  if !unsetSets.isEmpty then
+    tsetindex o observed (lit "unset") (.table unset)
+  let buffer ← newBuffer
+  printTOML buffer observed true
+  takeString buffer
+
+end
+
+-- Source: base/loading.jl:2994-3025 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- A non-module result is still passed to end_loading after validation throws.
+def requirePrelockedSource {Mod Other Task Condition Callback : Type}
+    (o : LOps X Y E D CI CF V) (registry : ModuleRegistryOps o Mod)
+    (loading : PackageLoadingOps o Mod Task Condition (Option (Sum Mod Other)))
+    (callbacks : LoadingCallbacksOps o Callback) (timeNs : LM o (JInt .u64))
+    (requireBody : JuliaLean.base.pkgid.PkgId → Option Bytes → LM o (Option (Sum Mod Other)))
+    (pkg : JuliaLean.base.pkgid.PkgId) (env : Option Bytes := none) : LM o Mod := do
+  assert_havelock o
+  let runtime := (← getW o).require_runtime
+  let track := runtime.trackDependencyLoads
+  let start ← if track && runtime.dependencyLoadDepth.val == 0 then timeNs else pure (JInt.lit .u64 0)
+  if track then
+    modifyW o fun state => {state with require_runtime := {state.require_runtime with
+      dependencyLoadDepth := JuliaLean.base.int.add_int state.require_runtime.dependencyLoadDepth (i64 1)}}
+  tryFinallyL o (do
+    let loaded ← start_loading o registry loading pkg (JInt.lit .u128 0) true
+    if let some module := loaded then return module
+    let topLevel := (← getW o).require_runtime.topLevelLoad
+    let restore := fun result => do
+      modifyW o fun state => {state with require_runtime := {state.require_runtime with topLevelLoad := topLevel}}
+      end_loading o loading pkg result
+    modifyW o fun state => {state with require_runtime := {state.require_runtime with topLevelLoad := false}}
+    let result ← tryCatchL o (requireBody pkg env) (fun error => do
+      restore none
+      throwL o error)
+    let loaded ← tryFinallyL o
+      (match result with
+       | some (.inl module) => pure module
+       | _ => check_package_module_loaded_error o pkg)
+      (restore result)
+    insert_extension_triggers_PkgId o pkg
+    run_package_callbacks o callbacks pkg
+    pure loaded) (do
+    if track then
+      let depth := JuliaLean.base.int.sub (← getW o).require_runtime.dependencyLoadDepth (i64 1)
+      modifyW o fun state => {state with require_runtime := {state.require_runtime with dependencyLoadDepth := depth}}
+      if depth.val == 0 then
+        let elapsed := JInt.wrap .u64 ((← timeNs).val - start.val)
+        modifyW o fun state => {state with require_runtime := {state.require_runtime with
+          dependencyLoadNs := JInt.wrap .u64 (state.require_runtime.dependencyLoadNs.val + elapsed.val)}})
+
+def withOriginLock {A : Type} (o : LOps X Y E D CI CF V)
+    (body : Models1Group10.OriginM o A) : Models1Group10.OriginM o A :=
+  ExceptT.mk do
+    modify fun state => {state with loading := {state.loading with require_lock := state.loading.require_lock + 1}}
+    let result ← ExceptT.run body
+    modify fun state => {state with loading := {state.loading with require_lock := state.loading.require_lock - 1}}
+    pure result
+
+private def insertExtensionTriggersPkgSource (o : LOps X Y E D CI CF V)
+    (reprString : Bytes → LM o Bytes) (pkg : JuliaLean.base.pkgid.PkgId) : LM o Unit := do
+  if pkg.uuid.isNone then return ()
+  let some (_, env) ← locate_package_env o pkg | return ()
+  insertExtensionTriggersSource o reprString env pkg
+
+-- Source: base/loading.jl:3305-3315 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def requireFromSerializedSource
+    {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : RequireFromSerializedOps o Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (pkg : JuliaLean.base.pkgid.PkgId) (path : Bytes) (ocachepath : Option Bytes) (sourcePath : Bytes) :
+    Models1Group10.OriginM o Mod := withOriginLock o do
+  setPkgOriginVersionPathSource o generating incremental pkg sourcePath
+  liftOriginLoading o (do
+    match ← tryrequireFromSerializedByPath o ops.tryRequire pkg path ocachepath with
+    | .exception exception => ops.raiseException exception
+    | .module module =>
+      insertExtensionTriggersPkgSource o reprString pkg
+      run_package_callbacks o ops.tryRequire.search.callbacks pkg
+      pure module)
+
+-- Source: base/loading.jl:2344-2368 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def tryRequireSerializedPackageSource
+    {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : TryRequireOps o Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (reprPlainPkg stringPkg : JuliaLean.base.pkgid.PkgId → LM o Bytes)
+    (pkg : JuliaLean.base.pkgid.PkgId) (buildId : CacheU128) :
+    Models1Group10.OriginM o (SerializedIncludeResult Mod Exception) := do
+  let registry := ops.search.freshest.staleness.registry
+  let loading := ops.search.packageLoading
+  let initial ← liftOriginLoading o (do
+    assert_havelock o
+    start_loading o registry loading pkg buildId false)
+  let loaded ← match initial with
+    | none => do
+      let found ← tryCatch (do
+        let some spec ← liftOriginLoading o (locate_package_load_spec o pkg)
+          | do
+            let text ← liftOriginLoading o (reprPlainPkg pkg)
+            throw (.errorExceptionBytes (lit "Cannot locate source for " ++ text))
+        setPkgOriginVersionPathSource o generating incremental pkg spec.path
+        liftOriginLoading o (require_search_from_serialized o ops.search pkg spec buildId true))
+        (fun (error : LErr JuliaLean.base.io.Error) => do
+          liftOriginLoading o (end_loading o loading pkg none)
+          throw error)
+      liftOriginLoading o (do
+        end_loading o loading pkg found
+        if found.isSome then
+          insertExtensionTriggersPkgSource o reprString pkg
+          run_package_callbacks o ops.search.callbacks pkg)
+      pure found
+    | some module =>
+      liftOriginLoading o (do
+        if (← module_build_id o registry module) == buildId then
+          if ← Models1Group10.register_reused_module o registry generating incremental module then
+            insertExtensionTriggersPkgSource o reprString pkg
+            run_package_callbacks o ops.search.callbacks pkg
+        pure (some module))
+  liftOriginLoading o (do
+    if let some module := loaded then
+      if root_module_key registry module == pkg then
+        if (← module_build_id o registry module) == buildId then
+          return .module module
+    let text ← stringPkg pkg
+    return .exception (ops.search.«include».exceptionFromMessage
+      (lit "Required dependency " ++ text ++ lit " failed to load from a cache file.")))
+
+-- Source: base/loading.jl:3368-3418 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def requireStdlibSource
+    {Mod Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : RequireStdlibOps o Mod Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (emptyDepots : LM o (List Bytes)) (pkg : JuliaLean.base.pkgid.PkgId) (extension : Option Bytes)
+    (fromModule : Mod) : Models1Group10.OriginM o Mod := do
+  if ← liftOriginLoading o (Models1Group10.liftIO o
+      (JuliaLean.base.runtime_internals.generatingOutput generating incremental (some true))) then
+    throw (.errorExceptionBytes (lit "This interactive function requires a stdlib to be loaded, and package code should instead use it directly from that stdlib.") :
+      LErr JuliaLean.base.io.Error)
+  withOriginLock o do
+    let target ← match extension with
+      | none => pure pkg
+      | some name =>
+        match pkg.uuid with
+        | none => throw (.typeError : LErr JuliaLean.base.io.Error)
+        | some uuid => pure (JuliaLean.base.pkgid.PkgId_UUID id (uuid5 o uuid name) name)
+    let initial ← liftOriginLoading o (start_loading o ops.registry ops.packageLoading target (JInt.lit .u128 0) true)
+    if let some module := initial then return module
+    let found ← tryCatch (do
+      let depots ← liftOriginLoading o (emptyDepots >>= ops.appendBundledDepotPath)
+      let fromStdlib ← match extension with
+        | none => pure true
+        | some _ => do
+          let fromPkg := root_module_key ops.registry fromModule
+          let loaded ← liftOriginLoading o (ops.registry.loadedModule fromPkg)
+          if !(loaded.any fun module => ops.registry.sameModule module fromModule) then
+            pure true
+          else
+            let state ← get
+            if (state.pkgorigins.get fromPkg).isNone then
+              let _ ← Models1Group10.PkgOrigin_new o
+            liftOriginLoading o (do
+              let path ← ops.cacheEntryPath fromPkg
+              depots.anyM fun depot => startswith o path depot)
+      if !fromStdlib then return none
+      let source ← liftOriginLoading o (do
+        match extension with
+        | none => normpath o (← joinpath o [o.STDLIB, target.name, lit "src", target.name ++ lit ".jl"])
+        | some name => find_ext_path o (← normpath o (← joinpath o [o.STDLIB, pkg.name])) name)
+      setPkgOriginVersionPathSource o generating incremental target source
+      liftOriginLoading o (require_search_from_serialized o ops.search target
+        (PkgLoadSpec_new source o.VERSION_EDITION) (JInt.lit .u128 0) false none (some depots)))
+      (fun (error : LErr JuliaLean.base.io.Error) => do
+        liftOriginLoading o (end_loading o ops.packageLoading target none)
+        throw error)
+    liftOriginLoading o (do
+      end_loading o ops.packageLoading target found
+      match found with
+      | some module =>
+        insertExtensionTriggersSource o reprString o.STDLIB target
+        run_package_callbacks o ops.callbacks target
+        pure module
+      | none =>
+        if extension.isSome then
+          modifyW o fun state => {state with ext_primed := state.ext_primed.set target [pkg]}
+        ops.requirePrelocked target)
+
+-- Source: base/loading.jl:2372-2407 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def tryRequireSerializedPathSource
+    {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception Vector : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : TryRequireOps o Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (reprPlainPkg stringPkg : JuliaLean.base.pkgid.PkgId → LM o Bytes)
+    (allocateAnyVector : JInt64 → LM o Vector) (setModule : Vector → JInt64 → Mod → LM o Unit)
+    (includeVector : JuliaLean.base.pkgid.PkgId → Bytes → Option Bytes → Vector → Bool →
+      Models1Group10.OriginM o (SerializedIncludeResult Mod Exception))
+    (pkg : JuliaLean.base.pkgid.PkgId) (path : Bytes) (objectPath : Option Bytes) :
+    Models1Group10.OriginM o (SerializedIncludeResult Mod Exception) := do
+  let io := ops.search.freshest.staleness.io
+  let validation : Except Exception ParsedCacheHeader ← liftOriginLoading o (do
+    assert_havelock o
+    let stream ← io.openRead path
+    tryFinallyL o (do
+      if (← isvalid_cache_header o io stream).isNone then
+        return .error (ops.argumentError (lit "Incompatible header in cache file " ++ path ++ lit "."))
+      let header ← parse_cache_header o io stream path
+      if !header.cloneTargets.isEmpty then
+        let some object := objectPath
+          | return .error (ops.argumentError (lit "Expected ocachepath to be provided"))
+        if !(← io.isFile object) then
+          return .error (ops.argumentError (lit "Ocachepath " ++ object ++ lit " is not a file."))
+        if object != ocachefile_from_cachefile ops.search.freshest.candidates path then
+          return .error (ops.argumentError (object ++ lit " is not the expected ocachefile"))
+      else
+        if objectPath.isSome then throwL o (.assertionError "ocachepath === nothing")
+        if !(← isvalid_file_crc o io stream) then
+          return .error (ops.argumentError (lit "Invalid checksum in cache file " ++ path ++ lit "."))
+      return .ok header) (io.close stream))
+  match validation with
+  | .error exception => return .exception exception
+  | .ok header =>
+    let dependencies ← liftOriginLoading o (allocateAnyVector (i64 header.requiredModules.length))
+    let mut index := i64 1
+    for (dep, buildId) in header.requiredModules do
+      match ← tryRequireSerializedPackageSource o ops generating incremental reprString reprPlainPkg stringPkg dep buildId with
+      | .exception exception => return .exception exception
+      | .module module =>
+        liftOriginLoading o (setModule dependencies index module)
+        index := JuliaLean.base.int.add index (i64 1)
+    includeVector pkg path objectPath dependencies true
+
+-- Source: base/loading.jl:3680-3680 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def pkgStringVectorSource {Vector Element ElementType Rendered Output : Type}
+    (o : LOps X Y E D CI CF V)
+    (eltype : Vector → LM o ElementType)
+    (sprintShow : ElementType → Bytes × Option Unit → LM o Bytes)
+    (render : Element → LM o Rendered)
+    (collectSimilar : Vector →
+      JuliaLean.base.abstractarray.CompletionSectionC.GeneratorValue Vector (Element → LM o Rendered) Empty → LM o Output)
+    (join : Output → Bytes → LM o Bytes) (vector : Vector) : LM o Bytes := do
+  let shown ← sprintShow (← eltype vector) (lit "module", none)
+  let rendered ← JuliaLean.base.abstractarray.CompletionSectionC.mapArray collectSimilar (.ordinary render) vector
+  let content ← join rendered (lit ",")
+  return shown ++ lit "[" ++ content ++ lit "]"
+
+-- Source: base/loading.jl:2867-2917 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def requireIntoModuleSource {Mod Raw Paths : Type} {Dict : Type → Type → Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V) (ops : RequireModuleOps o Mod Raw)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool)
+    (writeCache : Option (LoadingCacheRefs Paths Dict) → LM o Unit)
+    (paths : LM o Paths)
+    (allocate : ∀ {K V : Type}, JuliaLean.base.dict.DictState K V → LM o (Dict K V))
+    (reprString : Bytes → LM o Bytes) (into : Mod) (symbol : Bytes) : LM o Mod := do
+  if ← pure (ops.moduleRegistry.sameModule into ops.topLevelModule) <&&>
+      Models1Group10.liftIO o
+        (JuliaLean.base.runtime_internals.generatingOutput generating incremental (some true)) then
+    throwL o (.errorExceptionBytes (lit "`using/import " ++ ops.symbolString symbol ++
+      lit "` outside of a Module detected. Importing a package outside of a module is not allowed during package precompilation."))
+  let top := ops.moduleRegistry.moduleroot into
+  if ops.moduleRegistry.moduleName top == symbol then return top
+  withLock o do
+    writeCache (some (← loadingCacheSource o paths allocate))
+    tryFinallyL o (do
+      let name := ops.symbolString symbol
+      match ← identify_package_env_Module o ops.moduleRegistry.moduleUuid
+          (fun module => ops.moduleRegistry.moduleName (ops.moduleRegistry.moduleroot module)) into name with
+      | some (pkg, env) =>
+        if ← ops.trackDependencies then
+          ops.pushRequireDependency into (ops.binpack pkg)
+        ops.requirePrelocked pkg env
+      | none =>
+        let pkg := root_module_key ops.moduleRegistry into
+        if pkg.uuid.isNone then
+          let (hint, dots) ← ops.invokeLatestCheckForHint into symbol
+          let alternative := if hint then lit ", maybe you meant `import/using " ++ dots ++ name ++ lit "`" else []
+          let install ← if symbol == lit "Pkg" then pure [] else do
+            let label := if hint then lit "Otherwise, run" else lit "Run"
+            let quoted ← reprString name
+            pure (lit "\n- " ++ label ++ lit " `import Pkg; Pkg.add(" ++ quoted ++
+              lit ")` to install the " ++ name ++ lit " package.")
+          throwL o (.argumentError (ops.bytesToString
+            (lit "Package " ++ name ++ lit " not found in current path" ++ alternative ++ lit "." ++ install)))
+        else
+          let warnings ← collectManifestWarningsSource o ops.manifestVersions
+          let moduleName ← ops.moduleRepr into
+          throwL o (.argumentError (ops.bytesToString
+            (lit "Cannot load (`using/import`) module " ++ name ++
+              lit " into module " ++ moduleName ++ lit " in package " ++ pkg.name ++
+              lit "\nbecause package " ++ pkg.name ++ lit " does not have " ++ name ++
+              lit " in its dependencies:\n" ++ warnings ++
+              lit "- You may have a partially installed environment. Try `Pkg.instantiate()`\n" ++
+              lit "  to ensure all packages in the environment are installed.\n" ++
+              lit "- Or, if you have " ++ pkg.name ++ lit " checked out for development and have\n" ++
+              lit "  added " ++ name ++ lit " as a dependency but haven't updated your primary\n" ++
+              lit "  environment's manifest file, try `Pkg.resolve()`.\n" ++
+              lit "- Otherwise you may need to report an issue with " ++ pkg.name))))
+      (writeCache none)
+
+structure StaleCacheFlagDecision where
+  coverageMismatch : Bool
+  currentRequest : Bool
+  reject : Bool
+
+-- Source: base/loading.jl:4945-4948 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def staleCacheFlagDecisionSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
+    (requested actual : CacheFlags) : LM o StaleCacheFlagDecision := do
+  let mismatch := !(← match_cache_coverage o ops.coverage requested actual)
+  let current ← if mismatch then is_current_coverage_request o ops.coverage requested else pure false
+  let requestedBytes ← _cacheflag_to_uint8 o ops.coverage requested
+  let actualBytes ← _cacheflag_to_uint8 o ops.coverage actual
+  let native ← ops.jlMatchCacheFlags requestedBytes actualBytes
+  let reject ← if native.val == 0 then pure true
+    else if mismatch then do
+      let plainAllowed ← can_use_plain_coverage_cache o ops.coverage requested actual
+      pure (!plainAllowed)
+    else pure false
+  return ⟨mismatch, current, reject⟩
+
+-- Source: base/loading.jl:5040-5042 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def cacheLoadedDependencyMatchesSource {Stream Mod Reason PrefValue : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
+    (module : Mod) (key : JuliaLean.base.pkgid.PkgId) (buildId : CacheU128)
+    (ignoreLoaded : Bool) : LM o Bool := do
+  if root_module_key ops.registry module != key then return false
+  if (← module_build_id o ops.registry module) != buildId then return false
+  if ignoreLoaded then ops.inSysimage key else pure true
+
+inductive StaleCacheResult (Dependencies : Type) where
+  | stale
+  | fresh (dependencies : Dependencies) (objectPath : Option Bytes) (buildId : CacheU128)
+
+inductive StaleCacheDebug (Reason : Type) where
+  | incompatibleHeader
+  | flagsMismatch (requested actual : CacheFlags)
+  | missingCounters (filename : Bytes)
+  | syntaxVersion
+  | pkgimagesDisabled
+  | cpuTarget (reason : Reason) (cloneTargets : Bytes)
+  | missingObject (path : Bytes)
+  | pkgidMismatch (actual : JuliaLean.base.pkgid.PkgId × CacheU128)
+  | buildIdMismatch (actual expected : CacheU128)
+  | juliaVersion
+  | loadedDependency (required : JuliaLean.base.pkgid.PkgId)
+  | missingDependency (required : JuliaLean.base.pkgid.PkgId)
+  | uncoveredDependency (required : JuliaLean.base.pkgid.PkgId)
+  | concreteDependency (required : JuliaLean.base.pkgid.PkgId) (actual expected : CacheU128)
+  | sourceChanged (actual expected : Bytes)
+  | dependencyChanged (owner required : JuliaLean.base.pkgid.PkgId)
+      (resolved : Option JuliaLean.base.pkgid.PkgId)
+  | preferencesChanged
+
+-- Source: base/loading.jl:4919-5139 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def staleCachefileSource {Stream Mod Reason PrefValue Dependencies ModuleIds : Type}
+    (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
+    (allocateDependencies : JInt64 → LM o Dependencies)
+    (setDependency : Dependencies → JInt64 → SerializedDependency Mod → Option PkgLoadSpec → LM o Unit)
+    (isLoaded : Dependencies → JInt64 → LM o Bool)
+    (dictionary : List (JuliaLean.base.pkgid.PkgId × CacheU128) → LM o ModuleIds)
+    (lookupLowId : ModuleIds → JuliaLean.base.pkgid.PkgId → LM o CacheU64)
+    (recordReason : Bytes → LM o Unit)
+    (includesStale : List CacheHeaderIncludes → Bytes → LM o Bool)
+    (verify : Stream → Bytes → Option Bytes → Bool → LM o Bool)
+    (debugOpenFailure : Bytes → JuliaLean.base.pkgid.PkgId → LM o Unit)
+    (debugReject : Bytes → JuliaLean.base.pkgid.PkgId → StaleCacheDebug Reason → LM o Unit)
+    (pkg : JuliaLean.base.pkgid.PkgId) (wanted : CacheU128) (spec : PkgLoadSpec) (path : Bytes)
+    (ignoreLoaded : Bool) (requested : CacheFlags) (staleCheck verifyChecksums splitChecksums : Bool) :
+    LM o (StaleCacheResult Dependencies) := do
+  let io := ops.io
+  let reject := fun (event : StaleCacheDebug Reason) (reason : Bytes) => do
+    debugReject path pkg event
+    recordReason reason
+    pure StaleCacheResult.stale
+  let stream ← tryCatchL o (some <$> io.openRead path) (fun error =>
+    if io.isIOError error || io.isSystemError error then pure none else throwL o error)
+  let some stream := stream | do
+    debugOpenFailure path pkg
+    return .stale
+  tryFinallyL o (do
+    let some checksum ← isvalid_cache_header o io stream
+      | return ← reject .incompatibleHeader (lit "incompatible_header")
+    let position ← io.position stream
+    let actual ← io.cacheFlagsFromBytes (← io.readU8 stream) (← io.readU8 stream)
+    let flags ← staleCacheFlagDecisionSource o ops requested actual
+    if flags.reject then return ← reject (.flagsMismatch requested actual) (lit "flags_mismatch")
+    io.seek stream position
+    let header ← parse_cache_header o io stream path
+    let (cacheKey, lowId) :: _ := header.modules | return .stale
+    if flags.coverageMismatch then
+      for inc in header.includes do
+        if (lit "@depot").isPrefixOf inc.filename then
+          return ← reject (.missingCounters inc.filename) (lit "flags_mismatch")
+        let some coveragePath := requested.coverage_path | throwL o .typeError
+        if ← path_is_tracked o ops.coverage inc.filename coveragePath then
+          return ← reject (.missingCounters inc.filename) (lit "flags_mismatch")
+    if staleCheck && header.syntaxVersion != cache_edition spec.julia_edition then
+      return ← reject .syntaxVersion (lit "syntax_version")
+    let objectPath ← if header.cloneTargets.isEmpty then pure none else do
+      let object ← ops.validation.objectCachePath path
+      if !(← ops.usePkgimages) then
+        return ← reject .pkgimagesDisabled (lit "pkgimages_disabled")
+      if let some reason ← check_clone_targets o ops.cloneTargets header.cloneTargets then
+        return ← reject (.cpuTarget reason header.cloneTargets) (lit "cpu_target")
+      if !(← io.isFile object) then
+        return ← reject (.missingObject object) (lit "ocachefile_missing")
+      pure (some object)
+    if cacheKey != pkg && pkg != ops.emptyPkgId then
+      return ← reject (.pkgidMismatch (cacheKey, lowId)) (lit "pkgid_mismatch")
+    let buildId := JInt.wrap .u128 (checksum.val * (2 ^ 64) + lowId.val % (2 ^ 64))
+    if wanted.val != 0 && buildId != wanted then
+      return ← reject (.buildIdMismatch buildId wanted) (lit "buildid_mismatch")
+    let modules ← dictionary header.modules
+    let dependencies ← allocateDependencies (i64 header.requiredModules.length)
+    let mut index := i64 0
+    for (key, requiredId) in header.requiredModules do
+      index := JuliaLean.base.int.add index (i64 1)
+      let preloaded ← if staleCheck then pure none else maybe_loaded_precompile o ops.registry key requiredId
+      if let some module := preloaded then
+        if !(← pure (root_module_key ops.registry module == key) <&&>
+            (do return (← module_build_id o ops.registry module) == requiredId)) then
+          throwL o (.assertionError "PkgId(M) == req_key && module_build_id(M) === req_build_id")
+        setDependency dependencies index (.loaded module) none
+        continue
+      if let some module ← maybe_root_module o ops.registry key then
+        if ← cacheLoadedDependencyMatchesSource o ops module key requiredId ignoreLoaded then
+          setDependency dependencies index (.loaded module) none
+          continue
+        if ops.registry.sameModule module ops.coreModule then
+          return ← reject .juliaVersion (lit "julia_version")
+        if !ignoreLoaded && staleCheck then
+          return ← reject (.loadedDependency key) (lit "dep_loaded_incompatible_" ++ key.name)
+      let some dependency ← ops.locatePackageLoadSpec key
+        | return ← reject (.missingDependency key) (lit "dep_missing")
+      setDependency dependencies index (.pending key requiredId) (some dependency)
+    if flags.coverageMismatch then
+      let mut coverageIndex := i64 0
+      for (key, requiredId) in header.requiredModules do
+        coverageIndex := JuliaLean.base.int.add coverageIndex (i64 1)
+        if ← isLoaded dependencies coverageIndex <&&> (do pure !(← ops.inSysimage key)) then
+          if !(← pure flags.currentRequest <&&> plain_coverage_cache_accepted o ops.coverage requiredId) then
+            return ← reject (.uncoveredDependency key) (lit "flags_mismatch")
+    let mut checkSource := staleCheck
+    for (key, expected) in (← ops.concreteDependencies) do
+      let build ← lookupLowId modules key
+      if build.val != 0 then
+        let found := JInt.wrap .u128 (checksum.val * (2 ^ 64) + build.val)
+        if found != expected then
+          return ← reject (.concreteDependency key found expected) (lit "dep_buildid_mismatch")
+        checkSource := false
+        break
+    if checkSource then
+      let inc :: _ := header.includes | throwL o .boundsError
+      if !(← io.sameFile inc.filename spec.path) then
+        let fixed ← ops.fixupStdlibPath inc.filename
+        if !(← io.isReadable fixed <&&> io.sameFile fixed spec.path) then
+          return ← reject (.sourceChanged inc.filename spec.path) (lit "source_path_changed")
+      for (owner, dependency) in header.requiredPackages do
+        let resolved ← ops.identifyPackage owner dependency.name
+        if resolved != some dependency then
+          return ← reject (.dependencyChanged owner dependency resolved) (lit "dep_identity_changed")
+      if ← includesStale header.includes path then return .stale
+    if verifyChecksums then
+      if ← verify stream path objectPath splitChecksums then return .stale
+    if ← stale_prefs o ops.preferences header.preferencesBlob then
+      return ← reject .preferencesChanged (lit "preferences_changed")
+    if flags.coverageMismatch && flags.currentRequest then accept_plain_coverage_cache o ops.coverage buildId
+    return .fresh dependencies objectPath buildId) (io.close stream)
+
+inductive SearchDependencySource (Mod Vector : Type) where
+  | loaded (module : Mod)
+  | pending (spec : PkgLoadSpec) (pkg : JuliaLean.base.pkgid.PkgId) (build : CacheU128)
+  | cached (spec : PkgLoadSpec) (pkg : JuliaLean.base.pkgid.PkgId) (build : CacheU128)
+      (path : Bytes) (dependencies : Vector) (objectPath : Option Bytes)
+
+structure SearchCandidateSourceOps (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (Mod Task Condition Callback Vector NewDeps Exception : Type) where
+  registry : ModuleRegistryOps o Mod
+  packageLoading : PackageLoadingOps o Mod Task Condition (Option Mod)
+  callbacks : LoadingCallbacksOps o Callback
+  candidates : CacheCandidateOps o
+  preResolved : JuliaLean.base.pkgid.PkgId → LM o (Option Bytes)
+  staleCache : JuliaLean.base.pkgid.PkgId → CacheU128 → PkgLoadSpec → Bytes → Bool → Bool → Bool →
+    Bool → LM o (StaleCacheResult Vector)
+  checksumsInvalid : Bytes → Option Bytes → CacheU128 → LM o Bool
+  length : Vector → LM o Nat
+  read : Vector → Nat → LM o (SearchDependencySource Mod Vector)
+  write : Vector → Nat → SearchDependencySource Mod Vector → LM o Unit
+  allocateNewDeps : LM o NewDeps
+  pushNewDep : NewDeps → JuliaLean.base.pkgid.PkgId → LM o Unit
+  newDeps : NewDeps → LM o (List JuliaLean.base.pkgid.PkgId)
+  clearNewDeps : NewDeps → LM o Unit
+  includeCache : JuliaLean.base.pkgid.PkgId → Bytes → Option Bytes → Vector → Bool →
+    Models1Group10.OriginM o (SerializedIncludeResult Mod Exception)
+  debugWrongVersion : Bytes → JuliaLean.base.pkgid.PkgId → LM o Unit
+  debugMissingCache : Bytes → JuliaLean.base.pkgid.PkgId → CacheU128 → LM o Unit
+  debugDependencyFailure : Bytes → JuliaLean.base.pkgid.PkgId → Bytes → Exception → LM o Unit
+  debugRestoreFailure : Bytes → Exception → LM o Unit
+
+private abbrev SearchAttemptM (o : LOps X Y E D CI CF V) (A : Type) :=
+  ExceptT (LErr E) (StateT (Models1Group10.OriginState X D CI CF V × Nat) Option) A
+
+private def liftSearchAttempt (o : LOps X Y E D CI CF V) {A : Type}
+    (action : Models1Group10.OriginM o A) : SearchAttemptM o A :=
+  ExceptT.mk fun (state, started) =>
+    (action.run state).map fun (reply, final) => (reply, (final, started))
+
+private def runSearchAttempt (o : LOps X Y E D CI CF V) {A : Type}
+    (started : Nat) (body : SearchAttemptM o A)
+    (cleanup : Nat → Models1Group10.OriginM o Unit) : Models1Group10.OriginM o A :=
+  ExceptT.mk fun state => do
+    let (reply, (after, started)) ← body.run (state, started)
+    let (cleaned, final) ← (cleanup started).run after
+    pure ((match cleaned with | .ok _ => reply | .error error => .error error), final)
+
+private def finishSearchCandidate {Mod Task Condition Callback Vector NewDeps Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : SearchCandidateSourceOps o Mod Task Condition Callback Vector NewDeps Exception)
+    (reprString : Bytes → LM o Bytes)
+    (deps : Vector) (newDeps : NewDeps) (started : Nat) (register : Bool) : LM o Unit := do
+  let low ← ops.length deps
+  for index in List.range (low - started) do
+    match ← ops.read deps (started + index) with
+    | .loaded _ => pure ()
+    | .pending _ pkg _ | .cached _ pkg _ _ _ _ =>
+      end_loading o ops.packageLoading pkg none
+  for pkg in (← ops.newDeps newDeps) do
+    insertExtensionTriggersPkgSource o reprString pkg
+    if register then run_package_callbacks o ops.callbacks pkg
+  ops.clearNewDeps newDeps
+
+private def searchLoad {A : Type} (o : LOps X Y E D CI CF V) (action : LM o A) :
+    SearchAttemptM o A := liftSearchAttempt o (liftOriginLoading o action)
+
+private def trySearchCandidateSource {Mod Task Condition Callback Vector NewDeps Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : SearchCandidateSourceOps o Mod Task Condition Callback Vector NewDeps Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (newDeps : NewDeps) (pkg : JuliaLean.base.pkgid.PkgId) (build : CacheU128)
+    (spec : PkgLoadSpec) (path : Bytes) (depots : List Bytes)
+    (tried : JInt64) (register trusted : Bool) : Models1Group10.OriginM o (Option Mod) := do
+  let .fresh deps objectPath actualBuild ←
+      liftOriginLoading o (ops.staleCache pkg build spec path (register && !trusted) false true true)
+    | return none
+  let count ← liftOriginLoading o (ops.length deps)
+  runSearchAttempt o count (do
+    let mut index := 0
+    while index < (← searchLoad o (ops.length deps)) do
+      match ← searchLoad o (ops.read deps index) with
+      | .loaded _ => index := index + 1
+      | .cached _ _ _ _ _ _ => throw (.typeError : LErr JuliaLean.base.io.Error)
+      | .pending _ key expected =>
+        match ← searchLoad o (canstart_loading o ops.registry ops.packageLoading key expected register) with
+        | .loaded module =>
+          if root_module_key ops.registry module != key then
+            searchLoad o (ops.debugWrongVersion path key)
+            return none
+          if (← searchLoad o (module_build_id o ops.registry module)) != expected then
+            searchLoad o (ops.debugWrongVersion path key)
+            return none
+          searchLoad o (ops.write deps index (.loaded module))
+          index := index + 1
+        | .available => index := index + 1
+        | .waiting condition =>
+          let _ ← searchLoad o (ops.packageLoading.wait condition)
+          index := 0
+    for i in (List.range (← searchLoad o (ops.length deps))).reverse do
+      match ← searchLoad o (ops.read deps i) with
+      | .loaded _ => pure ()
+      | .cached _ _ _ _ _ _ => throw (.typeError : LErr JuliaLean.base.io.Error)
+      | .pending depSpec key expected =>
+        match ← searchLoad o (canstart_loading o ops.registry ops.packageLoading key expected register) with
+        | .available => pure ()
+        | _ => throw (.assertionError "canstart_loading(modkey, modbuild_id, stalecheck) === nothing" :
+            LErr JuliaLean.base.io.Error)
+        searchLoad o (do
+          let task ← ops.packageLoading.currentTask
+          let condition ← ops.packageLoading.newCondition
+          ops.packageLoading.setLock key ⟨task, condition, expected⟩)
+        modify fun state => (state.1, i)
+        let preferred ← searchLoad o (ops.preResolved key)
+        let paths ← searchLoad o (lazy_cachefile_candidates o ops.candidates key depSpec.path (some depots))
+        let privateModule ← searchLoad o (maybe_loaded_precompile o ops.registry key expected)
+        let mut cursor : RequireSearchPathCursor := ⟨preferred, .lazy paths⟩
+        let mut found := false
+        while !found do
+          let some (depPath, next) ← searchLoad o (nextRequireSearchPath o ops.candidates cursor) | break
+          cursor := next
+          let depTrusted := preferred == some depPath
+          let .fresh depVector depObject _ ← searchLoad o
+            (ops.staleCache key expected depSpec depPath (register && !depTrusted)
+              (!depTrusted && privateModule.isNone) false false) | continue
+          match privateModule with
+          | some module =>
+            searchLoad o (do
+              end_loading o ops.packageLoading key (some module)
+              ops.write deps i (.loaded module)
+              if ← pure register <&&> Models1Group10.register_reused_module o ops.registry generating incremental module then
+                ops.pushNewDep newDeps key)
+          | none => searchLoad o (ops.write deps i (.cached depSpec key expected depPath depVector depObject))
+          found := true
+        if !found then
+          searchLoad o (ops.debugMissingCache path key expected)
+          return none
+    if let some module ← searchLoad o (maybe_loaded_precompile o ops.registry pkg actualBuild) then
+      if register then searchLoad o (Models1Group10.register_root_module o ops.registry generating incremental module)
+      return some module
+    if !trusted then
+      if ← searchLoad o (ops.checksumsInvalid path objectPath actualBuild) then return none
+    if register && tried.val > 1 then searchLoad o (touch_cachefile o pkg path)
+    for i in List.range (← searchLoad o (ops.length deps)) do
+      match ← searchLoad o (ops.read deps i) with
+      | .loaded _ => pure ()
+      | .pending _ _ _ => throw (.typeError : LErr JuliaLean.base.io.Error)
+      | .cached depSpec key _ depPath depVector depObject =>
+        liftSearchAttempt o (setPkgOriginVersionPathSource o generating incremental key depSpec.path)
+        match ← liftSearchAttempt o (ops.includeCache key depPath depObject depVector register) with
+        | .exception error =>
+          searchLoad o (ops.debugDependencyFailure path key depPath error)
+          return none
+        | .module module =>
+          modify fun state => (state.1, i + 1)
+          searchLoad o (do
+            end_loading o ops.packageLoading key (some module)
+            ops.write deps i (.loaded module)
+            ops.pushNewDep newDeps key)
+    if let some module ← searchLoad o (maybe_loaded_precompile o ops.registry pkg actualBuild) then
+      return some module
+    match ← liftSearchAttempt o (ops.includeCache pkg path objectPath deps register) with
+    | .module module => return some module
+    | .exception error =>
+      searchLoad o (ops.debugRestoreFailure path error)
+      return none)
+    (fun started => liftOriginLoading o (finishSearchCandidate o ops reprString deps newDeps started register))
+
+-- Source: base/loading.jl:2411-2559 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def requireSearchFromSerializedSource {Mod Task Condition Callback Vector NewDeps Exception : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : SearchCandidateSourceOps o Mod Task Condition Callback Vector NewDeps Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool) (reprString : Bytes → LM o Bytes)
+    (pkg : JuliaLean.base.pkgid.PkgId) (spec : PkgLoadSpec) (build : CacheU128) (register : Bool)
+    (depots : Option (List Bytes) := none) : Models1Group10.OriginM o (Option Mod) := do
+  let (depots, newDeps, builds, paths, preferred) ← liftOriginLoading o (do
+    let depots := depots.getD (← getW o).depot_path
+    assert_havelock o
+    let newDeps ← ops.allocateNewDeps
+    let mut builds := [build]
+    if build.val == 0 then
+      if let some modules ← ops.registry.loadedPrecompiles pkg then
+        for module in modules do
+          builds := (← module_build_id o ops.registry module) :: builds
+    let paths ← if builds.length == 1 then
+      RequireSearchPathSource.lazy <$> lazy_cachefile_candidates o ops.candidates pkg spec.path (some depots)
+      else RequireSearchPathSource.eager <$> find_all_in_cache_path o ops.candidates pkg (some depots)
+    let preferred ← ops.preResolved pkg
+    pure (depots, newDeps, builds, paths, preferred))
+  let mut tried := i64 0
+  for build in builds do
+    let mut cursor : RequireSearchPathCursor := ⟨preferred, paths⟩
+    repeat
+      let some (path, next) ← liftOriginLoading o (nextRequireSearchPath o ops.candidates cursor) | break
+      cursor := next
+      tried := JuliaLean.base.int.add tried (i64 1)
+      let found ← trySearchCandidateSource o ops generating incremental reprString
+        newDeps pkg build spec path depots tried register (preferred == some path)
+      if found.isSome then return found
+  return none
+
+structure PrelockedSourceCalls (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (Mod Reasons Flag Exception : Type) where
+  newFlag : Bool → LM o Flag
+  getFlag : Flag → LM o Bool
+  putFlag : Flag → Bool → LM o Unit
+  newReasons : LM o Reasons
+  search : JuliaLean.base.pkgid.PkgId → PkgLoadSpec → Option Reasons →
+    Models1Group10.OriginM o (Option Mod)
+  cacheLock : Models1Group10.OriginM o (RequireCompileOutcome Mod JuliaLean.base.io.Error) →
+    JuliaLean.base.pkgid.PkgId → Bytes → Models1Group10.OriginM o (RequireCompileOutcome Mod JuliaLean.base.io.Error)
+  parallelCompile : JuliaLean.base.pkgid.PkgId → Reasons → LM o (Option (List Bytes))
+  logCompile : Bool → Bool → JuliaLean.base.pkgid.PkgId → Reasons → LM o Unit
+  strictError : JuliaLean.base.pkgid.PkgId → Reasons → LM o (LErr JuliaLean.base.io.Error)
+  isPrecompilable : LErr JuliaLean.base.io.Error → Bool
+  tryRestore : JuliaLean.base.pkgid.PkgId → Bytes → Option Bytes →
+    Models1Group10.OriginM o (SerializedIncludeResult Mod Exception)
+
+private def finallyOriginLoading {A : Type} (o : LOps X Y E D CI CF V)
+    (action : Models1Group10.OriginM o A) (cleanup : LM o Unit) : Models1Group10.OriginM o A :=
+  ExceptT.mk fun state => do
+    let (result, after) ← action.run state
+    let (cleaned, final) ← (liftOriginLoading o cleanup).run after
+    pure ((match cleaned with | .ok _ => result | .error error => .error error), final)
+
+-- Source: base/loading.jl:3140-3301 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+def loadPrelockedSource
+    {Mod Task Condition Stream Reason PrefValue Callback Attempt SV Reports IO Color InternalMethod Exception Hook PidInfo Reasons Flag : Type}
+    (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
+    (ops : RequirePrelockedOps o Mod Task Condition Stream Reason PrefValue Callback Attempt SV Reports IO Color InternalMethod Exception Hook PidInfo)
+    (source : PrelockedSourceCalls o Mod Reasons Flag Exception)
+    (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
+    (incremental : JuliaLean.base.io.M (World X D CI CF) Bool)
+    (pkg : JuliaLean.base.pkgid.PkgId) (env : Option Bytes) : Models1Group10.OriginM o (Option Mod) := do
+  let spec ← liftOriginLoading o (do
+    assert_havelock o
+    let some (spec, _) ← ops.locatePackageEnv pkg env
+      | throwL o (ops.argumentError
+          (lit "Package " ++ (← ops.pkgLog.reprPlainPkg pkg) ++ lit " is required but does not seem to be installed:\n - Run `Pkg.instantiate()` to install all recorded dependencies.\n"))
+    pure spec)
+  setPkgOriginVersionPathSource o generating incremental pkg spec.path
+  let parallel ← liftOriginLoading o (source.newFlag false)
+  let fetched ← liftOriginLoading o (source.newFlag false)
+  let reasons ← liftOriginLoading o source.newReasons
+  let generate := fun mode => Models1Group10.liftIO o
+    (JuliaLean.base.runtime_internals.generatingOutput generating incremental mode)
+  let registry := ops.search.freshest.staleness.registry
+  let compiled ← liftOriginLoading o ops.useCompiledModules
+  let mut searchCache := compiled.val != 0
+  repeat
+    if searchCache then
+      if let some module ← source.search pkg spec (some reasons) then return some module
+    liftOriginLoading o (do
+      for (key, buildId) in (← ops.concreteDependencies) do
+        if pkg == key then
+          ops.warnConcreteDependency pkg buildId
+          if (← ops.incremental).val != 0 then throwL o .precompilableError)
+    if (← liftOriginLoading o ops.useCompiledModules).val == 3 then
+      throw (← liftOriginLoading o (source.strictError pkg reasons))
+    if (← liftOriginLoading o ops.useCompiledModules).val != 1 then break
+    if ← liftOriginLoading o (generate (some false)) then break
+    if ← liftOriginLoading o (ops.waitForPendingPackage pkg) then
+      searchCache := true
+      continue
+    let outcome ← source.cacheLock (do
+      if let some module ← source.search pkg spec none then return .module module
+      liftOriginLoading o (modifyW o fun state => {state with require_lock := state.require_lock - 1})
+      finallyOriginLoading o (liftOriginLoading o (do
+        if ← (do return !(← source.getFlag fetched)) <&&> (do return (← ops.cacheFetch.hook).isSome) then
+          source.putFlag fetched true
+          if ← maybe_fetch_cache o ops.cacheFetch pkg spec.path then return .retry
+        if ← (do return !(← generate none)) <&&> (do return !(← source.getFlag parallel)) <&&>
+            (do return !(← registry.disableParallelPrecompile)) <&&> ops.precompilationDefined then
+          source.putFlag parallel true
+          source.logCompile false true pkg reasons
+          match ← source.parallelCompile pkg reasons with
+          | some [] => return .precompilable
+          | some (path :: _) =>
+            let object ← if ← ops.usePkgimages then
+              pure (some (ocachefile_from_cachefile ops.search.freshest.candidates path)) else pure none
+            return .cachefile path object
+          | none => pure ()
+        let extensions := (← getW o).ext_primed
+        let loadable := (extensions.get pkg).map fun triggers =>
+          (extensions.filter fun (_, candidate) =>
+            triggerSubset candidate triggers && !triggerSubset triggers candidate).map Prod.fst
+        source.logCompile (← ops.isInteractive) false pkg reasons
+        ops.compileCache pkg spec loadable))
+        (modifyW o fun state => {state with require_lock := state.require_lock + 1})) pkg spec.path
+    match outcome with
+    | .module module => return some module
+    | .retry =>
+      searchCache := true
+      continue
+    | .precompilable => pure ()
+    | .failure error =>
+      if !source.isPrecompilable error then liftOriginLoading o (ops.warnCompileFailure pkg error)
+    | .cachefile path object =>
+      match ← source.tryRestore pkg path object with
+      | .module module => return some module
+      | .exception error => liftOriginLoading o (ops.warnSerializedFailure pkg error)
+    if (← liftOriginLoading o ops.incremental).val != 0 then
+      throw (.precompilableError : LErr JuliaLean.base.io.Error)
+    break
+  liftOriginLoading o (do
+    let target := ops.topLevel.module
+    let uuid := pkg.uuid.elim (JInt.lit .u64 0, JInt.lit .u64 0) uuidWords
+    let previous := registry.moduleUuid target
+    if uuid != previous then ops.setModuleUuid target uuid
+    ops.topLevel.setParseEdition spec.julia_edition
+    modifyW o fun state => {state with require_lock := state.require_lock - 1}
+    tryFinallyL o (do
+      ops.«include» target spec.path
+      maybe_root_module o registry pkg) (do
+      ops.topLevel.setParseEdition o.VERSION_EDITION
+      modifyW o fun state => {state with require_lock := state.require_lock + 1}
+      if uuid != previous then ops.setModuleUuid target previous))
+
+end JuliaLean.base.loading

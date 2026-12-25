@@ -57,4 +57,8 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.strings.search.FindprevLatest
   theorem: JuliaLean.Proofs.base.strings.search.findprevLatest_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.search.FindprevLatestReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.EmptyPatternStartSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
 covers: [strings-search-empty-pattern-start]

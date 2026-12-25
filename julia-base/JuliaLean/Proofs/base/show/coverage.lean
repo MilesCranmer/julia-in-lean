@@ -1,3 +1,4 @@
+import JuliaLean.Proofs.base.show.ReasonableTiers
 import JuliaLean.Core
 import JuliaLean.Registry.Types
 import JuliaLean.base.Terminals
@@ -16,10 +17,36 @@ import JuliaLean.Proofs.base.show.properties
 import JuliaLean.base.show
 import JuliaLean.Proofs.base.show.remaining
 import JuliaLean.Proofs.base.show.methodEntries
+import JuliaLean.Reasonable
 
 namespace JuliaLean.ShowCov
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def TextMoveFallbacksReasonable : Prop :=
+  ∀ (t : Terminals.TextTerm) (x y h w n : Int),
+    ReasonableInt x → ReasonableInt y → ReasonableInt h → ReasonableInt w → ReasonableInt n →
+    t.getX = some x → t.getY = some y →
+    t.displaysize = some (h, w) → t.cmove3 = true →
+    Terminals.cmoveUp t n = .ok () ∧ Terminals.cmoveDown t n = .ok () ∧
+    Terminals.cmoveLeft t n = .ok () ∧ Terminals.cmoveRight t n = .ok () ∧
+    Terminals.cmoveLineUp t n = .ok () ∧ Terminals.cmoveLineDown t n = .ok () ∧
+    Terminals.cmoveCol t n = .ok () ∧ Terminals.cmoveUp1 t = .ok () ∧
+    Terminals.cmoveDown1 t = .ok () ∧ Terminals.cmoveLeft1 t = .ok () ∧
+    Terminals.cmoveRight1 t = .ok () ∧ Terminals.cmoveLineUp1 t = .ok () ∧
+    Terminals.cmoveLineDown1 t = .ok ()
+
+theorem TextMoveFallbacksReasonable_weaken :
+    TextMoveFallbacks → TextMoveFallbacksReasonable :=
+  fun h t x y h' w n _ _ _ _ _ => h t x y h' w n
+
+theorem TextMoveFallbacksReasonable_refuted : ¬ TextMoveFallbacksReasonable := by
+  intro h
+  have := (h ⟨some 5, some 5, some (24, 80), true⟩ 5 5 24 80 1
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    rfl rfl rfl rfl).1
+  simp [Terminals.cmoveUp, Terminals.getX, Terminals.getY, Terminals.cmove2] at this
 
 /-- Registry entries of this area. -/
 def entries : List Entry := Methods.entries ++ [
@@ -28,6 +55,10 @@ def entries : List Entry := Methods.entries ++ [
     statement := "The truncation helper always returns text whose display width is at most the requested positive width."
     source := "base/show.jl:104-135; display-width invariant for limited Dict and Set output"
     status := .refuted, prop := ``TruncateFitsWidth, thm := some ``truncateFitsWidth_refuted
+    rprop := some ``JuliaLean.ShowCov.TruncateFitsWidthReasonable
+    rweaken := some ``JuliaLean.ShowCov.TruncateFitsWidthReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.ShowCov.TruncateFitsWidthReasonable_refuted
     issue := "none found (queries: _truncate_at_width_or_chars, truncate_at_width, truncate width wide character Dict display)"
     notes := "A final double-width character can take the result past the requested width." },
   { id := "showcov-truncate-ansi-reset", juliaFile := "base/show.jl"
@@ -36,6 +67,10 @@ def entries : List Entry := Methods.entries ++ [
     source := "base/show.jl:110,114,127"
     status := .refuted, prop := ``TruncateResetOnlyWhenNeeded,
     thm := some ``truncateResetOnlyWhenNeeded_refuted
+    rprop := some ``JuliaLean.ShowCov.TruncateResetOnlyWhenNeededReasonable
+    rweaken := some ``JuliaLean.ShowCov.TruncateResetOnlyWhenNeededReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.ShowCov.TruncateResetOnlyWhenNeededReasonable_refuted
     issue := "none found (queries: ANSIDelimiter, needANSIend, ANSI reset truncate, _truncate_at_width_or_chars)"
     notes := "ANSIDelimiter is compared with a String, so an existing reset is never recognized." },
   { id := "showcov-truncate-degenerate", juliaFile := "base/show.jl"
@@ -57,6 +92,10 @@ def entries : List Entry := Methods.entries ++ [
     source := "base/show.jl:2726-2816"
     status := .refuted, prop := ``TypeDepthLimitCharParam,
     thm := some ``typeDepthLimitCharParam_refuted
+    rprop := some ``JuliaLean.ShowCov.TypeDepthLimitCharParamReasonable
+    rweaken := some ``JuliaLean.ShowCov.TypeDepthLimitCharParamReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.ShowCov.TypeDepthLimitCharParamReasonable_refuted
     issue := "none found (queries: type_depth_limit, stacktrace type limit backslash, type depth limit stacktrace quote)"
     notes := "An escaped backslash leaves the scanner in its backslash state and hides the rest of the signature." },
   { id := "showcov-type-depth-limit-char", juliaFile := "base/show.jl"
@@ -78,6 +117,10 @@ def entries : List Entry := Methods.entries ++ [
     statement := "Relative TextTerminal cursor movement delegates to cmove with the terminal and clamps down and right coordinates to the terminal bounds."
     source := "base/Terminals.jl:52-62"
     status := .refuted, prop := ``TextMoveFallbacks, thm := some ``textMoveFallbacks_refuted
+    rprop := some ``TextMoveFallbacksReasonable
+    rweaken := some ``TextMoveFallbacksReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``TextMoveFallbacksReasonable_refuted
     issue := "related #50109 and #59813; none found for the fallback defects"
     notes := "The fallbacks omit the terminal argument, and down and right use max where min is required." },
   { id := "showcov-terminals-interface", juliaFile := "base/Terminals.jl"
@@ -294,6 +337,10 @@ def entries : List Entry := Methods.entries ++ [
     statement := "A real value without a decimal point or exponent places its full width left of the alignment point."
     source := "base/show.jl:3194-3199; alignment docstring"
     status := .refuted, prop := ``AlignmentInf, thm := some ``alignmentInf_refuted
+    rprop := some ``JuliaLean.ShowCov.AlignmentInfReasonable
+    rweaken := some ``JuliaLean.ShowCov.AlignmentInfReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.ShowCov.AlignmentInfReasonable_refuted
     issue := "none found (queries: alignment Inf, Inf alignment vector display, alignment Float Inf column)"
     notes := "The scan treats the final f in Inf as an exponent marker." },
   { id := "showcov-alignment-parts", juliaFile := "base/show.jl"

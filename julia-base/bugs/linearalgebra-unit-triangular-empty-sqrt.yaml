@@ -1,0 +1,82 @@
+id: linearalgebra-unit-triangular-empty-sqrt
+title: "sqrt(UnitUpperTriangular(zeros(0, 0))) and sqrt(UnitLowerTriangular(zeros(0, 0))) throw BoundsError at R[1, 1]"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/triangular.jl]
+functions: ["sqrt(A::UnitUpperTriangular{T}; check=true)", "sqrt(A::UnitLowerTriangular; check::Bool=true)"]
+summary: |
+  Computing the matrix square root of a 0x0 UnitUpperTriangular or
+  UnitLowerTriangular matrix (for example sqrt(UnitUpperTriangular(zeros(0, 0)))
+  or sqrt(UnitLowerTriangular(zeros(0, 0)))) throws BoundsError: attempt to
+  access 0x0 Matrix{Float64} at index [1, 1]. The equivalent dense call
+  sqrt(zeros(0, 0)) succeeds and returns a 0x0 Matrix{Float64}. In
+  triangular.jl:2664, sqrt(::UnitUpperTriangular) allocates R = Matrix{t}(I,
+  size(A)) and unconditionally computes half = inv(R[1, 1] + R[1, 1]) before
+  entering the (empty) column loop, crashing whenever size(A) == (0, 0).
+likelihood: |
+  Any generic block-triangular or dimension-polymorphic linear algebra code
+  that takes sqrt of a UnitUpperTriangular or UnitLowerTriangular matrix hits
+  an immediate BoundsError on the 0x0 base case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  sqrt(zeros(0, 0))                         # 0x0 Matrix{Float64}
+  sqrt(UnitUpperTriangular(zeros(0, 0)))    # BoundsError at [1, 1]
+  sqrt(UnitLowerTriangular(zeros(0, 0)))    # BoundsError at [1, 1]
+output:
+  release: |
+    sqrt(Matrix(U0)) = Matrix{Float64}(undef, 0, 0) size=(0, 0)
+    sqrt(UnitUpperTriangular(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1, 1]
+    sqrt(UnitLowerTriangular(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1, 1]
+    REPRODUCED linearalgebra-unit-triangular-empty-sqrt
+  nightly: |
+    sqrt(Matrix(U0)) = Matrix{Float64}(undef, 0, 0) size=(0, 0)
+    sqrt(UnitUpperTriangular(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1, 1]
+    sqrt(UnitLowerTriangular(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1, 1]
+    REPRODUCED linearalgebra-unit-triangular-empty-sqrt
+reproduced: {release: true, nightly: true}
+expected: |
+  sqrt(UnitUpperTriangular(zeros(0, 0))) should return
+  UnitUpperTriangular(zeros(0, 0)) (and similarly for UnitLowerTriangular),
+  matching sqrt(zeros(0, 0)).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  stdlib/LinearAlgebra/src/dense.jl computes sqrt(zeros(0, 0)) cleanly as a 0x0
+  Matrix{Float64}. UnitUpperTriangular and UnitLowerTriangular are valid 0x0
+  square matrices whose unique unit-triangular square root is the 0x0 matrix.
+cause: |
+  stdlib/LinearAlgebra/src/triangular.jl:2659-2675 defines:
+      function sqrt(A::UnitUpperTriangular{T}; check=true) where T
+          B = A.data
+          t = typeof(sqrt(zero(T)))
+          R = Matrix{t}(I, size(A))
+          tt = typeof(oneunit(t)*oneunit(t))
+          half = inv(R[1,1]+R[1,1]) # for general, algebraic cases. PR#20214
+          ...
+      end
+  Line 2664 unconditionally indexes R[1, 1] without checking isempty(R),
+  throwing BoundsError whenever size(A) == (0, 0). UnitLowerTriangular (line
+  2677) delegates to sqrt(copy(transpose(A))) and hits the same BoundsError.
+possible_fix: |
+  Return UnitUpperTriangular(R) early when isempty(R) (or compute
+  half = inv(one(t) + one(t)) without indexing R[1, 1]).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "sqrt UnitUpperTriangular OR sqrt UnitLowerTriangular"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "sqrt UnitUpperTriangular OR sqrt UnitLowerTriangular"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "UnitUpperTriangular sqrt OR R[1,1]"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/julia or
+    JuliaLang/LinearAlgebra.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.UnitTriangularEmptySqrt.SqrtUnitUpperTriTotal
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.UnitTriangularEmptySqrt.sqrtUnitUpperTriTotal_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.UnitTriangularEmptySqrt.sqrtUnitUpperTriTotal_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.UnitTriangularEmptySqrt.sqrtUnitUpperTriTotal_reasonable_refuted
+    Sanity & witness theorems: sqrtUnitUpperTri_2x2_ok,
+    sqrtUnitUpperTri_0x0_boundserror in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

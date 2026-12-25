@@ -829,8 +829,8 @@ instance subArrayByteVectorUnsafeWriteDispatch : UnsafeWriteDispatch SubArrayByt
       heap data source start count
     pure (.inl ())
 
-/- BLOCKED-MODEL: User-defined non-dense `AbstractVector{UInt8}` data, and SubArrays whose parent
-is not a represented dense Array/Memory byte vector, remain gaps. Their pinned fallback is
+/- Not modelled: user-defined non-dense `AbstractVector{UInt8}` data, and SubArrays whose parent
+is not a represented dense Array/Memory byte vector. Their pinned fallback is
 `base/iobuffer.jl:923-928`. The concrete dense dispatch is the `Array`/`Memory` alias at
 `base/iobuffer.jl:930-946`. -/
 

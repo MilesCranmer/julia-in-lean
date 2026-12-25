@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.IOCov.Io.CopylineConsistent
   theorem: JuliaLean.IOCov.Io.copylineConsistent_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.IOCov.Io.CopylineConsistentReasonable_refuted (`JuliaLean/Proofs/base/io/IOCov.lean`)

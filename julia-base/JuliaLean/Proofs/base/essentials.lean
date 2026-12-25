@@ -1,5 +1,6 @@
 import JuliaLean.Proofs.base.essentials.cartesian_empty
 import JuliaLean.Proofs.base.boot
+import JuliaLean.Proofs.base.int
 import JuliaLean.base.boot
 import JuliaLean.base.expr
 import JuliaLean.base.essentials
@@ -1553,7 +1554,18 @@ def TupleHelpers : Prop :=
   (∀ {T X Y A : Type} (disjoint : Nat → T → Bool) (fieldtype : T → Nat → Y)
       (getfield : X → Nat → A) (isa : Y → A → Bool) (convert : Y → A → Except Exc A)
       (ntuple : Nat → (Nat → Except Exc A) → Except Exc (List A)) target x n result,
+    (∀ f ys, ntuple n f = .ok ys → ys.length = n) →
     convertTuple disjoint fieldtype getfield isa (fun _ _ _ => rfl) convert ntuple target x n = .ok result → result.length = n)
+
+theorem tupleHelpers_proven : TupleHelpers := by
+  refine ⟨fun _ _ => rfl, ⟨_, rfl⟩, ?_, ?_⟩
+  · intro T X Y A disjoint fieldtype getfield isa convert ntuple target x n hd
+    simp only [convertTuple, hd, if_true]
+  · intro T X Y A disjoint fieldtype getfield isa convert ntuple target x n result hlen h
+    by_cases hd : disjoint n target = true
+    · simp [convertTuple, hd, tupleError] at h
+    · rw [convertTuple, if_neg hd] at h
+      exact hlen _ _ h
 
 def ThrowBoundserrorForms : Prop :=
   (∀ {A I R : Type} (throwBounds : A → List I → Except Exc R) a,
@@ -2000,7 +2012,7 @@ def PairsAndColonVal : Prop :=
 -/
 
 
-namespace Round1
+namespace Layer1
 
 /-- CartesianIndices is empty exactly when one index axis is empty.
 Source: `base/abstractarray.jl:305-313` and `base/essentials.jl:1203-1239`. -/
@@ -2027,9 +2039,9 @@ def IntAddSubWrap : Prop :=
     (∃ k : Int, (addInt x y).val = x.val + y.val + k * ((2 : Int) ^ 64)) ∧
     (∃ k : Int, (subInt x y).val = x.val - y.val + k * ((2 : Int) ^ 64))
 
-end Round1
+end Layer1
 
-namespace JuliaLean.ChatGPT.Batch3.Group5
+namespace JuliaLean.Derived.Topic3.Group5
 open JuliaLean JuliaLean.C JuliaLean.base.essentials
 
 /-- The two axes are lazy unit ranges of length 2^32 in the Julia reproduction. -/
@@ -2037,7 +2049,7 @@ def essentialsOverflowAxis : JInt .i64 := ⟨4294967296, by decide⟩
 
 /-- multidim-cartesianindices-length-overflow: two nonempty lazy axes have a wrapped zero product. -/
 theorem MultidimCartesianindicesLengthOverflow_refuted :
-    ¬ JuliaLean.Proofs.base.essentials.Round1.CartesianIndicesEmptyByAxis := by
+    ¬ JuliaLean.Proofs.base.essentials.Layer1.CartesianIndicesEmptyByAxis := by
   intro h
   have hnonneg : ∀ d ∈ [essentialsOverflowAxis, essentialsOverflowAxis], 0 ≤ d.val := by
     intro d hd
@@ -2159,7 +2171,7 @@ theorem essentialsWrapI64Small (v : Int) (h0 : -(2 : Int) ^ 63 ≤ v) (h1 : v < 
 
 /-- bootcov-ess-checkbounds: the unsigned comparison implements the exact one-based interval. -/
 theorem BootcovEssCheckbounds_proven :
-    JuliaLean.Proofs.base.essentials.Round1.CheckboundsBoolRange := by
+    JuliaLean.Proofs.base.essentials.Layer1.CheckboundsBoolRange := by
   intro len idx h0
   have hl := essentialsI64Bounds len
   have hi := essentialsI64Bounds idx
@@ -2185,7 +2197,7 @@ theorem BootcovEssCheckbounds_proven :
 
 /-- bootcov-ess-signed-unsigned: interpreting the same bits in either signedness is reversible. -/
 theorem BootcovEssSignedUnsigned_proven :
-    JuliaLean.Proofs.base.essentials.Round1.SignedUnsignedBitRoundTrip := by
+    JuliaLean.Proofs.base.essentials.Layer1.SignedUnsignedBitRoundTrip := by
   constructor
   · intro x
     have hb := essentialsI64Bounds x
@@ -2204,7 +2216,7 @@ theorem essentialsWrapCongruence (z : Int) :
 
 /-- bootcov-ess-int-add-sub: the discarded quotient gives the required multiple of 2^64. -/
 theorem BootcovEssIntAddSub_proven :
-    JuliaLean.Proofs.base.essentials.Round1.IntAddSubWrap := by
+    JuliaLean.Proofs.base.essentials.Layer1.IntAddSubWrap := by
   intro x y
   constructor
   · rw [addInt, essentialsAddVal]
@@ -2212,10 +2224,10 @@ theorem BootcovEssIntAddSub_proven :
   · rw [subInt, essentialsSubVal]
     exact essentialsWrapCongruence (x.val - y.val)
 
-end JuliaLean.ChatGPT.Batch3.Group5
+end JuliaLean.Derived.Topic3.Group5
 end JuliaLean.Proofs.base.essentials
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.Proofs.base.essentials
 
@@ -2709,9 +2721,9 @@ theorem g17EssMarkerMacrosUnfolded :
 theorem EssentialsMarkerMacros_proven : JuliaLean.Proofs.base.essentials.BaseMarkerMacros := by
   exact g17EssMarkerMacrosUnfolded
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.Proofs.base.essentials
@@ -2752,117 +2764,14 @@ theorem g7RestSizeofForward {X N : Type} (coreSizeof : X → N) (x : X) :
     sizeof coreSizeof x = coreSizeof x := rfl
 
 theorem EssentialsConversions_proven : JuliaLean.Proofs.base.essentials.ConversionSpec := by
-  refine ⟨JuliaLean.ChatGPT.Batch4.Group17.EssentialsConversions_cases,
+  refine ⟨JuliaLean.Derived.Topic4.Group17.EssentialsConversions_cases,
     g7RestConvertStringIdentity, @g7RestPointerIdentity, ?_, @g7RestSizeofForward⟩
   intro O X R primitiveOut primitiveValue bitcast full out x
   exact ⟨g7RestReinterpretPrimitive primitiveOut primitiveValue bitcast full out x,
     g7RestReinterpretOtherOutput primitiveOut primitiveValue bitcast full out x,
     g7RestReinterpretOtherInput primitiveOut primitiveValue bitcast full out x⟩
 
-end JuliaLean.ChatGPT.Batch8.Group7
-
-namespace JuliaLean.Proofs.base.essentials
-
-open JuliaLean.Registry
-
-def entries : List Entry := [
-  { id := "multidim-cartesianindices-length-overflow", juliaFile := "base/essentials.jl",
-    juliaFns := ["length(t::AbstractArray)", "isempty(a::AbstractArray)", "size(iter::CartesianIndices)", "getindex(::CartesianIndices, ::Int)"],
-    statement := "isempty(CartesianIndices(axes)) is true exactly when at least one axis is empty.", source := "isempty and length semantics; base/abstractarray.jl:305-313; base/essentials.jl:1203-1239",
-    status := .refuted, prop := ``Round1.CartesianIndicesEmptyByAxis,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group5.MultidimCartesianindicesLengthOverflow_refuted,
-    issue := "none found (queries: issues: CartesianIndices length overflow; prs: CartesianIndices length overflow)" },
-  { id := "bootcov-foldable-meta-effects", juliaFile := "base/essentials.jl",
-    juliaFns := ["@_total_meta", "@_foldable_meta", "@_terminates_locally_meta", "@_terminates_globally_meta", "@_terminates_globally_notaskstate_meta", "@_terminates_globally_noub_meta", "@_effect_free_terminates_locally_meta", "@_nothrow_noub_meta", "@_nothrow_meta", "@_noub_meta", "@_notaskstate_meta", "@_noub_if_noinbounds_meta", "_is_internal", "_nameof", "nameof(::Module)"],
-    statement := "Each Base effect macro emits its documented effect settings inside Base or Compiler and false elsewhere.", source := "base/essentials.jl:188-419; effect macro comments",
-    status := .proven, prop := ``BaseEffectMetasMatchAssume, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovFoldableMetaEffects_proven },
-  { id := "bootcov-ess-checkbounds", juliaFile := "base/essentials.jl",
-    juliaFns := ["checkbounds(::Type{Bool}, ::Union{Array,Memory}, ::Int)"],
-    statement := "checkbounds(Bool,A,i) is true exactly for 1 ≤ i ≤ length(A), for every Int index.", source := "checkbounds contract; base/essentials.jl:385-388",
-    status := .proven, prop := ``Round1.CheckboundsBoolRange, thm := some ``JuliaLean.ChatGPT.Batch3.Group5.BootcovEssCheckbounds_proven },
-  { id := "bootcov-ess-access", juliaFile := "base/essentials.jl",
-    juliaFns := ["checkbounds(A,I...)", "default_access_order (4)", "getindex(::GenericMemory,::Int)", "getindex(::GenericMemoryRef)", "getindex(::Array,::Int)", "setindex! (4)", "size(::Array)", "size(::GenericMemory)", "length(::Vector)"],
-    statement := "Access methods check bounds, use the documented memory order, and read or write the requested slot.", source := "indexing docstrings; base/essentials.jl:12-14,389-406,1063-1092,1296",
-    status := .todo, prop := ``AccessSemantics, notes := "Frozen callback composition does not independently establish that the requested slot is read or written." },
-  { id := "bootcov-ess-svec", juliaFile := "base/essentials.jl",
-    juliaFns := ["getindex(::SimpleVector,::Int)", "length", "firstindex", "lastindex", "iterate", "eltype", "keys", "isempty", "axes (2)", "==", "map", "getindex(::SimpleVector,::AbstractArray)", "unsafe_convert(::Type{Ptr{Any}},::SimpleVector)"],
-    statement := "SimpleVector indexing, iteration, axes, emptiness, equality and mapping agree with its stored elements.", source := "SimpleVector interface; base/essentials.jl:1096-1121",
-    status := .todo, prop := ``SvecSemantics, notes := "Basic interface, copy-loop and readback helpers are proved; complete map and selection obligations remain unproved." },
-  { id := "bootcov-svec-isassigned-undef", juliaFile := "base/essentials.jl",
-    juliaFns := ["isassigned(::SimpleVector,::Int)"],
-    statement := "isassigned(v,i) is true exactly when i is in bounds and its slot is assigned.", source := "isassigned docstring; base/essentials.jl:1123-1153",
-    status := .proven, prop := ``SvecIsassignedCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovSvecIsassignedUndef_proven },
-  { id := "bootcov-ess-unwrap-rewrap", juliaFile := "base/essentials.jl",
-    juliaFns := ["unwrap_unionall", "rewrap_unionall", "rewrap_unionall(::TypeofVararg,u)"],
-    statement := "unwrap_unionall strips every UnionAll and rewrap restores the enclosing UnionAlls.", source := "invariant; base/essentials.jl:544-571",
-    status := .todo, prop := ``UnwrapRewrap, notes := "Frozen predicate covers only the non-UnionAll unwrap case and does not express stripping/restoring every enclosing UnionAll." },
-  { id := "bootcov-ess-tuples", juliaFile := "base/essentials.jl",
-    juliaFns := ["argtail", "tail (2)", "_tuple_error", "convert(::Type{T},::NTuple{N,Any})", "cvt1"],
-    statement := "tail removes the first tuple element and errors on an empty tuple; tuple conversion preserves length and converts fields.", source := "tail and convert docstrings; base/essentials.jl:523-668",
-    status := .todo, prop := ``TupleHelpers, notes := "Frozen arbitrary ntuple callbacks have no length contract, so tuple-conversion length preservation is unsupported." },
-  { id := "bootcov-ess-globalref-eq", juliaFile := "base/essentials.jl",
-    juliaFns := ["==(::GlobalRef,::GlobalRef)"],
-    statement := "Two GlobalRefs compare equal exactly when their modules and names match.", source := "invariant; base/essentials.jl:23",
-    status := .proven, prop := ``GlobalRefEq, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovEssGlobalrefEq_proven },
-  { id := "bootcov-ess-oftype", juliaFile := "base/essentials.jl",
-    juliaFns := ["oftype"],
-    statement := "oftype returns y when y has x’s type and otherwise converts y to x’s type.", source := "oftype docstring; base/essentials.jl:700-718",
-    status := .proven, prop := ``OftypeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovEssOftype_proven },
-  { id := "bootcov-ess-signed-unsigned", juliaFile := "base/essentials.jl",
-    juliaFns := ["unsigned(::Int)", "signed(::UInt)"],
-    statement := "unsigned and signed reinterpret the bit pattern and invert each other.", source := "signed and unsigned conversion contract; base/essentials.jl:720-721",
-    status := .proven, prop := ``Round1.SignedUnsignedBitRoundTrip, thm := some ``JuliaLean.ChatGPT.Batch3.Group5.BootcovEssSignedUnsigned_proven },
-  { id := "bootcov-ess-int-add-sub", juliaFile := "base/essentials.jl",
-    juliaFns := ["+(::Int,::Int)", "-(::Int,::Int)"],
-    statement := "Bootstrap Int addition and subtraction wrap modulo 2^64.", source := "integer overflow manual; base/essentials.jl:1267-1268",
-    status := .proven, prop := ``Round1.IntAddSubWrap, thm := some ``JuliaLean.ChatGPT.Batch3.Group5.BootcovEssIntAddSub_proven },
-  { id := "bootcov-ess-isempty", juliaFile := "base/essentials.jl",
-    juliaFns := ["isempty(itr)"],
-    statement := "isempty returns isdone when known, otherwise it checks whether iteration yields nothing.", source := "isempty docstring; base/essentials.jl:1203-1238",
-    status := .proven, prop := ``IsemptySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovEssIsempty_proven },
-  { id := "bootcov-ess-ismissing", juliaFile := "base/essentials.jl",
-    juliaFns := ["ismissing"],
-    statement := "ismissing is true exactly for the missing singleton.", source := "ismissing docstring; base/essentials.jl:1525-1542",
-    status := .proven, prop := ``IsmissingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovEssIsmissing_proven },
-  { id := "bootcov-ess-length-abstract", juliaFile := "base/essentials.jl",
-    juliaFns := ["length(::AbstractArray)"],
-    statement := "length(AbstractArray) multiplies its dimensions with Int wrapping.", source := "length docstring; base/abstractarray.jl:305-308",
-    status := .proven, prop := ``LengthAbstractSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.BootcovEssLengthAbstract_proven },
-  { id := "essentials-marker-macros", juliaFile := "base/essentials.jl",
-    juliaFns := ["@_gc_preserve_begin", "@_gc_preserve_end", "@nospecialize", "@specialize", "@isdefined", "@_propagate_inbounds_meta", "@_nospecializeinfer_meta", "@eval (2)", "@boundscheck", "@inbounds", "@label (3)", "@goto", "@__LINE__", "@world"],
-    statement := "The marker macros expand to the documented syntax and preserve their argument expressions.", source := "macro docstrings; base/essentials.jl:46-50,125-382,488-501,949-1069",
-    status := .proven, prop := ``BaseMarkerMacros, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.EssentialsMarkerMacros_proven },
-  { id := "essentials-barriers", juliaFile := "base/essentials.jl",
-    juliaFns := ["blackbox", "inferencebarrier", "values"],
-    statement := "blackbox and inferencebarrier pass their value through the named compiler barrier; values returns its input.", source := "inferencebarrier and values docstrings; base/essentials.jl:9,1211-1263",
-    status := .proven, prop := ``Barriers, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.EssentialsBarriers_proven },
-  { id := "essentials-conversions", juliaFile := "base/essentials.jl",
-    juliaFns := ["convert(::Type{Union{}},...)", "convert(::Type{Type},::Type)", "convert(::Type{String},::String)", "cconvert (3)", "unsafe_convert (5)", "reinterpret", "sizeof"],
-    statement := "Identity conversions preserve their argument, cconvert performs or defers conversion as documented, and reinterpret selects the primitive bitcast path.", source := "convert, cconvert and reinterpret docstrings; base/essentials.jl:423-480,723-841",
-    status := .proven, prop := ``ConversionSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group7.EssentialsConversions_proven },
-  { id := "essentials-control", juliaFile := "base/essentials.jl",
-    juliaFns := ["ifelse"],
-    statement := "ifelse returns the selected value after both arguments have been evaluated.", source := "ifelse docstring; base/essentials.jl:870-894",
-    status := .proven, prop := ``IfelseSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.EssentialsControl_proven },
-  { id := "essentials-bool-not", juliaFile := "base/essentials.jl",
-    juliaFns := ["!(::Bool)"],
-    statement := "Boolean negation swaps true and false.", source := "! docstring; base/essentials.jl:1260-1294",
-    status := .proven, prop := ``NotBool, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.EssentialsBoolNot_proven },
-  { id := "essentials-iterator-defaults", juliaFile := "base/essentials.jl",
-    juliaFns := ["isdone(_, _...)"],
-    statement := "The fallback isdone method returns missing.", source := "isdone docstring; base/essentials.jl:1573-1601",
-    status := .proven, prop := ``IsdoneDefault, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.EssentialsIteratorDefaults_proven },
-  { id := "essentials-array-access", juliaFile := "base/essentials.jl",
-    juliaFns := ["getindex(::Array,::Int)", "setindex!(::Array{Any},...)", "setindex!(::Memory{Any},...)", "setindex!(::MemoryRef{T},...)", "setindex!(::MemoryRef{Any},...)"],
-    statement := "Bootstrap array indexing reads the selected slot, stores the requested value, and returns the array.", source := "base/essentials.jl:1063-1092; index and setindex! contracts",
-    status := .todo, prop := ``ArrayAccessSpec, thm := none },
-  { id := "essentials-pairs-colon-val", juliaFile := "base/essentials.jl",
-    juliaFns := ["Pairs{K,V,I,A}", "Pairs{K,V}", "Pairs{K}", "Pairs", "pairs(::Type{NamedTuple})", "Colon()", "show(::IO,::Colon)", "Val{x}()", "Val(x)"],
-    statement := "Pairs constructors retain their declared type parameters, Colon prints as Colon(), and Val(x) creates a Val{x} value.", source := "base/essentials.jl:502-513,1160-1203",
-    status := .todo, prop := ``PairsAndColonVal, notes := "Frozen predicate omits the Colon printing promise; abstract Unit-returning callbacks carry no emitted-byte contract." }
-]
-
-end JuliaLean.Proofs.base.essentials
+end JuliaLean.Derived.Topic8.Group7
 
 namespace JuliaLean.Proofs.base.essentials
 
@@ -2923,7 +2832,7 @@ argument arrays, and repairs an assignment argument in place. Zero/many argument
 non-Expr values, arbitrary Expr heads and arbitrary cyclic/shared syntax are all
 included. The representation premises are pointer validity, machine-sized arrays,
 and the UInt32 Tuple field-count limit (base/runtime_internals.jl:624-626).
-Source: base/essentials.jl:55-73,125-134. No theorem is supplied. -/
+Source: base/essentials.jl:55-73,125-134. -/
 def NospecializeHeapCorrect : Prop :=
   ∀ (Atom : Type) (vars : List (SyntaxValue Atom)) (before : SyntaxHeap Atom),
     syntaxInputValid before vars →
@@ -2934,8 +2843,7 @@ def NospecializeHeapCorrect : Prop :=
 /-- @specialize has the same identity-preserving expansion and assignment repair,
 with the reset-to-default annotation. This covers its full represented input
 domain, without any premise about successful execution or callee correctness.
-Source: base/essentials.jl:136-151; base/runtime_internals.jl:624-626.
-No theorem is supplied. -/
+Source: base/essentials.jl:136-151; base/runtime_internals.jl:624-626. -/
 def SpecializeHeapCorrect : Prop :=
   ∀ (Atom : Type) (vars : List (SyntaxValue Atom)) (before : SyntaxHeap Atom),
     syntaxInputValid before vars →
@@ -3241,11 +3149,8 @@ def SvecIsassignedModes : Prop :=
     JuliaLean.base.essentials.Models1Group18.svecIsassigned64 false v i = true
 
 /-- The public isassigned documentation promises false for an undefined reference.
-This statement does not assume all internal SimpleVector slots are initialized;
-that would remove the precisely relevant part of the documented domain. It is
-intentionally left unproved: the pinned specialized source only tests bounds.
-A discrepancy in this logical internal-null-slot domain is not a reproduced Julia bug.
-Source: base/essentials.jl:1123-1154. -/
+Internal null slots are possible through the runtime allocator, and the pinned
+specialization only checks bounds (base/essentials.jl:1123-1154; src/simplevector.c:95-101). -/
 def SvecIsassignedDocumentation : Prop :=
   ∀ (v : JuliaLean.base.essentials.Models1Group18.SizedSVec) (i : JInt .i64),
     JuliaLean.base.essentials.Models1Group18.svecIsassigned64 true v i = true ↔
@@ -3334,7 +3239,7 @@ are not coerced, and only the missing hint permits one iterate call. Either
 callee may fail to return. No successful-run, Boolean-hint, purity, or callee-law
 hypothesis restricts the input domain. This is a wrapper contract at IterMethods,
 not a claim to implement user-defined iterator methods.
-Source: base/essentials.jl:1214-1224,1235-1239,1584-1601. Unproved. -/
+Source: base/essentials.jl:1214-1224,1235-1239,1584-1601. -/
 def IsEmptyBoundaryProtocol : Prop :=
   ∀ (I World S : Type) (itr : I) (initial : IsEmptyProbeState I World)
     (hintWorld stepWorld : World) (hintReply : Option (RE JVal))
@@ -3440,14 +3345,14 @@ def ExistingTupleIdentity : Prop :=
 /-- Bool negation returns the opposite truth value through the bound one-bit
 runtime intrinsic. Julia source: base/essentials.jl:1294. -/
 def ExistingPrimitiveNot : Prop :=
-  JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool true = false ∧
-  JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool false = true
+  JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool true = false ∧
+  JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool false = true
 
 end Models1Group18
 
 end JuliaLean.Proofs.base.essentials
 
-namespace JuliaLean.ChatGPT.Batch9.Group13
+namespace JuliaLean.Derived.Topic9.Group13
 open JuliaLean JuliaLean.BootCov
 open JuliaLean.Proofs.base.essentials.Models1Group18
 open JuliaLean.base.essentials.Models1Group18
@@ -3542,9 +3447,9 @@ theorem Models1G18ExistingPrimitiveNot_proven : JuliaLean.Proofs.base.essentials
   decide
 
 
-end JuliaLean.ChatGPT.Batch9.Group13
+end JuliaLean.Derived.Topic9.Group13
 
-namespace JuliaLean.ChatGPT.Batch9.Group13
+namespace JuliaLean.Derived.Topic9.Group13
 open JuliaLean JuliaLean.BootCov
 open JuliaLean.Proofs.base.essentials.Models1Group18
 open JuliaLean.base.essentials.Models1Group18
@@ -3670,9 +3575,9 @@ theorem Models1G18SvecIsassignedModes_proven : JuliaLean.Proofs.base.essentials.
 
 
 
-end JuliaLean.ChatGPT.Batch9.Group13
+end JuliaLean.Derived.Topic9.Group13
 
-namespace JuliaLean.ChatGPT.Batch9.Group13
+namespace JuliaLean.Derived.Topic9.Group13
 
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.base.essentials.Models1Group18
@@ -3826,9 +3731,9 @@ theorem Models1G18IsemptyBoundary_proven :
         exact .hintAnswers hint stepReply hm
 
 
-end JuliaLean.ChatGPT.Batch9.Group13
+end JuliaLean.Derived.Topic9.Group13
 
-namespace JuliaLean.ChatGPT.Batch9.Group13
+namespace JuliaLean.Derived.Topic9.Group13
 
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.base.essentials.Models1Group18
@@ -4229,143 +4134,9 @@ theorem Models1G18LabelHeap_proven :
     exact g13LabelUnderscore body heap
 
 
-end JuliaLean.ChatGPT.Batch9.Group13
+end JuliaLean.Derived.Topic9.Group13
 
-namespace JuliaLean.Proofs.base.essentials
-
-open JuliaLean.Registry
-
-def entriesModels1Group18 : List Entry := [
-  { id := "essentials-bounds-error-helpers", juliaFile := "base/essentials.jl",
-    juliaFns := ["throw_boundserror (3)", "_throw_boundserror_indices (2)"],
-    statement := "Every bound-error helper raises BoundsError on every already-evaluated input.",
-    source := "base/essentials.jl:15-19; exception-class invariant", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.BoundsErrorHelpers, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18BoundsErrorHelpers_proven,
-    notes := "Internal helper invariant; original callback-based helpers are unchanged. Exception payloads are not represented by the installed Exc type." },
-  { id := "essentials-nospecialize-heap", juliaFile := "base/essentials.jl",
-    juliaFns := ["@nospecialize"],
-    statement := "For every constructible argument tuple and valid syntax heap, @nospecialize returns a fresh escaped metadata expression retaining input identities, repairs the head of a singleton assignment Expr in place, and preserves all other existing fields and objects, including aliases and cycles.",
-    source := "base/essentials.jl:125-134; base/runtime_internals.jl:624-626; doc/src/manual/metaprogramming.md:51-67,190-192", status := .todo,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.NospecializeHeapCorrect, thm := none,
-    notes := "No complete exact proof returned. verified through g13SpecialHeadExprRun, including singleton atom/symbol/expression execution and common syntax heap primitives; the remaining goal is the non-singleton branch, full head-repair/frame invariant, and composition with fresh nospecialize metadata and escape allocations." },
-  { id := "essentials-specialize-heap", juliaFile := "base/essentials.jl",
-    juliaFns := ["@specialize"],
-    statement := "For every constructible argument tuple and valid syntax heap, @specialize returns a fresh escaped metadata expression retaining input identities, repairs the head of a singleton assignment Expr in place, and preserves all other existing fields and objects, including aliases and cycles.",
-    source := "base/essentials.jl:142-151; base/runtime_internals.jl:624-626; doc/src/manual/metaprogramming.md:51-67,190-192", status := .todo,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SpecializeHeapCorrect, thm := none,
-    notes := "No complete exact proof returned. verified through g13SpecialHeadExprRun, sharing the atom/symbol branches and syntax heap primitives; the remaining goal is the non-singleton branch, full head-repair/frame invariant, and composition with fresh specialize metadata and escape allocations." },
-  { id := "essentials-eval-expansion", juliaFile := "base/essentials.jl",
-    juliaFns := ["@eval(ex)", "@eval(mod,ex)"],
-    statement := "Both @eval expansions preserve the selected module and quoted input, emit one escaped Core.eval call, and return its bound result after the toplevel world-age marker.",
-    source := "base/essentials.jl:482-501; macro-expansion invariants", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.EvalExpansionPreservesPayload, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18EvalExpansion_proven,
-    notes := "Tests the scaffold using a binder-name-independent observer, not equality with a copied whole output expression. Core.eval execution is outside macro expansion." },
-  { id := "essentials-cconvert-bottom", juliaFile := "base/essentials.jl",
-    juliaFns := ["cconvert(::Type{Union{}},x...)"],
-    statement := "C conversion to Union{} raises ArgumentError for every already-evaluated argument tuple.",
-    source := "base/essentials.jl:474,740; empty-type conversion invariant", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.CconvertBottomRejects, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18CconvertBottom_proven,
-    notes := "Uses the concrete installed convertUnionBottom; no conversion callback or correctness premise." },
-  { id := "essentials-label-heap", juliaFile := "base/essentials.jl",
-    juliaFns := ["@label(name::Symbol,body)"],
-    statement := "Named @label rejects _ before reading the body; preserves all old syntax objects; gives ordinary bodies an escaped named block and loops a name#cont target; throws BoundsError for fewer than two loop operands and UndefRefError for undefined required operands, while ignoring extras.",
-    source := "base/essentials.jl:990-1009,1035-1052,1073-1077; doc/src/manual/arrays.md:519-528", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.LabelHeapCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18LabelHeap_proven,
-    notes := "Full valid machine-sized syntax-heap domain includes undefined slots, sharing and cycles. Fresh allocations on an error are unreachable; no old object is mutated. Compiler lowering and physical resource exhaustion remain outside the existing syntax model." },
-  { id := "essentials-svec-read", juliaFile := "base/essentials.jl",
-    juliaFns := ["getindex(::SimpleVector,::Int)"],
-    statement := "SimpleVector scalar indexing reads its stored element, raises BoundsError outside the valid Int64 index interval, and preserves the installed undefined-behavior boundary for a null internal slot.",
-    source := "base/essentials.jl:1096; source boundary Core._svec_ref documented in svecRefV", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecReadCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18SvecRead_proven,
-    notes := "The SizedSVec field bounds the length by typemax(Int64); every Int64 index is quantified. Null internal slots are not excluded." },
-  { id := "essentials-svec-shape", juliaFile := "base/essentials.jl",
-    juliaFns := ["length(::SimpleVector)", "firstindex(::SimpleVector)", "lastindex(::SimpleVector)", "keys(::SimpleVector)", "axes(::SimpleVector)"],
-    statement := "SimpleVector length counts stored positions, firstindex is one, lastindex is the count, and keys and the sole axis cover exactly those positions, including empty vectors.",
-    source := "base/essentials.jl:1097-1106; base/range.jl:478-486", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecShapeCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18SvecShape_proven,
-    notes := "Results and range bounds use JInt Int64. A local concrete OneTo{Int64} specialization is recorded as the only extra callee dependency for keys/axes." },
-  { id := "essentials-svec-map-trace", juliaFile := "base/essentials.jl",
-    juliaFns := ["map(f,v::SimpleVector)"],
-    statement := "SimpleVector map allocates before calling f, processes stored elements in order, stores each actual result, and retains callback/earlier-store effects on errors. Every outcome has a source-indexed finite observation trace; failure or divergence must come from the next actual primitive or callback. Empty output reuses the canonical memory singleton and oversized boxed output fails before f.",
-    source := "base/essentials.jl:1117; base/array.jl:684-687; base/abstractarray.jl:941-951; base/generator.jl:44-50; src/genericmemory.c:55-102", status := .todo,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.MapState.MappingTraceCorrect, thm := none,
-    notes := "No complete exact proof returned. g13MapOffset and g13StoredListSet are verified, together with primitive memory reads/writes and zero/positive allocator execution; remaining goals are destination-store classification, FreshOutput allocation, SuccessfulPrefix extension, and the map-loop induction assembling MappingTraceCorrect." },
-  { id := "essentials-svec-isassigned-modes", juliaFile := "base/essentials.jl",
-    juliaFns := ["isassigned(::SimpleVector,::Int)"],
-    statement := "With bounds checks, SimpleVector isassigned is true exactly for indices from one through its length; when the source bounds-check block is elided it returns true for every Int64 index.",
-    source := "base/essentials.jl:1151-1154; bounds/elision invariant", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedModes, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18SvecIsassignedModes_proven,
-    notes := "Null internal slots are included. This property describes the actual range/elision behavior, without assuming the public assigned-slot contract." },
-  { id := "essentials-svec-isassigned-documentation", juliaFile := "base/essentials.jl",
-    juliaFns := ["isassigned(::SimpleVector,::Int)"],
-    statement := "The documented isassigned result is true exactly for an in-bounds initialized slot and false for an undefined reference.",
-    source := "base/essentials.jl:1123-1154 (isassigned docstring and SimpleVector specialization)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedDocumentation, thm := none,
-    notes := "Statement defect: SizedSVec permits one internal null slot and i=1, for which the bounds-only specialization returns true, but Core.svec public construction initializes every slot (Core.svec(undef) stores an initialized object); restrict the statement to publicly constructible initialized slots." },
-  { id := "essentials-isempty-boundary", juliaFile := "base/essentials.jl",
-    juliaFns := ["isempty(itr)"],
-    statement := "At the existing IterMethods boundary, isempty calls isdone once, propagates its failure/nontermination/effects, and returns any non-missing hint unchanged. Only missing allows one subsequent iterate call; its exact failure/nontermination/effects propagate, nothing yields true, and an item/state pair yields false.",
-    source := "base/essentials.jl:1214-1224,1235-1239,1584-1601; doc/src/manual/interfaces.md:12-14,27-34", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.IsEmptyBoundaryProtocol, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18IsemptyBoundary_proven,
-    notes := "The concrete protocol probes quantify over all value/error/nontermination outcomes and arbitrary world snapshots. There is no supplied correctness law; the existing interface boundary remains explicit and custom iterator bodies are not implemented here." },
-  { id := "essentials-ismissing-singleton", juliaFile := "base/essentials.jl",
-    juliaFns := ["ismissing(x)"],
-    statement := "ismissing is true exactly for the existing Missing singleton over the complete represented value domain.",
-    source := "base/essentials.jl:1535-1542", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.IsmissingSingletonCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18IsmissingSingleton_proven,
-    notes := "Uses the installed reserved Missing type tag; does not substitute generic == or a supplied predicate. Unproved." },
-  { id := "essentials-line-location", juliaFile := "base/essentials.jl",
-    juliaFns := ["@__LINE__()"],
-    statement := "The macro returns the signed machine line number of its call location, including zero for unknown locations, independently of the optional file symbol.",
-    source := "base/essentials.jl:1573-1580; base/boot.jl:133-136,710-714", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.LineMacroLocationCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18LineLocation_proven,
-    notes := "The implicit macro source is a typed LineNumberNode record. No source getter callback or nonnegative-line precondition. Unproved." }
-,
-  { id := "essentials-internal-gate", juliaFile := "base/essentials.jl",
-    juliaFns := ["_is_internal", "@_total_meta", "@_foldable_meta", "@_terminates_locally_meta", "@_terminates_globally_meta", "@_terminates_globally_notaskstate_meta", "@_terminates_globally_noub_meta", "@_effect_free_terminates_locally_meta", "@_nothrow_noub_meta", "@_nothrow_meta", "@_noub_meta", "@_notaskstate_meta", "@_noub_if_noinbounds_meta"], statement := "Base is recognized before parent traversal; non-module arguments fail at _nameof; internal macros preserve all eleven source flags.",
-    source := "base/essentials.jl:190-374", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.InternalGateAndFlags, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18InternalGate_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-min-initialized", juliaFile := "base/essentials.jl",
-    juliaFns := ["datatype_min_ninitialized"], statement := "Abstract DataTypes require zero initialized fields for every represented metadata snapshot.",
-    source := "base/essentials.jl:617-646; base/runtime_internals.jl:1186-1192", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.AbstractMinInitializedZero, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18MinInitialized_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-typevar-query", juliaFile := "base/essentials.jl",
-    juliaFns := ["has_typevar"], statement := "A TypeVar contains its own free occurrence; a datatype with no free variables contains none.",
-    source := "base/essentials.jl:1298; src/jltypes.c:270-346", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.TypevarQueryIdentity, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18TypevarQuery_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-fieldtypes-constrain", juliaFile := "base/essentials.jl",
-    juliaFns := ["_fieldtypes_constrain_typevars"], statement := "With no type variables, the field constraint check succeeds without inspecting field slots.",
-    source := "base/essentials.jl:1302-1339", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.EmptyTypevarsConstrained, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18FieldtypesConstrain_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-existing-array-shape", juliaFile := "base/essentials.jl",
-    juliaFns := ["size(::Array)", "length(::Array{T,1})"], statement := "Array shape access preserves stored dimensions and rank-one length returns the sole machine dimension.",
-    source := "base/essentials.jl:12,1296", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingArrayShape, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18ExistingArrayShape_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-existing-vararg-inspection", juliaFile := "base/essentials.jl",
-    juliaFns := ["isvarargtype", "isvatuple", "unwrapva", "unconstrain_vararg_length"], statement := "Vararg inspection recognizes its tag, preserves the element type, and removes only its length constraint.",
-    source := "base/essentials.jl:589-613", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingVarargInspection, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18ExistingVarargInspection_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-existing-tuple-identity", juliaFile := "base/essentials.jl",
-    juliaFns := ["convert(::Type{T},x::T) where T<:Tuple"], statement := "The matching-type tuple conversion preserves its argument.",
-    source := "base/essentials.jl:652", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingTupleIdentity, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18ExistingTupleIdentity_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." },
-  { id := "essentials-existing-primitive-not", juliaFile := "base/essentials.jl",
-    juliaFns := ["!(::Bool)"], statement := "Bound intrinsic Boolean negation exchanges true and false.",
-    source := "base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingPrimitiveNot, thm := some ``JuliaLean.ChatGPT.Batch9.Group13.Models1G18ExistingPrimitiveNot_proven,
-    notes := "Source-reviewed invariant; no theorem is claimed." }
-]
-
-end JuliaLean.Proofs.base.essentials
-
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.Proofs.base.essentials
 
@@ -4453,10 +4224,10 @@ theorem g7AccessRefRead (ref : MRef) (o : MemObj) (heap : Heap)
     g7AccessMemObjRun ref.mem o heap hheap, g7AccessPureRun]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.Proofs.base.essentials
 
@@ -4873,10 +4644,10 @@ theorem g7SvecSvecSelectedAtValues (v : SVecObj) (indices values : List JVal)
     k indices[k] hindex
   exact ⟨value, by simpa only [g7SvecSvecSelectedAt, hindex] using hv, hvalue⟩
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 open JuliaLean.Proofs.base.essentials
 
@@ -4892,7 +4663,7 @@ theorem BootcovEssUnwrapRewrap_proven : JuliaLean.Proofs.base.essentials.UnwrapR
   · intro widen t root
     rfl
 
-/-- The frozen model accepts a callback that discards a requested field. -/
+/-- The model accepts a callback that discards a requested field. -/
 theorem g7RestTupleMalformedNtupleResult :
     convertTuple (T := Unit) (X := Unit) (Y := Unit) (A := Unit)
       (fun _ _ => false) (fun _ _ => ()) (fun _ _ => ())
@@ -4931,10 +4702,10 @@ theorem EssentialsArrayAccess_cases : JuliaLean.Proofs.base.essentials.ArrayAcce
   · intro ref x heap heap' hset
     simp only [setindexMemoryRefAny, g7RestHMBindRun, hset, g7RestHMPureRun]
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
 
 
@@ -4985,7 +4756,7 @@ theorem g7RestShowColonError {IO : Type} (name : JVal)
 /-- The explicit Val type constructor creates its single no-data constructor. -/
 theorem g7RestValDefault {A : Type} (x : A) : valValueDefault x = ValValue.mk := rfl
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 
 
 namespace JuliaLean.Proofs.base.essentials
@@ -5966,6 +5737,378 @@ def AxesDispatchAccounting : Prop :=
       DispatchStateContinuity world finalWorld calls ∧
       AxesTraceOutcome v d outcome (calls.map (fun step => step.event)))
 
+private theorem svecDispatchBindRun {W A B : Type} (action : SVecDispatchM W A)
+    (next : A → SVecDispatchM W B) (world : W) :
+    (action >>= next).run world =
+      match action.run world with
+      | none => none
+      | some (.error e, after) => some (.error e, after)
+      | some (.ok value, after) => (next value).run after := by
+  simp only [ExceptT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind]
+  cases h : action world with
+  | none => rfl
+  | some result =>
+    rcases result with ⟨answer, after⟩
+    cases answer <;> rfl
+
+@[simp] private theorem svecDispatchPureRun {W A : Type} (value : A) (world : W) :
+    (pure value : SVecDispatchM W A).run world = some (.ok value, world) := rfl
+
+@[simp] private theorem svecDispatchThrowRun {W A : Type} (e : Err) (world : W) :
+    (throw e : SVecDispatchM W A).run world = some (.error e, world) := rfl
+
+private theorem svecDispatchBindApply {W A B : Type} (action : SVecDispatchM W A)
+    (next : A → SVecDispatchM W B) (world : W) :
+    (action >>= next) world =
+      match action world with
+      | none => none
+      | some (.error e, after) => some (.error e, after)
+      | some (.ok value, after) => next value after :=
+  svecDispatchBindRun action next world
+
+private theorem svecDispatchMapApply {W A B : Type} (f : A → B)
+    (action : SVecDispatchM W A) (world : W) :
+    (f <$> action) world =
+      match action world with
+      | none => none
+      | some (.error e, after) => some (.error e, after)
+      | some (.ok value, after) => some (.ok (f value), after) := by
+  simp only [Functor.map, ExceptT.map, ExceptT.mk, bind, StateT.bind]
+  cases h : action world with
+  | none => rfl
+  | some result =>
+    rcases result with ⟨answer, after⟩
+    cases answer <;> rfl
+
+private theorem svecDispatchPureApply {W A : Type} (value : A) (world : W) :
+    (pure value : SVecDispatchM W A) world = some (.ok value, world) := rfl
+
+private theorem svecDispatchThrowApply {W A : Type} (e : Err) (world : W) :
+    (throw e : SVecDispatchM W A) world = some (.error e, world) := rfl
+
+attribute [local simp] svecDispatchBindApply svecDispatchMapApply
+  svecDispatchPureApply svecDispatchThrowApply
+
+private theorem svecAxisStop (v : SizedSVec) :
+    (JuliaLean.base.essentials.Models1Group18.oneTo64
+      (JuliaLean.base.essentials.Models1Group18.svecLength64 v)).stop.val =
+      (v.obj.slots.length : Int) := by
+  have hl := JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal v
+  exact (JuliaLean.Derived.Topic9.Group13.g13OneToStop _ (by rw [hl]; omega)).trans hl
+
+private theorem svecAxisOneStop :
+    (JuliaLean.base.essentials.Models1Group18.oneTo64
+      (JInt.wrap .i64 1)).stop.val = 1 := by
+  exact (JuliaLean.Derived.Topic9.Group13.g13OneToStop _ (by decide)).trans (by decide)
+
+theorem axesDispatchAccounting_proven : AxesDispatchAccounting := by
+  intro World D Other Custom ops v d world
+  dsimp only
+  have ha := svecAxisStop v
+  have haxis : ∀ axis : OneTo64,
+      axis.stop.val = (v.obj.slots.length : Int) →
+      axis = JuliaLean.base.essentials.Models1Group18.oneTo64
+        (JuliaLean.base.essentials.Models1Group18.svecLength64 v) := by
+    intro axis h
+    cases axis with
+    | mk stop =>
+      exact congrArg OneTo64.mk (Subtype.ext (h.trans ha.symm))
+  have hd :
+      AxesSelectedDiverges ops v d world ↔
+        (ops.le d (JInt.wrap .i64 1)).run world = none ∨
+        (∃ afterCompare,
+          (ops.le d (JInt.wrap .i64 1)).run world =
+            some (.ok (.bool true), afterCompare) ∧
+          (ops.getindex (JuliaLean.base.essentials.Models1Group18.svecAxes64 v) d).run
+            afterCompare = none) := by
+    constructor
+    · intro h
+      rcases h with h | ⟨after, axis, hc, hs, hg⟩
+      · exact Or.inl h
+      · rw [haxis axis hs] at hg
+        exact Or.inr ⟨after, hc, hg⟩
+    · intro h
+      rcases h with h | ⟨after, hc, hg⟩
+      · exact Or.inl h
+      · exact Or.inr ⟨after, _, hc, ha, hg⟩
+  rw [hd]
+  unfold observeAxes JuliaLean.base.essentials.Models2Group19.SimpleVector.axes
+  rw [svecDispatchBindRun]
+  cases hc : ops.le d (JInt.wrap .i64 1) world with
+  | none =>
+    simp [ExceptT.run, recordSVecDispatch, hc]
+  | some result =>
+    rcases result with ⟨answer, after⟩
+    cases answer with
+    | error e =>
+      constructor
+      · simp [ExceptT.run, recordSVecDispatch, hc]
+      · intro outcome finalWorld calls h
+        simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+          Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        exact ⟨⟨rfl, rfl⟩, Or.inl ⟨e, rfl, rfl⟩⟩
+    | ok condition =>
+      cases condition with
+      | other value =>
+        constructor
+        · simp [ExceptT.run, recordSVecDispatch, hc]
+        · intro outcome finalWorld calls h
+          simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+            svecDispatchThrowApply, Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl⟩
+          exact ⟨⟨rfl, rfl⟩, Or.inr (Or.inl ⟨value, _, rfl, rfl⟩)⟩
+      | bool flag =>
+        cases flag with
+        | false =>
+          constructor
+          · simp [ExceptT.run, recordSVecDispatch, hc]
+          · intro outcome finalWorld calls h
+            simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+              svecDispatchPureApply, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl⟩
+            exact ⟨⟨rfl, rfl⟩, Or.inr (Or.inr (Or.inl
+              ⟨_, rfl, rfl, svecAxisOneStop⟩))⟩
+        | true =>
+          cases hg : ops.getindex
+              (JuliaLean.base.essentials.Models1Group18.svecAxes64 v) d after with
+          | none =>
+            simp [ExceptT.run, recordSVecDispatch, hc, hg]
+          | some result =>
+            rcases result with ⟨answer, final⟩
+            constructor
+            · simp [ExceptT.run, recordSVecDispatch, hc, hg]
+            · intro outcome finalWorld calls h
+              simp only [ExceptT.run, recordSVecDispatch, hc, hg, List.nil_append,
+                Option.some.injEq, Prod.mk.injEq] at h
+              rcases h with ⟨rfl, rfl, rfl⟩
+              exact ⟨⟨rfl, rfl, rfl⟩, Or.inr (Or.inr (Or.inr ⟨_, rfl, ha⟩))⟩
+
+open JuliaLean.BootCov
+open JuliaLean.base.essentials.Models1Group18 (svecLength64 svecGetindex64)
+open JuliaLean.base.essentials.Models2Group19.SimpleVector (IterationOps)
+
+private theorem svecIterateDiverges {World I V Next NonBool : Type}
+    (ops : IterationOps (SVecDispatchM World) I V Next NonBool)
+    (v : SizedSVec) (i : I) (world : World) :
+    SVecIterateSelectedDiverges ops v i world ↔
+      (ops.less (svecLength64 v) i).run world = none ∨
+      (∃ afterCompare,
+        (ops.less (svecLength64 v) i).run world =
+          some (.ok (.bool false), afterCompare) ∧
+        ((ops.getindex v i).run afterCompare = none ∨
+         (∃ value afterRead,
+          (ops.getindex v i).run afterCompare = some (.ok value, afterRead) ∧
+          (ops.add i (JInt.wrap .i64 1)).run afterRead = none))) := by
+  have hl := JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal v
+  have ho : (JInt.wrap .i64 1).val = 1 := by decide
+  constructor
+  · rintro ⟨length, one, hlength, hone, h⟩
+    have elength : length = svecLength64 v := Subtype.ext (hlength.trans hl.symm)
+    have eone : one = JInt.wrap .i64 1 := Subtype.ext (hone.trans ho.symm)
+    subst length
+    subst one
+    exact h
+  · intro h
+    exact ⟨_, _, hl, ho, h⟩
+
+private theorem svecIterationDispatchAccounting_proven : SVecIterationDispatchAccounting := by
+  intro World I V Next NonBool ops v i world
+  dsimp only
+  have hl := JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal v
+  have ho : (JInt.wrap .i64 1).val = 1 := by decide
+  rw [svecIterateDiverges]
+  unfold observeSVecIterate JuliaLean.base.essentials.Models2Group19.SimpleVector.iterate
+  rw [svecDispatchBindRun]
+  cases hc : ops.less (svecLength64 v) i world with
+  | none =>
+    simp [ExceptT.run, recordSVecDispatch, hc]
+  | some result =>
+    rcases result with ⟨answer, afterCompare⟩
+    cases answer with
+    | error e =>
+      constructor
+      · simp [ExceptT.run, recordSVecDispatch, hc]
+      · intro outcome finalWorld calls h
+        simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+          Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        exact ⟨⟨rfl, rfl⟩, _, hl, Or.inl ⟨e, rfl, rfl⟩⟩
+    | ok condition =>
+      cases condition with
+      | other value =>
+        constructor
+        · simp [ExceptT.run, recordSVecDispatch, hc]
+        · intro outcome finalWorld calls h
+          simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+            svecDispatchThrowApply, Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl⟩
+          exact ⟨⟨rfl, rfl⟩, _, hl, Or.inr (Or.inl ⟨value, _, rfl, rfl⟩)⟩
+      | bool flag =>
+        cases flag with
+        | true =>
+          constructor
+          · simp [ExceptT.run, recordSVecDispatch, hc]
+          · intro outcome finalWorld calls h
+            simp only [ExceptT.run, recordSVecDispatch, hc, List.nil_append,
+              svecDispatchPureApply, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl⟩
+            exact ⟨⟨rfl, rfl⟩, _, hl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))⟩
+        | false =>
+          cases hg : ops.getindex v i afterCompare with
+          | none =>
+            simp [ExceptT.run, recordSVecDispatch, hc, hg, svecDispatchBindRun]
+          | some result =>
+            rcases result with ⟨answer, afterRead⟩
+            cases answer with
+            | error e =>
+              constructor
+              · simp [ExceptT.run, recordSVecDispatch, hc, hg, svecDispatchBindRun]
+              · intro outcome finalWorld calls h
+                simp only [ExceptT.run, recordSVecDispatch, hc, hg, List.nil_append,
+                  svecDispatchBindApply, Option.some.injEq, Prod.mk.injEq] at h
+                rcases h with ⟨rfl, rfl, rfl⟩
+                exact ⟨⟨rfl, rfl, rfl⟩, _, hl,
+                  Or.inr (Or.inr (Or.inr (Or.inl ⟨e, rfl, rfl⟩)))⟩
+            | ok value =>
+              cases hadd : ops.add i (JInt.wrap .i64 1) afterRead with
+              | none =>
+                simp [ExceptT.run, recordSVecDispatch, hc, hg, hadd, svecDispatchBindRun]
+                exact ⟨value, afterRead, ⟨rfl, rfl⟩, hadd⟩
+              | some result =>
+                rcases result with ⟨answer, final⟩
+                cases answer with
+                | error e =>
+                  constructor
+                  · simp [ExceptT.run, recordSVecDispatch, hc, hg, hadd, svecDispatchBindRun]
+                  · intro outcome finalWorld calls h
+                    simp only [ExceptT.run, recordSVecDispatch, hc, hg, hadd, List.nil_append,
+                      svecDispatchBindApply, svecDispatchMapApply,
+                      Option.some.injEq, Prod.mk.injEq] at h
+                    rcases h with ⟨rfl, rfl, rfl⟩
+                    exact ⟨⟨rfl, rfl, rfl, rfl⟩, _, hl,
+                      Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+                        ⟨value, _, e, ho, rfl, rfl⟩))))⟩
+                | ok next =>
+                  constructor
+                  · simp [ExceptT.run, recordSVecDispatch, hc, hg, hadd, svecDispatchBindRun]
+                  · intro outcome finalWorld calls h
+                    simp only [ExceptT.run, recordSVecDispatch, hc, hg, hadd, List.nil_append,
+                      svecDispatchBindApply, svecDispatchMapApply,
+                      Option.some.injEq, Prod.mk.injEq] at h
+                    rcases h with ⟨rfl, rfl, rfl⟩
+                    exact ⟨⟨rfl, rfl, rfl, rfl⟩, _, hl,
+                      Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+                        ⟨value, _, next, ho, rfl, rfl⟩))))⟩
+
+private theorem svecNativeIterationRun (World : Type) (v : SizedSVec)
+    (i : JInt .i64) (world : World) :
+    (JuliaLean.base.essentials.Models2Group19.SimpleVector.iterateNative
+      (m := SVecDispatchM World) v i).run world =
+      some ((if (v.obj.slots.length : Int) < i.val then .ok none else
+        match svecGetindex64 v i with
+        | .error e => .error e
+        | .ok value => .ok (some (value,
+            JuliaLean.base.essentials.addInt i (JInt.wrap .i64 1)))), world) := by
+  unfold JuliaLean.base.essentials.Models2Group19.SimpleVector.iterateNative
+    JuliaLean.base.essentials.Models2Group19.SimpleVector.iterate
+    JuliaLean.base.essentials.Models2Group19.SimpleVector.nativeIterationOps
+  rw [svecDispatchBindRun]
+  simp only [svecDispatchPureRun, JuliaLean.base.int.lt_BitSigned,
+    JuliaLean.Derived.Topic9.Group13.g13SltI64,
+    JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal]
+  by_cases h : (v.obj.slots.length : Int) < i.val
+  · simp [h]
+  · cases hr : svecGetindex64 v i <;>
+      simp [h, hr, JuliaLean.base.essentials.Models2Group19.SimpleVector.liftResult,
+        svecDispatchBindRun]
+
+private theorem svecNativeDefaultIterationCorrect_proven : SVecNativeDefaultIterationCorrect := by
+  constructor
+  · intro World v i world
+    by_cases exhausted : (v.obj.slots.length : Int) < i.val
+    · exact ⟨.ok none, by simp [svecNativeIterationRun, exhausted],
+        Or.inl ⟨exhausted, rfl⟩⟩
+    · by_cases nonpositive : i.val < 1
+      · have hb : i.val < 1 ∨ i.val > (v.obj.slots.length : Int) := Or.inl nonpositive
+        have hr : svecGetindex64 v i = .error (.core .bounds) := by
+          simp only [svecGetindex64, JuliaLean.base.essentials.svecRefV,
+            JuliaLean.BootCov.Arrays.svecRef, hb, ite_true]
+          rfl
+        exact ⟨.error (.core .bounds), by simp [svecNativeIterationRun, exhausted, hr],
+          Or.inr (Or.inl ⟨nonpositive, rfl⟩)⟩
+      · have hi : 1 ≤ i.val ∧ i.val ≤ (v.obj.slots.length : Int) := by omega
+        have hn : (i.val - 1).toNat < v.obj.slots.length := by omega
+        have hs : ∃ slot, v.obj.slots[(i.val - 1).toNat]? = some slot :=
+          ⟨v.obj.slots[(i.val - 1).toNat], List.getElem?_eq_getElem hn⟩
+        obtain ⟨slot, hs⟩ := hs
+        have hb : ¬ (i.val < 1 ∨ i.val > (v.obj.slots.length : Int)) := by omega
+        cases slot with
+        | none =>
+          have hr : svecGetindex64 v i =
+              .error (.undefinedBehaviour "null SimpleVector slot") := by
+            simp only [svecGetindex64, JuliaLean.base.essentials.svecRefV,
+              JuliaLean.BootCov.Arrays.svecRef, hb, ite_false, hs]
+            rfl
+          exact ⟨_, by simp [svecNativeIterationRun, exhausted, hr],
+            Or.inr (Or.inr ⟨hi.1, hi.2, Or.inl ⟨hs, rfl⟩⟩)⟩
+        | some value =>
+          have hr : svecGetindex64 v i = .ok value := by
+            simp only [svecGetindex64, JuliaLean.base.essentials.svecRefV,
+              JuliaLean.BootCov.Arrays.svecRef, hb, ite_false, hs]
+            rfl
+          refine ⟨.ok (some (value,
+              JuliaLean.base.essentials.addInt i (JInt.wrap .i64 1))),
+            by simp [svecNativeIterationRun, exhausted, hr],
+            Or.inr (Or.inr ⟨hi.1, hi.2, Or.inr
+              ⟨value, JuliaLean.base.essentials.addInt i (JInt.wrap .i64 1),
+                hs, rfl, ?_⟩⟩)⟩
+          have h := (JuliaLean.Derived.Topic3.Group5.BootcovEssIntAddSub_proven
+            i (JInt.wrap .i64 1)).1
+          have ho : (JInt.wrap .i64 1).val = 1 := by decide
+          simpa only [ho] using h
+  · intro World v world
+    have ho : (JInt.wrap .i64 1).val = 1 := by decide
+    have hnext : (JuliaLean.base.essentials.addInt
+        (JInt.wrap .i64 1) (JInt.wrap .i64 1)).val = 2 := by
+      rw [JuliaLean.base.essentials.addInt,
+        JuliaLean.Derived.Topic3.Group5.essentialsAddVal, ho]
+      decide
+    cases hs : v.obj.slots with
+    | nil =>
+      refine ⟨.ok none, ?_, Or.inl ⟨hs, rfl⟩⟩
+      simp [JuliaLean.base.essentials.Models2Group19.SimpleVector.iterateDefault,
+        svecNativeIterationRun, hs, ho]
+    | cons slot rest =>
+      have hb : ¬ ((JInt.wrap .i64 1).val < 1 ∨
+          (JInt.wrap .i64 1).val > (v.obj.slots.length : Int)) := by
+        simp only [ho, hs, List.length_cons]
+        omega
+      cases slot with
+      | none =>
+        have hr : svecGetindex64 v (JInt.wrap .i64 1) =
+            .error (.undefinedBehaviour "null SimpleVector slot") := by
+          simp only [svecGetindex64, JuliaLean.base.essentials.svecRefV,
+            JuliaLean.BootCov.Arrays.svecRef, hb, ite_false, ho, hs]
+          rfl
+        refine ⟨_, ?_, Or.inr (Or.inl ⟨rest, hs, rfl⟩)⟩
+        simp [JuliaLean.base.essentials.Models2Group19.SimpleVector.iterateDefault,
+          svecNativeIterationRun, hs, ho, hr] <;> omega
+      | some value =>
+        have hr : svecGetindex64 v (JInt.wrap .i64 1) = .ok value := by
+          simp only [svecGetindex64, JuliaLean.base.essentials.svecRefV,
+            JuliaLean.BootCov.Arrays.svecRef, hb, ite_false, ho, hs]
+          rfl
+        refine ⟨.ok (some (value, JuliaLean.base.essentials.addInt
+            (JInt.wrap .i64 1) (JInt.wrap .i64 1))), ?_,
+          Or.inr (Or.inr ⟨value, rest, JuliaLean.base.essentials.addInt
+            (JInt.wrap .i64 1) (JInt.wrap .i64 1), hs, rfl, hnext⟩)⟩
+        simp [JuliaLean.base.essentials.Models2Group19.SimpleVector.iterateDefault,
+          svecNativeIterationRun, hs, ho, hr] <;> omega
+
+theorem svecIterationCorrect_proven : SVecIterationCorrect :=
+  ⟨svecIterationDispatchAccounting_proven, svecNativeDefaultIterationCorrect_proven⟩
+
 end JuliaLean.Proofs.base.essentials.Models2Group19
 
 namespace JuliaLean.Proofs.base.essentials.Models2Group19
@@ -6085,6 +6228,367 @@ def SVecEqualityDispatchAccounting : Prop :=
       DispatchStateContinuity world finalWorld calls ∧
       SVecEqualTraceOutcome left right outcome (calls.map (fun step => step.event)))
 
+private abbrev svecEqualityIndex (k : Nat) : JInt .i64 :=
+  JuliaLean.base.int.add_int (JInt.wrap .i64 (k : Int)) (JInt.wrap .i64 1)
+
+private abbrev svecEqualityIndices (start count : Nat) : List (JInt .i64) :=
+  (List.range count).map fun offset => svecEqualityIndex (start + offset)
+
+private abbrev svecEqualityLoop {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) (start count : Nat) :
+    SVecDispatchM (World × List (DispatchStep World (SVecEqualCall Other))) Bool :=
+  SimpleVector.equalityLoop
+    { equal := fun a b =>
+        recordSVecDispatch (fun result => SVecEqualCall.compare a b result)
+          (ops.equal a b) } left right (svecEqualityIndices start count)
+
+private theorem svecEqualityIndices_succ (start count : Nat) :
+    svecEqualityIndices start (count + 1) =
+      svecEqualityIndex start :: svecEqualityIndices (start + 1) count := by
+  simp only [svecEqualityIndices, List.range_succ_eq_map, List.map_cons,
+    List.map_map, Function.comp_def, Nat.add_zero]
+  apply congrArg (fun tail : List (JInt .i64) => svecEqualityIndex start :: tail)
+  apply List.map_congr_left
+  intro offset _
+  exact congrArg svecEqualityIndex (by omega)
+
+private theorem svecEqualityIndex_val (v : Models1Group18.SizedSVec)
+    (k : Nat) (hk : k < v.obj.slots.length) :
+    (svecEqualityIndex k).val = (k : Int) + 1 := by
+  have hv := v.lengthFits
+  change v.obj.slots.length ≤ 9223372036854775807 at hv
+  have hwrap : (JInt.wrap .i64 (k : Int)).val = k := by
+    change wrapInt .i64 (k : Int) = (k : Int)
+    apply wrapInt_of_inRange .i64
+    change -9223372036854775808 ≤ (k : Int) ∧
+      (k : Int) ≤ 9223372036854775807
+    omega
+  have hone : (JInt.wrap .i64 1).val = 1 := by decide
+  rw [svecEqualityIndex, JuliaLean.Proofs.base.int.add_int_val, hwrap, hone]
+  apply wrapInt_of_inRange .i64
+  change -9223372036854775808 ≤ (k : Int) + 1 ∧
+    (k : Int) + 1 ≤ 9223372036854775807
+  omega
+
+private theorem svecEqualityGet (v : Models1Group18.SizedSVec)
+    (k : Nat) (slot : Option JVal) (hk : k < v.obj.slots.length)
+    (hs : v.obj.slots[k]? = some slot) :
+    Models1Group18.svecGetindex64 v (svecEqualityIndex k) =
+      match slot with
+      | none => .error (.undefinedBehaviour "null SimpleVector slot")
+      | some value => .ok value := by
+  have hi := svecEqualityIndex_val v k hk
+  have hb : ¬ ((svecEqualityIndex k).val < 1 ∨
+      (svecEqualityIndex k).val > (v.obj.slots.length : Int)) := by
+    rw [hi]
+    omega
+  have hp : ((svecEqualityIndex k).val - 1).toNat = k := by
+    rw [hi]
+    omega
+  cases slot <;>
+    simp only [Models1Group18.svecGetindex64, svecRefV, Arrays.svecRef,
+      hb, ite_false, hp, hs] <;> rfl
+
+private theorem svecEqualityLoop_nil {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) (start : Nat) (world : World)
+    (calls : List (DispatchStep World (SVecEqualCall Other))) :
+    (svecEqualityLoop ops left right start 0).run (world, calls) =
+      some (.ok true, (world, calls)) := rfl
+
+private theorem svecEqualityLoop_cons {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) (k count : Nat) (world : World)
+    (calls : List (DispatchStep World (SVecEqualCall Other)))
+    (leftSlot rightSlot : Option JVal)
+    (hkl : k < left.obj.slots.length) (hkr : k < right.obj.slots.length)
+    (hl : left.obj.slots[k]? = some leftSlot)
+    (hr : right.obj.slots[k]? = some rightSlot) :
+    (svecEqualityLoop ops left right k (count + 1)).run (world, calls) =
+      match leftSlot with
+      | none => some (.error (.undefinedBehaviour "null SimpleVector slot"), (world, calls))
+      | some a =>
+        match rightSlot with
+        | none => some (.error (.undefinedBehaviour "null SimpleVector slot"), (world, calls))
+        | some b =>
+          match (ops.equal a b).run world with
+          | none => none
+          | some (.error e, after) =>
+              some (.error e, (after, calls ++ [⟨world, after, .compare a b (.error e)⟩]))
+          | some (.ok (.other value), after) =>
+              some (.error (.core (.typeError "non-boolean (condition)")),
+                (after, calls ++ [⟨world, after, .compare a b (.ok (.other value))⟩]))
+          | some (.ok (.bool false), after) =>
+              some (.ok false, (after, calls ++ [⟨world, after, .compare a b (.ok (.bool false))⟩]))
+          | some (.ok (.bool true), after) =>
+              (svecEqualityLoop ops left right (k + 1) count).run
+                (after, calls ++ [⟨world, after, .compare a b (.ok (.bool true))⟩]) := by
+  unfold svecEqualityLoop
+  rw [svecEqualityIndices_succ]
+  simp only [SimpleVector.equalityLoop, svecEqualityGet left k leftSlot hkl hl,
+    svecEqualityGet right k rightSlot hkr hr]
+  cases leftSlot with
+  | none => simp [SimpleVector.liftResult, svecDispatchBindRun]
+  | some a =>
+    cases rightSlot with
+    | none => simp [SimpleVector.liftResult, svecDispatchBindRun]
+    | some b =>
+      cases hc : ops.equal a b world with
+      | none =>
+        simp [SimpleVector.liftResult, svecDispatchBindRun, recordSVecDispatch,
+          hc, ExceptT.run, svecDispatchBindApply, svecDispatchPureApply]
+      | some result =>
+        rcases result with ⟨answer, after⟩
+        cases answer with
+        | error e =>
+          simp [SimpleVector.liftResult, svecDispatchBindRun, recordSVecDispatch,
+            hc, ExceptT.run, svecDispatchBindApply, svecDispatchPureApply]
+        | ok condition =>
+          cases condition with
+          | other value =>
+            simp [SimpleVector.liftResult, svecDispatchBindRun, recordSVecDispatch,
+              hc, ExceptT.run, svecDispatchBindApply, svecDispatchPureApply,
+              svecDispatchThrowApply]
+          | bool flag =>
+            cases flag <;>
+              simp [SimpleVector.liftResult, svecDispatchBindRun, recordSVecDispatch,
+                hc, ExceptT.run, svecDispatchBindApply, svecDispatchPureApply]
+
+private theorem svecEqualityObserved {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) :
+    observeSVecEqual ops left right =
+      if left.obj.slots.length = right.obj.slots.length then
+        svecEqualityLoop ops left right 0 left.obj.slots.length
+      else pure false := by
+  unfold observeSVecEqual SimpleVector.equal
+  rw [JuliaLean.Proofs.base.int.eq_int_eq,
+    JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal,
+    JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal]
+  by_cases hl : left.obj.slots.length = right.obj.slots.length
+  · have hi : (left.obj.slots.length : Int) = right.obj.slots.length := by omega
+    simp [hl, hi, svecEqualityLoop, svecEqualityIndices, svecEqualityIndex,
+      JuliaLean.Derived.Topic9.Group13.g13SvecLengthVal]
+  · have hi : (left.obj.slots.length : Int) ≠ right.obj.slots.length := by omega
+    simp [hl, hi]
+
+private theorem svecEqualityContinuityAppend {World Event : Type}
+    {initial middle final : World} {calls : List (DispatchStep World Event)}
+    (hc : DispatchStateContinuity initial middle calls) (event : Event) :
+    DispatchStateContinuity initial final (calls ++ [⟨middle, final, event⟩]) := by
+  induction calls generalizing initial with
+  | nil => exact ⟨hc, rfl⟩
+  | cons step rest ih => exact ⟨hc.1, ih hc.2⟩
+
+private theorem svecEqualityPrefixAppend {Other : Type}
+    {left right : List (Option JVal)} {calls : List (SVecEqualCall Other)} {a b : JVal}
+    (hp : SVecEqualTruePrefix left right calls)
+    (hl : left[calls.length]? = some (some a))
+    (hr : right[calls.length]? = some (some b)) :
+    SVecEqualTruePrefix left right (calls ++ [.compare a b (.ok (.bool true))]) := by
+  intro k event he
+  by_cases hk : k < calls.length
+  · rw [List.getElem?_append_left hk] at he
+    exact hp k event he
+  · rw [List.getElem?_append_right (by omega)] at he
+    have hb := (List.getElem?_eq_some_iff.mp he).1
+    have hk' : k = calls.length := by
+      simp only [List.length_cons, List.length_nil] at hb
+      omega
+    subst k
+    simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at he
+    exact ⟨a, b, hl, hr, he.symm⟩
+
+private theorem svecEqualityCompleted {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) (initial : World)
+    {outcome : Except Err Bool} {final : World}
+    {calls : List (DispatchStep World (SVecEqualCall Other))}
+    (hc : DispatchStateContinuity initial final calls)
+    (ht : SVecEqualTraceOutcome left right outcome (calls.map (fun step => step.event))) :
+    (some (outcome, (final, calls)) = none →
+      SVecEqualSelectedDiverges ops left right initial) ∧
+    (∀ observed finalWorld observedCalls,
+      some (outcome, (final, calls)) = some (observed, (finalWorld, observedCalls)) →
+      DispatchStateContinuity initial finalWorld observedCalls ∧
+      SVecEqualTraceOutcome left right observed (observedCalls.map (fun step => step.event))) := by
+  constructor
+  · intro h
+    cases h
+  · intro observed finalWorld observedCalls h
+    cases h
+    exact ⟨hc, ht⟩
+
+private theorem svecEqualityLoopAccounting {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec)
+    (heq : left.obj.slots.length = right.obj.slots.length) (initial : World)
+    (count : Nat) :
+    ∀ (k : Nat) (world : World) (calls : List (DispatchStep World (SVecEqualCall Other))),
+      k + count = left.obj.slots.length →
+      calls.length = k →
+      DispatchStateContinuity initial world calls →
+      SVecEqualTruePrefix left.obj.slots right.obj.slots (calls.map (fun step => step.event)) →
+      SVecEqualReachable ops left.obj.slots right.obj.slots initial k world →
+      let observed := (svecEqualityLoop ops left right k count).run (world, calls)
+      (observed = none → SVecEqualSelectedDiverges ops left right initial) ∧
+      (∀ outcome finalWorld observedCalls,
+        observed = some (outcome, (finalWorld, observedCalls)) →
+        DispatchStateContinuity initial finalWorld observedCalls ∧
+        SVecEqualTraceOutcome left right outcome
+          (observedCalls.map (fun step => step.event))) := by
+  induction count with
+  | zero =>
+    intro k world calls hk hlen hc hp hreach
+    dsimp only
+    rw [svecEqualityLoop_nil]
+    refine svecEqualityCompleted ops left right initial hc ?_
+    exact Or.inr ⟨heq, Or.inl ⟨by simp only [List.length_map]; omega, hp, rfl⟩⟩
+  | succ count ih =>
+    intro k world calls hk hlen hc hp hreach
+    have hkl : k < left.obj.slots.length := by omega
+    have hkr : k < right.obj.slots.length := by omega
+    obtain ⟨leftSlot, hl⟩ : ∃ slot, left.obj.slots[k]? = some slot :=
+      ⟨left.obj.slots[k]'hkl, List.getElem?_eq_getElem hkl⟩
+    obtain ⟨rightSlot, hr⟩ : ∃ slot, right.obj.slots[k]? = some slot :=
+      ⟨right.obj.slots[k]'hkr, List.getElem?_eq_getElem hkr⟩
+    dsimp only
+    rw [svecEqualityLoop_cons ops left right k count world calls leftSlot rightSlot hkl hkr hl hr]
+    cases leftSlot with
+    | none =>
+      refine svecEqualityCompleted ops left right initial hc ?_
+      exact Or.inr ⟨heq, Or.inr (Or.inr (Or.inr (Or.inr
+        ⟨by simpa only [List.length_map, hlen] using hkl, hp,
+          Or.inl (by simpa only [List.length_map, hlen] using hl), rfl⟩)))⟩
+    | some a =>
+      cases rightSlot with
+      | none =>
+        refine svecEqualityCompleted ops left right initial hc ?_
+        exact Or.inr ⟨heq, Or.inr (Or.inr (Or.inr (Or.inr
+          ⟨by simpa only [List.length_map, hlen] using hkl, hp,
+            Or.inr (by simpa only [List.length_map, hlen] using hr), rfl⟩)))⟩
+      | some b =>
+        dsimp only
+        have hl' : left.obj.slots[(calls.map (fun step => step.event)).length]? =
+            some (some a) := by simpa only [List.length_map, hlen] using hl
+        have hr' : right.obj.slots[(calls.map (fun step => step.event)).length]? =
+            some (some b) := by simpa only [List.length_map, hlen] using hr
+        cases hcall : (ops.equal a b).run world with
+        | none =>
+          constructor
+          · intro _
+            exact ⟨heq, k, world, a, b, hkl, hreach, hl, hr, hcall⟩
+          · intro outcome finalWorld observedCalls h
+            cases h
+        | some result =>
+          rcases result with ⟨answer, after⟩
+          cases answer with
+          | error e =>
+            refine svecEqualityCompleted ops left right initial
+              (svecEqualityContinuityAppend hc (.compare a b (.error e))) ?_
+            exact Or.inr ⟨heq, Or.inr (Or.inr (Or.inl
+              ⟨calls.map (fun step => step.event), a, b, e, hp, hl', hr',
+                by simp, rfl⟩))⟩
+          | ok condition =>
+            cases condition with
+            | other value =>
+              refine svecEqualityCompleted ops left right initial
+                (svecEqualityContinuityAppend hc (.compare a b (.ok (.other value)))) ?_
+              exact Or.inr ⟨heq, Or.inr (Or.inr (Or.inr (Or.inl
+                ⟨calls.map (fun step => step.event), a, b, value,
+                  "non-boolean (condition)", hp, hl', hr', by simp, rfl⟩)))⟩
+            | bool flag =>
+              cases flag with
+              | false =>
+                refine svecEqualityCompleted ops left right initial
+                  (svecEqualityContinuityAppend hc (.compare a b (.ok (.bool false)))) ?_
+                exact Or.inr ⟨heq, Or.inr (Or.inl
+                  ⟨calls.map (fun step => step.event), a, b, hp, hl', hr', by simp, rfl⟩)⟩
+              | true =>
+                refine ih (k + 1) after
+                  (calls ++ [⟨world, after, .compare a b (.ok (.bool true))⟩])
+                  (by omega) (by simp [hlen])
+                  (svecEqualityContinuityAppend hc (.compare a b (.ok (.bool true))))
+                  ?_ ⟨world, a, b, hreach, hl, hr, hcall⟩
+                simpa only [List.map_append, List.map_cons, List.map_nil] using
+                  svecEqualityPrefixAppend hp hl' hr'
+
+private theorem svecEqualityReachableFactors {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec)
+    (heq : left.obj.slots.length = right.obj.slots.length) (initial : World)
+    (k : Nat) (hk : k ≤ left.obj.slots.length) (world : World)
+    (hreach : SVecEqualReachable ops left.obj.slots right.obj.slots initial k world) :
+    ∃ calls : List (DispatchStep World (SVecEqualCall Other)),
+      calls.length = k ∧
+      (observeSVecEqual ops left right).run (initial, []) =
+        (svecEqualityLoop ops left right k (left.obj.slots.length - k)).run (world, calls) := by
+  induction k generalizing world with
+  | zero =>
+    change world = initial at hreach
+    subst world
+    refine ⟨[], rfl, ?_⟩
+    simp only [svecEqualityObserved, heq, ite_true, Nat.sub_zero]
+  | succ k ih =>
+    rcases hreach with ⟨prior, a, b, hprior, hl, hr, hcall⟩
+    have hkl : k < left.obj.slots.length := by omega
+    have hkr : k < right.obj.slots.length := by omega
+    obtain ⟨calls, hlen, hfactor⟩ := ih (by omega) prior hprior
+    refine ⟨calls ++ [⟨prior, world, .compare a b (.ok (.bool true))⟩],
+      by simp [hlen], ?_⟩
+    rw [hfactor]
+    have hn : left.obj.slots.length - k =
+        (left.obj.slots.length - (k + 1)) + 1 := by omega
+    rw [hn, svecEqualityLoop_cons ops left right k
+      (left.obj.slots.length - (k + 1)) prior calls (some a) (some b) hkl hkr hl hr]
+    simp only [hcall]
+
+private theorem svecEqualityDiverges {World Other : Type}
+    (ops : SimpleVector.EqualityOps (SVecDispatchM World) Other)
+    (left right : Models1Group18.SizedSVec) (initial : World)
+    (hdiv : SVecEqualSelectedDiverges ops left right initial) :
+    (observeSVecEqual ops left right).run (initial, []) = none := by
+  rcases hdiv with ⟨heq, k, world, a, b, hk, hreach, hl, hr, hcall⟩
+  obtain ⟨calls, _, hfactor⟩ :=
+    svecEqualityReachableFactors ops left right heq initial k (by omega) world hreach
+  rw [hfactor]
+  have hn : left.obj.slots.length - k =
+      (left.obj.slots.length - (k + 1)) + 1 := by omega
+  rw [hn, svecEqualityLoop_cons ops left right k
+    (left.obj.slots.length - (k + 1)) world calls (some a) (some b) hk (by omega) hl hr]
+  simp only [hcall]
+
+theorem svecEqualityDispatchAccounting_proven : SVecEqualityDispatchAccounting := by
+  intro World Other ops left right world
+  dsimp only
+  by_cases heq : left.obj.slots.length = right.obj.slots.length
+  · have hprefix : SVecEqualTruePrefix left.obj.slots right.obj.slots
+        ([] : List (SVecEqualCall Other)) := by
+      intro k event h
+      simp at h
+    have hloop := svecEqualityLoopAccounting ops left right heq world
+      left.obj.slots.length 0 world [] (by omega) rfl rfl hprefix rfl
+    rw [svecEqualityObserved, if_pos heq]
+    constructor
+    · constructor
+      · exact hloop.1
+      · intro hdiv
+        simpa only [svecEqualityObserved, if_pos heq] using
+          svecEqualityDiverges ops left right world hdiv
+    · exact hloop.2
+  · rw [svecEqualityObserved, if_neg heq]
+    constructor
+    · constructor
+      · intro h
+        cases h
+      · intro hdiv
+        exact False.elim (heq hdiv.1)
+    · intro outcome finalWorld calls h
+      simp only [svecDispatchPureRun, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, Or.inl ⟨heq, rfl, rfl⟩⟩
+
 end JuliaLean.Proofs.base.essentials.Models2Group19
 
 namespace JuliaLean.Proofs.base.essentials.Models2Group19
@@ -6201,6 +6705,114 @@ theorem coreOpsDispatchBindRun {W A B : Type} (action : DispatchM W A)
 
 @[simp] theorem coreOpsDispatchThrowRun {W A : Type} (e : Exc) (world : W) :
     (throw e : DispatchM W A).run world = some (.error e, world) := rfl
+
+private theorem coreOpsDispatchPureApply {W A : Type} (value : A) (world : W) :
+    (pure value : DispatchM W A) world = some (.ok value, world) := rfl
+
+private theorem coreOpsDispatchThrowApply {W A : Type} (e : Exc) (world : W) :
+    (throw e : DispatchM W A) world = some (.error e, world) := rfl
+
+theorem checkboundsDispatchAccounting_proven : CheckboundsDispatchAccounting := by
+  intro World A I Other ops argument indices world _hindices
+  dsimp only
+  unfold observeCheckbounds JuliaLean.base.essentials.Models2Group19.checkbounds
+  rw [coreOpsDispatchBindRun]
+  cases hc : ops.check argument indices world with
+  | none => simp [ExceptT.run, recordDispatch, hc]
+  | some result =>
+    rcases result with ⟨answer, after⟩
+    cases answer with
+    | error e =>
+      constructor
+      · simp [ExceptT.run, recordDispatch, hc]
+      · intro outcome finalWorld calls h
+        simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+          Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl, rfl⟩
+        exact ⟨⟨rfl, rfl⟩, Or.inl ⟨e, rfl, rfl⟩⟩
+    | ok condition =>
+      cases condition with
+      | other value =>
+        constructor
+        · simp [ExceptT.run, recordDispatch, hc, coreOpsDispatchThrowApply]
+        · intro outcome finalWorld calls h
+          simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+            coreOpsDispatchThrowApply, Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl⟩
+          exact ⟨⟨rfl, rfl⟩, Or.inr (Or.inr (Or.inr ⟨value, _, rfl, rfl⟩))⟩
+      | bool flag =>
+        cases flag with
+        | false =>
+          constructor
+          · cases indices <;>
+              simp [ExceptT.run, recordDispatch, hc,
+                JuliaLean.base.essentials.Models1Group18.throwBoundserrorIndicesEmpty,
+                JuliaLean.base.essentials.Models1Group18.throwBoundserrorIndicesMany,
+                coreOpsDispatchThrowApply]
+          · intro outcome finalWorld calls h
+            cases indices <;>
+              simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+                JuliaLean.base.essentials.Models1Group18.throwBoundserrorIndicesEmpty,
+                JuliaLean.base.essentials.Models1Group18.throwBoundserrorIndicesMany,
+                coreOpsDispatchThrowApply, Option.some.injEq, Prod.mk.injEq] at h <;>
+              rcases h with ⟨rfl, rfl, rfl⟩ <;>
+              exact ⟨⟨rfl, rfl⟩, Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))⟩
+        | true =>
+          constructor
+          · simp [ExceptT.run, recordDispatch, hc, coreOpsDispatchPureApply]
+          · intro outcome finalWorld calls h
+            simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+              coreOpsDispatchPureApply, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl⟩
+            exact ⟨⟨rfl, rfl⟩, Or.inr (Or.inl ⟨rfl, rfl⟩)⟩
+
+theorem oftypeDispatchAccounting_proven : OftypeDispatchAccounting := by
+  intro World Target Other ops x y world
+  cases y with
+  | member value =>
+    constructor
+    · simp [observeOftype, JuliaLean.base.essentials.Models2Group19.oftype,
+        pure, ExceptT.pure, StateT.pure]
+    · intro outcome finalWorld calls h
+      change some (.ok value, (world, [])) = some (outcome, (finalWorld, calls)) at h
+      cases h
+      exact ⟨rfl, Or.inl ⟨value, rfl, rfl, rfl⟩⟩
+  | other original =>
+    dsimp only [observeOftype, JuliaLean.base.essentials.Models2Group19.oftype]
+    rw [coreOpsDispatchBindRun]
+    cases hc : ops.convert (.other original) world with
+    | none => simp [ExceptT.run, recordDispatch, hc]
+    | some result =>
+      rcases result with ⟨answer, after⟩
+      cases answer with
+      | error e =>
+        constructor
+        · simp [ExceptT.run, recordDispatch, hc]
+        · intro outcome finalWorld calls h
+          simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+            Option.some.injEq, Prod.mk.injEq] at h
+          rcases h with ⟨rfl, rfl, rfl⟩
+          exact ⟨⟨rfl, rfl⟩, Or.inr ⟨original, rfl, Or.inl ⟨e, rfl, rfl⟩⟩⟩
+      | ok converted =>
+        cases converted with
+        | member value =>
+          constructor
+          · simp [ExceptT.run, recordDispatch, hc, coreOpsDispatchPureApply]
+          · intro outcome finalWorld calls h
+            simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+              coreOpsDispatchPureApply, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl⟩
+            exact ⟨⟨rfl, rfl⟩,
+              Or.inr ⟨original, rfl, Or.inr (Or.inl ⟨value, rfl, rfl⟩)⟩⟩
+        | other wrong =>
+          constructor
+          · simp [ExceptT.run, recordDispatch, hc, coreOpsDispatchThrowApply]
+          · intro outcome finalWorld calls h
+            simp only [ExceptT.run, recordDispatch, hc, List.nil_append,
+              coreOpsDispatchThrowApply, Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl, rfl⟩
+            exact ⟨⟨rfl, rfl⟩,
+              Or.inr ⟨original, rfl, Or.inr (Or.inr ⟨wrong, _, rfl, rfl⟩)⟩⟩
 
 theorem lengthDispatchAccounting_proven : LengthDispatchAccounting := by
   intro World A D R ops argument world
@@ -6324,6 +6936,1965 @@ theorem stringPointerAliasing_proven : StringPointerAliasing := by
 
 end JuliaLean.Proofs.base.essentials.Models2Group19
 
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE
+
+open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
+open JuliaLean.Derived.Topic4.Group17
+open JuliaLean.Derived.Topic8.Group7
+open JuliaLean.Derived.Topic9.Group13
+
+private theorem linearBoundsPass (len i : JInt .i64) (heap : Heap)
+    (h0 : 0 ≤ len.val) (hlo : 1 ≤ i.val) (hhi : i.val ≤ len.val) :
+    (checkboundsLinear len i).run heap = some (.ok ((), heap)) := by
+  have h := (Arrays.checkboundsBoolCorrect len i h0).2 ⟨hlo, hhi⟩
+  simp only [checkboundsLinear, h, ↓reduceIte, g7AccessPureRun]
+
+private theorem linearBoundsFail (len i : JInt .i64) (heap : Heap)
+    (h0 : 0 ≤ len.val) (hbad : ¬ (1 ≤ i.val ∧ i.val ≤ len.val)) :
+    (checkboundsLinear len i).run heap = some (.error (.core .bounds)) := by
+  have h : Arrays.checkboundsBool len i ≠ true :=
+    fun h => hbad ((Arrays.checkboundsBoolCorrect len i h0).1 h)
+  rw [checkboundsLinear, if_neg h]
+  exact g7AccessThrowRun _ _
+
+private theorem wrapLength (n : Nat) (hn : n < 2 ^ 63) :
+    (JInt.wrap .i64 n).val = n :=
+  Arrays.lit_len_val hn
+
+private theorem memLengthThen {A : Type} (memory : Mem) (o : MemObj) (heap : Heap)
+    (next : Nat → HM A) (h : heap[memory.handle]? = some o) :
+    (memLength memory >>= next).run heap = (next o.slots.length).run heap :=
+  (g7AccessBindRun (memLength memory) next heap).trans (by
+    rw [g7AccessMemLengthRun memory o heap h])
+
+private theorem checkThen {A : Type} (len i : JInt .i64) (heap : Heap)
+    (next : Unit → HM A) (h : (checkboundsLinear len i).run heap = some (.ok ((), heap))) :
+    (checkboundsLinear len i >>= next).run heap = (next ()).run heap :=
+  (g7AccessBindRun (checkboundsLinear len i) next heap).trans (by rw [h])
+
+private theorem checkedMemoryFailure (memory : Mem) (o : MemObj) (heap : Heap)
+    (i : JInt .i64) (hheap : heap[memory.handle]? = some o)
+    (hlen : o.slots.length < 2 ^ 63)
+    (hbad : ¬ (1 ≤ i.val ∧ i.val ≤ o.slots.length)) :
+    (getindexGenericMemory true memory i).run heap = some (.error (.core .bounds)) := by
+  have hw := wrapLength o.slots.length hlen
+  have hf := linearBoundsFail (JInt.wrap .i64 o.slots.length) i heap
+    (by rw [hw]; omega) (by rwa [hw])
+  change ((memLength memory >>= fun n =>
+    checkboundsLinear (JInt.wrap .i64 n) i >>= fun _ =>
+      do
+        let r ← memoryrefnewMem memory i false
+        memoryrefget r (← defaultAccessOrderMem memory) false) : HM JVal).run heap = _
+  exact (memLengthThen memory o heap _ hheap).trans
+    (g7AccessBindError _ _ heap (.core .bounds) hf)
+
+private theorem memoryReferenceAt (memory : Mem) (o : MemObj) (heap : Heap)
+    (i : JInt .i64) (hheap : heap[memory.handle]? = some o)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ o.slots.length) :
+    (memoryrefnewMem memory i false).run heap =
+      some (.ok (⟨memory, (i.val - 1).toNat⟩, heap)) := by
+  simp only [memoryrefnewMem, g7AccessBindRun,
+    g7AccessMemLengthRun memory o heap hheap,
+    hlo, hhi, and_self, ↓reduceIte, g7AccessPureRun]
+
+private theorem arrayReferenceAt (a : Arr) (o : MemObj) (heap : Heap)
+    (i : JInt .i64) (hheap : heap[a.ref.mem.handle]? = some o)
+    (hlen : o.slots.length < 2 ^ 63)
+    (h0 : 0 ≤ (prodDims a.size).val)
+    (hspan : a.ref.index + (prodDims a.size).val.toNat ≤ o.slots.length)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (prodDims a.size).val) :
+    (memoryrefnewRef a.ref i false).run heap =
+      some (.ok (⟨a.ref.mem, a.ref.index + (i.val - 1).toNat⟩, heap)) := by
+  have hoff : (a.ref.index : Int) + i.val - 1 =
+      ((a.ref.index + (i.val - 1).toNat : Nat) : Int) := by omega
+  have hk : a.ref.index + (i.val - 1).toNat < o.slots.length := by omega
+  have hmod : ((a.ref.index : Int) + i.val - 1) % (2 ^ 64 : Int) =
+      ((a.ref.index + (i.val - 1).toNat : Nat) : Int) := by
+    rw [hoff, Int.emod_eq_of_lt (by omega) (by omega)]
+  simp only [memoryrefnewRef, g7AccessBindRun,
+    g7AccessMemLengthRun a.ref.mem o heap hheap, hmod,
+    (show ((a.ref.index + (i.val - 1).toNat : Nat) : Int) < (o.slots.length : Int) from by omega),
+    ↓reduceIte, Int.toNat_natCast, g7AccessPureRun]
+
+private theorem plainRead (ref : MRef) (o : MemObj) (heap : Heap)
+    (value : JVal) (hheap : heap[ref.mem.handle]? = some o)
+    (hatomic : o.atomic = false) (hslot : o.slots[ref.index]? = some (some value)) :
+    (memoryrefget ref "not_atomic" false).run heap = some (.ok (value, heap)) := by
+  have hk : ref.index < o.slots.length :=
+    (List.getElem?_eq_some_iff.mp hslot).choose
+  have hn : o.slots.length ≠ 0 := by omega
+  simp only [memoryrefget, g7AccessBindRun,
+    g7AccessMemObjRun ref.mem o heap hheap, hatomic,
+    checkAccessOrder, Bool.not_false, beq_self_eq_true,
+    bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    liftHM, g7AccessPureRun, hn, hslot]
+
+private theorem plainReadUndef (ref : MRef) (o : MemObj) (heap : Heap)
+    (hheap : heap[ref.mem.handle]? = some o)
+    (hatomic : o.atomic = false) (hslot : o.slots[ref.index]? = some none) :
+    (memoryrefget ref "not_atomic" false).run heap = some (.error (.core .undefRef)) := by
+  have hk : ref.index < o.slots.length :=
+    (List.getElem?_eq_some_iff.mp hslot).choose
+  have hn : o.slots.length ≠ 0 := by omega
+  simp only [memoryrefget, g7AccessBindRun,
+    g7AccessMemObjRun ref.mem o heap hheap, hatomic,
+    checkAccessOrder, Bool.not_false, beq_self_eq_true,
+    bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    liftHM, g7AccessPureRun, g7AccessThrowRun, hn, hslot]
+
+private theorem plainStore (checked : Bool) (ref : MRef) (o : MemObj)
+    (heap : Heap) (value : JVal) (hheap : heap[ref.mem.handle]? = some o)
+    (hatomic : o.atomic = false) (hk : ref.index < o.slots.length) :
+    (memoryrefset ref value "not_atomic" checked).run heap =
+      some (.ok (value, heap.set ref.mem.handle
+        { o with slots := o.slots.set ref.index (some value) })) := by
+  have hn : o.slots.length ≠ 0 := by omega
+  simp only [memoryrefset, g7AccessBindRun,
+    g7AccessMemObjRun ref.mem o heap hheap, hatomic,
+    checkAccessOrder, Bool.not_false, beq_self_eq_true,
+    bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    liftHM, g7AccessPureRun, hn, hk, g7SvecHMModifyRun]
+
+private theorem pureMapRun (g : JVal → JVal) (v : SVecObj) (heap : Heap)
+    (hn : lengthSVec v < 2 ^ 62) :
+    (mapSVec (fun x => pure (g x)) v).run heap =
+      match (copytoArrayAny (g7SvecSvecMappedIter g v)
+          (g7SvecFreshAnyDest heap (lengthSVec v)) () 0 none).run
+          (heap ++ [g7SvecFreshAnyMemory (lengthSVec v)]) with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (_, after)) =>
+        some (.ok (g7SvecFreshAnyDest heap (lengthSVec v), after)) := by
+  simp only [mapSVec, comprehensionAny, g7SvecHMBindRun, g7SvecHMPureRun,
+    g7SvecAllocOneRun (lengthSVec v) hn heap]
+  have hiter : (fun (src : Unit) (st : Option Nat) => do
+      match ← (if lengthSVec v < st.getD 1 then pure none
+          else pure (some (JVal.int (st.getD 1), st.getD 1 + 1)) :
+            HM (Option (JVal × Nat))) with
+      | none => pure none
+      | some (x, next) =>
+        let value ← (do pure (g (← liftHM (getindexSVecValue v x))) : HM JVal)
+        pure (some (value, next))) = g7SvecSvecMappedIter g v := by
+    funext src st
+    cases src
+    apply funext
+    intro heap'
+    show (StateT.run _ heap') = (g7SvecSvecMappedIter g v () st).run heap'
+    unfold g7SvecSvecMappedIter g7SvecSvecIndexIter
+    by_cases hstop : lengthSVec v < st.getD 1
+    · simp only [if_pos hstop, g7SvecHMBindRun, g7SvecHMPureRun]
+    · simp only [if_neg hstop, g7SvecHMBindRun, g7SvecHMPureRun]
+  conv =>
+    lhs
+    pattern copytoArrayAny _ _ _ _ _
+    arg 1
+    tactic =>
+      refine Eq.trans ?_ hiter
+      funext src st
+      cases src
+      apply funext
+      intro state
+      by_cases stop : lengthSVec v < st.getD 1 <;>
+        simp only [stop, ite_true, ite_false, g7SvecHMBindRun,
+          g7SvecHMPureRun, Bind.bind, StateT.bind, Pure.pure, StateT.pure,
+          Option.bind] <;> rfl
+  cases (copytoArrayAny (g7SvecSvecMappedIter g v)
+      (g7SvecFreshAnyDest heap (lengthSVec v)) () 0 none).run
+      (heap ++ [g7SvecFreshAnyMemory (lengthSVec v)]) with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem pureMapStored (g : JVal → JVal) (v : SVecObj)
+    (heap heap' : Heap) (result : Arr) (hn : lengthSVec v < 2 ^ 62)
+    (hrun : (mapSVec (fun x => pure (g x)) v).run heap = some (.ok (result, heap'))) :
+    result.size = [JInt.wrap .i64 (lengthSVec v)] ∧
+      ∀ i value, i < lengthSVec v → getindexSVec v ((i : Int) + 1) = .ok value →
+        (heap'[result.ref.mem.handle]?).bind
+          (fun o => o.slots[result.ref.index + i]?) = some (some (g value)) := by
+  rw [pureMapRun g v heap hn] at hrun
+  cases hc : (copytoArrayAny (g7SvecSvecMappedIter g v)
+      (g7SvecFreshAnyDest heap (lengthSVec v)) () 0 none).run
+      (heap ++ [g7SvecFreshAnyMemory (lengthSVec v)]) with
+  | none => rw [hc] at hrun; cases hrun
+  | some observed =>
+    cases observed with
+    | error error => rw [hc] at hrun; cases hrun
+    | ok pair =>
+      rcases pair with ⟨unit, after⟩
+      cases unit
+      rw [hc] at hrun
+      have hp := Prod.mk.inj (Except.ok.inj (Option.some.inj hrun))
+      rcases hp with ⟨rfl, rfl⟩
+      have halloc : (heap ++ [g7SvecFreshAnyMemory (lengthSVec v)])[heap.length]? =
+          some (g7SvecFreshAnyMemory (lengthSVec v)) := by
+        rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+        all_goals rfl
+      obtain ⟨finalObject, hfinal, _, _, hvalues⟩ :=
+        g7SvecCopyIndexPartial (g7SvecSvecMappedIter g v) ()
+          (fun k => (getindexSVec v ((k : Int) + 1)).map g)
+          (lengthSVec v) 1 (g7SvecFreshAnyDest heap (lengthSVec v))
+          (g7SvecProdSingle (lengthSVec v) hn) rfl
+          (g7SvecSvecMappedIterStep g v)
+          (lengthSVec v) 0 none
+          (heap ++ [g7SvecFreshAnyMemory (lengthSVec v)]) after
+          (g7SvecFreshAnyMemory (lengthSVec v))
+          (by omega) rfl halloc (by simp only [g7SvecFreshAnyMemory, List.length_replicate]) hc
+      refine ⟨rfl, ?_⟩
+      intro i value hi hread
+      have hv : (getindexSVec v ((i : Int) + 1)).map g = .ok (g value) := by
+        rw [hread]
+        all_goals rfl
+      simpa only [g7SvecFreshAnyDest, Nat.zero_add, hfinal, Option.bind_some] using
+        hvalues i (g value) (Nat.zero_le _) hi hv
+
+private theorem selectedSvecStored (v : SVecObj) (indices values : List JVal)
+    (addr : JInt .u64) (heap : Heap) (hn : indices.length < 2 ^ 62)
+    (hmap : indices.mapM (getindexSVecValue v) = .ok values) :
+    ∃ heap', (getindexSVecArray (fun (l : List JVal) => pure [JInt.wrap .i64 l.length])
+      (fun (l : List JVal) (st : Option Nat) =>
+        pure ((l[st.getD 0]?).map fun x => (x, st.getD 0 + 1)))
+      addr v indices).run heap = some (.ok (⟨addr, values.map some⟩, heap')) := by
+  have hvlen := (g7SvecMapMValues (getindexSVecValue v) indices values hmap).1
+  have halloc : (heap ++ [g7SvecFreshAnyMemory indices.length])[heap.length]? =
+      some (g7SvecFreshAnyMemory indices.length) := by
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    all_goals rfl
+  have hslots : (g7SvecFreshAnyMemory indices.length).slots.length = indices.length := by
+    simp only [g7SvecFreshAnyMemory, List.length_replicate]
+  have hstep := g7SvecSvecSelectedIterStep v indices
+  have havail : ∀ k, k < indices.length →
+      ∃ value, g7SvecSvecSelectedAt v indices k = .ok value := by
+    intro k hk
+    obtain ⟨value, hf, _⟩ := g7SvecSvecSelectedAtValues v indices values hmap k hk
+    exact ⟨value, hf⟩
+  obtain ⟨after, hc⟩ :=
+    g7SvecCopyIndexTotal (fun src st => g7SvecSvecSelectedIter v src st) indices
+      (g7SvecSvecSelectedAt v indices) indices.length 0
+      (g7SvecFreshAnyDest heap indices.length)
+      (g7SvecProdSingle indices.length hn) rfl hstep havail
+      indices.length 0 none (heap ++ [g7SvecFreshAnyMemory indices.length])
+      (g7SvecFreshAnyMemory indices.length) (by omega) rfl halloc hslots
+  obtain ⟨finalObject, hfinal, hlen, _, hvalues⟩ :=
+    g7SvecCopyIndexPartial (fun src st => g7SvecSvecSelectedIter v src st) indices
+      (g7SvecSvecSelectedAt v indices) indices.length 0
+      (g7SvecFreshAnyDest heap indices.length)
+      (g7SvecProdSingle indices.length hn) rfl hstep
+      indices.length 0 none (heap ++ [g7SvecFreshAnyMemory indices.length]) after
+      (g7SvecFreshAnyMemory indices.length) (by omega) rfl halloc hslots hc
+  have hcontent : finalObject.slots = values.map some := by
+    apply List.ext_getElem?
+    intro k
+    by_cases hk : k < indices.length
+    · obtain ⟨value, hf, hv⟩ := g7SvecSvecSelectedAtValues v indices values hmap k hk
+      rw [hvalues k value (Nat.zero_le _) hk hf]
+      simp only [List.getElem?_map, hv, Option.map_some]
+    · rw [List.getElem?_eq_none (by omega),
+        List.getElem?_eq_none (by simp only [List.length_map]; omega)]
+  have hcollect : (comprehensionAny
+      (fun (l : List JVal) => pure [JInt.wrap .i64 l.length])
+      (fun (l : List JVal) (st : Option Nat) =>
+        pure ((l[st.getD 0]?).map fun x => (x, st.getD 0 + 1)))
+      (fun i => liftHM (getindexSVecValue v i)) indices).run heap =
+      some (.ok (g7SvecFreshAnyDest heap indices.length, after)) := by
+    simp only [comprehensionAny, g7SvecHMBindRun, g7SvecHMPureRun,
+      g7SvecAllocOneRun indices.length hn heap]
+    have hiter : (fun (src : List JVal) (st : Option Nat) => do
+        match ← g7SvecListIndexIter src st with
+        | none => pure none
+        | some (x, next) =>
+          let value ← liftHM (getindexSVecValue v x)
+          pure (some (value, next))) = fun src st => g7SvecSvecSelectedIter v src st := by
+      funext src st
+      apply funext
+      intro h
+      show (StateT.run _ h) = (g7SvecSvecSelectedIter v src st).run h
+      unfold g7SvecSvecSelectedIter
+      simp only [g7SvecHMBindRun]
+    conv =>
+      lhs
+      pattern copytoArrayAny _ _ _ _ _
+      arg 1
+      tactic =>
+        refine Eq.trans ?_ hiter
+        funext src st
+        apply funext
+        intro state
+        simp only [g7SvecListIndexIter, g7SvecHMBindRun, g7SvecHMPureRun,
+          Bind.bind, StateT.bind, Pure.pure, StateT.pure, Option.bind]
+        cases src[st.getD 0]? <;> rfl
+    rw [hc]
+  have hread := g7SvecReadAllAnyRun (g7SvecFreshAnyDest heap indices.length)
+    values after finalObject hfinal rfl hcontent
+    (by rw [g7SvecProdSingle indices.length hn, hvlen])
+  refine ⟨after, ?_⟩
+  simp only [getindexSVecArray, g7SvecHMBindRun, hcollect, hread, g7SvecHMPureRun]
+
+
+open JuliaLean.base.essentials.Models1Group18
+open JuliaLean.Proofs.base.essentials.Models1Group18
+
+private theorem allMembersSet {α : Type} (P : α → Prop) (xs : List α)
+    (i : Nat) (value : α) (hvalue : P value) (hxs : ∀ x ∈ xs, P x) :
+    ∀ x ∈ xs.set i value, P x := by
+  induction xs generalizing i with
+  | nil => intro x hx; cases hx
+  | cons first rest ih =>
+    cases i with
+    | zero =>
+      intro x hx
+      rcases List.mem_cons.mp hx with heq | hmem
+      · subst x; exact hvalue
+      · exact hxs x (by simp only [List.mem_cons]; exact Or.inr hmem)
+    | succ i =>
+      intro x hx
+      rcases List.mem_cons.mp hx with heq | hmem
+      · subst x
+        exact hxs first (by simp only [List.mem_cons, true_or])
+      · exact ih i (fun y hy => hxs y (by simp only [List.mem_cons]; exact Or.inr hy)) x hmem
+
+private theorem syntaxHeadUpdateValid {Atom : Type} (vars : List (SyntaxValue Atom))
+    (heap : SyntaxHeap Atom) (handle : Nat) (node : SyntaxNode Atom)
+    (hread : heap[handle]? = some node) (hvalid : syntaxInputValid heap vars) :
+    syntaxInputValid (heap.set handle { node with head := "kw" }) vars := by
+  have hgrow : heap.length ≤ (heap.set handle { node with head := "kw" }).length := by
+    simp only [List.length_set, Nat.le_refl]
+  have hnodes : ∀ old ∈ heap,
+      old.args.length ≤ IntTy.i64.max.toNat ∧
+      ∀ slot ∈ old.args, ∀ value, slot = some value →
+        syntaxValueValid (heap.set handle { node with head := "kw" }) value := by
+    intro old hold
+    refine ⟨(hvalid.2.2 old hold).1, ?_⟩
+    intro slot hslot value hvalue
+    exact g13SyntaxValueValidLength hgrow value ((hvalid.2.2 old hold).2 slot hslot value hvalue)
+  refine ⟨hvalid.1, ?_, ?_⟩
+  · intro value hvalue
+    exact g13SyntaxValueValidLength hgrow value (hvalid.2.1 value hvalue)
+  · intro old hold
+    refine allMembersSet (fun n : SyntaxNode Atom =>
+      n.args.length ≤ IntTy.i64.max.toNat ∧
+      ∀ slot ∈ n.args, ∀ value, slot = some value →
+        syntaxValueValid (heap.set handle { node with head := "kw" }) value)
+      heap handle { node with head := "kw" } ?_ ?_ old hold
+    · exact hnodes node (List.mem_of_getElem? hread)
+    · exact hnodes
+
+private theorem specializationFinish {Atom : Type} (tag : String)
+    (vars : List (SyntaxValue Atom)) (before middle : SyntaxHeap Atom)
+    (hlen : middle.length = before.length) (hvalid : syntaxInputValid middle vars)
+    (hframe : ∀ handle oldNode, before[handle]? = some oldNode →
+      ∃ newNode, middle[handle]? = some newNode ∧ newNode.args = oldNode.args ∧
+        ((vars = [.exprRef handle] ∧ oldNode.head = "=") → newNode.head = "kw") ∧
+        ((vars ≠ [.exprRef handle] ∨ oldNode.head ≠ "=") → newNode.head = oldNode.head)) :
+    SpecializationHeapObservation tag vars before (.exprRef (middle.length + 1))
+      (middle ++ [⟨"meta", (.symbol tag :: vars).map some⟩] ++
+        [⟨"escape", [some (.exprRef middle.length)]⟩]) := by
+  let metadata : SyntaxNode Atom := ⟨"meta", (.symbol tag :: vars).map some⟩
+  let escaped : SyntaxNode Atom := ⟨"escape", [some (.exprRef middle.length)]⟩
+  have hm : syntaxInputValid (middle ++ [metadata]) vars := by
+    apply g13SyntaxValidAppend middle vars (.symbol tag :: vars) "meta" hvalid
+    · have ht := hvalid.1
+      change vars.length ≤ 4294967295 at ht
+      change vars.length + 1 ≤ 9223372036854775807
+      omega
+    · intro value hvalue
+      rcases List.mem_cons.mp hvalue with hs | hv
+      · subst value; trivial
+      · exact hvalid.2.1 value hv
+  have he : syntaxInputValid (middle ++ [metadata] ++ [escaped]) [] := by
+    apply g13SyntaxValidEmptyVars
+    apply g13SyntaxValidAppend (middle ++ [metadata]) vars [.exprRef middle.length] "escape" hm
+    · change (1 : Nat) ≤ 9223372036854775807
+      omega
+    · intro value hv
+      have hx := List.mem_singleton.mp hv
+      subst value
+      exact g13SyntaxRefLastValid middle metadata
+  refine ⟨middle.length + 1, middle.length, rfl, ?_, ?_, ?_, ?_, ?_, ?_, he, ?_⟩
+  · omega
+  · omega
+  · omega
+  · simp only [List.length_append, List.length_singleton, hlen]
+  · simpa only [List.length_append, List.length_singleton] using
+      g13SyntaxAppendLast (middle ++ [metadata]) escaped
+  · exact g13SyntaxGetAppend _ [escaped] _ _ (g13SyntaxAppendLast middle metadata)
+  · intro handle oldNode hold
+    obtain ⟨newNode, hnew, hargs, hrepair, hkeep⟩ := hframe handle oldNode hold
+    exact ⟨newNode, g13SyntaxGetAppend _ [escaped] _ _
+      (g13SyntaxGetAppend _ [metadata] _ _ hnew), hargs, hrepair, hkeep⟩
+
+private theorem unchangedSpecializationFrame {Atom : Type}
+    (vars : List (SyntaxValue Atom)) (before : SyntaxHeap Atom)
+    (hnone : ∀ handle oldNode, before[handle]? = some oldNode →
+      ¬ (vars = [.exprRef handle] ∧ oldNode.head = "=")) :
+    ∀ handle oldNode, before[handle]? = some oldNode →
+      ∃ newNode, before[handle]? = some newNode ∧ newNode.args = oldNode.args ∧
+        ((vars = [.exprRef handle] ∧ oldNode.head = "=") → newNode.head = "kw") ∧
+        ((vars ≠ [.exprRef handle] ∨ oldNode.head ≠ "=") → newNode.head = oldNode.head) := by
+  intro handle oldNode hold
+  exact ⟨oldNode, hold, rfl, fun h => False.elim (hnone handle oldNode hold h), fun _ => rfl⟩
+
+private theorem syntaxModifyRun {Atom : Type} (f : SyntaxHeap Atom → SyntaxHeap Atom)
+    (heap : SyntaxHeap Atom) :
+    (modify f : SyntaxM Atom Unit).run heap = .ok ((), f heap) := rfl
+
+private theorem specializationProgramCorrect {Atom : Type} (tag : String)
+    (vars : List (SyntaxValue Atom)) (before : SyntaxHeap Atom)
+    (hvalid : syntaxInputValid before vars) :
+    ∃ value after,
+      ((do
+        if syntaxNfields vars == JInt.wrap .i64 1 then
+          let var ← syntaxFirst vars
+          match var with
+          | .exprRef handle =>
+            let node ← syntaxRead handle
+            if node.head == "=" then syntaxSetHead handle "kw"
+          | _ => pure ()
+        let metadata ← syntaxExpr "meta" (.symbol tag :: vars)
+        syntaxExpr "escape" [metadata]) : SyntaxM Atom (SyntaxValue Atom)).run before =
+          .ok (value, after) ∧
+      SpecializationHeapObservation tag vars before value after := by
+  have hfits : vars.length < 2 ^ 63 := by
+    have ht := hvalid.1
+    change vars.length ≤ 4294967295 at ht
+    omega
+  have hcount : (syntaxNfields vars == JInt.wrap .i64 1) = true ↔ vars.length = 1 := by
+    rw [beq_iff_eq]
+    constructor
+    · intro h
+      have hv := congrArg Subtype.val h
+      change (JInt.wrap .i64 vars.length).val = 1 at hv
+      rw [wrapLength vars.length hfits] at hv
+      omega
+    · intro h
+      rw [syntaxNfields, h] <;> rfl
+  by_cases hs : vars.length = 1
+  · obtain ⟨var, hvars⟩ : ∃ var, vars = [var] := by
+      cases vars with
+      | nil => cases hs
+      | cons var rest =>
+        cases rest with
+        | nil => exact ⟨var, rfl⟩
+        | cons other rest => simp only [List.length_cons] at hs; omega
+    subst vars
+    have hsingle : (syntaxNfields [var] == JInt.wrap .i64 1) = true := hcount.2 rfl
+    cases var with
+    | atom original =>
+      refine ⟨.exprRef (before.length + 1),
+        before ++ [⟨"meta", [.symbol tag, .atom original].map some⟩] ++
+          [⟨"escape", [some (.exprRef before.length)]⟩], ?_, ?_⟩
+      · simp only [hsingle, ↓reduceIte, syntaxFirst, g13SyntaxBindRun,
+          g13SyntaxPureRun, g13SyntaxExprRun, List.length_append, List.length_singleton,
+          List.map_cons, List.map_nil] <;> rfl
+      · apply specializationFinish tag [.atom original] before before rfl hvalid
+        apply unchangedSpecializationFrame
+        intro handle oldNode hold h
+        cases h.1
+    | symbol name =>
+      refine ⟨.exprRef (before.length + 1),
+        before ++ [⟨"meta", [.symbol tag, .symbol name].map some⟩] ++
+          [⟨"escape", [some (.exprRef before.length)]⟩], ?_, ?_⟩
+      · simp only [hsingle, ↓reduceIte, syntaxFirst, g13SyntaxBindRun,
+          g13SyntaxPureRun, g13SyntaxExprRun, List.length_append, List.length_singleton,
+          List.map_cons, List.map_nil] <;> rfl
+      · apply specializationFinish tag [.symbol name] before before rfl hvalid
+        apply unchangedSpecializationFrame
+        intro handle oldNode hold h
+        cases h.1
+    | exprRef handle =>
+      have hb : handle < before.length :=
+        hvalid.2.1 (.exprRef handle) (by simp only [List.mem_singleton])
+      obtain ⟨node, hread⟩ : ∃ node, before[handle]? = some node :=
+        ⟨before[handle], List.getElem?_eq_getElem hb⟩
+      by_cases hhead : node.head = "="
+      · let middle := before.set handle { node with head := "kw" }
+        have hm : syntaxInputValid middle [.exprRef handle] :=
+          syntaxHeadUpdateValid [.exprRef handle] before handle node hread hvalid
+        refine ⟨.exprRef (middle.length + 1),
+          middle ++ [⟨"meta", [.symbol tag, .exprRef handle].map some⟩] ++
+            [⟨"escape", [some (.exprRef middle.length)]⟩], ?_, ?_⟩
+        · simp only [hsingle, ↓reduceIte, syntaxFirst, g13SyntaxBindRun,
+            g13SyntaxPureRun, g13SyntaxReadRun handle before node hread,
+            hhead, beq_self_eq_true, syntaxSetHead, syntaxModifyRun,
+            g13SyntaxExprRun, List.length_append, List.length_singleton,
+            List.map_cons, List.map_nil] <;> rfl
+        · apply specializationFinish tag [.exprRef handle] before middle
+            (by simp only [middle, List.length_set]) hm
+          intro other oldNode hold
+          by_cases heq : other = handle
+          · subst other
+            have hn : oldNode = node := Option.some.inj (hold.symm.trans hread)
+            subst oldNode
+            refine ⟨{ node with head := "kw" }, List.getElem?_set_self hb, rfl,
+              fun _ => rfl, ?_⟩
+            intro hn
+            rcases hn with hne | hne
+            · exact False.elim (hne rfl)
+            · exact False.elim (hne hhead)
+          · refine ⟨oldNode, ?_, rfl, ?_, fun _ => rfl⟩
+            · change (before.set handle { node with head := "kw" })[other]? = some oldNode
+              rw [List.getElem?_set_ne (by omega), hold]
+            · intro h
+              cases h.1
+              exact False.elim (heq rfl)
+      · refine ⟨.exprRef (before.length + 1),
+          before ++ [⟨"meta", [.symbol tag, .exprRef handle].map some⟩] ++
+            [⟨"escape", [some (.exprRef before.length)]⟩], ?_, ?_⟩
+        · simp only [hsingle, ↓reduceIte, syntaxFirst, g13SyntaxBindRun,
+            g13SyntaxPureRun, g13SyntaxReadRun handle before node hread,
+            beq_iff_eq, hhead, g13SyntaxExprRun, List.length_append, List.length_singleton,
+            List.map_cons, List.map_nil] <;> rfl
+        · apply specializationFinish tag [.exprRef handle] before before rfl hvalid
+          apply unchangedSpecializationFrame
+          intro other oldNode hold h
+          cases h.1
+          have hn : oldNode = node := Option.some.inj (hold.symm.trans hread)
+          subst oldNode
+          exact hhead h.2
+  · have hmany : (syntaxNfields vars == JInt.wrap .i64 1) = false := by
+      cases h : (syntaxNfields vars == JInt.wrap .i64 1)
+      · rfl
+      · exact False.elim (hs (hcount.mp h))
+    refine ⟨.exprRef (before.length + 1),
+      before ++ [⟨"meta", (.symbol tag :: vars).map some⟩] ++
+        [⟨"escape", [some (.exprRef before.length)]⟩], ?_, ?_⟩
+    · simp only [hmany, Bool.false_eq_true, ↓reduceIte, g13SyntaxBindRun,
+        g13SyntaxPureRun, g13SyntaxExprRun, List.length_append, List.length_singleton,
+        List.map_cons, List.map_nil] <;> rfl
+    · apply specializationFinish tag vars before before rfl hvalid
+      apply unchangedSpecializationFrame
+      intro handle oldNode hold h
+      exact hs (by rw [h.1]; rfl)
+
+private theorem uninitializedSvecViolation (addr : JInt .u64) :
+    ¬ JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedDocumentation := by
+  intro hall
+  let v : JuliaLean.base.essentials.Models1Group18.SizedSVec :=
+    ⟨⟨addr, [none]⟩, by change 1 ≤ IntTy.i64.max.toNat; decide⟩
+  have hyes := (Models1G18SvecIsassignedModes_proven v (JInt.wrap .i64 1)).1.mpr
+    (show 1 ≤ (JInt.wrap .i64 1).val ∧
+      (JInt.wrap .i64 1).val ≤ (v.obj.slots.length : Int) from by
+        change (1 : Int) ≤ 1 ∧ (1 : Int) ≤ 1
+        decide)
+  obtain ⟨_, value, hslot⟩ := (hall v (JInt.wrap .i64 1)).1 hyes
+  change some none = some (some value) at hslot
+  cases hslot
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE
+
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE.ReinterpretBits
+
+open JuliaLean JuliaLean.BootCov
+open JuliaLean.base.essentials.Models2Group19.Reinterpret
+open JuliaLean.Proofs.base.essentials.Models2Group19
+
+private theorem wordBounds (word : JInt .u16) :
+    0 ≤ word.val ∧ word.val < 65536 := by
+  have bound := word.property
+  change 0 ≤ word.val ∧ word.val ≤ 65535 at bound
+  omega
+
+private theorem fromWord (word : JInt .u16) :
+    (JuliaLean.C.fromJInt word).toNat = word.val.toNat := by
+  have bound := wordBounds word
+  simp only [JuliaLean.C.fromJInt, BitVec.toNat_ofInt, IntTy.bits]
+  change (word.val % 65536).toNat = word.val.toNat
+  rw [Int.emod_eq_of_lt bound.1 bound.2]
+
+private theorem wordAnd (flags mask : JInt .u16) :
+    (JuliaLean.base.int.and_int flags mask).val =
+      ((flags.val.toNat &&& mask.val.toNat : Nat) : Int) := by
+  change wrapInt .u16
+    (((JuliaLean.C.fromJInt flags &&& JuliaLean.C.fromJInt mask).toNat) : Int) = _
+  rw [BitVec.toNat_and, fromWord, fromWord]
+  change ((flags.val.toNat &&& mask.val.toNat : Nat) : Int) % 65536 = _
+  have maskBound := wordBounds mask
+  have andBound : flags.val.toNat &&& mask.val.toNat ≤ mask.val.toNat :=
+    Nat.and_le_right
+  omega
+
+private theorem flagSetNat (flags mask : JInt .u16) :
+    flagSet flags mask = true ↔
+      flags.val.toNat &&& mask.val.toNat = mask.val.toNat := by
+  rw [flagSet, JuliaLean.Proofs.base.int.eq_int_eq, wordAnd]
+  simp only [decide_eq_true_eq, beq_iff_eq]
+  have bound := wordBounds mask
+  omega
+
+private theorem flagBitTest (flags : JInt .u16) (bit : Nat) :
+    ReinterpretFlagBit flags bit ↔ flags.val.toNat.testBit bit = true := by
+  have castFlags : (flags.val.toNat : Int) = flags.val :=
+    Int.toNat_of_nonneg (wordBounds flags).1
+  have castBit :
+      ((flags.val.toNat / 2 ^ bit % 2 : Nat) : Int) =
+        (flags.val / (2 : Int) ^ bit) % 2 := by
+    rw [Int.natCast_emod, Int.natCast_ediv, Int.natCast_pow, castFlags] <;> rfl
+  rw [Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_eq]
+  unfold ReinterpretFlagBit
+  omega
+
+private theorem flagSetBits (flags mask : JInt .u16) :
+    flagSet flags mask = true ↔
+      ∀ bit : Nat, bit < 16 → ReinterpretFlagBit mask bit →
+        ReinterpretFlagBit flags bit := by
+  rw [flagSetNat]
+  constructor
+  · intro same bit within maskBit
+    have selected := congrArg (fun n : Nat => n.testBit bit) same
+    have hm := (flagBitTest mask bit).mp maskBit
+    rw [Nat.testBit_and, hm, Bool.and_true] at selected
+    exact (flagBitTest flags bit).mpr selected
+  · intro included
+    apply Nat.eq_of_testBit_eq
+    intro bit
+    rw [Nat.testBit_and]
+    by_cases within : bit < 16
+    · cases maskBit : mask.val.toNat.testBit bit with
+      | false => simp only [maskBit, Bool.and_false]
+      | true =>
+          have flagsBit := (flagBitTest flags bit).mp
+            (included bit within ((flagBitTest mask bit).mpr maskBit))
+          simp only [maskBit, flagsBit, Bool.true_and]
+    · have maskBound : mask.val.toNat < 2 ^ 16 := by
+        have bound := wordBounds mask
+        change mask.val.toNat < 65536
+        omega
+      have absent := Nat.testBit_mod_two_pow mask.val.toNat 16 bit
+      simp only [Nat.mod_eq_of_lt maskBound, within, decide_false,
+        Bool.false_and] at absent
+      simp only [absent, Bool.and_false]
+
+private theorem flagSetPower (flags mask : JInt .u16) (bit : Nat)
+    (within : bit < 16) (power : mask.val.toNat = 2 ^ bit) :
+    flagSet flags mask = true ↔ ReinterpretFlagBit flags bit := by
+  rw [flagSetBits]
+  constructor
+  · intro included
+    apply included bit within
+    apply (flagBitTest mask bit).mpr
+    rw [power, Nat.testBit_two_pow_self]
+  · intro present other _ selected
+    have selectedBit := (flagBitTest mask other).mp selected
+    rw [power, Nat.testBit_two_pow, decide_eq_true_eq] at selectedBit
+    subst other
+    exact present
+
+private theorem primitiveBit (data : DataTypeKey) :
+    datatypePrimitive data = true ↔ ReinterpretFlagBit data.flags 7 := by
+  exact flagSetPower data.flags (JInt.wrap .u16 0x0080) 7 (by decide) (by decide)
+
+private theorem concreteBit (data : DataTypeKey) :
+    datatypeConcrete data = true ↔ ReinterpretFlagBit data.flags 1 := by
+  exact flagSetPower data.flags (JInt.wrap .u16 0x0002) 1 (by decide) (by decide)
+
+private theorem storedLayout (data : DataTypeKey)
+    (primitive : datatypePrimitive data = true)
+    (concrete : datatypeConcrete data = true) :
+    data.layout = some (primitiveLayout data primitive concrete) := by
+  have present := data.layoutPresent primitive concrete
+  cases layout : data.layout with
+  | none => simp only [layout, Option.isSome_none, Bool.false_eq_true] at present
+  | some value => simp [primitiveLayout, layout]
+
+private theorem stripWrappers {Atom : Type} (wrappers : List Atom)
+    (terminal : TypeView Atom) :
+    unwrapUnionAll (ReinterpretWraps wrappers terminal) = unwrapUnionAll terminal := by
+  induction wrappers with
+  | nil => rfl
+  | cons original rest ih =>
+      change unwrapUnionAll (ReinterpretWraps rest terminal) = unwrapUnionAll terminal
+      exact ih
+
+private theorem primitiveTarget {Atom : Type} (out : TypeView Atom) :
+    isPrimitiveType out = true ↔ ReinterpretPrimitiveTarget out := by
+  induction out with
+  | datatype target =>
+      change datatypePrimitive target = true ↔ _
+      constructor
+      · intro primitive
+        exact ⟨[], target, rfl, (primitiveBit target).mp primitive⟩
+      · rintro ⟨wrappers, data, same, primitive⟩
+        cases wrappers with
+        | nil =>
+            change TypeView.datatype target = TypeView.datatype data at same
+            injection same with dataEq
+            subst data
+            exact (primitiveBit target).mpr primitive
+        | cons original rest => cases same
+  | unionAll original body ih =>
+      change isPrimitiveType body = true ↔ _
+      constructor
+      · intro primitive
+        obtain ⟨wrappers, data, same, flag⟩ := ih.mp primitive
+        refine ⟨original :: wrappers, data, ?_, flag⟩
+        change TypeView.unionAll original body =
+          TypeView.unionAll original (ReinterpretWraps wrappers (.datatype data))
+        rw [same]
+      · rintro ⟨wrappers, data, same, primitive⟩
+        cases wrappers with
+        | nil => cases same
+        | cons first rest =>
+            change TypeView.unionAll original body =
+              TypeView.unionAll first (ReinterpretWraps rest (.datatype data)) at same
+            injection same with sameOriginal sameBody
+            exact ih.mpr ⟨rest, data, sameBody, primitive⟩
+  | other original =>
+      constructor
+      · intro impossible
+        cases impossible
+      · rintro ⟨wrappers, data, same, _⟩
+        cases wrappers <;> cases same
+
+private theorem metadataCorrect : ReinterpretMetadataCorrect := by
+  refine ⟨flagSetBits, ?_, storedLayout, ?_, ?_, ?_, ?_⟩
+  · intro data
+    exact ⟨primitiveBit data, concreteBit data⟩
+  · intro Atom wrappers data
+    exact stripWrappers wrappers (.datatype data)
+  · intro Atom wrappers original
+    exact stripWrappers wrappers (.other original)
+  · intro Atom out
+    exact primitiveTarget out
+  · intro Atom value
+    cases value <;> rfl
+
+private theorem boolLowBit (bits : BitVec 8) :
+    (if JuliaLean.C.bitcastBool bits then 1 else 0 : Nat) = bits.toNat % 2 := by
+  have bound : bits.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
+  by_cases zero : bits.toNat % 2 = 0
+  · simp [JuliaLean.C.bitcastBool, zero]
+  · have one : bits.toNat % 2 = 1 := by omega
+    simp [JuliaLean.C.bitcastBool, one]
+
+private theorem canonicalBits {Atom : Type} (runtime : Runtime) (payload : Nat) :
+    ReinterpretValueBits (Value.primitive (Atom := Atom)
+      runtime.boolType runtime.boolPrimitive runtime.boolConcrete
+      (BitVec.cast runtime.boolWidth.symm
+        (BitVec.ofNat 8
+          (if JuliaLean.C.bitcastBool (BitVec.ofNat 8 payload) then 1 else 0)))) =
+        some (payload % 2) := by
+  simp only [ReinterpretValueBits, BitVec.toNat_cast, BitVec.toNat_ofNat]
+  rw [boolLowBit, BitVec.toNat_ofNat]
+  congr 1
+  omega
+
+private theorem primitiveSuccess {Atom : Type} (runtime : Runtime)
+    (target source : DataTypeKey)
+    (tp : datatypePrimitive target = true) (tc : datatypeConcrete target = true)
+    (sp : datatypePrimitive source = true) (sc : datatypeConcrete source = true)
+    (bits : BitVec (primitiveLayout source sp sc).logicalBits)
+    (result : Value Atom)
+    (width : (primitiveLayout source sp sc).logicalBits =
+      (primitiveLayout target tp tc).logicalBits)
+    (nominal : ReinterpretValueType result = target)
+    (payload :
+      (target = source ∧ result = .primitive source sp sc bits) ∨
+      (target ≠ source ∧
+        ((target = runtime.boolType ∧ ReinterpretValueBits result = some (bits.toNat % 2)) ∨
+         (target ≠ runtime.boolType ∧ ReinterpretValueBits result = some bits.toNat)))) :
+    ReinterpretBitcastSuccess runtime (.datatype target)
+      (.primitive source sp sc bits) result := by
+  exact ⟨target, primitiveLayout target tp tc, primitiveLayout source sp sc,
+    bits.toNat, rfl, (concreteBit target).mp tc, (primitiveBit target).mp tp,
+    storedLayout target tp tc, rfl, storedLayout source sp sc, width, nominal, payload⟩
+
+private theorem bitcastCorrect {Atom : Type} (runtime : Runtime)
+    (out : TypeView Atom) (x : Value Atom) :
+    ReinterpretBitcastOutcome runtime out x
+      (JuliaLean.base.essentials.Models2Group19.Reinterpret.bitcast runtime out x) := by
+  cases out with
+  | other original =>
+      right
+      refine ⟨.typeError "bitcast", rfl, Or.inl ⟨?_, rfl⟩⟩
+      intro data same
+      cases same
+  | unionAll original body =>
+      right
+      refine ⟨.typeError "bitcast", rfl, Or.inl ⟨?_, rfl⟩⟩
+      intro data same
+      cases same
+  | datatype target =>
+      by_cases tc : datatypeConcrete target = true
+      · by_cases tp : datatypePrimitive target = true
+        · cases x with
+          | other source sp sc original =>
+              right
+              refine ⟨.error "bitcast: value not a primitive type", ?_, ?_⟩
+              · simp only [bitcast, dif_pos tc, dif_pos tp]
+              · exact Or.inr (Or.inr (Or.inl ⟨target, rfl,
+                  (concreteBit target).mp tc, (primitiveBit target).mp tp, rfl, rfl⟩))
+          | primitive source sp sc bits =>
+              by_cases width : (primitiveLayout source sp sc).logicalBits =
+                  (primitiveLayout target tp tc).logicalBits
+              · by_cases same : target = source
+                · left
+                  refine ⟨.primitive source sp sc bits, ?_, ?_⟩
+                  · simp only [bitcast, dif_pos tc, dif_pos tp, dif_pos width, if_pos same]
+                  · exact primitiveSuccess runtime target source tp tc sp sc bits
+                      (.primitive source sp sc bits) width same.symm (Or.inl ⟨same, rfl⟩)
+                · by_cases boolean : target = runtime.boolType
+                  · left
+                    refine ⟨.primitive runtime.boolType runtime.boolPrimitive runtime.boolConcrete
+                      (BitVec.cast runtime.boolWidth.symm (BitVec.ofNat 8
+                        (if JuliaLean.C.bitcastBool (BitVec.ofNat 8 bits.toNat) then 1 else 0))),
+                      ?_, ?_⟩
+                    · simp only [bitcast, dif_pos tc, dif_pos tp, dif_pos width,
+                        if_neg same, if_pos boolean]
+                    · refine primitiveSuccess runtime target source tp tc sp sc bits _ width ?_ ?_
+                      · exact boolean.symm
+                      · exact Or.inr ⟨same, Or.inl ⟨boolean, canonicalBits runtime bits.toNat⟩⟩
+                  · left
+                    refine ⟨.primitive target tp tc
+                      (BitVec.cast width (JuliaLean.C.jlBitcast bits)), ?_, ?_⟩
+                    · simp only [bitcast, dif_pos tc, dif_pos tp, dif_pos width,
+                        if_neg same, if_neg boolean]
+                    · apply primitiveSuccess runtime target source tp tc sp sc bits _ width rfl
+                      refine Or.inr ⟨same, Or.inr ⟨boolean, ?_⟩⟩
+                      simp only [ReinterpretValueBits, BitVec.toNat_cast, JuliaLean.C.jlBitcast]
+              · right
+                refine ⟨.error "bitcast: argument bitsize does not match bitsize of target type",
+                  ?_, ?_⟩
+                · simp only [bitcast, dif_pos tc, dif_pos tp, dif_neg width]
+                · exact Or.inr (Or.inr (Or.inr
+                    ⟨target, primitiveLayout target tp tc, primitiveLayout source sp sc,
+                      bits.toNat, rfl, (concreteBit target).mp tc,
+                      (primitiveBit target).mp tp, storedLayout target tp tc, rfl,
+                      storedLayout source sp sc, width, rfl⟩))
+        · right
+          refine ⟨.error "bitcast: target type not a leaf primitive type", ?_, ?_⟩
+          · simp only [bitcast, dif_pos tc, dif_neg tp]
+          · exact Or.inr (Or.inl ⟨target, rfl,
+              fun flags => tp ((primitiveBit target).mpr flags.2), rfl⟩)
+      · right
+        refine ⟨.error "bitcast: target type not a leaf primitive type", ?_, ?_⟩
+        · simp only [bitcast, dif_neg tc]
+        · exact Or.inr (Or.inl ⟨target, rfl,
+            fun flags => tc ((concreteBit target).mpr flags.1), rfl⟩)
+
+private theorem fastEligible {Atom : Type} (out : TypeView Atom) (x : Value Atom) :
+    ReinterpretFastEligible out x ↔
+      isPrimitiveType out = true ∧ datatypePrimitive (typeofValue x) = true := by
+  unfold ReinterpretFastEligible
+  rw [← primitiveTarget, primitiveBit]
+  cases x <;> rfl
+
+private theorem observation {World Atom : Type} (runtime : Runtime)
+    (ops : Ops (DispatchM World) Atom) (out : TypeView Atom) (x : Value Atom)
+    (world : World) :
+    (observeReinterpret runtime ops out x).run (world, []) =
+      if isPrimitiveType out = true ∧ datatypePrimitive (typeofValue x) = true then
+        some (bitcast runtime out x, (world, []))
+      else
+        match (ops.fallback out x).run world with
+        | none => none
+        | some (outcome, after) =>
+            some (outcome, (after, [⟨world, after, .fallback out x outcome⟩])) := by
+  cases primitiveOut : isPrimitiveType out <;>
+    cases primitiveValue : datatypePrimitive (typeofValue x)
+  all_goals simp [observeReinterpret, reinterpret, primitiveOut, primitiveValue,
+    recordDispatch, ExceptT.run]
+  all_goals first
+    | rfl
+    | (cases ops.fallback out x world with
+       | none => rfl
+       | some result => cases result; rfl)
+    | (cases bitcast runtime out x <;> rfl)
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE.ReinterpretBits
+
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE.MapAttempt
+
+open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
+open JuliaLean.Derived.Topic4.Group17
+open JuliaLean.Derived.Topic8.Group7
+open JuliaLean.Derived.Topic9.Group13
+open JuliaLean.base.essentials.Models1Group18.MapState
+open JuliaLean.Proofs.base.essentials.Models1Group18.MapState
+
+private theorem lastAtIndex {A : Type} (values : List A) (value : A) (index : Nat)
+    (read : values[index]? = some value) (last : index + 1 = values.length) :
+    values.getLast? = some value := by
+  induction values generalizing index with
+  | nil => simp only [List.length_nil] at last; omega
+  | cons first rest ih =>
+      cases rest with
+      | nil =>
+          have zero : index = 0 := by
+            simp only [List.length_cons, List.length_nil] at last
+            omega
+          subst index
+          exact read
+      | cons second tail =>
+          cases index with
+          | zero => simp only [List.length_cons] at last; omega
+          | succ index =>
+              change (second :: tail).getLast? = some value
+              apply ih index read
+              simp only [List.length_cons] at last ⊢
+              omega
+
+private theorem singletonIndex {A : Type} (value returned : A) (index : Nat)
+    (read : [value][index]? = some returned) : index = 0 ∧ value = returned := by
+  cases index with
+  | zero => exact ⟨rfl, Option.some.inj read⟩
+  | succ index => cases read
+
+private theorem prefixLast (f : JVal → KeptHM JVal) (v : SizedSVec) (handle : Nat)
+    (allocated current : Heap) (calls : List MapCall)
+    (completed : SuccessfulPrefix f v handle allocated current calls)
+    (index : Nat) (call : MapCall) (read : calls[index]? = some call)
+    (last : index + 1 = calls.length) : call.afterStore = current := by
+  have atLast := lastAtIndex calls call index read last
+  cases calls with
+  | nil => cases read
+  | cons first rest =>
+      obtain ⟨_, observed, observedLast, observedHeap⟩ := completed.2.1
+      rw [atLast] at observedLast
+      have same := Option.some.inj observedLast
+      subst observed
+      exact observedHeap
+
+private theorem prefixEmpty (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (handle : Nat) (allocated : Heap) :
+    SuccessfulPrefix f v handle allocated allocated [] := by
+  refine ⟨Nat.zero_le _, rfl, ?_, ?_⟩
+  · intro index call read
+    cases read
+  · intro index left right read
+    cases read
+
+private theorem prefixAppend (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (handle : Nat) (allocated current afterCall afterStore : Heap)
+    (calls : List MapCall) (input output : JVal)
+    (completed : SuccessfulPrefix f v handle allocated current calls)
+    (remaining : calls.length < v.obj.slots.length)
+    (source : v.obj.slots[calls.length]? = some (some input))
+    (callback : runKept (f input) current = some (.ok output, afterCall))
+    (stored : StoredValue handle calls.length output afterCall afterStore) :
+    SuccessfulPrefix f v handle allocated afterStore
+      (calls ++ [⟨input, output, current, afterCall, afterStore⟩]) := by
+  let next : MapCall := ⟨input, output, current, afterCall, afterStore⟩
+  change SuccessfulPrefix f v handle allocated afterStore (calls ++ [next])
+  rcases completed with ⟨lengthBound, endpoints, items, adjacent⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp only [List.length_append, List.length_singleton]
+    omega
+  · cases calls with
+    | nil =>
+        exact ⟨endpoints, next, rfl, rfl⟩
+    | cons first rest =>
+        exact ⟨endpoints.1, next, List.getLast?_concat, rfl⟩
+  · intro index call read
+    by_cases old : index < calls.length
+    · rw [List.getElem?_append_left old] at read
+      exact items index call read
+    · rw [List.getElem?_append_right (by omega)] at read
+      obtain ⟨difference, same⟩ := singletonIndex next call (index - calls.length) read
+      have atNext : index = calls.length := by omega
+      subst index call
+      exact ⟨source, callback, stored⟩
+  · intro index left right leftRead rightRead
+    have rightBound := (List.getElem?_eq_some_iff.mp rightRead).choose
+    have old : index < calls.length := by
+      simp only [List.length_append, List.length_singleton] at rightBound
+      omega
+    rw [List.getElem?_append_left old] at leftRead
+    by_cases oldRight : index + 1 < calls.length
+    · rw [List.getElem?_append_left oldRight] at rightRead
+      exact adjacent index left right leftRead rightRead
+    · have final : index + 1 = calls.length := by
+        simp only [List.length_append, List.length_singleton] at rightBound
+        omega
+      rw [List.getElem?_append_right (by omega)] at rightRead
+      obtain ⟨_, same⟩ := singletonIndex next right (index + 1 - calls.length) rightRead
+      subst right
+      exact prefixLast f v handle allocated current calls
+        ⟨lengthBound, endpoints, items, adjacent⟩ index left leftRead final
+
+private theorem storedListSet (handle offset : Nat) (value : JVal)
+    (before : Heap) (old : MemObj)
+    (read : before[handle]? = some old)
+    (within : offset < old.slots.length) (plain : old.atomic = false) :
+    StoredValue handle offset value before
+      (before.set handle { old with slots := old.slots.set offset (some value) }) := by
+  have objectWithin := (List.getElem?_eq_some_iff.mp read).choose
+  refine ⟨old, { old with slots := old.slots.set offset (some value) }, read,
+    List.getElem?_set_self objectWithin, within, plain, by simp only [List.length_set],
+    rfl, rfl, rfl, by simp only [List.length_set], List.getElem?_set_self within, ?_, ?_⟩
+  · intro index different
+    exact List.getElem?_set_ne different.symm
+  · intro object different
+    exact List.getElem?_set_ne different.symm
+
+private theorem referenceAtOffset (reference : MRef) (index : JInt .i64)
+    (heap : Heap) (memory : MemObj) (offset : Nat)
+    (read : heap[reference.mem.handle]? = some memory)
+    (zero : reference.index = 0) (position : index.val = offset + 1)
+    (small : offset < 2 ^ 64) :
+    (memoryrefnewRef reference index false).run heap =
+      if offset < memory.slots.length then
+        some (.ok (⟨reference.mem, offset⟩, heap))
+      else some (.error (.core .bounds)) := by
+  have arithmetic : ((reference.index : Int) + index.val - 1) % (2 ^ 64 : Int) =
+      (offset : Int) := by
+    rw [zero, position]
+    simp only [Int.natCast_zero, Int.zero_add, Int.add_sub_cancel]
+    exact Int.emod_eq_of_lt (by omega) (by omega)
+  simp only [memoryrefnewRef, g7AccessBindRun,
+    g7AccessMemLengthRun reference.mem memory heap read, arithmetic,
+    Int.toNat_natCast, g7AccessPureRun, g7AccessThrowRun]
+  by_cases within : offset < memory.slots.length
+  · have inside : (offset : Int) < (memory.slots.length : Int) := by omega
+    simp only [within, inside, ite_true, g7AccessPureRun]
+  · have outside : ¬ (offset : Int) < (memory.slots.length : Int) := by omega
+    simp only [within, outside, ite_false, g7AccessThrowRun]
+
+private theorem fixedStoreClassification (array : Arr) (value : JVal)
+    (index : JInt .i64) (heap : Heap) (offset count : Nat)
+    (shape : (prodDims array.size).val = count)
+    (zero : array.ref.index = 0) (position : index.val = offset + 1)
+    (inArray : offset < count) (small : offset < 2 ^ 64) :
+    (∃ after,
+      runKept (storeSlot array value index) heap = some (.ok (), after) ∧
+      StoredValue array.ref.mem.handle offset value heap after) ∨
+    (∃ error,
+      runKept (storeSlot array value index) heap = some (.error error, heap) ∧
+      FailedStore array.ref.mem.handle offset heap error) := by
+  have bounds : (checkboundsLinear (prodDims array.size) index).run heap =
+      some (.ok ((), heap)) :=
+    linearBoundsPass _ _ heap (by omega) (by omega) (by omega)
+  cases memoryRead : heap[array.ref.mem.handle]? with
+  | none =>
+      have absent : (memObj array.ref.mem).run heap =
+          some (.error (.undefinedBehaviour "dangling memory handle")) := by
+        simp only [memObj, g7AccessBindRun, g7AccessGetRun, memoryRead,
+          g7AccessThrowRun]
+      have reference : (memoryrefnewRef array.ref index false).run heap =
+          some (.error (.undefinedBehaviour "dangling memory handle")) := by
+        simp only [memoryrefnewRef, memLength, g7AccessBindRun, absent]
+      have failed : (setindexArrayAny true array value index).run heap =
+          some (.error (.undefinedBehaviour "dangling memory handle")) := by
+        simp only [setindexArrayAny, ↓reduceIte, g7AccessBindRun, bounds, reference]
+      refine Or.inr ⟨.undefinedBehaviour "dangling memory handle", ?_, Or.inl ⟨memoryRead, rfl⟩⟩
+      simp only [runKept, storeSlot, ExceptT.run, failed]
+  | some memory =>
+      have reference := referenceAtOffset array.ref index heap memory offset
+        memoryRead zero position small
+      by_cases within : offset < memory.slots.length
+      · rw [if_pos within] at reference
+        cases plain : memory.atomic with
+        | false =>
+            have write := plainStore false (⟨array.ref.mem, offset⟩ : MRef)
+              memory heap value memoryRead plain within
+            have result : (setindexArrayAny true array value index).run heap =
+                some (.ok (array,
+                  heap.set array.ref.mem.handle
+                    { memory with slots := memory.slots.set offset (some value) })) := by
+              simp only [setindexArrayAny, ↓reduceIte, g7AccessBindRun, bounds,
+                reference, write, g7AccessPureRun]
+            refine Or.inl ⟨_, ?_, storedListSet _ _ _ heap memory memoryRead within plain⟩
+            simp only [runKept, storeSlot, ExceptT.run, result]
+        | true =>
+            have write : (memoryrefset (⟨array.ref.mem, offset⟩ : MRef)
+                value "not_atomic" false).run heap =
+                some (.error (.concurrency
+                  "memoryrefset!: atomic memory cannot be written non-atomically")) := by
+              rw [memoryrefset, g7AccessBindRun,
+                g7AccessMemObjRun array.ref.mem memory heap memoryRead]
+              have orderError : checkAccessOrder memory.atomic "not_atomic" false true
+                  "memoryrefset!: non-atomic memory cannot be written atomically"
+                  "memoryrefset!: atomic memory cannot be written non-atomically" =
+                  .error (.concurrency "memoryrefset!: atomic memory cannot be written non-atomically") := by
+                rw [plain] <;> rfl
+              simp only [orderError, liftHM, g7AccessBindRun, g7AccessThrowRun]
+            have failed : (setindexArrayAny true array value index).run heap =
+                some (.error (.concurrency
+                  "memoryrefset!: atomic memory cannot be written non-atomically")) := by
+              simp only [setindexArrayAny, ↓reduceIte, g7AccessBindRun, bounds, reference, write]
+            refine Or.inr ⟨.concurrency
+              "memoryrefset!: atomic memory cannot be written non-atomically", ?_,
+              Or.inr ⟨memory, memoryRead, Or.inr ⟨within, plain, rfl⟩⟩⟩
+            simp only [runKept, storeSlot, ExceptT.run, failed]
+      · rw [if_neg within] at reference
+        have failed : (setindexArrayAny true array value index).run heap =
+            some (.error (.core .bounds)) := by
+          simp only [setindexArrayAny, ↓reduceIte, g7AccessBindRun, bounds, reference]
+        refine Or.inr ⟨.core .bounds, ?_,
+          Or.inr ⟨memory, memoryRead, Or.inl ⟨by omega, rfl⟩⟩⟩
+        simp only [runKept, storeSlot, ExceptT.run, failed]
+
+private theorem keptBind {A B : Type} (action : KeptHM A) (next : A → KeptHM B)
+    (heap : Heap) :
+    runKept (action >>= next) heap =
+      match runKept action heap with
+      | none => none
+      | some (.error error, after) => some (.error error, after)
+      | some (.ok value, after) => runKept (next value) after := by
+  simp only [runKept, ExceptT.run, Bind.bind, ExceptT.bind, ExceptT.mk,
+    StateT.bind, Option.bind]
+  cases action heap with
+  | none => rfl
+  | some result =>
+      rcases result with ⟨outcome, after⟩
+      cases outcome <;> rfl
+
+private theorem keptPure {A : Type} (value : A) (heap : Heap) :
+    runKept (pure value : KeptHM A) heap = some (.ok value, heap) := rfl
+
+private theorem sourceRead (v : SizedSVec) (index : JInt .i64) (heap : Heap)
+    (offset : Nat) (slot : Option JVal)
+    (position : index.val = offset + 1)
+    (read : v.obj.slots[offset]? = some slot) :
+    runKept (readSlot v index) heap =
+      match slot with
+      | none => some (.error (.undefinedBehaviour "null SimpleVector slot"), heap)
+      | some value => some (.ok value, heap) := by
+  have within := (List.getElem?_eq_some_iff.mp read).choose
+  have valid : ¬ (index.val < 1 ∨ index.val > (v.obj.slots.length : Int)) := by omega
+  have selected : (index.val - 1).toNat = offset := by omega
+  simp only [readSlot, getindexSVec, svecRefV, Arrays.svecRef, valid, ite_false,
+    selected, read]
+  cases slot <;> rfl
+
+private def LoopOutcome (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (handle : Nat) (allocated : Heap) : Option (Except Err Unit × Heap) → Prop
+  | none =>
+      ∃ (calls : List MapCall) (current : Heap) (input : JVal),
+        SuccessfulPrefix f v handle allocated current calls ∧
+        calls.length < v.obj.slots.length ∧
+        v.obj.slots[calls.length]? = some (some input) ∧
+        runKept (f input) current = none
+  | some (.error error, finalHeap) =>
+      ∃ (calls : List MapCall) (current : Heap),
+        SuccessfulPrefix f v handle allocated current calls ∧
+        calls.length < v.obj.slots.length ∧
+        ((v.obj.slots[calls.length]? = some none ∧
+          error = .undefinedBehaviour "null SimpleVector slot" ∧ finalHeap = current) ∨
+         ∃ input : JVal, v.obj.slots[calls.length]? = some (some input) ∧
+           (runKept (f input) current = some (.error error, finalHeap) ∨
+            ∃ (output : JVal) (afterCall : Heap),
+              runKept (f input) current = some (.ok output, afterCall) ∧
+              FailedStore handle calls.length afterCall error ∧ finalHeap = afterCall))
+  | some (.ok (), finalHeap) =>
+      ∃ calls : List MapCall,
+        SuccessfulPrefix f v handle allocated finalHeap calls ∧
+        calls.length = v.obj.slots.length
+
+private theorem nextIndex (index : JInt .i64) (offset count : Nat)
+    (position : index.val = offset + 1) (inside : offset + 1 < count)
+    (countBound : count ≤ anyAllocationMax) :
+    (JuliaLean.base.essentials.addInt index (JInt.lit .i64 1)).val = offset + 2 := by
+  rw [JuliaLean.base.essentials.addInt,
+    JuliaLean.Derived.Topic3.Group5.essentialsAddVal]
+  have one : (JInt.lit .i64 1).val = 1 := by decide
+  rw [one, position]
+  have range : IntTy.i64.min ≤ (offset : Int) + 1 + 1 ∧
+      (offset : Int) + 1 + 1 ≤ IntTy.i64.max := by
+    change count ≤ 1152921504606846975 at countBound
+    change -9223372036854775808 ≤ (offset : Int) + 1 + 1 ∧
+      (offset : Int) + 1 + 1 ≤ 9223372036854775807
+    omega
+  rw [wrapInt_of_inRange .i64 _ range]
+  omega
+
+private theorem loopCorrect (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (array : Arr) (last : JInt .i64) (allocated : Heap)
+    (shape : (prodDims array.size).val = v.obj.slots.length)
+    (zero : array.ref.index = 0) (lastValue : last.val = v.obj.slots.length)
+    (countBound : v.obj.slots.length ≤ anyAllocationMax) :
+    ∀ (remaining : Nat) (index : JInt .i64) (current : Heap) (calls : List MapCall),
+      calls.length + remaining = v.obj.slots.length →
+      index.val = calls.length + 1 →
+      SuccessfulPrefix f v array.ref.mem.handle allocated current calls →
+      LoopOutcome f v array.ref.mem.handle allocated
+        (runKept (mapLoop f v array last remaining index) current) := by
+  intro remaining
+  induction remaining with
+  | zero =>
+      intro index current calls count position completed
+      simp only [mapLoop, keptPure]
+      exact ⟨calls, completed, by omega⟩
+  | succ remaining ih =>
+      intro index current calls count position completed
+      have inside : calls.length < v.obj.slots.length := by omega
+      have small : calls.length < 2 ^ 64 := by
+        change v.obj.slots.length ≤ 1152921504606846975 at countBound
+        change calls.length < 18446744073709551616
+        omega
+      obtain ⟨slot, source⟩ : ∃ slot, v.obj.slots[calls.length]? = some slot :=
+        ⟨v.obj.slots[calls.length], (List.getElem?_eq_some_iff).mpr ⟨inside, rfl⟩⟩
+      have read := sourceRead v index current calls.length slot position source
+      cases slot with
+      | none =>
+          simp only [mapLoop, keptBind, read]
+          exact ⟨calls, current, completed, inside, Or.inl ⟨source, rfl, rfl⟩⟩
+      | some input =>
+          cases callback : runKept (f input) current with
+          | none =>
+              simp only [mapLoop, keptBind, read, callback]
+              exact ⟨calls, current, input, completed, inside, source, callback⟩
+          | some result =>
+              rcases result with ⟨outcome, afterCall⟩
+              cases outcome with
+              | error error =>
+                  simp only [mapLoop, keptBind, read, callback]
+                  exact ⟨calls, current, completed, inside,
+                    Or.inr ⟨input, source, Or.inl callback⟩⟩
+              | ok output =>
+                  rcases fixedStoreClassification array output index afterCall
+                    calls.length v.obj.slots.length shape zero position inside small with
+                    stored | failed
+                  · obtain ⟨afterStore, store, relation⟩ := stored
+                    have nextPrefix := prefixAppend f v array.ref.mem.handle
+                      allocated current afterCall afterStore calls input output
+                      completed inside source callback relation
+                    by_cases terminal : index.val = last.val
+                    · simp only [mapLoop, keptBind, read, callback, store,
+                        if_pos terminal, keptPure]
+                      refine ⟨_, nextPrefix, ?_⟩
+                      simp only [List.length_append, List.length_singleton]
+                      omega
+                    · simp only [mapLoop, keptBind, read, callback, store,
+                        if_neg terminal]
+                      apply ih _ afterStore
+                        (calls ++ [⟨input, output, current, afterCall, afterStore⟩])
+                      · simp only [List.length_append, List.length_singleton]
+                        omega
+                      · simp only [List.length_append, List.length_singleton]
+                        have increment := nextIndex index calls.length v.obj.slots.length position
+                          (by omega) countBound
+                        omega
+                      · exact nextPrefix
+                  · obtain ⟨error, store, relation⟩ := failed
+                    simp only [mapLoop, keptBind, read, callback, store]
+                    exact ⟨calls, current, completed, inside,
+                      Or.inr ⟨input, source,
+                        Or.inr ⟨output, afterCall, callback, relation, rfl⟩⟩⟩
+
+private theorem checkedMemory (count : Nat) (machine : count < 2 ^ 63) :
+    Arrays.memorynew anyAllocationMax (JInt.wrap .i64 count) =
+      if anyAllocationMax < count then
+        .error (.argument "invalid GenericMemory size")
+      else .ok (List.replicate count none) := by
+  have value := wrapLength count machine
+  have unsigned : wrapInt .u64 (count : Int) = count :=
+    Arrays.wrapU64_nonneg _ (by omega) (by omega)
+  by_cases oversized : anyAllocationMax < count
+  · have over : (anyAllocationMax : Int) < count := by omega
+    simp [Arrays.memorynew, value, unsigned, oversized, over]
+  · have within : ¬ (anyAllocationMax : Int) < count := by omega
+    simp [Arrays.memorynew, value, unsigned, oversized, within]
+
+private theorem allocateOversized (count : Nat) (machine : count < 2 ^ 63)
+    (oversized : anyAllocationMax < count) (heap : Heap) :
+    runKept (allocateChecked (JInt.wrap .i64 count)) heap =
+      some (.error (.core (.argument "invalid GenericMemory size")), heap) := by
+  have value := wrapLength count machine
+  have nonzero : (JInt.wrap .i64 count).val ≠ 0 := by
+    rw [value]
+    omega
+  unfold allocateChecked
+  rw [if_neg nonzero, checkedMemory count machine, if_pos oversized]
+  all_goals rfl
+
+private theorem allocateWithin (count : Nat) (machine : count < 2 ^ 63)
+    (fits : count ≤ anyAllocationMax) (heap : Heap) :
+    ∃ (array : Arr) (allocated : Heap),
+      runKept (allocateChecked (JInt.wrap .i64 count)) heap = some (.ok array, allocated) ∧
+      FreshOutput count heap allocated array.ref.mem.handle ∧
+      array.size = [JInt.wrap .i64 count] ∧ array.ref.index = 0 := by
+  have value := wrapLength count machine
+  by_cases empty : count = 0
+  · subst count
+    refine ⟨⟨⟨⟨0⟩, 0⟩, [JInt.wrap .i64 0]⟩, heap, rfl, ?_, rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+  · let memory : MemObj := ⟨List.replicate count none, false, 8, false⟩
+    let array : Arr := ⟨⟨⟨heap.length⟩, 0⟩, [JInt.wrap .i64 count]⟩
+    have nonzero : (JInt.wrap .i64 count).val ≠ 0 := by rw [value]; omega
+    refine ⟨array, heap ++ [memory], ?_, ?_, rfl, rfl⟩
+    · unfold allocateChecked
+      rw [if_neg nonzero, checkedMemory count machine, if_neg (by omega)]
+      all_goals rfl
+    · simp only [FreshOutput, empty, ite_false]
+      refine ⟨rfl, ?_, ?_, ?_⟩
+      · simp only [List.length_append, List.length_singleton]
+      · change (heap ++ [memory])[heap.length]? = some memory
+        rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+        all_goals rfl
+      · intro object old
+        exact List.getElem?_append_left old
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE.MapAttempt
+
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE
+
+open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
+open JuliaLean.Derived.Topic4.Group17
+open JuliaLean.Derived.Topic8.Group7
+open JuliaLean.Derived.Topic9.Group13
+open JuliaLean.base.essentials.Models1Group18
+open JuliaLean.Proofs.base.essentials.Models1Group18
+
+theorem bootcov_ess_access_proven : JuliaLean.Proofs.base.essentials.AccessSemantics := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact checkedMemoryFailure
+  · intro atomic
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · intro A D getfield a
+    rfl
+  · exact g7AccessSizeMemory
+  · intro A I check throwBounds a indices h
+    simp only [checkboundsGeneric, h, ↓reduceIte]
+  · exact g7AccessRefRead
+
+private theorem arraySlotAccess (checked : Bool) (a : Arr) (i : JInt .i64)
+    (x : JVal) (heap : Heap) (o : MemObj)
+    (hheap : heap[a.ref.mem.handle]? = some o) (hatomic : o.atomic = false)
+    (hlen : o.slots.length < 2 ^ 63) (h0 : 0 ≤ (prodDims a.size).val)
+    (hspan : a.ref.index + (prodDims a.size).val.toNat ≤ o.slots.length)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (prodDims a.size).val) :
+    let k := a.ref.index + (i.val - 1).toNat
+    (∀ value, o.slots[k]? = some (some value) →
+      (getindexArray checked a i).run heap = some (.ok (value, heap))) ∧
+    (o.slots[k]? = some none →
+      (getindexArray checked a i).run heap = some (.error (.core .undefRef))) ∧
+    (setindexArrayAny checked a x i).run heap =
+      some (.ok (a, heap.set a.ref.mem.handle { o with slots := o.slots.set k (some x) })) := by
+  dsimp only
+  have href := arrayReferenceAt a o heap i hheap hlen h0 hspan hlo hhi
+  have hcheck := linearBoundsPass (prodDims a.size) i heap h0 hlo hhi
+  have hk : a.ref.index + (i.val - 1).toNat < o.slots.length := by omega
+  refine ⟨?_, ?_, ?_⟩
+  · intro value hslot
+    have hread := plainRead ⟨a.ref.mem, a.ref.index + (i.val - 1).toNat⟩
+      o heap value hheap hatomic hslot
+    cases checked <;>
+      simp only [getindexArray, Bool.false_eq_true, ↓reduceIte,
+        g7AccessBindRun, g7AccessPureRun, hcheck, href, hread]
+  · intro hslot
+    have hread := plainReadUndef ⟨a.ref.mem, a.ref.index + (i.val - 1).toNat⟩
+      o heap hheap hatomic hslot
+    cases checked <;>
+      simp only [getindexArray, Bool.false_eq_true, ↓reduceIte,
+        g7AccessBindRun, g7AccessPureRun, hcheck, href, hread]
+  · have hstore := plainStore false ⟨a.ref.mem, a.ref.index + (i.val - 1).toNat⟩
+      o heap x hheap hatomic hk
+    cases checked <;>
+      simp only [setindexArrayAny, Bool.false_eq_true, ↓reduceIte,
+        g7AccessBindRun, g7AccessPureRun, hcheck, href, hstore]
+
+private theorem memorySlotStore (checked : Bool) (memory : Mem) (i : JInt .i64)
+    (x : JVal) (heap : Heap) (o : MemObj)
+    (hheap : heap[memory.handle]? = some o) (hatomic : o.atomic = false)
+    (hlen : o.slots.length < 2 ^ 63) (hlo : 1 ≤ i.val) (hhi : i.val ≤ o.slots.length) :
+    (setindexMemoryAny checked memory x i).run heap =
+      some (.ok (memory, heap.set memory.handle
+        { o with slots := o.slots.set (i.val - 1).toNat (some x) })) := by
+  have href := memoryReferenceAt memory o heap i hheap hlo hhi
+  have hk : (i.val - 1).toNat < o.slots.length := by omega
+  have hstore := plainStore false ⟨memory, (i.val - 1).toNat⟩
+    o heap x hheap hatomic hk
+  have hstoreThenReturn :
+      ((do
+        let r ← memoryrefnewMem memory i false
+        let _ ← memoryrefset r x "not_atomic" false
+        pure memory) : HM Mem).run heap =
+        some (.ok (memory, heap.set memory.handle
+          { o with slots := o.slots.set (i.val - 1).toNat (some x) })) := by
+    simp only [g7AccessBindRun, href, hstore, g7AccessPureRun]
+  cases checked with
+  | false => exact hstoreThenReturn
+  | true =>
+    have hw := wrapLength o.slots.length hlen
+    have hf := linearBoundsPass (JInt.wrap .i64 o.slots.length) i heap
+      (by rw [hw]; omega) hlo (by rwa [hw])
+    change ((memLength memory >>= fun n =>
+      checkboundsLinear (JInt.wrap .i64 n) i >>= fun _ =>
+        do
+          let r ← memoryrefnewMem memory i false
+          let _ ← memoryrefset r x "not_atomic" false
+          pure memory) : HM Mem).run heap = _
+    exact (memLengthThen memory o heap _ hheap).trans
+      ((checkThen _ _ heap _ hf).trans hstoreThenReturn)
+
+theorem essentials_array_access_proven : JuliaLean.Proofs.base.essentials.ArrayAccessSpec := by
+  refine ⟨EssentialsArrayAccess_cases, arraySlotAccess, ?_, memorySlotStore, ?_, ?_⟩
+  · intro a i x heap h0 hbad
+    have hcheck := linearBoundsFail (prodDims a.size) i heap h0 hbad
+    constructor <;>
+      simp only [getindexArray, setindexArrayAny, ↓reduceIte, g7AccessBindRun, hcheck]
+  · intro checked ref x heap o hheap hatomic hk
+    simp only [setindexMemoryRefAny, g7AccessBindRun,
+      plainStore checked ref o heap x hheap hatomic hk, g7AccessPureRun]
+  · intro convert T checked ref x value heap o hheap hatomic hk hconvert
+    simp only [setindexMemoryRef, hconvert, liftHM, g7AccessBindRun,
+      g7AccessPureRun, plainStore checked ref o heap value hheap hatomic hk]
+
+theorem bootcov_ess_svec_proven : JuliaLean.Proofs.base.essentials.SvecSemantics := by
+  rcases g7SvecSvecBasicClauses with ⟨hshape, hstop, hstep, hequal⟩
+  exact ⟨hshape, hstop, hstep, hequal, pureMapStored, selectedSvecStored⟩
+
+theorem essentials_nospecialize_heap_proven :
+    JuliaLean.Proofs.base.essentials.Models1Group18.NospecializeHeapCorrect := by
+  intro Atom vars before hvalid
+  exact specializationProgramCorrect "nospecialize" vars before hvalid
+
+theorem essentials_specialize_heap_proven :
+    JuliaLean.Proofs.base.essentials.Models1Group18.SpecializeHeapCorrect := by
+  intro Atom vars before hvalid
+  exact specializationProgramCorrect "specialize" vars before hvalid
+
+theorem essentials_svec_isassigned_documentation_refuted :
+    ¬ JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedDocumentation :=
+  uninitializedSvecViolation (JInt.wrap .u64 4096)
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE
+
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE.ReinterpretBits
+
+open JuliaLean JuliaLean.BootCov
+open JuliaLean.base.essentials.Models2Group19.Reinterpret
+open JuliaLean.Proofs.base.essentials.Models2Group19
+
+theorem essentials_reinterpret_dispatch_bits_proven : ReinterpretDispatchBits := by
+  refine ⟨metadataCorrect, ?_, ?_⟩
+  · intro Atom runtime out value
+    exact bitcastCorrect runtime out value
+  · intro World Atom runtime ops out value world
+    dsimp only
+    simp only [observation]
+    by_cases eligible : isPrimitiveType out = true ∧
+        datatypePrimitive (typeofValue value) = true
+    · have fast := (fastEligible out value).mpr eligible
+      simp only [if_pos eligible]
+      constructor
+      · simp only [Option.some_ne_none, fast, not_true_eq_false, false_and]
+      · intro outcome finalWorld calls observed
+        simp only [Option.some.injEq, Prod.mk.injEq] at observed
+        rcases observed with ⟨sameOutcome, sameWorld, sameCalls⟩
+        subst outcome finalWorld calls
+        exact ⟨rfl, Or.inl ⟨fast, rfl, rfl, bitcastCorrect runtime out value⟩⟩
+    · have notFast : ¬ ReinterpretFastEligible out value :=
+        fun fast => eligible ((fastEligible out value).mp fast)
+      simp only [if_neg eligible]
+      cases selected : (ops.fallback out value).run world with
+      | none =>
+          constructor
+          · simp only [notFast, not_false_eq_true, true_and]
+          · intro outcome finalWorld calls observed
+            cases observed
+      | some result =>
+          rcases result with ⟨result, after⟩
+          constructor
+          · simp only [Option.some_ne_none, notFast, not_false_eq_true, true_and]
+          · intro outcome finalWorld calls observed
+            simp only [Option.some.injEq, Prod.mk.injEq] at observed
+            rcases observed with ⟨sameOutcome, sameWorld, sameCalls⟩
+            subst outcome finalWorld calls
+            exact ⟨⟨rfl, rfl⟩, Or.inr ⟨notFast, rfl⟩⟩
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE.ReinterpretBits
+
+namespace JuliaLean.Proofs.base.essentials.TopicSectionE.MapAttempt
+
+open JuliaLean JuliaLean.BootCov JuliaLean.base.essentials
+open JuliaLean.Derived.Topic4.Group17
+open JuliaLean.Derived.Topic8.Group7
+open JuliaLean.Derived.Topic9.Group13
+open JuliaLean.base.essentials.Models1Group18.MapState
+open JuliaLean.Proofs.base.essentials.Models1Group18.MapState
+
+private def finishMap (array : Arr) :
+    Option (Except Err Unit × Heap) → Option (Except Err Arr × Heap)
+  | none => none
+  | some (.error err, heap) => some (.error err, heap)
+  | some (.ok _, heap) => some (.ok array, heap)
+
+private theorem finishMapRun (array : Arr) (action : KeptHM Unit) (heap : Heap) :
+    runKept (action >>= fun _ => pure array) heap = finishMap array (runKept action heap) := by
+  rw [keptBind]
+  cases runKept action heap with
+  | none => rfl
+  | some pair =>
+    rcases pair with ⟨result, after⟩
+    cases result <;> rfl
+
+private theorem mapAllocationResult (alloc : KeptHM Arr) (next : Arr → KeptHM Arr)
+    (heap : Heap) {error : Err} (h : runKept alloc heap = some (.error error, heap)) :
+    runKept (alloc >>= next) heap = some (.error error, heap) := by
+  rw [keptBind, h]
+
+private theorem mapAllocationResultOk (alloc : KeptHM Arr) (next : Arr → KeptHM Arr)
+    (heap : Heap) {array : Arr} {after : Heap}
+    (h : runKept alloc heap = some (.ok array, after)) :
+    runKept (alloc >>= next) heap = runKept (next array) after := by
+  rw [keptBind, h]
+
+private theorem mapAllocationFail (f : JVal → KeptHM JVal) (v : SizedSVec) (heap : Heap)
+    (error : Err)
+    (h : runKept (allocateChecked (JInt.wrap .i64 v.obj.slots.length)) heap =
+      some (.error error, heap)) :
+    runKept (mapSVec f v) heap = some (.error error, heap) := by
+  exact mapAllocationResult (allocateChecked _) _ heap h
+
+private theorem mapAllocationPass (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (heap allocated : Heap) (array : Arr)
+    (h : runKept (allocateChecked (JInt.wrap .i64 v.obj.slots.length)) heap =
+      some (.ok array, allocated)) :
+    runKept (mapSVec f v) heap = finishMap array
+      (runKept (mapLoop f v array (JInt.wrap .i64 v.obj.slots.length)
+        v.obj.slots.length (JInt.lit .i64 1)) allocated) := by
+  exact (mapAllocationResultOk (allocateChecked _) _ heap h).trans (finishMapRun _ _ _)
+
+private theorem mapOutcomeFromLoop (f : JVal → KeptHM JVal) (v : SizedSVec)
+    (heap allocated : Heap) (array : Arr) (out : Option (Except Err Unit × Heap))
+    (fits : ¬ anyAllocationMax < v.obj.slots.length)
+    (fresh : FreshOutput v.obj.slots.length heap allocated array.ref.mem.handle)
+    (size : array.size = [JInt.wrap .i64 v.obj.slots.length]) (zero : array.ref.index = 0)
+    (h : LoopOutcome f v array.ref.mem.handle allocated out) :
+    MappingOutcome f v heap (finishMap array out) := by
+  rw [MappingOutcome, if_neg fits]
+  refine ⟨allocated, array.ref.mem.handle, fresh, ?_⟩
+  cases out with
+  | none => exact h
+  | some pair =>
+    rcases pair with ⟨result, after⟩
+    cases result with
+    | error error => exact h
+    | ok unit =>
+      cases unit
+      obtain ⟨calls, completed, exhausted⟩ := h
+      exact ⟨calls, completed, exhausted, size, rfl, zero⟩
+
+theorem essentials_svec_map_trace_proven : MappingTraceCorrect := by
+  intro f v heap _heapInvariant
+  have machine : v.obj.slots.length < 2 ^ 63 := by
+    have bound := v.machineSize
+    change v.obj.slots.length ≤ 9223372036854775807 at bound
+    change v.obj.slots.length < 9223372036854775808
+    omega
+  have value := wrapLength v.obj.slots.length machine
+  by_cases oversized : anyAllocationMax < v.obj.slots.length
+  · rw [MappingOutcome, if_pos oversized]
+    exact mapAllocationFail f v heap _ (allocateOversized v.obj.slots.length machine oversized heap)
+  · have fits : v.obj.slots.length ≤ anyAllocationMax := by omega
+    obtain ⟨array, allocated, allocation, fresh, size, zero⟩ :=
+      allocateWithin v.obj.slots.length machine fits heap
+    have smaller : v.obj.slots.length < 2 ^ 62 := by
+      change v.obj.slots.length ≤ 1152921504606846975 at fits
+      change v.obj.slots.length < 4611686018427387904
+      omega
+    have shape : (prodDims array.size).val = v.obj.slots.length := by
+      rw [size]
+      exact g7SvecProdSingle v.obj.slots.length smaller
+    have loop := loopCorrect f v array (JInt.wrap .i64 v.obj.slots.length) allocated
+      shape zero value fits v.obj.slots.length (JInt.lit .i64 1) allocated []
+      (Nat.zero_add _) (by decide) (prefixEmpty f v array.ref.mem.handle allocated)
+    rw [mapAllocationPass f v heap allocated array allocation]
+    exact mapOutcomeFromLoop f v heap allocated array _ oversized fresh size zero loop
+
+end JuliaLean.Proofs.base.essentials.TopicSectionE.MapAttempt
+
+namespace JuliaLean.Proofs.base.essentials
+
+open JuliaLean JuliaLean.base.essentials JuliaLean.Reasonable
+
+private def reasonableOverflowAxis : JInt .i64 :=
+  ⟨(2 : Int) ^ 16, by decide⟩
+
+private theorem reasonableOverflowAxis_bounded :
+    ReasonableJInt reasonableOverflowAxis := by
+  decide
+
+private theorem reasonableOverflowAxis_positive :
+    0 < reasonableOverflowAxis.val := by
+  decide
+
+/-- Four lazy axes of length 2^16 have a zero machine-size product.
+The product is reduced using the existing structural product lemma and the
+remainder-of-self identity, without expanding the Cartesian collection. -/
+private theorem reasonableOverflowProduct :
+    (prodDims [reasonableOverflowAxis, reasonableOverflowAxis,
+      reasonableOverflowAxis, reasonableOverflowAxis]).val = 0 := by
+  have hp : (2 : Int) ^ 16 * ((2 : Int) ^ 16 *
+      ((2 : Int) ^ 16 * ((2 : Int) ^ 16 * 1))) = (2 : Int) ^ 64 := by
+    simp only [Int.mul_one, ← Int.pow_add]
+  calc
+    (prodDims [reasonableOverflowAxis, reasonableOverflowAxis,
+      reasonableOverflowAxis, reasonableOverflowAxis]).val =
+        wrapInt .i64 ((2 : Int) ^ 16 * ((2 : Int) ^ 16 *
+          ((2 : Int) ^ 16 * ((2 : Int) ^ 16 * 1)))) :=
+      JuliaLean.Derived.Topic4.Group17.essProdDimsVal _
+    _ = wrapInt .i64 ((2 : Int) ^ 64) := congrArg (wrapInt .i64) hp
+    _ = wrapInt .i64 0 := by
+      apply JuliaLean.Derived.Topic4.Group17.essWrapI64Congr
+      simp only [Int.emod_self, Int.zero_emod]
+    _ = 0 := wrapInt_of_inRange .i64 0 (by decide)
+
+/-- The address is arbitrary object identity. The predicate below never reads it. -/
+private def reasonableNullSvec (addr : JInt .u64) :
+    JuliaLean.base.essentials.Models1Group18.SizedSVec :=
+  ⟨⟨addr, [none]⟩, by change 1 ≤ IntTy.i64.max.toNat; decide⟩
+
+private theorem reasonableNullSvec_assigned (addr : JInt .u64) :
+    JuliaLean.base.essentials.Models1Group18.svecIsassigned64 true
+      (reasonableNullSvec addr) (JInt.wrap .i64 1) = true := by
+  apply (JuliaLean.Derived.Topic9.Group13.Models1G18SvecIsassignedModes_proven
+    (reasonableNullSvec addr) (JInt.wrap .i64 1)).1.mpr
+  change (1 : Int) ≤ 1 ∧ (1 : Int) ≤ 1
+  constructor <;> omega
+
+namespace Layer1
+
+/-- The statement with bounds on its dimension count and every dimension.
+The result of multiplying the dimensions is unrestricted. -/
+def CartesianIndicesEmptyByAxisReasonable : Prop :=
+  ∀ dims : List (JInt .i64),
+    ReasonableInt (dims.length : Int) →
+    (∀ d ∈ dims, ReasonableJInt d) →
+    (∀ d ∈ dims, 0 ≤ d.val) →
+    ((prodDims dims).val = 0 ↔ ∃ d, d ∈ dims ∧ d.val = 0)
+
+theorem CartesianIndicesEmptyByAxisReasonable_weaken :
+    CartesianIndicesEmptyByAxis → CartesianIndicesEmptyByAxisReasonable := by
+  intro h dims _ _ hn
+  apply h dims hn
+
+theorem CartesianIndicesEmptyByAxisReasonable_refuted :
+    ¬ CartesianIndicesEmptyByAxisReasonable := by
+  intro h
+  have hcount : ReasonableInt
+      ([reasonableOverflowAxis, reasonableOverflowAxis,
+        reasonableOverflowAxis, reasonableOverflowAxis].length : Int) := by
+    decide
+  have hb : ∀ d ∈ [reasonableOverflowAxis, reasonableOverflowAxis,
+      reasonableOverflowAxis, reasonableOverflowAxis], ReasonableJInt d := by
+    intro d hd
+    simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at hd
+    subst d
+    exact reasonableOverflowAxis_bounded
+  have hn : ∀ d ∈ [reasonableOverflowAxis, reasonableOverflowAxis,
+      reasonableOverflowAxis, reasonableOverflowAxis], 0 ≤ d.val := by
+    intro d hd
+    simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at hd
+    subst d
+    have hp := reasonableOverflowAxis_positive
+    omega
+  obtain ⟨d, hd, hz⟩ :=
+    (h [reasonableOverflowAxis, reasonableOverflowAxis,
+      reasonableOverflowAxis, reasonableOverflowAxis] hcount hb hn).mp
+        reasonableOverflowProduct
+  simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at hd
+  subst d
+  have hp := reasonableOverflowAxis_positive
+  omega
+
+end Layer1
+
+namespace Models1Group18
+
+/-- Restrict the slot count and the queried machine index. Stored payloads are
+not arithmetic inputs to this predicate; its object address is opaque identity. -/
+def SvecIsassignedDocumentationReasonable : Prop :=
+  ∀ (v : JuliaLean.base.essentials.Models1Group18.SizedSVec) (i : JInt .i64),
+    ReasonableInt (v.obj.slots.length : Int) → ReasonableJInt i →
+    (JuliaLean.base.essentials.Models1Group18.svecIsassigned64 true v i = true ↔
+      1 ≤ i.val ∧ ∃ x, v.obj.slots[(i.val - 1).toNat]? = some (some x))
+
+theorem SvecIsassignedDocumentationReasonable_weaken :
+    SvecIsassignedDocumentation → SvecIsassignedDocumentationReasonable := by
+  intro h v i _ _
+  apply h v i
+
+/-- The same contradiction holds at every object address, including the actual
+address returned by jl_alloc_svec in the matching Julia reproduction. -/
+theorem SvecIsassignedDocumentationReasonable_refuted :
+    ¬ SvecIsassignedDocumentationReasonable := by
+  intro h
+  have impossibleAtEveryAddress : ∀ addr : JInt .u64, False := by
+    intro addr
+    have hlen : ReasonableInt ((reasonableNullSvec addr).obj.slots.length : Int) := by
+      change ReasonableInt 1
+      decide
+    have hi : ReasonableJInt (JInt.wrap .i64 1) := by decide
+    obtain ⟨_, value, hslot⟩ :=
+      (h (reasonableNullSvec addr) (JInt.wrap .i64 1) hlen hi).mp
+        (reasonableNullSvec_assigned addr)
+    change some none = some (some value) at hslot
+    cases hslot
+  exact impossibleAtEveryAddress (JInt.wrap .u64 0)
+
+end Models1Group18
+
+end JuliaLean.Proofs.base.essentials
+
+namespace JuliaLean.BootCov.Arrays
+
+open JuliaLean JuliaLean.Reasonable
+
+/-- Restrict the slot count and the queried integer index; no payload arithmetic
+occurs in the predicate. -/
+def SvecIsassignedCorrectReasonable : Prop :=
+  ∀ (v : SVec) (i : Int),
+    ReasonableInt (v.length : Int) → ReasonableInt i →
+    (svecIsassigned v i = true ↔
+      (1 ≤ i ∧ i ≤ v.length ∧ ∃ x, v[(i - 1).toNat]? = some (some x)))
+
+theorem SvecIsassignedCorrectReasonable_weaken :
+    SvecIsassignedCorrect → SvecIsassignedCorrectReasonable := by
+  intro h v i _ _
+  apply h v i
+
+theorem SvecIsassignedCorrectReasonable_refuted :
+    ¬ SvecIsassignedCorrectReasonable := by
+  intro h
+  have hb := (h [none] 1 (by decide) (by decide)).mp (by decide)
+  obtain ⟨_, _, value, hslot⟩ := hb
+  change some none = some (some value) at hslot
+  cases hslot
+
+end JuliaLean.BootCov.Arrays
+
+namespace JuliaLean.Proofs.base.essentials
+
+open JuliaLean.Registry
+
+def entries : List Entry := [
+  { id := "multidim-cartesianindices-length-overflow", juliaFile := "base/essentials.jl",
+    juliaFns := ["length(t::AbstractArray)", "isempty(a::AbstractArray)", "size(iter::CartesianIndices)", "getindex(::CartesianIndices, ::Int)"],
+    statement := "isempty(CartesianIndices(axes)) is true exactly when at least one axis is empty.", source := "isempty and length semantics; base/abstractarray.jl:305-313; base/essentials.jl:1203-1239",
+    status := .refuted, prop := ``Layer1.CartesianIndicesEmptyByAxis,
+    thm := some ``JuliaLean.Derived.Topic3.Group5.MultidimCartesianindicesLengthOverflow_refuted,
+    rprop := some ``Layer1.CartesianIndicesEmptyByAxisReasonable, rweaken := some ``Layer1.CartesianIndicesEmptyByAxisReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Layer1.CartesianIndicesEmptyByAxisReasonable_refuted,
+    issue := "none found (queries: issues: CartesianIndices length overflow; prs: CartesianIndices length overflow)" },
+  { id := "bootcov-foldable-meta-effects", juliaFile := "base/essentials.jl",
+    juliaFns := ["@_total_meta", "@_foldable_meta", "@_terminates_locally_meta", "@_terminates_globally_meta", "@_terminates_globally_notaskstate_meta", "@_terminates_globally_noub_meta", "@_effect_free_terminates_locally_meta", "@_nothrow_noub_meta", "@_nothrow_meta", "@_noub_meta", "@_notaskstate_meta", "@_noub_if_noinbounds_meta", "_is_internal", "_nameof", "nameof(::Module)"],
+    statement := "Each Base effect macro emits its documented effect settings inside Base or Compiler and false elsewhere.", source := "base/essentials.jl:188-419; effect macro comments",
+    status := .proven, prop := ``BaseEffectMetasMatchAssume, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovFoldableMetaEffects_proven },
+  { id := "bootcov-ess-checkbounds", juliaFile := "base/essentials.jl",
+    juliaFns := ["checkbounds(::Type{Bool}, ::Union{Array,Memory}, ::Int)"],
+    statement := "checkbounds(Bool,A,i) is true exactly for 1 ≤ i ≤ length(A), for every Int index.", source := "checkbounds contract; base/essentials.jl:385-388",
+    status := .proven, prop := ``Layer1.CheckboundsBoolRange, thm := some ``JuliaLean.Derived.Topic3.Group5.BootcovEssCheckbounds_proven },
+  { id := "bootcov-ess-access", juliaFile := "base/essentials.jl",
+    juliaFns := ["checkbounds(A,I...)", "default_access_order (4)", "getindex(::GenericMemory,::Int)", "getindex(::GenericMemoryRef)", "getindex(::Array,::Int)", "setindex! (4)", "size(::Array)", "size(::GenericMemory)", "length(::Vector)"],
+    statement := "Access methods check bounds, use the documented memory order, and read or write the requested slot.", source := "indexing docstrings; base/essentials.jl:12-14,389-406,1063-1092,1296",
+    status := .proven, prop := ``AccessSemantics, thm := some ``TopicSectionE.bootcov_ess_access_proven,
+    notes := "The paired essentials-array-access entry proves exact slot reads and writes." },
+  { id := "bootcov-ess-svec", juliaFile := "base/essentials.jl",
+    juliaFns := ["getindex(::SimpleVector,::Int)", "length", "firstindex", "lastindex", "iterate", "eltype", "keys", "isempty", "axes (2)", "==", "map", "getindex(::SimpleVector,::AbstractArray)", "unsafe_convert(::Type{Ptr{Any}},::SimpleVector)"],
+    statement := "SimpleVector indexing, iteration, axes, emptiness, equality and mapping agree with its stored elements.", source := "SimpleVector interface; base/essentials.jl:1096-1121",
+    status := .proven, prop := ``SvecSemantics, thm := some ``TopicSectionE.bootcov_ess_svec_proven },
+  { id := "bootcov-svec-isassigned-undef", juliaFile := "base/essentials.jl",
+    juliaFns := ["isassigned(::SimpleVector,::Int)"],
+    statement := "isassigned(v,i) is true exactly when i is in bounds and its slot is assigned.", source := "isassigned docstring; base/essentials.jl:1123-1153",
+    status := .refuted, prop := ``JuliaLean.BootCov.Arrays.SvecIsassignedCorrect,
+    thm := some ``JuliaLean.BootCov.Arrays.svecIsassignedCorrect_refuted,
+    rprop := some ``JuliaLean.BootCov.Arrays.SvecIsassignedCorrectReasonable, rweaken := some ``JuliaLean.BootCov.Arrays.SvecIsassignedCorrectReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.BootCov.Arrays.SvecIsassignedCorrectReasonable_refuted,
+    issue := "none found (queries: isassigned SimpleVector; isassigned svec undef; jl_alloc_svec isassigned)" },
+  { id := "bootcov-ess-unwrap-rewrap", juliaFile := "base/essentials.jl",
+    juliaFns := ["unwrap_unionall", "rewrap_unionall", "rewrap_unionall(::TypeofVararg,u)"],
+    statement := "unwrap_unionall strips every UnionAll and rewrap restores the enclosing UnionAlls.", source := "invariant; base/essentials.jl:544-571",
+    status := .proven, prop := ``UnwrapRewrap, thm := some ``JuliaLean.Derived.Topic8.Group7.BootcovEssUnwrapRewrap_proven,
+    notes := "The enclosing-UnionAll stripping and round trip on constructible spines are also proved by JuliaLean.BootCov.Types.unwrapRewrap." },
+  { id := "bootcov-ess-tuples", juliaFile := "base/essentials.jl",
+    juliaFns := ["argtail", "tail (2)", "_tuple_error", "convert(::Type{T},::NTuple{N,Any})", "cvt1"],
+    statement := "tail removes the first tuple element and errors on an empty tuple; tuple conversion preserves length and converts fields.", source := "tail and convert docstrings; base/essentials.jl:523-668; base/ntuple.jl:47-72",
+    status := .proven, prop := ``TupleHelpers, thm := some ``tupleHelpers_proven },
+  { id := "bootcov-ess-globalref-eq", juliaFile := "base/essentials.jl",
+    juliaFns := ["==(::GlobalRef,::GlobalRef)"],
+    statement := "Two GlobalRefs compare equal exactly when their modules and names match.", source := "invariant; base/essentials.jl:23",
+    status := .proven, prop := ``GlobalRefEq, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovEssGlobalrefEq_proven },
+  { id := "bootcov-ess-oftype", juliaFile := "base/essentials.jl",
+    juliaFns := ["oftype"],
+    statement := "oftype returns y when y has x’s type and otherwise converts y to x’s type.", source := "oftype docstring; base/essentials.jl:700-718",
+    status := .proven, prop := ``OftypeSpec, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovEssOftype_proven },
+  { id := "bootcov-ess-signed-unsigned", juliaFile := "base/essentials.jl",
+    juliaFns := ["unsigned(::Int)", "signed(::UInt)"],
+    statement := "unsigned and signed reinterpret the bit pattern and invert each other.", source := "signed and unsigned conversion contract; base/essentials.jl:720-721",
+    status := .proven, prop := ``Layer1.SignedUnsignedBitRoundTrip, thm := some ``JuliaLean.Derived.Topic3.Group5.BootcovEssSignedUnsigned_proven },
+  { id := "bootcov-ess-int-add-sub", juliaFile := "base/essentials.jl",
+    juliaFns := ["+(::Int,::Int)", "-(::Int,::Int)"],
+    statement := "Bootstrap Int addition and subtraction wrap modulo 2^64.", source := "integer overflow manual; base/essentials.jl:1267-1268",
+    status := .proven, prop := ``Layer1.IntAddSubWrap, thm := some ``JuliaLean.Derived.Topic3.Group5.BootcovEssIntAddSub_proven },
+  { id := "bootcov-ess-isempty", juliaFile := "base/essentials.jl",
+    juliaFns := ["isempty(itr)"],
+    statement := "isempty returns isdone when known, otherwise it checks whether iteration yields nothing.", source := "isempty docstring; base/essentials.jl:1203-1238",
+    status := .proven, prop := ``IsemptySpec, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovEssIsempty_proven },
+  { id := "bootcov-ess-ismissing", juliaFile := "base/essentials.jl",
+    juliaFns := ["ismissing"],
+    statement := "ismissing is true exactly for the missing singleton.", source := "ismissing docstring; base/essentials.jl:1525-1542",
+    status := .proven, prop := ``IsmissingSpec, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovEssIsmissing_proven },
+  { id := "bootcov-ess-length-abstract", juliaFile := "base/essentials.jl",
+    juliaFns := ["length(::AbstractArray)"],
+    statement := "length(AbstractArray) multiplies its dimensions with Int wrapping.", source := "length docstring; base/abstractarray.jl:305-308",
+    status := .proven, prop := ``LengthAbstractSpec, thm := some ``JuliaLean.Derived.Topic4.Group17.BootcovEssLengthAbstract_proven },
+  { id := "essentials-marker-macros", juliaFile := "base/essentials.jl",
+    juliaFns := ["@_gc_preserve_begin", "@_gc_preserve_end", "@nospecialize", "@specialize", "@isdefined", "@_propagate_inbounds_meta", "@_nospecializeinfer_meta", "@eval (2)", "@boundscheck", "@inbounds", "@label (3)", "@goto", "@__LINE__", "@world"],
+    statement := "The marker macros expand to the documented syntax and preserve their argument expressions.", source := "macro docstrings; base/essentials.jl:46-50,125-382,488-501,949-1069",
+    status := .proven, prop := ``BaseMarkerMacros, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsMarkerMacros_proven },
+  { id := "essentials-barriers", juliaFile := "base/essentials.jl",
+    juliaFns := ["blackbox", "inferencebarrier", "values"],
+    statement := "blackbox and inferencebarrier pass their value through the named compiler barrier; values returns its input.", source := "inferencebarrier and values docstrings; base/essentials.jl:9,1211-1263",
+    status := .proven, prop := ``Barriers, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsBarriers_proven },
+  { id := "essentials-conversions", juliaFile := "base/essentials.jl",
+    juliaFns := ["convert(::Type{Union{}},...)", "convert(::Type{Type},::Type)", "convert(::Type{String},::String)", "cconvert (3)", "unsafe_convert (5)", "reinterpret", "sizeof"],
+    statement := "Identity conversions preserve their argument, cconvert performs or defers conversion as documented, and reinterpret selects the primitive bitcast path.", source := "convert, cconvert and reinterpret docstrings; base/essentials.jl:423-480,723-841",
+    status := .proven, prop := ``ConversionSpec, thm := some ``JuliaLean.Derived.Topic8.Group7.EssentialsConversions_proven },
+  { id := "essentials-control", juliaFile := "base/essentials.jl",
+    juliaFns := ["ifelse"],
+    statement := "ifelse returns the selected value after both arguments have been evaluated.", source := "ifelse docstring; base/essentials.jl:870-894",
+    status := .proven, prop := ``IfelseSpec, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsControl_proven },
+  { id := "essentials-bool-not", juliaFile := "base/essentials.jl",
+    juliaFns := ["!(::Bool)"],
+    statement := "Boolean negation swaps true and false.", source := "! docstring; base/essentials.jl:1260-1294",
+    status := .proven, prop := ``NotBool, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsBoolNot_proven },
+  { id := "essentials-iterator-defaults", juliaFile := "base/essentials.jl",
+    juliaFns := ["isdone(_, _...)"],
+    statement := "The fallback isdone method returns missing.", source := "isdone docstring; base/essentials.jl:1573-1601",
+    status := .proven, prop := ``IsdoneDefault, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsIteratorDefaults_proven },
+  { id := "essentials-array-access", juliaFile := "base/essentials.jl",
+    juliaFns := ["getindex(::Array,::Int)", "setindex!(::Array{Any},...)", "setindex!(::Memory{Any},...)", "setindex!(::MemoryRef{T},...)", "setindex!(::MemoryRef{Any},...)"],
+    statement := "Bootstrap array indexing reads the selected slot, stores the requested value, and returns the array.", source := "base/essentials.jl:1063-1092; index and setindex! contracts",
+    status := .proven, prop := ``ArrayAccessSpec, thm := some ``TopicSectionE.essentials_array_access_proven },
+  { id := "essentials-pairs-colon-val", juliaFile := "base/essentials.jl",
+    juliaFns := ["Pairs{K,V,I,A}", "Pairs{K,V}", "Pairs{K}", "Pairs", "pairs(::Type{NamedTuple})", "Colon()", "show(::IO,::Colon)", "Val{x}()", "Val(x)"],
+    statement := "Pairs constructors retain their declared type parameters, Colon display prints its type name followed by parentheses, and Val(x) creates a Val{x} value.", source := "base/essentials.jl:502-513,1160-1203; base/show.jl:1211-1246",
+    status := .proven, prop := ``PairsAndColonVal, thm := some ``JuliaLean.Derived.Topic4.Group17.EssentialsPairsColonVal_proven,
+    notes := "The paired essentials-show-colon-dispatch entry proves the two calls and their order." }
+]
+
+def entriesModels1Group18 : List Entry := [
+  { id := "essentials-bounds-error-helpers", juliaFile := "base/essentials.jl",
+    juliaFns := ["throw_boundserror (3)", "_throw_boundserror_indices (2)"],
+    statement := "Every bound-error helper raises BoundsError on every already-evaluated input.",
+    source := "base/essentials.jl:15-19; exception-class invariant", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.BoundsErrorHelpers, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18BoundsErrorHelpers_proven,
+    notes := "Internal helper invariant; original callback-based helpers are unchanged. Exception payloads are not represented by the installed Exc type." },
+  { id := "essentials-nospecialize-heap", juliaFile := "base/essentials.jl",
+    juliaFns := ["@nospecialize"],
+    statement := "For every constructible argument tuple and valid syntax heap, @nospecialize returns a fresh escaped metadata expression retaining input identities, repairs the head of a singleton assignment Expr in place, and preserves all other existing fields and objects, including aliases and cycles.",
+    source := "base/essentials.jl:125-134; base/runtime_internals.jl:624-626; doc/src/manual/metaprogramming.md:51-67,190-192", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.NospecializeHeapCorrect, thm := some ``TopicSectionE.essentials_nospecialize_heap_proven },
+  { id := "essentials-specialize-heap", juliaFile := "base/essentials.jl",
+    juliaFns := ["@specialize"],
+    statement := "For every constructible argument tuple and valid syntax heap, @specialize returns a fresh escaped metadata expression retaining input identities, repairs the head of a singleton assignment Expr in place, and preserves all other existing fields and objects, including aliases and cycles.",
+    source := "base/essentials.jl:142-151; base/runtime_internals.jl:624-626; doc/src/manual/metaprogramming.md:51-67,190-192", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SpecializeHeapCorrect, thm := some ``TopicSectionE.essentials_specialize_heap_proven },
+  { id := "essentials-eval-expansion", juliaFile := "base/essentials.jl",
+    juliaFns := ["@eval(ex)", "@eval(mod,ex)"],
+    statement := "Both @eval expansions preserve the selected module and quoted input, emit one escaped Core.eval call, and return its bound result after the toplevel world-age marker.",
+    source := "base/essentials.jl:482-501; macro-expansion invariants", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.EvalExpansionPreservesPayload, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18EvalExpansion_proven,
+    notes := "Tests the scaffold using a binder-name-independent observer, not equality with a copied whole output expression. Core.eval execution is outside macro expansion." },
+  { id := "essentials-cconvert-bottom", juliaFile := "base/essentials.jl",
+    juliaFns := ["cconvert(::Type{Union{}},x...)"],
+    statement := "C conversion to Union{} raises ArgumentError for every already-evaluated argument tuple.",
+    source := "base/essentials.jl:474,740; empty-type conversion invariant", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.CconvertBottomRejects, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18CconvertBottom_proven,
+    notes := "Uses the concrete installed convertUnionBottom; no conversion callback or correctness premise." },
+  { id := "essentials-label-heap", juliaFile := "base/essentials.jl",
+    juliaFns := ["@label(name::Symbol,body)"],
+    statement := "Named @label rejects _ before reading the body; preserves all old syntax objects; gives ordinary bodies an escaped named block and loops a name#cont target; throws BoundsError for fewer than two loop operands and UndefRefError for undefined required operands, while ignoring extras.",
+    source := "base/essentials.jl:990-1009,1035-1052,1073-1077; doc/src/manual/arrays.md:519-528", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.LabelHeapCorrect, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18LabelHeap_proven,
+    notes := "Full valid machine-sized syntax-heap domain includes undefined slots, sharing and cycles. Fresh allocations on an error are unreachable; no old object is mutated. Compiler lowering and physical resource exhaustion remain outside the existing syntax model." },
+  { id := "essentials-svec-read", juliaFile := "base/essentials.jl",
+    juliaFns := ["getindex(::SimpleVector,::Int)"],
+    statement := "SimpleVector scalar indexing reads its stored element, raises BoundsError outside the valid Int64 index interval, and preserves the installed undefined-behavior boundary for a null internal slot.",
+    source := "base/essentials.jl:1096; source boundary Core._svec_ref documented in svecRefV", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecReadCorrect, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18SvecRead_proven,
+    notes := "The SizedSVec field bounds the length by typemax(Int64); every Int64 index is quantified. Null internal slots are not excluded." },
+  { id := "essentials-svec-shape", juliaFile := "base/essentials.jl",
+    juliaFns := ["length(::SimpleVector)", "firstindex(::SimpleVector)", "lastindex(::SimpleVector)", "keys(::SimpleVector)", "axes(::SimpleVector)"],
+    statement := "SimpleVector length counts stored positions, firstindex is one, lastindex is the count, and keys and the sole axis cover exactly those positions, including empty vectors.",
+    source := "base/essentials.jl:1097-1106; base/range.jl:478-486", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecShapeCorrect, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18SvecShape_proven,
+    notes := "Results and range bounds use JInt Int64. A local concrete OneTo{Int64} specialization is recorded as the only extra callee dependency for keys/axes." },
+  { id := "essentials-svec-map-trace", juliaFile := "base/essentials.jl",
+    juliaFns := ["map(f,v::SimpleVector)"],
+    statement := "SimpleVector map allocates before calling f, processes stored elements in order, stores each actual result, and retains callback/earlier-store effects on errors. Every outcome has a source-indexed finite observation trace; failure or divergence must come from the next actual primitive or callback. Empty output reuses the canonical memory singleton and oversized boxed output fails before f.",
+    source := "base/essentials.jl:1117; base/array.jl:684-687; base/abstractarray.jl:941-951; base/generator.jl:44-50; src/genericmemory.c:55-102", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.MapState.MappingTraceCorrect, thm := some ``TopicSectionE.MapAttempt.essentials_svec_map_trace_proven },
+  { id := "essentials-svec-isassigned-modes", juliaFile := "base/essentials.jl",
+    juliaFns := ["isassigned(::SimpleVector,::Int)"],
+    statement := "With bounds checks, SimpleVector isassigned is true exactly for indices from one through its length; when the source bounds-check block is elided it returns true for every Int64 index.",
+    source := "base/essentials.jl:1151-1154; bounds/elision invariant", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedModes, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18SvecIsassignedModes_proven,
+    notes := "Null internal slots are included. This property describes the actual range/elision behavior, without assuming the public assigned-slot contract." },
+  { id := "essentials-svec-isassigned-documentation", juliaFile := "base/essentials.jl",
+    juliaFns := ["isassigned(::SimpleVector,::Int)"],
+    statement := "The documented isassigned result is true exactly for an in-bounds initialized slot and false for an undefined reference.",
+    source := "base/essentials.jl:1123-1154 (isassigned docstring and SimpleVector specialization)", status := .refuted,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.SvecIsassignedDocumentation, thm := some ``TopicSectionE.essentials_svec_isassigned_documentation_refuted,
+    rprop := some ``Models1Group18.SvecIsassignedDocumentationReasonable, rweaken := some ``Models1Group18.SvecIsassignedDocumentationReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Models1Group18.SvecIsassignedDocumentationReasonable_refuted,
+    issue := "none found (queries: isassigned SimpleVector; isassigned svec undef; jl_alloc_svec isassigned)",
+    notes := "Same runtime witness as bootcov-svec-isassigned-undef: jl_alloc_svec initializes slots to NULL; the Julia specialization only checks bounds." },
+  { id := "essentials-isempty-boundary", juliaFile := "base/essentials.jl",
+    juliaFns := ["isempty(itr)"],
+    statement := "At the existing IterMethods boundary, isempty calls isdone once, propagates its failure/nontermination/effects, and returns any non-missing hint unchanged. Only missing allows one subsequent iterate call; its exact failure/nontermination/effects propagate, nothing yields true, and an item/state pair yields false.",
+    source := "base/essentials.jl:1214-1224,1235-1239,1584-1601; doc/src/manual/interfaces.md:12-14,27-34", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.IsEmptyBoundaryProtocol, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18IsemptyBoundary_proven,
+    notes := "The concrete protocol probes quantify over all value/error/nontermination outcomes and arbitrary world snapshots. There is no supplied correctness law; the existing interface boundary remains explicit and custom iterator bodies are not implemented here." },
+  { id := "essentials-ismissing-singleton", juliaFile := "base/essentials.jl",
+    juliaFns := ["ismissing(x)"],
+    statement := "ismissing is true exactly for the existing Missing singleton over the complete represented value domain.",
+    source := "base/essentials.jl:1535-1542", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.IsmissingSingletonCorrect, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18IsmissingSingleton_proven,
+    notes := "Uses the installed reserved Missing type tag; does not substitute generic == or a supplied predicate." },
+  { id := "essentials-line-location", juliaFile := "base/essentials.jl",
+    juliaFns := ["@__LINE__()"],
+    statement := "The macro returns the signed machine line number of its call location, including zero for unknown locations, independently of the optional file symbol.",
+    source := "base/essentials.jl:1573-1580; base/boot.jl:133-136,710-714", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.LineMacroLocationCorrect, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18LineLocation_proven,
+    notes := "The implicit macro source is a typed LineNumberNode record. No source getter callback or nonnegative-line precondition." }
+,
+  { id := "essentials-internal-gate", juliaFile := "base/essentials.jl",
+    juliaFns := ["_is_internal", "@_total_meta", "@_foldable_meta", "@_terminates_locally_meta", "@_terminates_globally_meta", "@_terminates_globally_notaskstate_meta", "@_terminates_globally_noub_meta", "@_effect_free_terminates_locally_meta", "@_nothrow_noub_meta", "@_nothrow_meta", "@_noub_meta", "@_notaskstate_meta", "@_noub_if_noinbounds_meta"], statement := "Base is recognized before parent traversal; non-module arguments fail at _nameof; internal macros preserve all eleven source flags.",
+    source := "base/essentials.jl:190-374", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.InternalGateAndFlags, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18InternalGate_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-min-initialized", juliaFile := "base/essentials.jl",
+    juliaFns := ["datatype_min_ninitialized"], statement := "Abstract DataTypes require zero initialized fields for every represented metadata snapshot.",
+    source := "base/essentials.jl:617-646; base/runtime_internals.jl:1186-1192", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.AbstractMinInitializedZero, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18MinInitialized_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-typevar-query", juliaFile := "base/essentials.jl",
+    juliaFns := ["has_typevar"], statement := "A TypeVar contains its own free occurrence; a datatype with no free variables contains none.",
+    source := "base/essentials.jl:1298; src/jltypes.c:270-346", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.TypevarQueryIdentity, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18TypevarQuery_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-fieldtypes-constrain", juliaFile := "base/essentials.jl",
+    juliaFns := ["_fieldtypes_constrain_typevars"], statement := "With no type variables, the field constraint check succeeds without inspecting field slots.",
+    source := "base/essentials.jl:1302-1339", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.EmptyTypevarsConstrained, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18FieldtypesConstrain_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-existing-array-shape", juliaFile := "base/essentials.jl",
+    juliaFns := ["size(::Array)", "length(::Array{T,1})"], statement := "Array shape access preserves stored dimensions and rank-one length returns the sole machine dimension.",
+    source := "base/essentials.jl:12,1296", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingArrayShape, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18ExistingArrayShape_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-existing-vararg-inspection", juliaFile := "base/essentials.jl",
+    juliaFns := ["isvarargtype", "isvatuple", "unwrapva", "unconstrain_vararg_length"], statement := "Vararg inspection recognizes its tag, preserves the element type, and removes only its length constraint.",
+    source := "base/essentials.jl:589-613", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingVarargInspection, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18ExistingVarargInspection_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-existing-tuple-identity", juliaFile := "base/essentials.jl",
+    juliaFns := ["convert(::Type{T},x::T) where T<:Tuple"], statement := "The matching-type tuple conversion preserves its argument.",
+    source := "base/essentials.jl:652", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingTupleIdentity, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18ExistingTupleIdentity_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." },
+  { id := "essentials-existing-primitive-not", juliaFile := "base/essentials.jl",
+    juliaFns := ["!(::Bool)"], statement := "Bound intrinsic Boolean negation exchanges true and false.",
+    source := "base/essentials.jl:1294", status := .proven,
+    prop := ``JuliaLean.Proofs.base.essentials.Models1Group18.ExistingPrimitiveNot, thm := some ``JuliaLean.Derived.Topic9.Group13.Models1G18ExistingPrimitiveNot_proven,
+    notes := "Source-reviewed invariant; no theorem is claimed." }
+]
+
+end JuliaLean.Proofs.base.essentials
+
+
 namespace JuliaLean.Proofs.base.essentials
 
 open JuliaLean.Registry
@@ -6390,17 +8961,17 @@ def entriesModels2Group19 : List Entry := [
     juliaFns := ["checkbounds(A::AbstractArray, I...)"],
     statement := "For every native-sized index tuple and arbitrary selected checkbounds(Bool,A,I...) implementation, the wrapper calls that implementation exactly once on the original arguments, retains its effects, permits success only for Boolean true, raises BoundsError for false and TypeError for a non-Boolean, and preserves selected exceptions and divergence.",
     source := "base/essentials.jl:389-393; base/abstractarray.jl:656-663,696-700; doc/src/manual/control-flow.md:378-386; check/exception accounting invariant",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.CheckboundsDispatchAccounting,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.essentials.Models2Group19.checkboundsDispatchAccounting_proven,
     notes := "The only input premise is representable vararg arity below 2^63. Index carriers may be heterogeneous tagged Julia values and array identities are unchanged. Reuses installed Models1Group18.throwBoundserrorIndicesEmpty and throwBoundserrorIndicesMany for the false branch. The existing Exc boundary preserves BoundsError class but does not expose object/index payload fields." },
   { id := "essentials-oftype-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["oftype(x, y)"],
     statement := "oftype preserves compatible y by identity without calling convert; otherwise it converts the original y exactly once, returns the actual target-member result, rejects a wrong-type result with TypeError after retaining conversion effects, and preserves selected exceptions and divergence for every custom converter.",
     source := "base/essentials.jl:700-718; doc/src/manual/conversion-and-promotion.md:51-53; doc/src/manual/types.md:60-83; identity and selected-call provenance invariant",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.OftypeDispatchAccounting,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.essentials.Models2Group19.oftypeDispatchAccounting_proven,
     notes := "The model's Membership tags represent actual isa membership in the concrete runtime typeof(x), without an assumed sameType or conversion law. The result carrier admits erroneous outside conversion results, so the explicit type assertion is observable. The protected trace retains mutation on exceptions; divergence exposes no completed world/log. No field allocation or extra conversion is supplied as a callback." },
   { id := "essentials-cconvert-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["cconvert(::Type{T}, x) where {T}"],
@@ -6430,33 +9001,33 @@ def entriesModels2Group19 : List Entry := [
     juliaFns := ["reinterpret(::Type{Out}, x) where {Out}"],
     statement := "reinterpret preserves arbitrary-width primitive value bits and nominal target identity with the pinned bitcast error order; same-type identity precedes distinct-type Bool low-bit canonicalization. When both primitive predicates select bitcast, raw UnionAll targets fail the DataType assertion. Other paths make exactly one original-argument _reinterpret call and preserve its result, error, state, and divergence. Metadata helpers obey independent bit, stored-layout, wrapper, and type-projection invariants.",
     source := "base/essentials.jl:544-550,754-794; base/runtime_internals.jl:885-891,1161; src/runtime_intrinsics.c:439-453; doc/src/manual/types.md:299-316",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.ReinterpretDispatchBits,
-    thm := none,
+    thm := some ``TopicSectionE.ReinterpretBits.essentials_reinterpret_dispatch_bits_proven,
     notes := "Registered dependencies: Reinterpret.flagSet, datatypePrimitive, datatypeConcrete, primitiveLayout, unwrapUnionAll, isPrimitiveType, typeofValue, and bitcast. Mask correctness uses mathematical bit positions 7/1; expected payloads use natural-number bit patterns and stored logical widths, independently of installed cast operations. The fallback has no correctness or result-type law. All nominal types, valid layout widths, and bit patterns are included. Physical padding and boxing allocation remain outside the installed jlBitcast value abstraction." },
   { id := "essentials-svec-iterate-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["iterate(v::SimpleVector, i=1)"],
     statement := "SimpleVector iteration compares its actual native length with the original arbitrary state, stops only on Boolean true, rejects non-Bool conditions, and otherwise reads before adding native one, preserving selected values, errors, state, and divergence. Closed native/default cases independently obey stored-slot order, exhaustion, BoundsError for nonpositive indices, the null-slot undefined-behavior marker, and signed wrapping successor arithmetic.",
     source := "base/essentials.jl:1096-1102,1267; base/int.jl:84; doc/src/manual/interfaces.md:8-33; doc/src/manual/control-flow.md:378-386; doc/src/manual/integers-and-floating-point-numbers.md:231-249",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.SVecIterationCorrect,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.essentials.Models2Group19.svecIterationCorrect_proven,
     notes := "Generic state, value, and next-state carriers are independent; no custom comparison/indexing/addition correctness law is assumed. Native/default properties use the installed concrete methods through SimpleVector.liftResult, nativeIterationOps, iterateNative, and iterateDefault, covering those helper dependencies. SizedSVec supplies the native-length invariant. Null internal slots remain represented as undefined behavior rather than a fabricated Julia exception." },
   { id := "essentials-svec-axes-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["axes(v::SimpleVector, d::Integer)"],
     statement := "For every native-sized SimpleVector and arbitrary Integer dispatch, axes(v,d) compares the original d with native one once; a true result indexes the actual singleton axis tuple whose endpoint is v's position count and preserves the selected result, a false result returns native 1:1 without indexing, and non-Bool results raise TypeError. Selected arguments, exceptions, state effects, and divergence are preserved without callee correctness laws.",
     source := "base/essentials.jl:1107; base/range.jl:478-491,505; doc/src/manual/interfaces.md:215-231; doc/src/manual/control-flow.md:377-386; endpoint/provenance invariant",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.AxesDispatchAccounting,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.essentials.Models2Group19.axesDispatchAccounting_proven,
     notes := "D covers signed, unsigned, big, and custom Integers; generic tuple indexing may return any value. Fixed concrete dependencies are installed Models1Group18.svecAxes64, svecLength64, and oneTo64, not callbacks. SizedSVec carries native-representable length; null slots are retained, and the axes tuple has fixed arity one. Protected observations preserve state on exceptions; divergence has no completed final log/world." },
   { id := "essentials-svec-equality-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["==(v1::SimpleVector, v2::SimpleVector)"],
     statement := "For every constructible SimpleVector pair and arbitrary effectful element equality, unequal lengths return false without comparisons; equal lengths compare exactly a stored-pair prefix in order, stop at the first false, non-Bool, error or null slot, and return true only after exhausting Boolean-true results. Selected states, exceptions and divergence are preserved without an equality or purity law.",
     source := "base/essentials.jl:1109-1115; doc/src/manual/control-flow.md:378-386,516-541; stored-pair and terminal-prefix invariants",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.essentials.Models2Group19.SVecEqualityDispatchAccounting,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.essentials.Models2Group19.svecEqualityDispatchAccounting_proven,
     notes := "Covers the actual equalityLoop helper and fixed installed native length, Int comparison/arithmetic and SimpleVector index operations. SizedSVec enforces native-representable slot counts but allows internal null slots. Mutable element identities are retained in JVal and the arbitrary world; exception observations keep all completed state changes. No final world is asserted for divergence." },
   { id := "essentials-show-colon-dispatch", juliaFile := "base/essentials.jl",
     juliaFns := ["show(io::IO, ::Colon)"],

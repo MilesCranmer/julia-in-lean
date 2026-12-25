@@ -74,3 +74,6 @@ duplicates:
 lean:
   property: JuliaLean.BootCov.IntConv.WideningErrorNamesConvert
   theorem: JuliaLean.BootCov.IntConv.wideningErrorNamesConvert_refuted
+  notes: |
+    JuliaLean.BootCov.IntConv.WideningErrorNamesConvertReasonable_refuted
+    (`JuliaLean/Proofs/base/boot.lean`) compiles with the same witness.

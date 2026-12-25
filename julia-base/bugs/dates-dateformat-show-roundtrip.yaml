@@ -1,0 +1,105 @@
+id: dates-dateformat-show-roundtrip
+title: "DateFormat repr loses custom locales and is invalid for quoted formats"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/io.jl, base/strings/io.jl]
+functions: ["show(::IO, ::DateFormat)", "repr(x)"]
+summary: |
+  repr(DateFormat("U d", custom_locale)) returns dateformat"U d", which reconstructs
+  the format with the English locale and changes formatted month names. A format string
+  containing a double quote has an even stronger failure: repr(DateFormat("y\"m"))
+  returns dateformat"y"m", which is invalid Julia syntax and cannot be parsed.
+likelihood: |
+  Custom DateLocale objects are the public mechanism for localized month and weekday
+  names. Literal punctuation in format strings is ordinary, and a double quote is a
+  valid delimiter because it is not a DateFormat conversion code.
+maybe_intended: |
+  The dateformat string macro has no locale argument, but DateFormat itself stores a
+  locale and exposes a public constructor that accepts it. The two-argument show method
+  is explicitly used by repr, whose documented goal is parseable, value-preserving Julia
+  code. Dropping a public semantic field or emitting invalid syntax is not intended.
+reproducer: |
+  using Dates
+
+  locale = Dates.DateLocale(
+      ["M$i" for i in 1:12],
+      ["m$i" for i in 1:12],
+      ["D$i" for i in 1:7],
+      ["d$i" for i in 1:7],
+  )
+  localized = DateFormat("U d", locale)
+  localized_repr = repr(localized)
+  localized_restored = eval(Meta.parse(localized_repr))
+  d = Date(2026, 1, 2)
+  original_text = Dates.format(d, localized)
+  restored_text = Dates.format(d, localized_restored)
+
+  quoted = DateFormat("y\"m")
+  quoted_repr = repr(quoted)
+  quoted_parse = try
+      Meta.parse(quoted_repr)
+  catch err
+      err
+  end
+
+  println("localized DateFormat repr = ", repr(localized_repr))
+  println("original formatted date = ", repr(original_text))
+  println("restored formatted date = ", repr(restored_text))
+  println("quoted DateFormat repr = ", repr(quoted_repr))
+  println("parsing quoted repr = ", quoted_parse isa Exception ? nameof(typeof(quoted_parse)) : repr(quoted_parse))
+
+  if original_text != restored_text && quoted_parse isa Base.Meta.ParseError
+      println("REPRODUCED dates-dateformat-show-roundtrip")
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    localized DateFormat repr = "dateformat\"U d\""
+    original formatted date = "M1 2"
+    restored formatted date = "January 2"
+    quoted DateFormat repr = "dateformat\"y\"m\""
+    parsing quoted repr = ParseError
+    REPRODUCED dates-dateformat-show-roundtrip
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    localized DateFormat repr = "dateformat\"U d\""
+    original formatted date = "M1 2"
+    restored formatted date = "January 2"
+    quoted DateFormat repr = "dateformat\"y\"m\""
+    parsing quoted repr = ParseError
+    REPRODUCED dates-dateformat-show-roundtrip
+reproduced: {release: true, nightly: true}
+expected: |
+  repr(localized) should reconstruct a DateFormat that still formats January as "M1",
+  and repr(quoted) should be valid Julia syntax that reconstructs the quoted delimiter.
+promised_by: |
+  base/strings/io.jl:248-254 says repr uses two-argument show and aims to produce
+  parseable Julia code satisfying eval(Meta.parse(repr(x))) == x. stdlib/Dates/src/io.jl:
+  84-88 stores the locale as part of DateFormat, lines 390-436 document custom locales
+  and literal delimiters, and lines 439-489 construct both into the value.
+cause: |
+  stdlib/Dates/src/io.jl:495-497 prints only dateformat", the unescaped Symbol holding
+  the original format string, and a closing quote. It neither escapes embedded quote
+  delimiters nor includes df.locale, so syntax can break and semantic state is discarded.
+possible_fix: |
+  Use a constructor-form representation with a normally quoted format string. For a
+  non-English locale, include a reconstructible DateLocale value rather than using the
+  locale-free dateformat string macro.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'DateFormat repr locale'
+    - 'DateFormat show locale'
+    - 'DateFormat custom locale repr'
+    - 'dateformat quote repr'
+    - 'dateformat escaped quote'
+    - 'show DateFormat parseable'
+  notes: |
+    The searches found no exact issue or pull request. PR #49586 concerns StyledStrings,
+    and PR #64506 is an unrelated release backport.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

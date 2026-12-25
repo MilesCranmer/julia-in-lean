@@ -18,7 +18,7 @@ base/genericmemory.jl	216	221	unsafe_copyto!	unsafe_copyto!(dest::GenericMemoryR
 base/genericmemory.jl	223	227	unsafe_copyto!	unsafe_copyto!(dest::Memory{T}, doffs, src::Memory{T}, soffs, n) where{T}	modelled	memsafety-genericmemory-checked-callers,genericmemory-copy-content,genericmemory-copy-dispatch	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	230	255	unsafe_copyto!	unsafe_copyto!(dest::Memory, doffs, src::Memory, soffs, n)	modelled	genericmemory-copy-content,genericmemory-copy-dispatch	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	257	263	copy	copy(a::T) where {T<:Memory}	modelled	memsafety-genericmemory-checked-callers	source-family: nummisc-coverage-genericmemory-core mirrors this method body and branch order.
-base/genericmemory.jl	265	265	copyto!	copyto!(dest::Memory, src::Memory)	todo		Missing complete _copyto_impl! composition for mixed element types and all Integer operands; installed copytoMemory delegates this fixed Base operation, while the concrete native array copy path only covers matching types.
+base/genericmemory.jl	265	265	copyto!	copyto!(dest::Memory, src::Memory)	modelled	memory-copyto-whole-bounds	Whole-copy bounds and return identity; the unsafe transfer remains parametric.
 base/genericmemory.jl	266	267	copyto!	copyto!(dest::Memory, doffs::Integer, src::Memory, soffs::Integer, n::Integer)	modelled	genericmemory-range-getindex	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	272	273	similar	similar(a::GenericMemory)	modelled	genericmemory-similar-extent	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	274	275	similar	similar(a::GenericMemory{kind,<:Any,AS}, T::Type) where {kind,AS}	modelled	genericmemory-similar-extent	Reviewed line by line against pinned f755f49 source.
@@ -31,7 +31,7 @@ base/genericmemory.jl	296	296	promote_rule	promote_rule(a::Type{Memory{T}}, b::T
 base/genericmemory.jl	301	301	Memory{T}	Memory{T}(x::AbstractArray{S,1}) where {T,S}	modelled	genericmemory-array-constructor-copy	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	308	317	getindex	getindex(A::Memory, I::AbstractUnitRange{<:Integer})	modelled	genericmemory-range-getindex	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	320	320	getindex	getindex(a::Memory, r::AbstractUnitRange{Bool})	modelled	genericmemory-range-getindex	Reviewed line by line against pinned f755f49 source.
-base/genericmemory.jl	322	322	getindex	getindex(A::Memory, c::Colon)	todo		Missing full native copy(::Memory) binding: installed getindexMemoryColon composes copyMemory, whose fixed Memory undef allocator remains an external callback.
+base/genericmemory.jl	322	322	getindex	getindex(A::Memory, c::Colon)	modelled	memory-colon-copy-extent	Fresh storage and preserved extent under the allocator contract.
 base/genericmemory.jl	326	331	_setindex!	_setindex!(A::Memory{T}, x::T, i1::Int) where {T}	modelled	genericmemory-copy-content,genericmemory-copy-dispatch,genericmemory-setindex-semantics	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	333	337	setindex!	setindex!(A::Memory{T}, x, i1::Int) where {T}	modelled	genericmemory-copy-content,genericmemory-copy-dispatch,genericmemory-setindex-semantics	Reviewed line by line against pinned f755f49 source.
 base/genericmemory.jl	339	343	setindex!	setindex!(A::Memory{T}, x, i1::Int, i2::Int, I::Int...) where {T}	modelled	genericmemory-setindex-semantics	Reviewed line by line against pinned f755f49 source.

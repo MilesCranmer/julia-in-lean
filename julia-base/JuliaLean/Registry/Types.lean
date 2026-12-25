@@ -47,5 +47,15 @@ structure Entry where
   issue : String := ""
   /-- Notes, e.g. the counterexample or a difference between 1.13.2 and master. -/
   notes : String := ""
+  /-- Reasonable-input tier (`JuliaLean/Reasonable.lean`): a closed `Prop` constant
+  stating `prop` with reasonable-input hypotheses added and nothing else changed. -/
+  rprop : Option Lean.Name := none
+  /-- Theorem of type `prop → rprop`. A proof of `prop` settles the tier, and a
+  refutation of the tier refutes `prop`. -/
+  rweaken : Option Lean.Name := none
+  /-- Tier status; `proven` is implied whenever `status` is `proven`. -/
+  rstatus : Status := .todo
+  /-- Theorem proving `rprop` (proven) or `¬ rprop` (refuted). -/
+  rthm : Option Lean.Name := none
 
 end JuliaLean.Registry

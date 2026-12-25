@@ -1,0 +1,92 @@
+id: linearalgebra-triangular-sqrt-empty-norminf
+title: "sqrt(UpperTriangular(zeros(0, 0))) and sqrt(LowerTriangular(zeros(0, 0))) regress on nightly, crashing with empty-collection ArgumentError in generic_normInf"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/triangular.jl, stdlib/LinearAlgebra/src/generic.jl]
+functions: ["sqrt(A::UpperTriangular; ...)", "sqrt(A::LowerTriangular; ...)", "LinearAlgebra.sqrt_quasitriu", "LinearAlgebra.generic_normInf"]
+summary: |
+  On Julia nightly (`f755f49a`), `sqrt(UpperTriangular(zeros(0, 0)))` and
+  `sqrt(LowerTriangular(zeros(0, 0)))` crash with
+  `ArgumentError: reducing over an empty collection is not allowed; consider supplying init to the reducer`.
+  Both succeed on Julia 1.13.2, and both `sqrt(zeros(0, 0))` and
+  `sqrt(UpperTriangular(zeros(0, 0)); check=false)` succeed on nightly.
+  The regression was introduced by `LinearAlgebra.jl#1558`, which added a default `check=true`
+  post-check in `sqrt_quasitriu` (`stdlib/LinearAlgebra/src/triangular.jl:2715`) calling
+  `generic_normInf(evals)` directly on `evals = diagview(A)` instead of `norm(evals, Inf)`
+  (or guarding `isempty(evals)`), violating `generic_normInf`'s explicit precondition at
+  `generic.jl:563` (`# special cases of norm; note that they don't need to handle isempty(x)`).
+likelihood: |
+  Any generic linear algebra or block-Schur code computing `sqrt` of an `UpperTriangular` or
+  `LowerTriangular` matrix immediately crashes on `0×0` matrices on nightly (breaking code
+  that worked on Julia 1.13.2).
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  sqrt(zeros(0, 0))                     # 0x0 Matrix{Float64} (OK)
+  sqrt(UpperTriangular(zeros(0, 0)))    # OK on 1.13.2; ArgumentError on nightly
+  sqrt(LowerTriangular(zeros(0, 0)))    # OK on 1.13.2; ArgumentError on nightly
+  sqrt(UpperTriangular(zeros(0, 0)); check=false) # 0x0 UpperTriangular (OK on nightly)
+output:
+  release: |
+    sqrt(zeros(0, 0)) ok = true
+    sqrt(UpperTriangular(zeros(0, 0))) => OK (0x0)
+    sqrt(LowerTriangular(zeros(0, 0))) => OK (0x0)
+    NOT_REPRODUCED linearalgebra-triangular-sqrt-empty-norminf
+  nightly: |
+    sqrt(zeros(0, 0)) ok = true
+    sqrt(UpperTriangular(zeros(0, 0))) => ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    sqrt(LowerTriangular(zeros(0, 0))) => ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    sqrt(UpperTriangular(zeros(0, 0)); check=false) ok = true
+    REPRODUCED linearalgebra-triangular-sqrt-empty-norminf
+reproduced: {release: false, nightly: true}
+expected: |
+  `sqrt(UpperTriangular(zeros(0, 0)))` and `sqrt(LowerTriangular(zeros(0, 0)))` should succeed
+  and return `0×0` triangular matrices, matching Julia 1.13.2, `sqrt(zeros(0, 0))`, and
+  `sqrt(UpperTriangular(zeros(0, 0)); check=false)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `sqrt(UpperTriangular(zeros(0, 0)))` and `sqrt(LowerTriangular(zeros(0, 0)))` succeeded on
+  Julia 1.13.2, and `sqrt(zeros(0, 0))` succeeds on nightly. Moreover `generic.jl:563`
+  explicitly warns that `generic_normInf` does not handle empty inputs.
+cause: |
+  `stdlib/LinearAlgebra/src/triangular.jl:2713-2723` (introduced by `LinearAlgebra.jl#1558`):
+      if check
+          atol = eps(generic_normInf(evals)) * size(A, 1) # should work for any numeric data type
+          zero_eig = count(x -> abs(x) <= atol, evals) # count eigenvalues ≈ 0
+          ...
+      end
+  `stdlib/LinearAlgebra/src/generic.jl:563-566`:
+      # special cases of norm; note that they don't need to handle isempty(x)
+      generic_normInf(x) = float(mapreduce(norm, max, x))
+  When `size(A) == (0, 0)`, `evals` is empty and `generic_normInf(evals)` throws
+  `ArgumentError: reducing over an empty collection is not allowed`.
+possible_fix: |
+  Guard `if check && !isempty(evals)` (or `n > 1`, since `zero_eig > 1` can only hold when
+  `length(evals) > 1`), or call `norm(evals, Inf)` instead of `generic_normInf(evals)`.
+duplicates:
+  issues: []
+  prs:
+    - number: 1558
+      state: merged
+      relation: introduced
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "generic_normInf OR sqrt UpperTriangular empty OR norm Inf empty"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "sqrt UpperTriangular OR sqrt LowerTriangular"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "generic_normInf OR sqrt_quasitriu OR normInf empty"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "generic_normInf OR sqrt UpperTriangular empty OR LU Tridiagonal ldiv OR Bidiagonal lmul empty"'
+  notes: |
+    No matching upstream issue found. JuliaLang/julia#59228 (closed invalid) concerned calling
+    internal `LinearAlgebra.normInf(rand(0))` directly; this bug is a public-API nightly
+    regression in `sqrt(::UpperTriangular)` / `sqrt(::LowerTriangular)` introduced by
+    LinearAlgebra.jl#1558. Distinct from `linearalgebra-unit-triangular-empty-sqrt`
+    (which is a `BoundsError` at `R[1, 1]` on `UnitUpperTriangular`/`UnitLowerTriangular`).
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTriangularSqrtEmptyNormInf.SqrtTriangularTotalOnEmpty
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTriangularSqrtEmptyNormInf.sqrtTriangularTotalOnEmpty_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTriangularSqrtEmptyNormInf.sqrtTriangularTotalOnEmpty_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTriangularSqrtEmptyNormInf.sqrtTriangularTotalOnEmpty_reasonable_refuted
+    Witness theorem: sqrt_triangular_0x0_crashes in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

@@ -73,3 +73,6 @@ duplicates:
 lean:
   property: JuliaLean.VersionNumbers.RangePrintRoundtrip
   theorem: JuliaLean.VersionNumbers.rangePrintRoundtrip_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.VersionNumbers.RangePrintRoundtripReasonable_refuted (`JuliaLean/Proofs/base/version.lean`)

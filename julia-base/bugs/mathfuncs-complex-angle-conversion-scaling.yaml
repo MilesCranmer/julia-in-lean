@@ -1,0 +1,75 @@
+id: mathfuncs-complex-angle-conversion-scaling
+title: "Complex rad2deg and deg2rad lose representable results through intermediate underflow and overflow"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/math.jl]
+functions: ["rad2deg(::ComplexF64)", "deg2rad(::ComplexF64)"]
+summary: |
+  rad2deg(complex(nextfloat(0.0), 0.0)) returns complex(0.0, 0.0), although
+  the correctly rounded real component is the representable subnormal 2.8e-322.
+  deg2rad(complex(floatmax(Float64), 0.0)) returns an infinite real component,
+  although the result is finite and about 3.137566414384587e306.
+likelihood: |
+  Low. The demonstrated inputs are at the smallest and largest finite Float64
+  scales. The same values passed as Real use stable one-multiply methods, so
+  generic code that changes a real value to Complex can change a finite result
+  to zero or infinity.
+maybe_intended: |
+  Floating-point rounding is expected, but both exact results are representable
+  and the corresponding Real methods avoid these intermediate range failures.
+reproducer: |
+  tiny = complex(nextfloat(0.0), 0.0)
+  huge = complex(floatmax(Float64), 0.0)
+  rad2deg(tiny)
+  deg2rad(huge)
+output:
+  release: |
+    rad2deg(5.0e-324 + 0.0im) = 0.0 + 0.0im; expected = 2.8e-322 + 0.0im
+    deg2rad(1.7976931348623157e308 + 0.0im) = Inf + 0.0im; expected = 3.137566414384587e306 + 0.0im
+    rad2deg control = 180.0 + 60.0im; deg2rad control = 3.141592653589793 + 1.0471975511965976im
+    REPRODUCED mathfuncs-complex-angle-conversion-scaling
+  nightly: |
+    rad2deg(5.0e-324 + 0.0im) = 0.0 + 0.0im; expected = 2.8e-322 + 0.0im
+    deg2rad(1.7976931348623157e308 + 0.0im) = Inf + 0.0im; expected = 3.137566414384587e306 + 0.0im
+    rad2deg control = 180.0 + 60.0im; deg2rad control = 3.141592653589793 + 1.0471975511965976im
+    REPRODUCED mathfuncs-complex-angle-conversion-scaling
+reproduced: {release: true, nightly: true}
+expected: |
+  rad2deg(complex(nextfloat(0.0), 0.0)) should have real component 2.8e-322,
+  and deg2rad(complex(floatmax(Float64), 0.0)) should have finite real component
+  about 3.137566414384587e306, matching 256-bit BigFloat references rounded to
+  ComplexF64.
+promised_by: |
+  base/math.jl:225-257 at f755f49a documents rad2deg and deg2rad as angle
+  conversions and defines stable one-multiply methods for AbstractFloat inputs.
+  Adding a zero imaginary component does not change either mathematical value.
+cause: |
+  base/math.jl:256 computes Complex rad2deg as (z/pi)*180, so z/pi underflows
+  before multiplication can restore the representable subnormal result. Line
+  257 computes Complex deg2rad as (z*pi)/180, so z*pi overflows before division
+  can restore the finite result. The AbstractFloat methods at lines 238 and 253
+  multiply once by precomputed scale factors and do not have these failures.
+possible_fix: |
+  Add Complex methods that apply the existing Real conversion method to each
+  component, avoiding the extra intermediate while preserving component type
+  and precision.
+duplicates:
+  issues:
+    - {number: 12817, state: closed, relation: related}
+  prs:
+    - {number: 45947, state: open, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "deg2rad" "Complex" "overflow"'
+    - 'repo:JuliaLang/julia "rad2deg" "Complex" "underflow"'
+    - 'repo:JuliaLang/julia "rad2deg" "deg2rad" "Complex"'
+    - 'repo:JuliaLang/julia "deg2rad"'
+    - 'repo:JuliaLang/julia "rad2deg"'
+  notes: |
+    No exact duplicate was identified. Issue 12817 concerns preserving input
+    type and precision in the scaling constants. PR 45947 discusses generic
+    operation ordering and array support, without these Complex range failures.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

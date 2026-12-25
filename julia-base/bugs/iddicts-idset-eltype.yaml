@@ -1,65 +1,148 @@
 id: iddicts-idset-eltype
-title: "IdSet{T} push! accepts values of any type; iteration then throws TypeError and union! drops elements"
-priority: P2
-kind: missing-error
+title: "IdSet accepts wrong-type values, then union! silently drops members"
+priority: P1
+kind: wrong-result
 area: IdDicts
 files: [base/idset.jl, base/abstractset.jl]
 functions: ["push!(::IdSet, x)", "iterate(::IdSet)", "IdSet{T}(itr)", "union!(::IdSet, itr)"]
 summary: |
-  push!(s::IdSet, x) (base/idset.jl:48-70) neither converts x to the element
-  type nor checks isa(x, T), unlike Set (convert) and IdDict keys
-  (KeyTypeError, base/iddict.jl:80). IdSet{Int}() accepts "a string"; in and
-  length report it, and the set looks healthy until iterate's
-  s.list[state]::S cast (base/idset.jl:125) throws TypeError in collect or
-  any loop. union! trusts the element type too: it stops once
-  length(s) == max_values(T) (base/abstractset.jl:109), so
-  IdSet{Bool}(Any[1, 2, true, false]) stops after storing 1 and 2 and
-  contains neither true nor false.
+  `push!(IdSet{Bool}(), 1)` stores an Int that identity semantics distinguish
+  from `true`. Unioning that destination with an IdSet containing `true` and
+  `false` stops as soon as its length reaches two, silently dropping `false`;
+  pushing the same source elements one by one produces all three members.
+  Iterating the poisoned IdSet still throws TypeError at its declared eltype cast.
 likelihood: |
-  Any code that pushes values of a different type into a parameterized
-  IdSet (IdSet is exported since 1.11). The error surfaces far from the
-  push! that caused it.
+  IdSet is exported, and the witness uses only Bool and Int values. Any
+  parameterized IdSet can be poisoned through public push!, with a later
+  union or iteration failing far from the unchecked insertion.
 maybe_intended: |
-  IdSet is mostly used as IdSet{Any}, where no check is needed, and push!
-  takes @nospecialize(x) for speed. The docstring says the set holds "values
-  of type T", and eltype(s) is T, so the unchecked store still breaks the
-  type's own contract.
+  IdSet uses identity rather than value equality, so Int(1) and true may be
+  distinct keys. Its declared element type still promises Bool elements, and
+  Set{Bool} converts Int(1) to true instead of storing an out-of-type value.
 reproducer: |
-  s = IdSet{Int}()
-  push!(s, "a string")     # accepted
-  collect(s)               # TypeError
-  true in IdSet{Bool}(Any[1, 2, true, false])   # false
+  id = "iddicts-idset-eltype"
+
+  bad_iter = IdSet{Int}()
+  push!(bad_iter, "a string")
+  accepted = ("a string" in bad_iter) && length(bad_iter) == 1
+  iter_error = try
+      collect(bad_iter)
+      "no error"
+  catch e
+      typeof(e)
+  end
+  set_error = try
+      push!(Set{Int}(), "a string")
+      "accepted"
+  catch e
+      typeof(e)
+  end
+
+  s = push!(Base.IdSet{Bool}(), 1)
+  t = push!(push!(Base.IdSet{Bool}(), true), false)
+  ref = copy(s)
+  foreach(x -> push!(ref, x), t)
+  union!(s, t)
+  union_result = (length(s), true in s, false in s)
+  push_result = (length(ref), true in ref, false in ref)
+  s_collect = try
+      collect(s)
+      "no error"
+  catch e
+      typeof(e)
+  end
+
+  control = push!(Base.IdSet{Bool}(), true)
+  union!(control, t)
+  control_result = (length(control), true in control, false in control)
+  any_input = IdSet{Bool}(Any[1, 2, true, false])
+  any_result = (length(any_input), true in any_input, false in any_input)
+  set_control = collect(push!(Set{Bool}(), 1))
+
+  println("IdSet{Int} push!(s, \"a string\"): in = ", "a string" in bad_iter,
+          ", length = ", length(bad_iter))
+  println("collect(IdSet{Int}) threw: ", iter_error)
+  println("push!(Set{Int}(), \"a string\") threw: ", set_error)
+  println("union! result (length, true in, false in) = ", union_result)
+  println("one-by-one result (length, true in, false in) = ", push_result)
+  println("collect(union! result) threw: ", s_collect)
+  println("valid Bool control (length, true in, false in) = ", control_result)
+  println("Any-input constructor (length, true in, false in) = ", any_result)
+  println("Set{Bool} conversion control = ", set_control)
+
+  reproduced =
+      accepted && iter_error === TypeError && set_error === MethodError &&
+      union_result == (2, true, false) &&
+      push_result == (3, true, true) &&
+      s_collect === TypeError &&
+      control_result == (2, true, true) &&
+      set_control == Bool[1]
+  println((reproduced ? "REPRODUCED " : "NOT_REPRODUCED ") * id)
 output:
   release: |
     IdSet{Int} push!(s, "a string"): in = true, length = 1
-    collect(s) threw: TypeError
+    collect(IdSet{Int}) threw: TypeError
     push!(Set{Int}(), "a string") threw: MethodError
-    IdSet{Bool}(Any[1, 2, true, false]): length = 2, true in = false, false in = false
+    union! result (length, true in, false in) = (2, true, false)
+    one-by-one result (length, true in, false in) = (3, true, true)
+    collect(union! result) threw: TypeError
+    valid Bool control (length, true in, false in) = (2, true, true)
+    Any-input constructor (length, true in, false in) = (2, false, false)
+    Set{Bool} conversion control = Bool[1]
     REPRODUCED iddicts-idset-eltype
   nightly: |
     IdSet{Int} push!(s, "a string"): in = true, length = 1
-    collect(s) threw: TypeError
+    collect(IdSet{Int}) threw: TypeError
     push!(Set{Int}(), "a string") threw: MethodError
-    IdSet{Bool}(Any[1, 2, true, false]): length = 2, true in = false, false in = false
+    union! result (length, true in, false in) = (2, true, false)
+    one-by-one result (length, true in, false in) = (3, true, true)
+    collect(union! result) threw: TypeError
+    valid Bool control (length, true in, false in) = (2, true, true)
+    Any-input constructor (length, true in, false in) = (4, true, true)
+    Set{Bool} conversion control = Bool[1]
     REPRODUCED iddicts-idset-eltype
 reproduced: {release: true, nightly: true}
 expected: |
-  push! converts x to T or throws (as push!(Set{Int}(), "a string") throws
-  MethodError), so every element of an IdSet{T} is a T and iteration never
-  throws.
+  union! preserves every member from both sets. IdSet{T} must either convert or
+  reject a pushed value outside T, so its iteration agrees with its declared
+  eltype and finite-domain shortcuts cannot discard source members.
 promised_by: |
-  IdSet docstring, base/idset.jl:7-8: "IdSet{T}() constructs a set ... with
-  values of type T"; iterate (base/idset.jl:121-126) returns
-  s.list[state]::S, i.e. claims every element is an S.
+  The union! docstring at base/abstractset.jl:62-84 says it constructs the union
+  of the supplied sets. The IdSet docstring at base/idset.jl:7-8 says IdSet{T}
+  contains values of type T, and iterate at lines 121-126 returns each item as T.
 cause: |
-  base/idset.jl:48-70 stores @nospecialize(x) into s.list without convert or
-  isa check (compare base/iddict.jl:80 for IdDict keys).
+  base/idset.jl:48-70 stores @nospecialize(x) without conversion or an isa check.
+  Julia 1.13.2's base/abstractset.jl:105-111 stops union! whenever the
+  destination reaches max_values(T), so IdSet{Bool}(Any[1, 2, true, false]) also
+  loses both Bool members. PR #64280 added an eltype(itr) <: T guard on master
+  in ff8f09519d85f51d87bbac3b2a9b1701174a57f4 and on release-1.14 in
+  932755ffbe28542802408954bc0615ccb24a489d; it is absent from release-1.13.
+  The guard fixes the Any-input case on nightly, but union! from a source that is
+  itself IdSet{Bool} still stops after inserting true. The Bool
+  destination already contains distinct Int(1), making the cardinality bound
+  false and silently preventing insertion of false.
 possible_fix: |
-  Start push! with `x isa T || (x = convert(T, x)::T)` as Set does, or throw
-  a TypeError like IdDict's KeyTypeError.
+  Make push!(IdSet{T}, x) convert x to T or reject it before storage, matching
+  IdSet's eltype contract and restoring the invariant required by union!'s
+  finite-domain shortcut.
 duplicates:
-  issues: []
+  issues:
+    - {number: 64280, state: merged, relation: related}
   queries: ["IdSet push convert", "IdSet eltype", "IdSet TypeError", "IdSet convert check", "IdSet"]
+  notes: |
+    PR #64280 fixes premature union! exit only when the source element type
+    requires conversion. It does not fix an IdSet already poisoned by unchecked
+    push! when the source has the destination's declared element type.
 lean:
   property: JuliaLean.IdDicts.IdSetElemsHaveEltype
   theorem: JuliaLean.IdDicts.idSetElemsHaveEltype_refuted
+  notes: |
+    Compiled reasonable-input refutations that use the Bool witness:
+    - JuliaLean.Proofs.base.abstractset.IdSetEarlyExit.DictsSetUnionReasonable_refuted
+    - JuliaLean.Proofs.base.abstractset.IdSetEarlyExit.DictsUnionMaxValuesBreakReasonable_refuted
+    - JuliaLean.Proofs.base.abstractset.IdSetEarlyExit.AbstractUnionSpecReasonable_refuted
+    - JuliaLean.Proofs.base.idset.IdSetElemsHaveEltypeReasonable_refuted
+covers:
+  - dicts-set-union
+  - dicts-union-max-values-break
+  - bitsetscov-abstractset-union

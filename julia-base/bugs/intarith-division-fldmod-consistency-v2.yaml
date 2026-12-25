@@ -61,5 +61,8 @@ duplicates:
     - "issues: divrem mixed signed"
     - "prs: divrem mixed signed"
 lean:
-  property: JuliaLean.Proofs.base.div.Round1.MixedFldmodMatchesSeparateCalls
-  theorem: JuliaLean.ChatGPT.Batch4.Group17.IntarithDivisionFldmodConsistencyV2_refuted
+  property: JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCalls
+  theorem: JuliaLean.Derived.Topic4.Group17.IntarithDivisionFldmodConsistencyV2_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCallsReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

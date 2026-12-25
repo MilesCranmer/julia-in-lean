@@ -51,3 +51,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.FormatErrorsAreInvalidFormat
   theorem: JuliaLean.Printf.formatErrorsAreInvalidFormat_refuted
+  notes: |
+    JuliaLean.Printf.FormatErrorsAreInvalidFormatReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

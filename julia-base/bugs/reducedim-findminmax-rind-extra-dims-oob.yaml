@@ -1,0 +1,100 @@
+id: reducedim-findminmax-rind-extra-dims-oob
+title: "findmin! and findmax! perform @inbounds out-of-bounds read/write on Rind when ndims(Rind) > ndims(A)"
+priority: P0
+kind: crash
+area: ReduceDim
+files: [base/reducedim.jl]
+functions:
+  - "findmin!(rval::AbstractArray, rind::AbstractArray, A::AbstractArray; init::Bool=true)"
+  - "findmax!(rval::AbstractArray, rind::AbstractArray, A::AbstractArray; init::Bool=true)"
+  - "Base.findminmax!(f, op, Rval, Rind, A::AbstractArray{T,N})"
+summary: |
+  `Base.findminmax!` (called by `findmin!` and `findmax!`) validates `Rind` against `Rval`
+  with `for i = 1:N; axes(Rval, i) == axes(Rind, i) || throw(DimensionMismatch(...)); end`,
+  where `N = ndims(A)`, never checking `axes(Rval) == axes(Rind)`, `ndims(Rind) <= N`, or
+  `isempty(Rind)`. When `ndims(Rind) > ndims(A)` and any trailing dimension `i > N` of `Rind`
+  is `0` (for example `findmin!([0], zeros(Int, 1, 0), [3, 1, 2])` or
+  `findmin!(zeros(Int, 1, 2), zeros(CartesianIndex{2}, 1, 2, 0), [3 4; 1 2])`), all checks
+  pass and `findminmax!` executes `@inbounds tmpRi = Rind[i1, IR]` and
+  `@inbounds Rind[i1, IR] = tmpRi` (`base/reducedim.jl:1050, 1061, 1070, 1073`) past the end
+  of a 0-element heap buffer. Under `--check-bounds=yes`, both `findmin!` and `findmax!` crash
+  with `BoundsError: attempt to access 1×0 Matrix{Int64} at index [1]`. When a trailing
+  dimension of `Rind` exceeds `1` (e.g. `zeros(Int, 1, 2)`), `findmin!` silently accepts the
+  mismatched output shape instead of throwing `DimensionMismatch`.
+likelihood: |
+  High memory-safety impact: `findmin!` and `findmax!` are exported Base functions, and a
+  single ordinary 1-based call with a mismatched higher-rank index buffer (such as an empty
+  `1×0` matrix from a dynamic slice or un-squeezed dimension) performs an unchecked `@inbounds`
+  read and write past a 0-length heap allocation under Julia's default bounds-checking mode.
+maybe_intended: ""
+reproducer: |
+  # Run with --check-bounds=yes to observe the @inbounds out-of-bounds access directly:
+  # julia --check-bounds=yes -e 'findmin!([0], zeros(Int, 1, 0), [3, 1, 2])'
+  # julia --check-bounds=yes -e 'findmax!([0], zeros(Int, 1, 0), [3, 1, 2])'
+  # julia --check-bounds=yes -e 'findmin!(zeros(Int, 1, 2), zeros(CartesianIndex{2}, 1, 2, 0), [3 4; 1 2])'
+  # Under default bounds checking, mismatched 1x2 Rind is also silently accepted:
+  findmin!([0], zeros(Int, 1, 2), [3, 1, 2])  # ([1], [2 0]) instead of DimensionMismatch
+output:
+  release: |
+    --check-bounds=yes findmin! 1x0: exit=1 | ERROR: BoundsError: attempt to access 1×0 Matrix{Int64} at index [1]
+    --check-bounds=yes findmax! 1x0: exit=1 | ERROR: BoundsError: attempt to access 1×0 Matrix{Int64} at index [1]
+    --check-bounds=yes findmin! 1x2x0: exit=1 | ERROR: BoundsError: attempt to access 1×2×0 Array{CartesianIndex{2}, 3} at index [1, 1]
+    default findmin!([0], zeros(Int, 1, 2), [3, 1, 2]) => ([1], [2 0])
+    REPRODUCED reducedim-findminmax-rind-extra-dims-oob
+  nightly: |
+    --check-bounds=yes findmin! 1x0: exit=1 | ERROR: BoundsError: attempt to access 1×0 Matrix{Int64} at index [1]
+    --check-bounds=yes findmax! 1x0: exit=1 | ERROR: BoundsError: attempt to access 1×0 Matrix{Int64} at index [1]
+    --check-bounds=yes findmin! 1x2x0: exit=1 | ERROR: BoundsError: attempt to access 1×2×0 Array{CartesianIndex{2}, 3} at index [1, 1]
+    default findmin!([0], zeros(Int, 1, 2), [3, 1, 2]) => ([1], [2 0])
+    REPRODUCED reducedim-findminmax-rind-extra-dims-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `findmin!` and `findmax!` should validate `axes(Rval) == axes(Rind)` (or equivalently
+  `ndims(Rind) <= N` and all trailing axes of `Rind` match `Rval`), throwing
+  `DimensionMismatch` whenever `Rind` has mismatched dimensions such as `(1, 0)`, `(1, 2)`,
+  or `(1, 2, 0)`, and never executing `@inbounds` accesses outside `Rind`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/reducedim.jl:1035-1037` explicitly intends to enforce that `Rval` and `Rind` have
+  matching indices (`throw(DimensionMismatch("Find-reduction: outputs must have the same indices"))`)
+  before entering the `@inbounds` loops at `base/reducedim.jl:1049-1077`. Every `@inbounds`
+  indexing operation in Base must be guarded by complete bounds/shape checks.
+cause: |
+  `base/reducedim.jl:1032-1037`:
+      function findminmax!(f, op, Rval, Rind, A::AbstractArray{T,N}) where {T,N}
+          (isempty(Rval) || isempty(A)) && return Rval, Rind
+          check_reducedims(Rval, A)
+          for i = 1:N
+              axes(Rval, i) == axes(Rind, i) || throw(DimensionMismatch("Find-reduction: outputs must have the same indices"))
+          end
+  `check_reducedims(Rval, A)` enforces `ndims(Rval) <= N`, so `Rval` has no dimensions beyond
+  `N`. However, `Rind` is never passed to `check_reducedims` and the loop only checks
+  `i = 1:N`. For `Rind` of rank `> N` (e.g. `1×0` when `N = 1`), `axes(Rind, 1) == 1:1 == axes(Rval, 1)`
+  passes while trailing dimension 2 has length 0, making `length(Rind) == 0`. `findminmax!` then
+  indexes `@inbounds Rind[i1, IR]` (lines 1050, 1061, 1070, 1073) out of bounds.
+possible_fix: |
+  Check all dimensions of `Rind` (e.g. `ndims(Rind) <= N` or looping `for i = 1:max(N, ndims(Rind))`
+  or checking `axes(Rval) == axes(Rind)` / `check_reducedims(Rind, A)`) before entering the
+  `@inbounds` loops:
+      ndims(Rind) <= N || throw(DimensionMismatch("Find-reduction: outputs must have the same indices"))
+      for i = 1:N
+          axes(Rval, i) == axes(Rind, i) || throw(DimensionMismatch("Find-reduction: outputs must have the same indices"))
+      end
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "findminmax! OR findmin! DimensionMismatch OR findmax! DimensionMismatch"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "findminmax! OR findmin! bounds OR findmax! bounds"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "findminmax! OR findmin! Rind"'
+  notes: |
+    No matching upstream issue or PR found. #38660 is about `findmin(A; dims)` ignoring `NaN`
+    or `init`; #47100 is about an earlier error message for `findmin`/`findmax` on empty inputs.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.ReducedimFindminmaxRindExtraDimsOob.FindminmaxNeverOobRind
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.ReducedimFindminmaxRindExtraDimsOob.findminmaxNeverOobRind_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.ReducedimFindminmaxRindExtraDimsOob.findminmaxNeverOobRind_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.ReducedimFindminmaxRindExtraDimsOob.findminmaxNeverOobRind_reasonable_refuted
+    Witness theorem: findminmax_1x0_oob in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

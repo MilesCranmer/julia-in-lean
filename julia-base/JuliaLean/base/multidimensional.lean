@@ -6822,7 +6822,7 @@ def rangeCardinality (r : OrdinalRange64) : Nat :=
 end RangeDependencies
 
 /-! The following new closures use stored, type-tagged built-in ranges.
-They never modify or assume a repair of the frozen Rng representation. -/
+They never modify or assume a repair of the Rng representation. -/
 
 /-- Coordinate-range tuples over the newly closed built-in Int64 range dependency. User-defined ranges and offset range axes remain an explicit unclosed domain.
 Julia source: base/multidimensional.jl:292-296 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
@@ -9508,7 +9508,7 @@ Julia source: base/multidimensional.jl:493-493 @ f755f49a9e41380d7da126b3c1db9fe
 def regionFirst (ranges : Region64) : CI :=
   ranges.map RangeDependencies.rangeFirst
 
-/-- The actual stored last endpoint of every axis, including empty stepped axes. The frozen Rng.last is not used.
+/-- The actual stored last endpoint of every axis, including empty stepped axes. The Rng.last is not used.
 Julia source: base/multidimensional.jl:494-494 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 -- Source: base/multidimensional.jl:494-494 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 --     last(iter::CartesianIndices)  = CartesianIndex(map(last, iter.indices))
@@ -12062,7 +12062,7 @@ The singleton case computes its wrapped increment before inspecting the stop;
 the longer-tuple case inspects the stop before incrementing or carrying.
 Only a reached unmatched method dispatch raises `MethodError`: unequal tuple
 ranks are deliberately not rejected before earlier coordinates can return.
-The frozen `increment` dispatcher instead returns `(false, [])` for those
+The `increment` dispatcher instead returns `(false, [])` for those
 unmatched cases and cannot represent their Julia exception. -/
 def partitionIncrement : CI → List PartitionRangeFields → Result (Bool × CI)
   | [], [] => .ok incEmpty
@@ -12278,7 +12278,7 @@ def nativePartitionIndexAxes (r : NativePartitionUnitRange) :
 `base/subarray.jl:525-532`. The sole index contributes its one axis; the
 recursive empty-index method contributes an empty tuple. Native tuple splats
 are pure. No parent field other than the stored view index is observed.
-The frozen SubArray helpers hard-code a different Axis/Index carrier, so this
+The SubArray helpers hard-code a different Axis/Index carrier, so this
 specialization retains the typed OneTo tuple and its range exception channel. -/
 def nativePartitionAxes (view : NativePartitionView) :
     JuliaLean.base.range.JlX
@@ -12414,7 +12414,7 @@ abbrev NativePartitionResult (A : Type) :=
 before the existing next-state body is invoked with that concrete value.
 There are no array-length or range-operation callbacks in this specialization.
 
-The full assigned signature remains blocked for other/custom view-index
+The full signature remains blocked for other/custom view-index
 ranges, custom parent range getters and unrestricted non-Int caller counters.
 The parent-field projection and this native UnitRange projection are not
 claims to implement construction or reshape validation. -/
@@ -13086,7 +13086,7 @@ def atomicCartesianClosed {m : Type → Type} [Monad m]
 /-!
 Native-field partial closures for base/multidimensional.jl:757-786, using the
 closed native partition range helpers and the existing range import. All five
-assigned rows remain blocked for their broader Julia domains; these are usable
+full rows remain blocked for their broader Julia domains; these are usable
 partial results, not coverage claims.
 -/
 
@@ -13248,7 +13248,7 @@ UnitRange's two native comparisons at line751 are evaluated separately before
 their conjunction. They are existing Int64 operations on stored native fields;
 there are no custom getters, comparisons, failures, or effects in this carrier.
 
-The frozen generic `checkindexReal` uses a different exception type and
+The generic `checkindexReal` uses a different exception type and
 abstract getter/comparison parameters. This native-field specialization keeps
 its exact two comparisons without adding another runtime boundary. -/
 def checkScalar (axis : Axis) (coordinate : I64) : Bool :=
@@ -13310,7 +13310,7 @@ termination_by _ coordinates => coordinates.length
 /-- Source764 at the native axis-field projection: expand the actual
 CartesianIndex coordinate tuple and invoke the closed scalar-tuple checker.
 The zero-dimensional index contributes no scalar coordinate and still checks
-the remaining axes for singleton lengths. The complete assigned row remains
+the remaining axes for singleton lengths. The complete row remains
 blocked for wider/custom AbstractUnitRange axes and custom dispatch. 
 Source: base/multidimensional.jl:764-765. -/
 def checkCartesian (axes : List Axis) (coordinates : CI) : BoundsResult Bool :=
@@ -13666,7 +13666,7 @@ def componentIsEmpty (component : Component) : BoundsResult Bool :=
 eager | and eager &: emptiness, the first endpoint check and the last endpoint
 check are all evaluated before combination. This differs from the source766
 CartesianIndex-range overload, whose inner operation is short-circuit &&.
-The frozen generic helper fixes another exception channel; this native
+The generic helper fixes another exception channel; this native
 specialization keeps the exact existing range exception without collapsing it.
 
 Source: base/abstractarray.jl:756-757. -/
@@ -13708,7 +13708,7 @@ The CartesianIndices value contributes its stored tuple of ranges, not a list
 of materialized CartesianIndex elements. This preserves arbitrary rank and
 avoids pretending that an unrestricted Lean list is Julia array storage.
 Custom OrdinalRange methods and wider/custom axis types remain outside this
-partial closure, so the full assigned source row remains blocked. 
+partial closure, so the full source row remains blocked. 
 Source: base/multidimensional.jl:786-787. -/
 def checkCartesianIndices (axes : List Axis) (components : List Component) :
     BoundsResult Bool :=
@@ -14184,7 +14184,7 @@ def equalAxis (left : MaskAxis) (right : NativeBounds.Axis) :
 /-- Source917 native partial with closed axes1, length and range equality.
 The mask is an actual native UnitRange{Bool} or unchecked OneTo{Bool}; the
 target is an actual native Int UnitRange or OneTo axis. The source first
-observes the mask axis and only then compares it with the target. The frozen
+observes the mask axis and only then compares it with the target. The
 checkindexRangeMask has a pure axes callback and structural BEq interface,
 which cannot express these reached callees and their original error channel.
 
@@ -14202,8 +14202,7 @@ end NativeBoolRange
 
 /-!
 Native-field partial closures for the early SIMD helpers. All represented
-assigned rows remain blocked for their broader source domains. Compiler
-verification remains unavailable.
+full rows remain blocked for their broader source domains. 
 -/
 
 namespace NativeSimd
@@ -14293,11 +14292,11 @@ The supported outer view has the NativePartitionUnitRange index representation.
 The chosen left value is computed before the reached outer-length call. That
 length is derived by the existing complete native view size/axes/range chain;
 its error propagates before the right branch or final first(ax1) observation.
-Native Int arithmetic wraps at each source operation. The frozen
+Native Int arithmetic wraps at each source operation. The
 partitionSkipLength takes already observed endpoints/length and therefore
 cannot express this reached-call order or its exception channel.
 
-The full assigned row remains blocked for custom axis/range getters, other
+The full row remains blocked for custom axis/range getters, other
 outer-view index types, and wider captured arithmetic values. 
 Source: base/multidimensional.jl:670-694. -/
 def skipLength (axis : Axis) (fl fr : I64) (outer : NativePartitionView)
@@ -14339,10 +14338,10 @@ outer endpoint for the right comparison. The final first(ax1) is observed
 again after those branches. Native component fields are immutable and their
 getters/conversions are nonfailing; no custom getter has been pre-read into
 an endpoint. The optional last(ax1) call preserves its existing error channel.
-The frozen partitionSkipLength2 instead accepts cached outer/axis endpoints.
+The partitionSkipLength2 instead accepts cached outer/axis endpoints.
 
 All custom/wider component and axis cases remain outside this partial
-projection, and the full assigned source row remains blocked. 
+projection, and the full source row remains blocked. 
 Source: base/multidimensional.jl:695-712. -/
 def skipLength2 (axis : Axis) (fl fr : I64) (outer : NativeBounds.Component)
     (coordinate : I64) : JuliaLean.base.range.JlX (I64 × I64 × CI) := do
@@ -15855,7 +15854,7 @@ reading their rank. CartesianIndex array element rank is checked and its marker
 tuple is constructed before the tail call; its array rank remains unobserved.
 The existing scalar, Cartesian tuple-map and empty bodies are reused wherever
 their pure interfaces fit. The array-rank branch connects the newly closed
-error-aware ntuple callee directly because the frozen helper has no error channel.
+error-aware ntuple callee directly because the helper has no error channel.
 -/
 def indexNdimsAux (generated : Bool) : List IndexMetadata → Result (List Bool)
   | [] => .ok indexNdimsEmpty
@@ -16566,7 +16565,7 @@ end NativeLogicalIndices
 /-!
 Closed native entry/scan transitions for LogicalIndex iteration851/859,
 needed by assigned show844/print_array845 through collect843. Rows851/859 are
-extra dependencies, not assigned inventory rows. These explicit transitions
+extra dependencies, not inventory rows. These explicit transitions
 are neither a complete loop driver nor completed show/collect prefixes.
 -/
 
@@ -17622,7 +17621,7 @@ def checkindexVectorMaskTuple {m : Type → Type} [Monad m] [MonadExceptOf Error
 Reuse the concrete source916 tuple-valued metadata closure; no range element
 is read and no range cardinality is substituted for its actual axes result.
 Arbitrary custom non-Tuple axes/getindex behavior remains outside this partial
-adapter, so the complete assigned row remains blocked. 
+adapter, so the complete row remains blocked. 
 Source: base/multidimensional.jl:917. -/
 def checkindexRangeMaskTuple {m : Type → Type} [Monad m] [MonadExceptOf Error m]
     {Axis TypeTag Other : Type}
@@ -18242,7 +18241,7 @@ comparison short-circuits before the native field-count observation. An invalid
 state returns nothing; only a valid state invokes the existing getindexInt
 callee, and only after that read does native Int addition produce the next
 state. In particular the successor of typemax(Int) wraps rather than becoming
-a mathematical integer. The frozen iterateTuple uses an unbounded Int state
+a mathematical integer. The iterateTuple uses an unbounded Int state
 and cannot express that source boundary; its actual tuple read and length
 callees are reused here. The actual arity invariant makes each reached read
 in bounds even under an erased bounds-check context.
@@ -18356,7 +18355,7 @@ def precheckedSpecialNextNative (K i j : I64) :
 -- _parentsmatch(A::StridedArray, B::StridedArray) = elsize(A) == elsize(B) && pointer(A) == pointer(B) && strides(A) == strides(B)
 -- /Source
 /-- The pre-existing array metadata/address/equality boundary used by
-`base/multidimensional.jl:1154-1155`. The frozen parentsMatchDense and
+`base/multidimensional.jl:1154-1155`. The parentsMatchDense and
 parentsMatchStrided already expose elsize, pointer and size/strides operations;
 this version retains their actual effectful/raw-value protocol instead of
 assuming purity, Int-valued custom metadata or Bool-valued final equality.
@@ -18943,7 +18942,7 @@ conditional context is reported by that observation as `Error.typeError`.
 The first true observation returns `true`; only a false first observation
 allows the second comparison to run. Only two successful false observations
 produce `InexactError(:try_bool_conversion, Bool, x)`, represented by the
-existing exception class and function-name fields. This corrects the frozen
+existing exception class and function-name fields. This corrects the
 helper's Unit-valued success without changing it or supplying a correctness
 law for user-defined equality. `m` retains any equality effects before the
 second observation or a failure; it may be instantiated with a state monad
@@ -19092,7 +19091,7 @@ quote context. Generated tuple aliases are structural reads of the supplied
 Int tuple. Dimension lookup, stride multiplication, the previous-index bounds
 check, and the following index update occur in exactly that order.
 
-The frozen `bitIsassigned` exposes a pure size callback; this closure uses the
+The `bitIsassigned` exposes a pure size callback; this closure uses the
 same generated body in the existing error monad so the concrete `sizeDim`
 exception channel is not replaced by a default. The final scalar method is
 closed above. Every Julia arithmetic operation is the existing Int64 operation.
@@ -19640,7 +19639,7 @@ def tupleDispatch {rank : Nat} (B : BitArrayFields rank) (indices : CI)
 -- /Source
 /-- Usable source1637 closure for native BitArray and every CartesianIndex
 arity, including zero. Tuple extracts the original native coordinates and
-the exact BitArray callee dispatch above is closed. The frozen wrapper fixes
+the exact BitArray callee dispatch above is closed. The wrapper fixes
 the multidimensional error domain; this typed specialization retains the two
 actual callee error domains instead of collapsing errors.
 
@@ -19994,7 +19993,7 @@ argument tuple is passed intact as `Args`, with neither flattening nor
 reconstruction. The effect container can retain mutation, arbitrary thrown
 Julia values, IO or nontermination.
 
-The frozen `unionSplitEmpty` uses the fixed pure `Result` interface. This
+The `unionSplitEmpty` uses the fixed pure `Result` interface. This
 monadic form is needed to preserve all effects of a user-supplied function. -/
 def unionSplitEmptyM {m : Type → Type} {F X Args O : Type}
     (applyFunction : F → X → Args → m O) (f : F) (x : X) (args : Args) : m O :=
@@ -20037,7 +20036,7 @@ assumed for this primitive.
 
 `E` represents the runtime's exception values, including TypeError and any
 objects thrown by the caller's function; it may be instantiated with the
-existing Error type when that projection is sufficient. Unlike the frozen
+existing Error type when that projection is sufficient. Unlike the
 pure-Boolean `unionSplitCons`, this closure never turns an invalid type-test
 exception into false. All Base recursion is closed. The only boundaries are
 Core.isa and actual application of the supplied function, both already present
@@ -20381,7 +20380,6 @@ join loop. A finite Julia tuple is represented by its stored fields; iteration
 visits them in order, including the empty tuple. The first flag changes before
 the first item is printed; later delimiters precede their item. Intermediate
 print returns are discarded, while every error/effect stays in m.
-The generic strings/io model is not in the packet's prebuilt import closure.
 Julia source: base/strings/io.jl:346-354; base/tuple.jl:69-73. -/
 -- Source: base/strings/io.jl:346-354 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function join(io::IO, iterator, delim="")
@@ -21487,7 +21485,7 @@ open JuliaLean JuliaLean.base.multidimensional
 
 /-- The element type and actual map return type are not fixed by these
 methods. Constructor calls on those returned types are dispatch-selected
-leaves under the packet rule. The known Tuple map body is the shared real
+leaves under the open-dispatch rule. The known Tuple map body is the shared real
 traversal, and the concrete empty tuple is closed by the caller's installed
 empty constructor. No constructor-return correctness law is supplied.
 Julia source: base/multidimensional.jl:305-306,491-494. -/
@@ -25096,7 +25094,9 @@ def indexMetadataDispatch {m : Type → Type} [Monad m] [MonadExceptOf Error m]
               | .shape | .sizes => pure rest
           | .array reference =>
               let fields ← match mode with
-                | .lengths => return .inl [← ops.length reference]
+                | .lengths => (do
+                    let value ← ops.length reference
+                    pure (.inl [value]))
                 | .shape => ops.axes reference
                 | .sizes => ops.size reference
               let rest ← indexMetadataDispatch ops mode tail

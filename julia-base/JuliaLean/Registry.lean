@@ -1,6 +1,8 @@
 import JuliaLean.Proofs.base.iostream
 import JuliaLean.Proofs.base.util
 import JuliaLean.Proofs.base.secretbuffer
+import JuliaLean.Proofs.ExtendedRegistry
+import JuliaLean.Proofs.ExtendedRegistryBitAbstract
 import JuliaLean.Registry.Types
 import JuliaLean.Registry.Generality
 import JuliaLean.Proofs.base.float.Registry
@@ -11,6 +13,7 @@ import JuliaLean.Proofs.base.range.floating_entries
 import JuliaLean.Proofs.base.strings.string.entries
 import JuliaLean.base.ryu.Ryu
 import JuliaLean.Proofs.base.ryu.shortest.claims
+import JuliaLean.Proofs.base.ryu.RegistryRTierHelpers
 import JuliaLean.base.parse
 import JuliaLean.Proofs.base.parse.integer_properties
 import JuliaLean.Proofs.base.parse.IntParseBoundary
@@ -159,6 +162,7 @@ import JuliaLean.Proofs.base.array.coverage
 import JuliaLean.Proofs.base.rawbigfloats
 import JuliaLean.Proofs.base.float.FloatIntCov
 import JuliaLean.Proofs.base.boot
+import JuliaLean.Proofs.base.boot.IeeeEntries
 import JuliaLean.Proofs.base.essentials
 import JuliaLean.base.boot
 import JuliaLean.base.essentials
@@ -258,7 +262,7 @@ import JuliaLean.Proofs.base.char
 import JuliaLean.Proofs.base.fastmath
 import JuliaLean.Proofs.base.checked
 import JuliaLean.Proofs.base.cmem
-import JuliaLean.Proofs.base.complex
+import JuliaLean.Proofs.base.complex.registry
 import JuliaLean.Proofs.base.deprecated
 import JuliaLean.Proofs.base.dict
 import JuliaLean.Proofs.base.div
@@ -268,6 +272,7 @@ import JuliaLean.Proofs.base.arrayshow
 import JuliaLean.Proofs.base.file
 import JuliaLean.Proofs.base.float
 import JuliaLean.Proofs.base.floatfuncs
+import JuliaLean.Proofs.base.gcutils
 import JuliaLean.Proofs.base.generator
 import JuliaLean.Proofs.base.genericmemory
 import JuliaLean.Proofs.base.gmp
@@ -279,14 +284,18 @@ import JuliaLean.Proofs.base.indices
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.intfuncs
 import JuliaLean.Proofs.base.iobuffer
+import JuliaLean.Proofs.base.irrationals
 import JuliaLean.Proofs.base.iterators
+import JuliaLean.Proofs.base.iterators.product_stateful
+import JuliaLean.Proofs.base.iterators.emptiness_stateful
 import JuliaLean.Proofs.base.linked_list
 import JuliaLean.Proofs.base.logging.logging
 import JuliaLean.Proofs.base.loading
 import JuliaLean.Proofs.base.math
 import JuliaLean.Proofs.base.missing
 import JuliaLean.Proofs.base.mpfr
-import JuliaLean.Proofs.base.multidimensional
+import JuliaLean.Proofs.base.multidimensional.registry
+import JuliaLean.Proofs.base.multidimensional.bundle_entries
 import JuliaLean.Proofs.base.multinverses
 import JuliaLean.Proofs.base.namedtuple
 import JuliaLean.Proofs.base.ntuple
@@ -302,7 +311,7 @@ import JuliaLean.Proofs.base.precompilation
 import JuliaLean.Proofs.base.cpuid
 import JuliaLean.Proofs.base.promotion
 import JuliaLean.Proofs.base.range
-import JuliaLean.Proofs.base.rational
+import JuliaLean.Proofs.base.rational.Entries
 import JuliaLean.Proofs.base.reduce
 import JuliaLean.Proofs.base.reducedim
 import JuliaLean.Proofs.base.refpointer
@@ -315,6 +324,7 @@ import JuliaLean.Proofs.base.show
 import JuliaLean.Proofs.base.slicearray
 import JuliaLean.Proofs.base.some
 import JuliaLean.Proofs.base.sort
+import JuliaLean.Proofs.base.sort.legacy_retirement
 import JuliaLean.Proofs.base.stat
 import JuliaLean.Proofs.base.strings.annotated
 import JuliaLean.Proofs.base.strings.annotated_io
@@ -335,8 +345,8 @@ import JuliaLean.Proofs.base.uuid
 import JuliaLean.Proofs.base.views
 import JuliaLean.Proofs.base.special.exp
 import JuliaLean.Proofs.base.special.cbrt
-import JuliaLean.Proofs.base.floatfuncsArchive20261101
-import JuliaLean.Proofs.base.floatfuncsInt64Archive20261101
+import JuliaLean.Proofs.base.floatfuncsArchiveSectionA
+import JuliaLean.Proofs.base.floatfuncsInt64ArchiveSectionA
 import JuliaLean.Proofs.base.special.trig
 import JuliaLean.Proofs.base.special.hyperbolic
 import JuliaLean.Proofs.base.special.rem2pi
@@ -345,6 +355,15 @@ import JuliaLean.Proofs.base.iterators.zip_shared_stateful_completion
 import JuliaLean.Proofs.base.complex.cis_imaginary_axis
 import JuliaLean.Proofs.base.indices.heterogeneous_cartesian_promotion
 import JuliaLean.Proofs.base.intfuncs.lcm_zero_absorption
+import JuliaLean.Proofs.base.intfuncs.nextpow_float16
+import JuliaLean.Proofs.base.intfuncs.NaryDispatch
+import JuliaLean.Proofs.base.intfuncs.GcdxNative
+import JuliaLean.Proofs.base.intfuncs.Pow2Frames
+import JuliaLean.Proofs.base.intfuncs.DigitsPrefixes
+import JuliaLean.Proofs.base.intfuncs.PowerCeilingTier
+import JuliaLean.Proofs.base.intfuncs.IntegerContracts
+import JuliaLean.Proofs.base.intfuncs.FormattingContracts
+import JuliaLean.Proofs.base.iobuffer.readonly_copy_vector_length
 import JuliaLean.Proofs.base.parse.complex_imaginary_minimum
 import JuliaLean.Proofs.base.permuteddimsarray.copy_linear_length
 import JuliaLean.Proofs.base.set.replacement_key_swap
@@ -765,6 +784,8 @@ def entries : List Entry := [
     statement := "Compact display of a finite nonzero Float64 is within half a unit in the sixth significant digit of the value (plus the first rounding to shortest)."
     source := "base/ryu/Ryu.jl:46 (compact: output will be limited to 6 significant digits), base/ryu/Ryu.jl:128-136", status := .refuted
     prop := ``Ryu.CompactSixDigits, thm := some ``Ryu.compactSixDigits_refuted
+    rprop := some ``Ryu.CompactSixDigitsReasonable, rweaken := some ``Ryu.compactSixDigitsReasonable_weaken
+    rstatus := .refuted, rthm := some ``Ryu.compactSixDigitsReasonable_refuted
     issue := "none found; related #33185 (closed, different compact rounding regression). Searched issues: compact show float digits; compact float printing; compact 1e16; Ryu compact; maxsignif; reduce_shortest; PRs: compact float; Ryu shortest; writeshortest"
     notes := "1.7562091489257724e16 shows as 1.7562e16 (error 9.1e10 > 5e10). The a_allzero loop in reduce_shortest removes a zero sixth digit after already dropping the rounding digit. Same in both versions." },
   { id := "parseprint-ryu-compact-tie-even", juliaFile := "base/ryu/shortest.jl"
@@ -772,6 +793,8 @@ def entries : List Entry := [
     statement := "Compact display rounds an exact seven-digit tie k*10^e (last digit 5) to the even six-digit neighbour, as reduce_shortest does for smaller values."
     source := "base/ryu/shortest.jl:131-133,174,209 (ties-to-even invariant)", status := .refuted
     prop := ``Ryu.CompactTiesToEven, thm := some ``Ryu.compactTiesToEven_refuted
+    rprop := some ``Ryu.CompactTiesToEvenReasonable, rweaken := some ``Ryu.compactTiesToEvenReasonable_weaken
+    rstatus := .refuted, rthm := some ``Ryu.compactTiesToEvenReasonable_refuted
     issue := "none found. Searched issues: compact tie even; round half even compact; compact float printing; Ryu compact; PRs: compact float; Ryu shortest; writeshortest"
     notes := "1.234565e17 shows as 1.23457e17; 1234565.0 shows as 1.23456e6. The mod-5 test at shortest.jl:59 mixes UInt32 and UInt64 and is never zero for v >= 2^32. Could be read as an unspecified tie rule (maybe intended)." },
   { id := "parseprint-ryu-precision-pow10-overflow", juliaFile := "base/ryu/shortest.jl"
@@ -779,6 +802,8 @@ def entries : List Entry := [
     statement := "writeshortest with precision p uses fixed notation for x = 10^k exactly whenever k < p."
     source := "base/ryu/shortest.jl:337-338 (branch invariant), base/ryu/Ryu.jl:41", status := .refuted
     prop := ``Ryu.PrecisionFixedPowersOfTen, thm := some ``Ryu.precisionFixedPowersOfTen_refuted
+    rprop := some ``Ryu.PrecisionFixedPowersOfTenReasonable, rweaken := some ``Ryu.precisionFixedPowersOfTenReasonable_weaken
+    rstatus := .refuted, rthm := some ``Ryu.precisionFixedPowersOfTenReasonable_refuted
     issue := "none found. Searched issues: writeshortest precision; Ryu precision; writeshortest 1e19; Ryu precision exponent form; PRs: writeshortest; writeshortest precision"
     notes := "With precision 30, 1e18 is fixed but 1e19 and 1e20 use exponent form: 10^(pt - olength) overflows Int. Only direct writeshortest callers pass such precisions. Same in both versions." },
   { id := "parseprint-round-digits-overflow-zero", juliaFile := "base/floatfuncs.jl"
@@ -786,6 +811,8 @@ def entries : List Entry := [
     statement := "round(x; digits=-k) of a finite x >= 10^k is never zero (the nearest multiple of 10^k is at least 10^k)."
     source := "base/rounding.jl:341-345", status := .refuted
     prop := ``RoundDigits.RoundDigitsNonzero, thm := some ``RoundDigits.roundDigitsNonzero_refuted
+    rprop := some ``RoundDigits.RoundDigitsNonzeroReasonable, rweaken := some ``RoundDigits.roundDigitsNonzeroReasonable_weaken
+    rstatus := .proven, rthm := some ``RoundDigits.roundDigitsNonzeroReasonable_proven
     issue := "none found; open #63105 rewrites round with digits but keeps this branch. Searched issues: round sigdigits floatmax; round digits overflow zero; round floatmax; _round_step; PRs: round sigdigits; _round_step; round digits overflow"
     notes := "round(floatmax(); digits=-308) and round(floatmax(); sigdigits=1) return 0.0: the overflow branch of _round_step returns zero. The model takes the step as the correctly rounded 10^k; Julia's 10.0^k is not correctly rounded for some k (first k = 33) but is for k = 308. Same in both versions." }
 ]
@@ -1136,20 +1163,20 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.abstractarray.LegacyRetired.entriesRepair
     ++ JuliaLean.Proofs.base.abstractarray.LegacyRetired.entriesSameRank
     ++ JuliaLean.Proofs.base.abstractarray.LegacyRetired.entries
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch6
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch7
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesZero
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch8
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entries
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic6
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic7
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesZero
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic8
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entries
     ++ JuliaLean.Proofs.base.abstractarray.entriesModels2Group6
     ++ JuliaLean.Proofs.base.abstractarray.entriesModels1Group3
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch4
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic4
     ++ JuliaLean.Proofs.base.abstractarray.entriesModels1Group2
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch3
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic3
     ++ JuliaLean.Proofs.base.abstractarray.entriesModels1Group1
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch2
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic2
     ++ JuliaLean.Proofs.base.abstractarray.entriesModels1Group4
-    ++ JuliaLean.Proofs.base.abstractarray.Completion20261105.entriesBatch5
+    ++ JuliaLean.Proofs.base.abstractarray.CompletionSectionC.entriesTopic5
     ++ JuliaLean.Proofs.base.abstractarraymath.entries
     ++ JuliaLean.Proofs.base.abstractdict.entries
     ++ JuliaLean.Proofs.base.abstractset.entries
@@ -1187,6 +1214,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.file.entries
     ++ JuliaLean.Proofs.base.float.entries
     ++ JuliaLean.Proofs.base.floatfuncs.entries
+    ++ JuliaLean.Proofs.base.gcutils.entries
     ++ JuliaLean.Proofs.base.generator.entries
     ++ JuliaLean.Proofs.base.genericmemory.entries
     ++ JuliaLean.Proofs.base.gmp.entries
@@ -1198,14 +1226,24 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.idset.entries
     ++ JuliaLean.Proofs.base.indices.entries
     ++ JuliaLean.Proofs.base.int.entries
-    ++ JuliaLean.Proofs.base.intfuncs.entries
-    ++ JuliaLean.Proofs.base.intfuncs.entriesModels2Group16
+    ++ JuliaLean.Proofs.base.intfuncs.entriesWithFormatting
+    ++ JuliaLean.Proofs.base.intfuncs.entriesModels2Group16WithTiers
+    ++ JuliaLean.Proofs.base.intfuncs.NaryDispatch.entries
+    ++ JuliaLean.Proofs.base.intfuncs.GcdxNative.entries
+    ++ JuliaLean.Proofs.base.intfuncs.Pow2Frames.entries
+    ++ JuliaLean.Proofs.base.intfuncs.DigitsPrefixes.entries
+    ++ JuliaLean.Proofs.base.intfuncs.PowerCeilingTier.entries
     ++ JuliaLean.Proofs.base.iobuffer.entries
+    ++ JuliaLean.Proofs.base.irrationals.entries
     ++ JuliaLean.Proofs.base.iterators.entries
+    ++ JuliaLean.Proofs.base.iterators.StatefulProduct.entries
+    ++ JuliaLean.Proofs.base.iterators.StatefulEmptiness.entries
     ++ JuliaLean.Proofs.base.iterators.ZipSharedStatefulCompletion.entries
     ++ JuliaLean.Proofs.base.complex.CisImaginaryAxis.entries
     ++ JuliaLean.Proofs.base.indices.HeterogeneousCartesianPromotion.entries
     ++ JuliaLean.Proofs.base.intfuncs.lcm_zero_absorption.entries
+    ++ JuliaLean.Proofs.base.intfuncs.nextpow_float16.entries
+    ++ JuliaLean.Proofs.base.iobuffer.ReadonlyCopyVectorLength.entries
     ++ JuliaLean.Proofs.base.parse.complex_imaginary_minimum.entries
     ++ JuliaLean.Proofs.base.permuteddimsarray.CopyLinearLength.entries
     ++ JuliaLean.Proofs.base.linked_list.entries
@@ -1222,8 +1260,8 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.mpfr.entries
     ++ JuliaLean.Proofs.base.mpfr.entriesLegacyRetired
     ++ JuliaLean.Proofs.base.mpfr.entriesLegacyAggregates
-    ++ JuliaLean.Proofs.base.multidimensional.entries
-  ++ JuliaLean.Proofs.base.multidimensional.entriesModels2Group3
+    ++ JuliaLean.Proofs.base.multidimensional.entriesWithReasonableTiers
+  ++ JuliaLean.Proofs.base.multidimensional.entriesModels2Group3WithReasonableTiers
     ++ JuliaLean.Proofs.base.multidimensional.entriesModels1Group5
     ++ JuliaLean.Proofs.base.multidimensional.entriesModels1Group6
     ++ JuliaLean.Proofs.base.multinverses.entries
@@ -1264,6 +1302,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.slicearray.entries
     ++ JuliaLean.Proofs.base.some.entries
     ++ JuliaLean.Proofs.base.sort.entries
+    ++ JuliaLean.Proofs.base.sort.LegacyRetirement.entries
     ++ JuliaLean.Proofs.base.stat.entries
     ++ JuliaLean.Proofs.base.strings.annotated.entries
     ++ JuliaLean.Proofs.base.strings.annotated_io.entries
@@ -1288,8 +1327,8 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.views.entries
     ++ JuliaLean.Proofs.base.special.exp.entries
     ++ JuliaLean.Proofs.base.special.cbrt.entries
-    ++ JuliaLean.Proofs.base.floatfuncsArchive20261101.entries
-    ++ JuliaLean.Proofs.base.floatfuncsInt64Archive20261101.entries
+    ++ JuliaLean.Proofs.base.floatfuncsArchiveSectionA.entries
+    ++ JuliaLean.Proofs.base.floatfuncsInt64ArchiveSectionA.entries
     ++ JuliaLean.Proofs.base.secretbuffer.entries
     ++ JuliaLean.Proofs.base.util.entries
     ++ JuliaLean.Proofs.base.special.trig.entries
@@ -1298,7 +1337,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.combinatorics.entries
     ++ JuliaLean.Proofs.base.binaryplatforms.entries
     ++ JuliaLean.Proofs.base.boot.entries
-    ++ JuliaLean.Proofs.base.boot.entriesModels2Group1
+    ++ JuliaLean.Proofs.base.boot.entriesModels2Group1WithIeee
     ++ JuliaLean.Proofs.base.docs.Docs.entries
     ++ JuliaLean.Proofs.base.docs.basedocs.entries
     ++ JuliaLean.Proofs.base.docs.bindings.entries
@@ -1310,4 +1349,6 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.base.toml.printer.entries
 
     ++ JuliaLean.Proofs.base.iostream.entriesModels2Group18
+    ++ JuliaLean.Proofs.ExtendedRegistry.extendedEntries
+    ++ JuliaLean.Proofs.ExtendedRegistryBitAbstract.bitAbstractExtendedEntries
 end JuliaLean.Registry

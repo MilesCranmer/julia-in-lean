@@ -1,0 +1,86 @@
+id: cmd-addenv-substring-vector-methoderror
+title: "addenv crashes with MethodError on Vector{SubString{String}} (e.g. split(\"A=1 B=2\")) and non-Dict AbstractDicts"
+priority: P1
+kind: crash
+area: Cmd
+files: [base/cmd.jl]
+functions:
+  - "Base.addenv(::Cmd, ::Vector{<:AbstractString})"
+  - "Base.addenv(::Cmd, ::Dict)"
+  - "Base.splitenv(::String)"
+summary: |
+  `addenv(cmd::Cmd, env::Vector{<:AbstractString}; inherit::Bool = true)` (`base/cmd.jl:410-412`)
+  explicitly accepts any `Vector{<:AbstractString}`, but immediately broadcasts `splitenv.(env)`,
+  where `splitenv(e::String)` (`base/cmd.jl:364`) is restricted to `String`. Consequently, passing
+  any non-empty `Vector{SubString{String}}`, such as `addenv(\`echo hi\`, split("A=1 B=2"))`,
+  crashes with `MethodError: no method matching splitenv(::SubString{String})`, even though
+  `setenv(\`echo hi\`, split("A=1 B=2"))` succeeds. In addition, `addenv(cmd::Cmd, env::Dict; ...)`
+  (`base/cmd.jl:385`) restricts the dictionary argument to concrete `Dict` rather than `AbstractDict`
+  (unlike `setenv` / `byteenv(::AbstractDict)`), so `addenv(\`echo hi\`, Base.ImmutableDict("A" => "1"))`
+  and `addenv(\`echo hi\`, IdDict("A" => "1"))` also crash with `MethodError`.
+likelihood: |
+  High in everyday process spawning: `split(...)`, `strip.(...)`, and `chomp.(...)` all produce
+  `Vector{SubString{String}}`, which matches `addenv`'s own method signature
+  `addenv(::Cmd, ::Vector{<:AbstractString})` and fails immediately inside `splitenv`.
+maybe_intended: ""
+reproducer: |
+  c = `echo hi`
+  setenv(c, split("A=1 B=2"))                          # works: ["A=1", "B=2"]
+  addenv(c, split("A=1 B=2"); inherit=false)           # MethodError: no method matching splitenv(::SubString{String})
+  setenv(c, Base.ImmutableDict("A" => "1"))            # works: ["A=1"]
+  addenv(c, Base.ImmutableDict("A" => "1"); inherit=false) # MethodError
+  addenv(c, IdDict("A" => "1"); inherit=false)         # MethodError
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    typeof(split("A=1 B=2")) = Vector{SubString{String}}
+    setenv(c, split("A=1 B=2")).env => ["A=1", "B=2"]
+    addenv(c, split("A=1 B=2")) => MethodError: MethodError: no method matching splitenv(::SubString{String})
+    setenv(c, ImmutableDict("A"=>"1")).env => ["A=1"]
+    addenv(c, ImmutableDict("A"=>"1")) => MethodError: MethodError: no method matching addenv(::Cmd, ::Base.ImmutableDict{String, String}; inherit::Bool)
+    addenv(c, IdDict("A"=>"1")) => MethodError: MethodError: no method matching addenv(::Cmd, ::IdDict{String, String}; inherit::Bool)
+    REPRODUCED cmd-addenv-substring-vector-methoderror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    typeof(split("A=1 B=2")) = Vector{SubString{String}}
+    setenv(c, split("A=1 B=2")).env => ["A=1", "B=2"]
+    addenv(c, split("A=1 B=2")) => MethodError: MethodError: no method matching splitenv(::SubString{String})
+    setenv(c, ImmutableDict("A"=>"1")).env => ["A=1"]
+    addenv(c, ImmutableDict("A"=>"1")) => MethodError: MethodError: no method matching addenv(::Cmd, ::Base.ImmutableDict{String, String}; inherit::Bool)
+    addenv(c, IdDict("A"=>"1")) => MethodError: MethodError: no method matching addenv(::Cmd, ::IdDict{String, String}; inherit::Bool)
+    REPRODUCED cmd-addenv-substring-vector-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  `addenv(c, split("A=1 B=2"); inherit=false)` succeeds and sets `["A=1", "B=2"]` (matching
+  `addenv(c, ["A=1", "B=2"]; inherit=false)` and `setenv`), and `addenv` accepts any `AbstractDict`
+  just as `setenv` does.
+promised_by: |
+  `addenv`'s own method signature `addenv(cmd::Cmd, env::Vector{<:AbstractString}; inherit::Bool = true)`
+  (`base/cmd.jl:410`) and `setenv`/`addenv` docstrings (`base/cmd.jl:335-339,373-380`).
+cause: |
+  `splitenv(e::String)` (`base/cmd.jl:364`) accepts only `String` even though `addenv` at line 410
+  accepts `Vector{<:AbstractString}` and forwards elements directly to `splitenv.(env)`.
+  Likewise, `addenv(cmd::Cmd, env::Dict; ...)` (`base/cmd.jl:385`) types `env` as `Dict` instead
+  of `AbstractDict` (while `byteenv` at line 326 accepts `AbstractDict`).
+possible_fix: |
+  Widen `splitenv(e::AbstractString)` at `base/cmd.jl:364` (and `addenv(cmd::Cmd, env::AbstractDict; ...)`
+  at `base/cmd.jl:385` and `env::AbstractVector{<:AbstractString}` at line 410).
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia addenv splitenv OR addenv SubString OR addenv AbstractDict"
+    - "JuliaLang/julia prs: addenv splitenv OR addenv AbstractDict"
+  notes: |
+    No duplicate found in JuliaLang/julia. The report `shellcmd-addenv-nonascii-key` (PR #64329)
+    concerns `findnext('=', e, 2)` throwing `StringIndexError` on non-ASCII `String` keys, not
+    the `MethodError` on `Vector{SubString{String}}` or non-`Dict` `AbstractDict`s.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.CmdAddenvSubstringVector.AddenvAcceptsAbstractStringsAndDicts
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.CmdAddenvSubstringVector.AddenvAcceptsAbstractStringsAndDicts_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.CmdAddenvSubstringVector.AddenvAcceptsAbstractStringsAndDicts_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.CmdAddenvSubstringVector.AddenvAcceptsAbstractStringsAndDictsReasonable_refuted
+    Also proved concrete witnesses for both `Vector{SubString{String}}`
+    (`witness_addenv_substring_methoderror`) and `AbstractDict`
+    (`witness_addenv_abstractdict_methoderror`) in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

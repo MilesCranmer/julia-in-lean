@@ -1,5 +1,6 @@
 import JuliaLean.base.multidimensional
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.indices.HeterogeneousCartesianPromotion
 
@@ -38,6 +39,24 @@ theorem compatibleCartesianPromotion_refuted : ¬ CompatibleCartesianPromotion :
   rw [witness_failure] at hresult
   cases hresult
 
+def CompatibleCartesianPromotionReasonable : Prop :=
+  ∀ (rank : Nat) (left right : List RangeType64),
+    JuliaLean.Reasonable.ReasonableInt (rank : Int) → rank ≤ 32 →
+    (rank : Int) ≤ IntTy.max .i64 →
+    left.length = rank → right.length = rank → left ≠ right →
+    ∃ result, promoteRegionType64 rank left right = .ok result
+
+theorem compatibleCartesianPromotionReasonable_weaken :
+    CompatibleCartesianPromotion → CompatibleCartesianPromotionReasonable :=
+  fun h rank left right _ _ => h rank left right
+
+theorem compatibleCartesianPromotionReasonable_refuted : ¬ CompatibleCartesianPromotionReasonable := by
+  intro h
+  obtain ⟨result, hr⟩ := h 2 [.unitRange, .oneTo] [.unitRange, .unitRange]
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  rw [witness_failure] at hr
+  cases hr
+
 open JuliaLean.Registry
 
 def entries : List Entry := [
@@ -49,6 +68,9 @@ def entries : List Entry := [
     status := .refuted
     prop := ``CompatibleCartesianPromotion
     thm := some ``compatibleCartesianPromotion_refuted
+    rprop := some ``CompatibleCartesianPromotionReasonable
+    rweaken := some ``compatibleCartesianPromotionReasonable_weaken
+    rstatus := .refuted, rthm := some ``compatibleCartesianPromotionReasonable_refuted
     issue := "repro/indices-heterogeneous-cartesian-promotion.jl" }
 ]
 

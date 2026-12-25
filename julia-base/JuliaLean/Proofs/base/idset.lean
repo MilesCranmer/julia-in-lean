@@ -2,6 +2,7 @@ import JuliaLean.Proofs.base.idset.collection_rows
 import JuliaLean.base.idset
 import JuliaLean.Proofs.base.iddict
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-! Native IdSet restatements. S1 allocation, S2 boxed copying, S3 subtype
 checking and S4 generic iteration/set dispatch remain explicit gaps. -/
@@ -134,12 +135,17 @@ def removalPost (calls : S.Callees) (before final : World) (address key : Word)
     P.succeeds (JuliaLean.src.builtins_identity_c.jl_egal_ query key) before false →
     P.outcome (S.haskey calls address query) final = P.outcome (S.haskey calls address query) before)
 
-/-- The public pop/delete methods use the concrete C lookup, tombstone and
-key-clearing code. None calls the remaining allocation, copy, subtype or set-dispatch gaps. -/
+/-- The C lookup receives the same live key and index memories as the set fields. -/
+def IdSetOwnersCoherent (world : World) (fields : S.SetFields) : Prop :=
+  world.memories (JuliaLean.src.identity_runtime.memoryOwner fields.list) = some fields.list ∧
+  world.memories (JuliaLean.src.identity_runtime.memoryOwner fields.indices) = some fields.indices
+
+/-- The public wrappers use the native lookup, tombstone and key-clearing code. -/
 def IdSetPopSpec : Prop :=
   ∀ calls world address key fallback initial,
     IdSetWellFormed calls world address → P.validValue world key →
     P.succeeds (S.fields address) world initial →
+    IdSetOwnersCoherent world initial →
     ∃ present, P.succeeds (S.haskey calls address key) world present ∧
       (∃ index final, S._pop! calls address key world = some (.ok index, final) ∧
         (if present then 0 ≤ index.val else index.val = -1) ∧
@@ -193,10 +199,12 @@ def zeroBytes (world : World) (memory : Memory) : Prop :=
 def IdSetZeroBytesSpec : Prop :=
   ∀ world memory,
     readableMemory world memory memory.metadata.memoryLayout.size.val.toNat →
+    (∃ ty : IntTy, memory.metadata.memoryLayout.size.val = Int.ofNat (ty.bits / 8)) →
+    memory.ptr < 2^64 →
     P.returns (S._zero! memory) world fun result final =>
       result = memory ∧ zeroBytes final memory ∧
-      ∀ address, address < memory.ptr ∨
-        memory.ptr+memory.metadata.memoryLayout.size.val.toNat*memory.length ≤ address →
+      ∀ address, address % 2^64 < memory.ptr ∨
+        memory.ptr+memory.metadata.memoryLayout.size.val.toNat*memory.length ≤ address % 2^64 →
         final.raw.heap.readByte address = world.raw.heap.readByte address
 
 def IdSetMemorySpec : Prop :=
@@ -356,6 +364,208 @@ No methods are plumbing-only in `base/idset.jl`; each has a constructor, members
 iteration, or memory effect covered by the properties above.
 -/
 
+end JuliaLean.Proofs.base.idset
+
+namespace JuliaLean.Proofs.base.idset
+
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.src.identity_runtime (Word World Memory M Error)
+
+private def idsetReasonableMemory (memory : Memory) : Prop :=
+  ReasonableInt (Int.ofNat memory.length) ∧
+    ReasonableInt memory.metadata.memoryLayout.size.val
+
+private def idsetReasonableFields (fields : S.SetFields) : Prop :=
+  ReasonableJInt fields.count ∧ ReasonableJInt fields.maximum ∧
+    idsetReasonableMemory fields.list ∧ idsetReasonableMemory fields.indices
+
+private def idsetReasonableAt (world : World) (address : Word) : Prop :=
+  ∀ fields, P.succeeds (S.fields address) world fields → idsetReasonableFields fields
+
+private def idsetReasonableIterator (world : World) (iterator : Word)
+    (iteratorValues : Word → M (List Word)) : Prop :=
+  ∀ values, P.succeeds (iteratorValues iterator) world values →
+    ReasonableInt (Int.ofNat values.length)
+
+private theorem idset_eltype_reasonable :
+    idsetReasonableAt EltypeCounterexample.world 256 := by
+  intro fields hfields
+  obtain ⟨final, hfields⟩ := hfields
+  obtain ⟨known, hknown⟩ := EltypeCounterexample.fields_ok
+  rw [hknown] at hfields
+  cases hfields
+  exact ⟨by decide, by decide, ⟨by decide, by decide⟩, ⟨by decide, by decide⟩⟩
+
+private def idsetZeroBytesReasonable : Prop :=
+  ∀ world memory,
+    idsetReasonableMemory memory →
+    readableMemory world memory memory.metadata.memoryLayout.size.val.toNat →
+    (∃ ty : IntTy, memory.metadata.memoryLayout.size.val = Int.ofNat (ty.bits / 8)) →
+    memory.ptr < 2^64 →
+    P.returns (S._zero! memory) world fun result final =>
+      result = memory ∧ zeroBytes final memory ∧
+      ∀ address, address % 2^64 < memory.ptr ∨
+        memory.ptr+memory.metadata.memoryLayout.size.val.toNat*memory.length ≤ address % 2^64 →
+        final.raw.heap.readByte address = world.raw.heap.readByte address
+
+private theorem idsetZeroBytesReasonable_weaken :
+    IdSetZeroBytesSpec → idsetZeroBytesReasonable := by
+  intro h world memory _ hr hw hp
+  apply h world memory hr hw hp
+
+
+private def IdSetOpsAgreeVisibleBounds : Prop :=
+  ∀ calls world address key iterator (iteratorValues : Word → M (List Word)),
+    idsetReasonableAt world address →
+    idsetReasonableIterator world iterator iteratorValues →
+    IdSetWellFormed calls world address → P.validValue world key →
+    (P.returns (S.push! calls address key) world fun result final =>
+      result = address ∧ IdSetWellFormed calls final address ∧
+      ∀ query, P.validValue final query →
+        P.outcome (S.haskey calls address query) final =
+          P.outcome (do return (← S.haskey calls address query) ||
+            (← JuliaLean.src.builtins_identity_c.jl_egal_ query key)) world) ∧
+    (P.returns (S.delete! calls address key) world fun result final =>
+      result = address ∧ P.succeeds (S.haskey calls address key) final false) ∧
+    (P.returns (S.empty! address) world fun result final => result = address ∧ IdSetEmpty final address) ∧
+    (∀ size, P.returns (S.sizehint! address size) world
+      (fun _ final => SameMembers calls world final address address)) ∧
+    (∀ values, P.succeeds (iteratorValues iterator) world values →
+      P.returns (calls.union address iterator) world (fun result final =>
+        ∀ query, P.validValue final query →
+          P.outcome (S.haskey calls result query) final =
+            P.outcome (do return (← S.haskey calls address query) || (← containsIdentity values query)) world) ∧
+      P.returns (calls.setdiff address iterator) world (fun result final =>
+        ∀ query, P.validValue final query →
+          P.outcome (S.haskey calls result query) final =
+            P.outcome (do return (← S.haskey calls address query) && !(← containsIdentity values query)) world)) ∧
+    (∀ values, P.succeeds (collectIteration calls address) world values →
+      P.keysDistinct world (values.map fun value => (value, (0 : Word))) ∧
+      ∀ query, P.validValue world query →
+        P.outcome (containsIdentity values query) world = P.outcome (S.haskey calls address query) world)
+
+private theorem IdSetOpsAgreeVisibleBounds_weaken :
+    IdSetOpsAgree → IdSetOpsAgreeVisibleBounds := by
+  intro h calls world address key iterator iteratorValues _ _ hw hk
+  apply h calls world address key iterator iteratorValues hw hk
+
+
+def IdSetBasicSpecReasonable : Prop :=
+  ∀ calls world address elementType iterator (iteratorValues : Word → M (List Word)),
+    idsetReasonableAt world address →
+    idsetReasonableIterator world iterator iteratorValues →
+    (P.returns (S.emptyTyped calls elementType) world (fun result final => IdSetEmpty final result)) ∧
+    (P.returns (S.emptyAny calls) world (fun result final => IdSetEmpty final result)) ∧
+    (P.returns (S.emptymutable calls address) world (fun result final => IdSetEmpty final result)) ∧
+    (P.returns (S.emptymutableAs calls address elementType) world
+      (fun result final => IdSetEmpty final result)) ∧
+    (IdSetWellFormed calls world address →
+      P.returns (S.copyConstruct calls address) world
+        (fun result final => SameMembers calls world final address result) ∧
+      P.returns (S.copy calls address) world
+        (fun result final => SameMembers calls world final address result) ∧
+      P.returns (S.copymutable calls address) world
+        (fun result final => SameMembers calls world final address result) ∧
+      (∀ values, P.succeeds (members address) world values →
+        (∀ query, P.validValue world query →
+          P.outcome (S.haskey calls address query) world = P.outcome (containsIdentity values query) world ∧
+          P.outcome (S.«in» calls query address) world = P.outcome (containsIdentity values query) world) ∧
+        P.succeeds (S.length address) world (JInt.wrap .i64 (Int.ofNat values.length)) ∧
+        P.succeeds (S.isempty address) world values.isEmpty)) ∧
+    (∀ values, P.succeeds (iteratorValues iterator) world values →
+      P.returns (S.fromIterator calls elementType iterator) world fun result final =>
+        ∀ query, P.validValue final query →
+          P.outcome (S.haskey calls result query) final = P.outcome (containsIdentity values query) final)
+
+theorem IdSetBasicSpecReasonable_weaken : IdSetBasicSpec → IdSetBasicSpecReasonable := by
+  intro h calls world address elementType iterator iteratorValues _ _
+  apply h calls world address elementType iterator iteratorValues
+
+
+def IdSetPopSpecReasonable : Prop :=
+  ∀ calls world address key fallback initial,
+    idsetReasonableAt world address → idsetReasonableFields initial →
+    IdSetWellFormed calls world address → P.validValue world key →
+    P.succeeds (S.fields address) world initial →
+    IdSetOwnersCoherent world initial →
+    ∃ present, P.succeeds (S.haskey calls address key) world present ∧
+      (∃ index final, S._pop! calls address key world = some (.ok index, final) ∧
+        (if present then 0 ≤ index.val else index.val = -1) ∧
+        removalPost calls world final address key initial present) ∧
+      (∃ final, S.pop! calls address key world =
+        some ((if present then .ok key else .error (.keyError key)), final) ∧
+        removalPost calls world final address key initial present) ∧
+      (∃ final, S.popDefault calls address key fallback world =
+        some (.ok (if present then key else fallback), final) ∧
+        removalPost calls world final address key initial present) ∧
+      (∃ final, S.delete! calls address key world = some (.ok address, final) ∧
+        removalPost calls world final address key initial present)
+
+theorem IdSetPopSpecReasonable_weaken : IdSetPopSpec → IdSetPopSpecReasonable := by
+  intro h calls world address key fallback initial _ _ hw hk hf hc
+  apply h calls world address key fallback initial hw hk hf hc
+
+
+def IdSetElemsHaveEltypeReasonable : Prop :=
+  ∀ calls world address,
+    idsetReasonableAt world address →
+    IdSetWellFormed calls world address →
+    ∃ values, P.succeeds (collectIteration calls address) world values
+
+theorem IdSetElemsHaveEltypeReasonable_weaken :
+    IdSetElemsHaveEltype → IdSetElemsHaveEltypeReasonable := by
+  intro h calls world address _ hw
+  apply h calls world address hw
+
+
+
+def IdSetMemorySpecReasonable : Prop :=
+  idsetZeroBytesReasonable ∧
+  (∀ calls world address predicate (before : List Word),
+    idsetReasonableAt world address →
+    ReasonableInt (Int.ofNat before.length) →
+    IdSetWellFormed calls world address → P.succeeds (members address) world before →
+    P.returns (S.filter! calls predicate address) world fun result final =>
+      ∀ query, P.validValue final query →
+        P.outcome (S.haskey calls result query) final =
+          P.outcome (do return (← S.haskey calls address query) && (← predicate query)) world) ∧
+  (∀ calls world address before,
+    idsetReasonableAt world address → idsetReasonableFields before →
+    IdSetWellFormed calls world address → P.succeeds (S.fields address) world before →
+    P.returns (S.empty! address) world fun result final =>
+      result = address ∧ IdSetEmpty final address ∧ zeroBytes final before.indices)
+
+theorem IdSetMemorySpecReasonable_weaken : IdSetMemorySpec → IdSetMemorySpecReasonable := by
+  intro h
+  apply And.intro
+  · apply idsetZeroBytesReasonable_weaken
+    apply h.1
+  · apply And.intro
+    · intro calls world address predicate before _ _ hw hm
+      apply h.2.1 calls world address predicate before hw hm
+    · intro calls world address before _ _ hw hf
+      apply h.2.2 calls world address before hw hf
+
+
+end JuliaLean.Proofs.base.idset
+
+/-! A constructible one-byte cache alias over the count field. -/
+
+namespace JuliaLean.Proofs.base.idset
+
+theorem IdSetElemsHaveEltypeReasonable_refuted : ¬ IdSetElemsHaveEltypeReasonable := by
+  intro claim
+  obtain ⟨values, final, hresult⟩ :=
+    claim EltypeCounterexample.calls EltypeCounterexample.world 256
+      idset_eltype_reasonable EltypeCounterexample.well_formed
+  rw [EltypeCounterexample.iteration_typeerror] at hresult
+  cases hresult
+
+end JuliaLean.Proofs.base.idset
+
+namespace JuliaLean.Proofs.base.idset
+
+open JuliaLean.Registry
 def entries : List Entry := [
   { id := "iddicts-idset-ops-agree", juliaFile := "base/idset.jl",
     juliaFns := ["push!(::IdSet, x)", "_pop!(::IdSet, x)", "pop!(::IdSet, x)",
@@ -365,13 +575,17 @@ def entries : List Entry := [
     statement := "Identity membership stays correct through push!, keyed pop, delete!, empty!, sizehint!, union! and setdiff!; length counts members and iteration yields each identity once.",
     source := "IdSet docstring base/idset.jl:7-11; union!/setdiff! contracts base/abstractset.jl:62-84,225-243",
     status := .todo, prop := ``IdSetOpsAgree, thm := none,
-    notes := "Statement defect: unconstrained union/setdiff/allocation callees and unrelated iteratorValues can return arbitrary successful states, which the public Julia operations do not permit; require callee correctness, iterator-dispatch correspondence, and coherent disjoint heap ownership (g13IdsetSizehint_members proves the complete sizehint clause)." },
+    notes := "The union and setdiff clauses need actual iterator dispatch and callee bindings. On the pinned source, push!(IdSet{Bool}(), 1) can poison a destination so union!(s, Bool[true,false]) reaches its cardinality shortcut at 2 and skips false. Do not impose element type validity on all constructible states. idset_sizehint_same_members proves the sizehint! clause." },
   { id := "iddicts-idset-eltype", juliaFile := "base/idset.jl",
     juliaFns := ["push!(::IdSet, x)", "iterate(::IdSet)", "union!(::IdSet, itr)"],
     statement := "Every element stored in IdSet{T} can be produced by iteration as a T without a TypeError.",
     source := "IdSet docstring base/idset.jl:7-8; iterate type assertion base/idset.jl:121-127",
     status := .refuted, refutationEvidence := .runtime,
     prop := ``IdSetElemsHaveEltype, thm := some ``idSetElemsHaveEltype_refuted,
+    rprop := some ``IdSetElemsHaveEltypeReasonable,
+    rweaken := some ``IdSetElemsHaveEltypeReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``IdSetElemsHaveEltypeReasonable_refuted,
     notes := "The native counterexample contains a Symbol in a Bool-typed set; the source iteration assertion throws TypeError. The public Julia reproducer remains repro/iddicts-idset-eltype.jl.",
     issue := "none found (queries: IdSet push convert, IdSet eltype, IdSet TypeError, IdSet convert check, IdSet)" },
   { id := "bitsetscov-idset-basic", juliaFile := "base/idset.jl",
@@ -382,24 +596,30 @@ def entries : List Entry := [
     statement := "Empty constructors and emptymutable produce empty identity sets, iterable construction includes each input identity, copies preserve membership, and lookup uses ===.",
     source := "IdSet docstring base/idset.jl:7-11; constructors and lookup base/idset.jl:34-45",
     status := .todo, prop := ``IdSetBasicSpec, thm := none,
-    notes := "Statement defect: arbitrary constructor/copy/union callees and an unrelated iteratorValues function can return inconsistent contents, which public Julia constructors do not permit; require callee correctness and a relation tying iteratorValues to the actual iterator dispatch (count/emptiness consequences are preserved in g13IdsetWellformed_count)." },
+    rprop := some ``IdSetBasicSpecReasonable,
+    rweaken := some ``IdSetBasicSpecReasonable_weaken,
+    notes := "Construction and copy need actual allocation and dispatch bindings. The iterator membership comparison needs the same iterator calls and successive worlds used by union!. Unrelated observers and arbitrary allocation results do not witness a Julia defect." },
   { id := "bitsetscov-idset-pop", juliaFile := "base/idset.jl",
     juliaFns := ["_pop!(::IdSet, x)", "pop!(::IdSet, x)", "pop!(::IdSet, x, default)", "delete!(::IdSet, x)"],
     statement := "Keyed pop removes and returns the identity-matching object, throws KeyError only when no default is given for a missing key, and delete! leaves that identity absent.",
     source := "pop! contract base/abstractset.jl; base/idset.jl:71-83",
     status := .todo, prop := ``IdSetPopSpec, thm := none,
-    notes := "Statement defect: IdSetWellFormed permits a key-memory view whose metadata owner is absent from world.memories, although native identity lookup rereads that owner and can fail; require coherent owner-to-memory views and nonoverlapping live runtime objects (g13IdsetPopSpec_of_core proves all public wrappers from the remaining concrete-removal contract)." },
+    rprop := some ``IdSetPopSpecReasonable,
+    rweaken := some ``IdSetPopSpecReasonable_weaken,
+    notes := "Owner-coherent memory records are needed because native lookup resolves the actual key and cache objects. The native removal invariant is still needed; the public pop and delete wrappers follow from its result." },
   { id := "bitsetscov-idset-memory", juliaFile := "base/idset.jl",
     juliaFns := ["_zero!(::Memory{<:BitInteger})", "empty!(::IdSet)", "filter!(::IdSet)"],
     statement := "_zero! clears every integer memory cell, empty! clears its slots and index memory, and filter! retains exactly values accepted by its predicate.",
     source := "memory and filter invariants base/idset.jl:99-119; filter! contract base/abstractset.jl:625-641",
     status := .todo, prop := ``IdSetMemorySpec, thm := none,
-    notes := "Statement defect: the outside-address clause quantifies over Nat addresses beyond 2^64, so clearing a byte at p also changes readByte(p+2^64), which is the same machine address; require address < 2^64 or a reduced-address frame condition, plus correctness/stability laws for the filter callback (g13IdsetZero_bounded proves the corrected bounded clearing/frame claim from the exact native byte count)." }
+    rprop := some ``IdSetMemorySpecReasonable,
+    rweaken := some ``IdSetMemorySpecReasonable_weaken,
+    notes := "The clear compares machine addresses and uses the width of a BitInteger. Filter membership still needs a binding to the actual unsafe_filter! traversal and its recorded predicate results." }
 ]
 
 end JuliaLean.Proofs.base.idset
 
-namespace JuliaLean.ChatGPT.Batch4.Group23
+namespace JuliaLean.Derived.Topic4.Group23
 open JuliaLean
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 open JuliaLean.Proofs.base.idset
@@ -486,6 +706,38 @@ theorem idset_delete_run (calls : S.Callees) (address key : Word) (world final :
   unfold JuliaLean.base.idset.delete!
   rw [idset_bind_run, h]
   rfl
+
+theorem idset_pop_post_of_core
+    (calls : S.Callees) (world final : World) (address key fallback : Word)
+    (initial : S.SetFields) (present : Bool) (index : JInt .i64)
+    (hrun : S._pop! calls address key world = some (.ok index, final))
+    (hindex : if present then 0 ≤ index.val else index.val = -1)
+    (hpost : removalPost calls world final address key initial present) :
+    (S.pop! calls address key world =
+      some ((if present then .ok key else .error (.keyError key)), final) ∧
+    (S.popDefault calls address key fallback world =
+      some (.ok (if present then key else fallback), final)) ∧
+    S.delete! calls address key world = some (.ok address, final)) ∧
+    removalPost calls world final address key initial present := by
+  have hpop := idset_pop_run calls address key world final index hrun
+  have hdefault := idset_pop_default_run calls address key fallback world final index hrun
+  refine ⟨⟨?_, ?_, idset_delete_run calls address key world final index hrun⟩, hpost⟩
+  · cases present with
+    | false =>
+      change index.val = -1 at hindex
+      simpa only [hindex, Bool.false_eq_true, ite_false, ite_true] using hpop
+    | true =>
+      change 0 ≤ index.val at hindex
+      have hnot : index.val ≠ -1 := by omega
+      simpa only [hnot, ite_false, ite_true] using hpop
+  · cases present with
+    | false =>
+      change index.val = -1 at hindex
+      simpa only [hindex, Bool.false_eq_true, ite_false, ite_true] using hdefault
+    | true =>
+      change 0 ≤ index.val at hindex
+      have hnot : index.val ≠ -1 := by omega
+      simpa only [hnot, ite_false, ite_true] using hdefault
 
 
 
@@ -736,4 +988,482 @@ theorem idset_zero_preserves_outside_modulo (memory : Memory) (world : World) (q
     omega
   exact ite_eq_right hnot
 
-end JuliaLean.ChatGPT.Batch4.Group23
+theorem idset_zero_post_from_run (memory : Memory) (world : World)
+    (hptr : memory.ptr < 2^64)
+    (hbound : memory.ptr + memory.metadata.memoryLayout.size.val.toNat * memory.length ≤ 2^64)
+    (hcount : (idsetZeroCount memory).toNat =
+      memory.metadata.memoryLayout.size.val.toNat * memory.length)
+    (haddress : UInt64.ofNat memory.ptr ≠ 0)
+    (hread : JuliaLean.src.identity_runtime.readableRange world.raw.heap
+      (UInt64.ofNat memory.ptr).toNat (idsetZeroCount memory).toNat = true) :
+    P.returns (S._zero! memory) world fun result final =>
+      result = memory ∧ zeroBytes final memory ∧
+      ∀ address, address % 2^64 < memory.ptr ∨
+        memory.ptr + memory.metadata.memoryLayout.size.val.toNat * memory.length ≤ address % 2^64 →
+        final.raw.heap.readByte address = world.raw.heap.readByte address := by
+  have haddr : (UInt64.ofNat memory.ptr).toNat = memory.ptr := UInt64.toNat_ofNat_of_lt' hptr
+  intro result final hrun
+  rw [idset_zero_run memory world haddress hread] at hrun
+  cases hrun
+  refine ⟨rfl, ?_, ?_⟩
+  · intro offset hoffset
+    have hbyte : memory.ptr + offset < 2^64 := by omega
+    have hrange : memory.ptr ≤ memory.ptr + offset ∧
+        memory.ptr + offset < memory.ptr + memory.metadata.memoryLayout.size.val.toNat * memory.length :=
+      ⟨by omega, by omega⟩
+    rw [idset_zero_byte_at, haddr, hcount, Nat.mod_eq_of_lt hbyte, ite_eq_left hrange] <;> rfl
+  · intro address hout
+    apply idset_zero_preserves_outside_modulo
+    simpa only [haddr, hcount] using hout
+
+end JuliaLean.Derived.Topic4.Group23
+
+namespace JuliaLean.Proofs.base.idset.PopCountByteAlias
+
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.src.identity_runtime (Word World Memory M Error)
+open JuliaLean.Derived.Topic4.Group23
+
+private def indices : Memory :=
+  { EltypeCounterexample.indices with ptr := 272 }
+
+private def fields : S.SetFields :=
+  { EltypeCounterexample.setFields with indices := indices }
+
+private def world : World :=
+  { EltypeCounterexample.world with
+    memories := fun address =>
+      if address == 512 then some EltypeCounterexample.keys
+      else if address == 768 then some indices else none }
+
+private def calls : S.Callees := EltypeCounterexample.calls
+
+private theorem fields_ok : P.succeeds (S.fields 256) world fields := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem members_ok : P.succeeds (members 256) world [1024] := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem key_read :
+    P.succeeds (N.plainReadCell EltypeCounterexample.keys 0) world 1024 := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem width_ok :
+    P.succeeds
+      (JuliaLean.src.smallintset_c.elementWidth calls.indices indices false)
+      world 1 := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem cache_ok : P.succeeds (cacheCell calls indices 0) world 1 := by
+  refine ⟨{ world with events := [.atomicIntegerLoad 272 1 1 .acquire] }, ?_⟩
+  cbv
+
+private theorem hash_ok :
+    P.succeeds (JuliaLean.src.builtins_identity_c.jl_object_id 1024) world 7 := by
+  refine ⟨world, ?_⟩
+  calc
+    _ = JuliaLean.src.builtins_identity_c.jl_object_id_ 288 1024 world := by cbv
+    _ = some (.ok 7, world) := by
+      rw [JuliaLean.src.builtins_identity_c.jl_object_id_.eq_def]
+      cbv
+
+private theorem valid_key : P.validValue world 1024 :=
+  ⟨by decide, 7, hash_ok⟩
+
+private theorem placement_ok : indexPlacement calls world fields := by
+  constructor
+  · intro slot hslot
+    have hzero : slot = 0 := by change slot < 1 at hslot; omega
+    subst slot
+    refine ⟨1, cache_ok, Or.inr (Or.inr
+      ⟨1024, by decide, by decide, by decide, key_read⟩)⟩
+  · intro index hindex key hkey hnonzero
+    have hzero : index = 0 := by change index < 1 at hindex; omega
+    subst index
+    have hread : ∃ final,
+        N.plainReadCell EltypeCounterexample.keys 0 world =
+          some (.ok key, final) := hkey
+    obtain ⟨final, hread⟩ := hread
+    have hkeyValue : key = 1024 := by
+      obtain ⟨known, hknown⟩ := key_read
+      rw [hknown] at hread
+      cases hread
+      rfl
+    subst key
+    refine ⟨7, 0, hash_ok, by decide, by decide, by decide,
+      cache_ok, ?_, ?_⟩
+    · intro step hstep
+      omega
+    · intro slot hslot _
+      change slot < 1 at hslot
+      have : slot = 0 := by omega
+      exact this
+
+private theorem well_formed : IdSetWellFormed calls world 256 := by
+  refine ⟨fields, [1024], 1, fields_ok, members_ok, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, ?_, width_ok,
+    by decide, Or.inl rfl, ?_, Or.inr ⟨0, rfl⟩, ?_, ?_, ?_, placement_ok⟩
+  · exact ⟨by decide, by decide, fun _ _ => rfl⟩
+  · exact ⟨by decide, by decide, fun _ _ => rfl⟩
+  · simp [JuliaLean.Proofs.base.iddict.keysDistinct]
+  · intro value hvalue
+    have : value = 1024 := by simpa using hvalue
+    subst value
+    exact valid_key
+  · intro index hmin hmax
+    change 1 ≤ index at hmin
+    change index < 1 at hmax
+    omega
+
+private theorem owners_coherent : IdSetOwnersCoherent world fields := by
+  exact ⟨rfl, rfl⟩
+
+private theorem reasonable_fields : idsetReasonableFields fields := by
+  exact ⟨by decide, by decide, ⟨by decide, by decide⟩,
+    ⟨by decide, by decide⟩⟩
+
+private theorem reasonable_at : idsetReasonableAt world 256 := by
+  intro observed hfields
+  obtain ⟨final, hfields⟩ := hfields
+  obtain ⟨known, hknown⟩ := fields_ok
+  rw [hknown] at hfields
+  cases hfields
+  exact reasonable_fields
+
+private def countAfterPop : M Int := do
+  let _ ← S._pop! calls 256 1024
+  let current ← S.fields 256
+  pure current.count.val
+
+private theorem spec_forces_small_count (claim : IdSetPopSpecReasonable) :
+    ∃ count : Int, (count = 0 ∨ count = 1) ∧
+      P.succeeds countAfterPop world count := by
+  obtain ⟨present, _, core, _, _, _⟩ :=
+    claim calls world 256 1024 1024 fields reasonable_at reasonable_fields
+      well_formed valid_key fields_ok owners_coherent
+  obtain ⟨index, final, hrun, _, post⟩ := core
+  obtain ⟨after, hfields, hcount, _, _⟩ := post.2.1
+  obtain ⟨observed, hfields⟩ := hfields
+  refine ⟨after.count.val, ?_, observed, ?_⟩
+  · change after.count.val = (1 : Int) - (if present then 1 else 0) at hcount
+    cases present <;> simp only [ite_true, ite_false, Bool.false_eq_true] at hcount
+    · exact Or.inr hcount
+    · exact Or.inl hcount
+  · unfold countAfterPop
+    rw [idset_bind_run, hrun]
+    dsimp only
+    rw [idset_bind_run, hfields]
+    rfl
+
+private theorem count_observation :
+    (countAfterPop world).map (fun result => result.1) =
+      some (.ok (254 : Int)) := by
+  cbv
+
+private theorem tier_refutation : ¬ IdSetPopSpecReasonable := by
+  intro claim
+  obtain ⟨count, bound, knownFinal, knownRun⟩ := spec_forces_small_count claim
+  have observed : (countAfterPop world).map (fun result => result.1) =
+      some (.ok count) := by
+    rw [knownRun] <;> rfl
+  rw [count_observation] at observed
+  cases observed
+  omega
+
+end JuliaLean.Proofs.base.idset.PopCountByteAlias
+
+
+/-! A constructible one-byte cache alias over the maximum field. -/
+
+namespace JuliaLean.Proofs.base.idset.EmptyMaximumByteAlias
+
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.src.identity_runtime (Word World Memory M Error)
+open JuliaLean.Derived.Topic4.Group23
+
+private def indices : Memory :=
+  { EltypeCounterexample.indices with ptr := 280 }
+
+private def fields : S.SetFields :=
+  { EltypeCounterexample.setFields with indices := indices }
+
+private def world : World :=
+  { EltypeCounterexample.world with
+    memories := fun address =>
+      if address == 512 then some EltypeCounterexample.keys
+      else if address == 768 then some indices else none }
+
+private def calls : S.Callees := EltypeCounterexample.calls
+
+private theorem fields_ok : P.succeeds (S.fields 256) world fields := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem members_ok : P.succeeds (members 256) world [1024] := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem key_read :
+    P.succeeds (N.plainReadCell EltypeCounterexample.keys 0) world 1024 := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem width_ok :
+    P.succeeds
+      (JuliaLean.src.smallintset_c.elementWidth calls.indices indices false)
+      world 1 := by
+  refine ⟨world, ?_⟩
+  cbv
+
+private theorem cache_ok : P.succeeds (cacheCell calls indices 0) world 1 := by
+  refine ⟨{ world with events := [.atomicIntegerLoad 280 1 1 .acquire] }, ?_⟩
+  cbv
+
+private theorem hash_ok :
+    P.succeeds (JuliaLean.src.builtins_identity_c.jl_object_id 1024) world 7 := by
+  refine ⟨world, ?_⟩
+  calc
+    _ = JuliaLean.src.builtins_identity_c.jl_object_id_ 288 1024 world := by cbv
+    _ = some (.ok 7, world) := by
+      rw [JuliaLean.src.builtins_identity_c.jl_object_id_.eq_def]
+      cbv
+
+private theorem valid_key : P.validValue world 1024 :=
+  ⟨by decide, 7, hash_ok⟩
+
+private theorem placement_ok : indexPlacement calls world fields := by
+  constructor
+  · intro slot hslot
+    have hzero : slot = 0 := by change slot < 1 at hslot; omega
+    subst slot
+    refine ⟨1, cache_ok, Or.inr (Or.inr
+      ⟨1024, by decide, by decide, by decide, key_read⟩)⟩
+  · intro index hindex key hkey hnonzero
+    have hzero : index = 0 := by change index < 1 at hindex; omega
+    subst index
+    have hread : ∃ final,
+        N.plainReadCell EltypeCounterexample.keys 0 world =
+          some (.ok key, final) := hkey
+    obtain ⟨final, hread⟩ := hread
+    have hkeyValue : key = 1024 := by
+      obtain ⟨known, hknown⟩ := key_read
+      rw [hknown] at hread
+      cases hread
+      rfl
+    subst key
+    refine ⟨7, 0, hash_ok, by decide, by decide, by decide,
+      cache_ok, ?_, ?_⟩
+    · intro step hstep
+      omega
+    · intro slot hslot _
+      change slot < 1 at hslot
+      have : slot = 0 := by omega
+      exact this
+
+private theorem well_formed : IdSetWellFormed calls world 256 := by
+  refine ⟨fields, [1024], 1, fields_ok, members_ok, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, ?_, width_ok,
+    by decide, Or.inl rfl, ?_, Or.inr ⟨0, rfl⟩, ?_, ?_, ?_, placement_ok⟩
+  · exact ⟨by decide, by decide, fun _ _ => rfl⟩
+  · exact ⟨by decide, by decide, fun _ _ => rfl⟩
+  · simp [JuliaLean.Proofs.base.iddict.keysDistinct]
+  · intro value hvalue
+    have : value = 1024 := by simpa using hvalue
+    subst value
+    exact valid_key
+  · intro index hmin hmax
+    change 1 ≤ index at hmin
+    change index < 1 at hmax
+    omega
+
+private theorem owners_coherent : IdSetOwnersCoherent world fields := by
+  exact ⟨rfl, rfl⟩
+
+private theorem reasonable_fields : idsetReasonableFields fields := by
+  exact ⟨by decide, by decide, ⟨by decide, by decide⟩,
+    ⟨by decide, by decide⟩⟩
+
+private theorem reasonable_at : idsetReasonableAt world 256 := by
+  intro observed hfields
+  obtain ⟨final, hfields⟩ := hfields
+  obtain ⟨known, hknown⟩ := fields_ok
+  rw [hknown] at hfields
+  cases hfields
+  exact reasonable_fields
+
+private def membersAfterEmpty : M (List Word) := do
+  let _ ← S.empty! 256
+  members 256
+
+private theorem spec_forces_empty_members (claim : IdSetMemorySpecReasonable)
+    (values : List Word) (final : World)
+    (run : membersAfterEmpty world = some (.ok values, final)) : values = [] := by
+  unfold membersAfterEmpty at run
+  rw [idset_bind_run] at run
+  cases emptyRun : S.empty! 256 world with
+  | none =>
+      simp [emptyRun] at run
+  | some result =>
+      rcases result with ⟨result, middle⟩
+      cases result with
+      | error error =>
+          simp [emptyRun] at run
+      | ok address =>
+          have post := claim.2.2 calls world 256 fields reasonable_at
+            reasonable_fields well_formed fields_ok address middle emptyRun
+          obtain ⟨after, _, _, _, emptyMembers⟩ := post.2.1
+          obtain ⟨observed, emptyMembers⟩ := emptyMembers
+          have actual : members 256 middle = some (.ok values, final) := by
+            simpa only [emptyRun] using run
+          rw [emptyMembers] at actual
+          cases actual
+          rfl
+
+private theorem member_observation :
+    (membersAfterEmpty world).map (fun result => result.1) =
+      some (.ok ([1024] : List Word)) := by
+  cbv
+
+private theorem tier_refutation : ¬ IdSetMemorySpecReasonable := by
+  intro claim
+  have observation := member_observation
+  cases run : membersAfterEmpty world with
+  | none =>
+      simp [run] at observation
+  | some result =>
+      rcases result with ⟨result, final⟩
+      cases result with
+      | error error =>
+          simp [run] at observation
+      | ok values =>
+          have empty := spec_forces_empty_members claim values final run
+          simp [run, empty] at observation
+
+end JuliaLean.Proofs.base.idset.EmptyMaximumByteAlias
+
+namespace JuliaLean.Proofs.base.idset
+
+theorem IdSetPopSpecReasonable_refuted : ¬ IdSetPopSpecReasonable :=
+  PopCountByteAlias.tier_refutation
+
+theorem IdSetPopSpec_refuted : ¬ IdSetPopSpec := by
+  intro claim
+  exact IdSetPopSpecReasonable_refuted (IdSetPopSpecReasonable_weaken claim)
+
+
+
+theorem IdSetMemorySpecReasonable_refuted : ¬ IdSetMemorySpecReasonable :=
+  EmptyMaximumByteAlias.tier_refutation
+
+theorem IdSetMemorySpec_refuted : ¬ IdSetMemorySpec := by
+  intro claim
+  exact IdSetMemorySpecReasonable_refuted (IdSetMemorySpecReasonable_weaken claim)
+
+section
+open JuliaLean
+open JuliaLean.src.identity_runtime (Word World Memory M Error)
+
+private theorem remT_u64_toNat (x : JInt .i64) :
+    (JuliaLean.base.int.remT .u64 x).val.toNat = (x.val % (2 ^ 64 : Int)).toNat := by
+  have hcast : JuliaLean.base.int.remT .u64 x =
+      JuliaLean.C.toJInt .u64 (BitVec.ofInt 64 x.val) := by
+    unfold JuliaLean.base.int.remT JuliaLean.base.int.rem_BitInteger_Type
+      JuliaLean.base.int.Generated.rem_bitcast JuliaLean.base.int.bitcast
+    rw [dite_eq_right (by decide), dite_eq_right (by decide), dite_eq_right (by decide)]
+    exact congrArg (JuliaLean.C.toJInt .u64) (BitVec.eq_of_toNat_eq (BitVec.toNat_cast _ _))
+  rw [hcast]
+  simp only [JuliaLean.C.toJInt, IntTy.signed, Bool.false_eq_true, ite_false,
+    JInt.wrap, wrapInt, IntTy.bits, BitVec.toNat_ofInt]
+  omega
+
+private theorem wrap_i64_mod_u64 (n : Nat) (hn : n < 2 ^ 64) :
+    (wrapInt .i64 (n : Int) % (2 ^ 64 : Int)).toNat = n := by
+  have hwrap : wrapInt .i64 (n : Int) =
+      if n < 2 ^ 63 then (n : Int) else (n : Int) - (2 ^ 64 : Int) := by
+    simp only [wrapInt, IntTy.signed, IntTy.bits, ite_true]
+    split <;> omega
+  rw [hwrap]
+  split <;> omega
+
+private theorem idset_zero_count_toNat (memory : Memory)
+    (hlength : memory.length < 2 ^ 63)
+    (hwidth : ∃ ty : IntTy, memory.metadata.memoryLayout.size.val = Int.ofNat (ty.bits / 8))
+    (hbound : memory.metadata.memoryLayout.size.val.toNat * memory.length < 2 ^ 64) :
+    (JuliaLean.Derived.Topic4.Group23.idsetZeroCount memory).toNat =
+      memory.metadata.memoryLayout.size.val.toNat * memory.length := by
+  rcases hwidth with ⟨ty, hty⟩
+  have htyBounds : 1 ≤ ty.bits / 8 ∧ ty.bits / 8 ≤ 16 := by
+    cases ty <;> decide
+  generalize hw : ty.bits / 8 = w at hty htyBounds
+  have hwToNat : memory.metadata.memoryLayout.size.val.toNat = w := by
+    rw [hty]
+    rfl
+  rw [hwToNat] at hbound ⊢
+  have hwWrap : (JInt.wrap .i64 memory.metadata.memoryLayout.size.val).val = (w : Int) := by
+    rw [hty]
+    change wrapInt .i64 (Int.ofNat w) = (w : Int)
+    simp only [wrapInt, IntTy.signed, IntTy.bits, ite_true, Int.ofNat_eq_natCast]
+    omega
+  have hlWrap : (JInt.wrap .i64 (Int.ofNat memory.length)).val = (memory.length : Int) := by
+    change wrapInt .i64 (Int.ofNat memory.length) = (memory.length : Int)
+    simp only [wrapInt, IntTy.signed, IntTy.bits, ite_true, Int.ofNat_eq_natCast]
+    omega
+  have hmulRange :
+      ((JInt.wrap .i64 memory.metadata.memoryLayout.size.val *
+        JInt.wrap .i64 (Int.ofNat memory.length)).val % (2 ^ 64 : Int)).toNat =
+        w * memory.length := by
+    change (wrapInt .i64 ((JInt.wrap .i64 memory.metadata.memoryLayout.size.val).val *
+        (JInt.wrap .i64 (Int.ofNat memory.length)).val) % (2 ^ 64 : Int)).toNat = _
+    rw [hwWrap, hlWrap]
+    have hmulNat : (w : Int) * (memory.length : Int) = ((w * memory.length : Nat) : Int) :=
+      (Int.natCast_mul w memory.length).symm
+    rw [hmulNat]
+    exact wrap_i64_mod_u64 (w * memory.length) hbound
+  unfold JuliaLean.Derived.Topic4.Group23.idsetZeroCount JuliaLean.src.idset_c.unsigned
+  rw [remT_u64_toNat, hmulRange, UInt64.toNat_ofNat_of_lt' hbound]
+
+private theorem idset_zero_success_guards (memory : Memory) (world final : World) (result : Memory)
+    (hrun : S._zero! memory world = some (.ok result, final)) :
+    UInt64.ofNat memory.ptr ≠ 0 ∧
+      JuliaLean.src.identity_runtime.readableRange world.raw.heap
+        (UInt64.ofNat memory.ptr).toNat
+        (JuliaLean.Derived.Topic4.Group23.idsetZeroCount memory).toNat = true := by
+  unfold JuliaLean.base.idset._zero! at hrun
+  simp only [JuliaLean.Derived.Topic4.Group23.idset_bind_run,
+    JuliaLean.Derived.Topic4.Group23.idset_pure_run,
+    JuliaLean.src.identity_runtime.newLocal, JuliaLean.src.identity_runtime.getWorld,
+    JuliaLean.src.identity_runtime.modifyWorld, JuliaLean.src.identity_runtime.pushRoots,
+    JuliaLean.src.smallintset_c.zeroBytes, JuliaLean.src.identity_runtime.requireReadable] at hrun
+  by_cases hptr : UInt64.ofNat memory.ptr = 0
+  · simp only [hptr, decide_true, Bool.true_or, ↓reduceIte,
+      JuliaLean.src.identity_runtime.fail, JuliaLean.base.iterators.fail] at hrun
+    cases hrun
+  · cases hread : JuliaLean.src.identity_runtime.readableRange world.raw.heap
+        (UInt64.ofNat memory.ptr).toNat
+        (JuliaLean.Derived.Topic4.Group23.idsetZeroCount memory).toNat with
+    | false =>
+      dsimp only [JuliaLean.Derived.Topic4.Group23.idsetZeroCount] at hread
+      simp only [hptr, decide_false, Bool.false_or, hread, Bool.not_false, ↓reduceIte,
+        JuliaLean.src.identity_runtime.fail, JuliaLean.base.iterators.fail] at hrun
+      cases hrun
+    | true => exact ⟨hptr, rfl⟩
+
+theorem idSetZeroBytesSpec_proven : IdSetZeroBytesSpec := by
+  intro world memory hread hwidth hptr result final hrun
+  obtain ⟨haddr, hrange⟩ := idset_zero_success_guards memory world final result hrun
+  have hpos : 0 < memory.ptr :=
+    Nat.pos_of_ne_zero (fun hz => haddr (by rw [hz]; rfl))
+  have hmemBound : memory.ptr + memory.metadata.memoryLayout.size.val.toNat * memory.length ≤ 2 ^ 64 :=
+    hread.2.1
+  have hcount := idset_zero_count_toNat memory hread.1 hwidth (by omega)
+  exact JuliaLean.Derived.Topic4.Group23.idset_zero_post_from_run memory world hptr
+    hmemBound hcount haddr hrange result final hrun
+
+private theorem idsetZeroBytesReasonable_proven : idsetZeroBytesReasonable :=
+  idsetZeroBytesReasonable_weaken idSetZeroBytesSpec_proven
+end
+end JuliaLean.Proofs.base.idset

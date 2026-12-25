@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.ColonStopBound
   theorem: JuliaLean.FloatRanges.colonStopBound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.ColonStopBoundReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

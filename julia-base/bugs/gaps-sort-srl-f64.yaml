@@ -1,0 +1,50 @@
+id: gaps-sort-srl-f64
+title: "searchsortedfirst throws BoundsError on present StepRangeLen values"
+priority: P1
+kind: crash
+area: Base
+files: [base/sort.jl, base/range.jl]
+functions: ["searchsortedfirst(::StepRangeLen, x)"]
+summary: |
+  Searching a sorted two-element floating StepRangeLen for its present last value
+  can estimate index 3 and throw BoundsError. Float16, Float32, and Float64 public
+  ranges all have concrete witnesses.
+likelihood: |
+  The witnesses are two-element public ranges. Values near floating-point
+  rounding boundaries trigger the out-of-bounds estimate.
+maybe_intended: ""
+reproducer: |
+  r = range(1.0, step=1.2e-16, length=2)
+  x = last(r)
+  vector_answer = searchsortedfirst(collect(r), x)
+  result = try searchsortedfirst(r, x) catch err; err end
+  reproduced = vector_answer == 2 && result isa BoundsError
+  println("values = ", collect(r), ", vector answer = ", vector_answer,
+          ", range answer type = ", typeof(result))
+  println(reproduced ? "REPRODUCED gaps-sort-srl-f64" : "NOT_REPRODUCED gaps-sort-srl-f64")
+output:
+  release: |
+    values = [1.0, 1.0000000000000002], vector answer = 2, range answer type = BoundsError
+    REPRODUCED gaps-sort-srl-f64
+  nightly: |
+    values = [1.0, 1.0000000000000002], vector answer = 2, range answer type = BoundsError
+    REPRODUCED gaps-sort-srl-f64
+reproduced: {release: true, nightly: true}
+expected: |
+  `searchsortedfirst` returns the first valid insertion index and does not throw
+  when searching a sorted range for a value already present in it.
+promised_by: |
+  The documented lower-bound contract in `base/sort.jl:256-267,351-364`.
+cause: |
+  The specialized range search uses a rounded analytic index estimate. The
+  estimate can be one beyond the last index and is indexed before correction.
+possible_fix: |
+  Clamp and validate the analytic estimate before indexing, then search adjacent
+  positions to satisfy the lower-bound contract.
+duplicates:
+  issues: []
+  queries: ["searchsortedfirst StepRangeLen LinRange", "StepRangeLen searchsortedfirst BoundsError"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.SearchSorted.SearchCorrectF64
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.SearchSorted.searchCorrectF64_refuted
+covers: [gaps-sort-srl-f16, gaps-sort-srl-f32]

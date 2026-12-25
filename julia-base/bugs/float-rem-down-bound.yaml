@@ -6,30 +6,41 @@ area: Float
 files: [base/div.jl, base/int.jl, base/float.jl]
 functions: ["rem(::Float64,::Float64,RoundDown)", "mod(::Float64,::Float64)"]
 summary: |
-  The rem docstring promises a result strictly smaller than a positive divisor
-  under RoundDown. The result can round to the divisor, as the separate mod
-  docstring already explains. The two descriptions of the same operation disagree.
+  rem(-1.0e-17, 1.0, RoundDown) and mod(-1.0e-17, 1.0) both return
+  1.0, contradicting rem's documented strict upper bound. The same result
+  occurs for the exactly representable ordinary input -2.0^-55 and for the
+  minimum negative subnormal. The separate mod docstring already explains
+  that floating-point rounding may produce the divisor, so the two
+  descriptions of the same operation disagree.
 likelihood: |
-  Any tiny negative value modulo a much larger positive value can reach this
-  case. It matters when a caller relies on the documented half-open interval.
+  Ordinary negative values smaller than half an ulp relative to a positive
+  divisor reach the excluded endpoint. Callers relying on the documented
+  half-open interval can therefore fail without subnormal or extreme inputs.
 maybe_intended: |
   The numerical result is intended under base/int.jl:302-306, which explicitly
   allows rounding to y. This finding concerns the contradictory rem documentation.
 reproducer: |
-  x = -nextfloat(0.0)
   y = 1.0
-  r = rem(x, y, RoundDown)
-  println("rem(-5.0e-324, 1.0, RoundDown) = ", repr(r))
-  println("0.0 <= r < 1.0 = ", 0.0 <= r < 1.0)
-  if r == y
-      println("REPRODUCED float-rem-down-bound")
+  for x in (-1.0e-17, -2.0^-55, -nextfloat(0.0))
+      r = rem(x, y, RoundDown)
+      println("rem(", x, ", 1.0, RoundDown) = ", repr(r))
   end
+  mod(-1.0e-17, y) # 1.0
+  mod(-2.0^-55, y) # 1.0
 output:
   release: |
+    rem(-1.0e-17, 1.0, RoundDown) = 1.0
+    mod(-1.0e-17, 1.0) = 1.0
+    rem(-2.0^-55, 1.0, RoundDown) = 1.0
+    mod(-2.0^-55, 1.0) = 1.0
     rem(-5.0e-324, 1.0, RoundDown) = 1.0
     0.0 <= r < 1.0 = false
     REPRODUCED float-rem-down-bound
   nightly: |
+    rem(-1.0e-17, 1.0, RoundDown) = 1.0
+    mod(-1.0e-17, 1.0) = 1.0
+    rem(-2.0^-55, 1.0, RoundDown) = 1.0
+    mod(-2.0^-55, 1.0) = 1.0
     rem(-5.0e-324, 1.0, RoundDown) = 1.0
     0.0 <= r < 1.0 = false
     REPRODUCED float-rem-down-bound
@@ -46,9 +57,9 @@ promised_by: |
   very close to y "may be rounded to y."
 cause: |
   base/div.jl:130 dispatches RoundDown rem to mod. base/float.jl:600-612 adds y
-  to the opposite-signed truncated remainder. For a negative minimum subnormal
-  and y=1.0, nearest-even addition returns 1.0. The strict rem documentation
-  omits the endpoint exception already present in the mod documentation.
+  to the opposite-signed truncated remainder. When x is too small to affect y,
+  nearest-even addition returns 1.0. The strict rem documentation omits the
+  endpoint exception already present in the mod documentation.
 possible_fix: |
   Add the same rounded-endpoint exception and cross-reference to the rem
   RoundDown and RoundUp interval descriptions.
@@ -59,3 +70,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.div.RoundDownFloatRemainderBound
   theorem: JuliaLean.Proofs.base.div.roundDownFloatRemainderBound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.RoundDownFloatRemainderBoundReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

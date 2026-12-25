@@ -54,5 +54,8 @@ duplicates:
     - "issues: mod typemin"
     - "prs: mod typemin"
 lean:
-  property: JuliaLean.Proofs.base.div.Round1.SameTypeBitIntegerRemainderEquation
-  theorem: JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerRemainderEquationV2_refuted
+  property: JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquation
+  theorem: JuliaLean.Derived.Topic4.Group17.DivBitintegerRemainderEquationV2_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquationReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

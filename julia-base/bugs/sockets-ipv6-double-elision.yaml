@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.IPv6OneElision
   theorem: JuliaLean.Sockets.ipv6OneElision_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.IPv6OneElisionReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

@@ -58,7 +58,7 @@ end JuliaLean.CompletionState0
 
 namespace JuliaLean.Proofs.base.errorshow
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
@@ -226,14 +226,14 @@ def CanonicalIndexRenderingFailure : Prop :=
       (fun io => showCanonicalIndexError (bufferPrims displaySize)
         (fun _ (_ : A) => throwThe ShowError error) io func value) = .error (.display error)
 
-end Round1
+end Layer1
 
 end JuliaLean.Proofs.base.errorshow
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean JuliaLean.base.iobuffer JuliaLean.base.show JuliaLean.base.strings.io
-open JuliaLean.Proofs.base.errorshow.Round1
+open JuliaLean.Proofs.base.errorshow.Layer1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -716,14 +716,14 @@ theorem esPrintRun {V : Type} (ds : JInt64 × JInt64) (bytes : Bytes) (state : B
   cases (unsafeWrite bytes).run state <;> rfl
 
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
 
-namespace JuliaLean.ChatGPT.Batch9.Group18
+namespace JuliaLean.Derived.Topic9.Group18
 
 open JuliaLean JuliaLean.base.iobuffer JuliaLean.base.show JuliaLean.base.strings.io
-open JuliaLean.base.errorshow JuliaLean.Proofs.base.errorshow.Round1
-open JuliaLean.ChatGPT.Batch4.Group24
+open JuliaLean.base.errorshow JuliaLean.Proofs.base.errorshow.Layer1
+open JuliaLean.Derived.Topic4.Group24
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -907,27 +907,27 @@ theorem errorObserveBytes {V Ty : Type} (a : AnyOps V Ty)
   rw [htake, hout]
 
 /-- errorshow-errorshow-l160-v2. -/
-theorem ErrorshowErrorshowL160V2_proven : JuliaLean.Proofs.base.errorshow.Round1.DivideErrorTextCorrect := by
+theorem ErrorshowErrorshowL160V2_proven : JuliaLean.Proofs.base.errorshow.Layer1.DivideErrorTextCorrect := by
   intro V Ty a displaySize prior ht
   exact errorObserveBytes a displaySize prior (lit "DivideError: integer division error") ht
 
 /-- errorshow-errorshow-l162-v2. -/
-theorem ErrorshowErrorshowL162V2_proven : JuliaLean.Proofs.base.errorshow.Round1.UndefRefErrorTextCorrect := by
+theorem ErrorshowErrorshowL162V2_proven : JuliaLean.Proofs.base.errorshow.Layer1.UndefRefErrorTextCorrect := by
   intro V Ty a displaySize prior ht
   exact errorObserveBytes a displaySize prior (lit "UndefRefError: access to undefined reference") ht
 
 /-- errorshow-errorshow-l163-v2. -/
-theorem ErrorshowErrorshowL163V2_proven : JuliaLean.Proofs.base.errorshow.Round1.EOFErrorTextCorrect := by
+theorem ErrorshowErrorshowL163V2_proven : JuliaLean.Proofs.base.errorshow.Layer1.EOFErrorTextCorrect := by
   intro V Ty a displaySize prior ht
   exact errorObserveBytes a displaySize prior (lit "EOFError: read end of file") ht
 
 /-- errorshow-errorshow-l168-v2. -/
-theorem ErrorshowErrorshowL168V2_proven : JuliaLean.Proofs.base.errorshow.Round1.InterruptExceptionTextCorrect := by
+theorem ErrorshowErrorshowL168V2_proven : JuliaLean.Proofs.base.errorshow.Layer1.InterruptExceptionTextCorrect := by
   intro V Ty a displaySize prior ht
   exact errorObserveBytes a displaySize prior (lit "InterruptException:") ht
 
 /-- errorshow-errorshow-l174-v2. -/
-theorem ErrorshowErrorshowL174V2_proven : JuliaLean.Proofs.base.errorshow.Round1.UndefKeywordErrorTextCorrect := by
+theorem ErrorshowErrorshowL174V2_proven : JuliaLean.Proofs.base.errorshow.Layer1.UndefKeywordErrorTextCorrect := by
   intro V Ty a displaySize prior name _ ht
   have hbound : prior.length +
       (lit "UndefKeywordError: keyword argument `" ++ name ++ lit "` not assigned").length < 2 ^ 62 := by
@@ -937,7 +937,7 @@ theorem ErrorshowErrorshowL174V2_proven : JuliaLean.Proofs.base.errorshow.Round1
     (lit "UndefKeywordError: keyword argument `" ++ name ++ lit "` not assigned") hbound
   simpa only [showUndefKeywordError, List.append_assoc] using h
 
-end JuliaLean.ChatGPT.Batch9.Group18
+end JuliaLean.Derived.Topic9.Group18
 
 namespace JuliaLean.Proofs.base.errorshow
 
@@ -947,7 +947,7 @@ open JuliaLean.base.strings.io
 def StackOverflowTextCorrect : Prop :=
   ∀ (V Ty : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64) (prior : Bytes),
     prior.length + (lit "StackOverflowError:").length < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (showStackOverflowError (bufferPrims displaySize)) =
       .ok ⟨prior ++ lit "StackOverflowError:"⟩
 
@@ -955,7 +955,7 @@ def ErrorExceptionTextCorrect : Prop :=
   ∀ (V Ty : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
     (prior message : Bytes),
     prior.length + message.length < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showErrorException (bufferPrims displaySize) io message) =
       .ok ⟨prior ++ message⟩
 
@@ -963,16 +963,16 @@ def LabelledMessageTextCorrect : Prop :=
   ∀ (V Ty : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
     (prior message : Bytes),
     prior.length + (lit "DimensionMismatch: ").length + message.length < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showArgumentError (bufferPrims displaySize) io message) =
         .ok ⟨prior ++ lit "ArgumentError: " ++ message⟩ ∧
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showDimensionMismatch (bufferPrims displaySize) io message) =
         .ok ⟨prior ++ lit "DimensionMismatch: " ++ message⟩ ∧
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showAssertionError (bufferPrims displaySize) io message) =
         .ok ⟨prior ++ lit "AssertionError: " ++ message⟩ ∧
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showOverflowError (bufferPrims displaySize) io message) =
         .ok ⟨prior ++ lit "OverflowError: " ++ message⟩
 
@@ -994,14 +994,14 @@ def IndexForwardingErrors : Prop :=
 def ColonIndexTextCorrect : Prop :=
   ∀ (V Ty : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64) (prior : Bytes),
     prior.length + 1 < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (showIndexColon (bufferPrims displaySize)) = .ok ⟨prior ++ lit ":"⟩
 
 def KeyErrorRenderingFailure : Prop :=
   ∀ (V Ty A : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
     (prior : Bytes) (key : A) (error : ShowError),
     prior.length + (lit "KeyError: key ").length < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showKeyError (bufferPrims displaySize)
         (fun _ (_ : A) => throwThe ShowError error) io key) =
       .error (.display error)
@@ -1010,7 +1010,7 @@ def OneToRenderingFailure : Prop :=
   ∀ (V Ty I : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
     (prior : Bytes) (stop : I) (error : ShowError),
     prior.length + 2 < 2 ^ 62 →
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => showIndexOneTo (bufferPrims displaySize)
         (fun _ (_ : I) => throwThe ShowError error) io stop) =
       .error (.display error)
@@ -1032,7 +1032,7 @@ open JuliaLean.Registry
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem stackOverflowText : StackOverflowTextCorrect := by
   intro V Ty a displaySize prior ht
@@ -1043,7 +1043,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem errorExceptionText : ErrorExceptionTextCorrect := by
   intro V Ty a displaySize prior message ht
@@ -1054,7 +1054,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem colonIndexText : ColonIndexTextCorrect := by
   intro V Ty a displaySize prior ht
@@ -1066,7 +1066,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem fallbackErrors : FallbackErrors := by
   intro S Io V A R printer io value initial final error h
@@ -1077,7 +1077,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem indexForwardingErrors : IndexForwardingErrors := by
   intro S Io V A B R field printer io value initial final error h
@@ -1088,7 +1088,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem incompleteTagFallback : IncompleteTagFallback := by
   intro A value
@@ -1099,7 +1099,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem incompleteTagParseFailure : IncompleteTagParseFailure := by
   intro S D R tag detail initial final error h
@@ -1110,13 +1110,13 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io JuliaLean.base.iobuffer
-open JuliaLean.ChatGPT.Batch4.Group24
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic4.Group24
+open JuliaLean.Derived.Topic9.Group18
 
 theorem observeTwoBytes {V Ty : Type} (a : AnyOps V Ty)
     (displaySize : JInt64 × JInt64) (prior left right : Bytes)
     (ht : prior.length + left.length + right.length < 2 ^ 62) :
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => do
         printBytes (bufferPrims displaySize) io left
         printBytes (bufferPrims displaySize) io right) =
@@ -1133,7 +1133,7 @@ theorem observeTwoBytes {V Ty : Type} (a : AnyOps V Ty)
   have hbytes : third.take (prior.length + left.length + right.length) =
       prior ++ left ++ right := by
     rw [hpthird, hpsecond, hpfirst]
-  unfold Round1.observeExceptionAfter
+  unfold Layer1.observeExceptionAfter
   apply errorSprintSuccess a displaySize _ () ()
     (esBuf third (prior.length + left.length + right.length)) final (prior ++ left ++ right)
   · exact errorRunTwo _ _ _ _ _ () ()
@@ -1143,7 +1143,7 @@ theorem observeTwoBytes {V Ty : Type} (a : AnyOps V Ty)
         (errorPrintSuccess displaySize right _ _ _ hthird))
   · rw [htake, hbytes]
 
-theorem typeNameErrorText : Round1.TypeNameErrorTextCorrect := by
+theorem typeNameErrorText : Layer1.TypeNameErrorTextCorrect := by
   intro V Ty A a displaySize prior value isUnion
   dsimp only
   intro htotal
@@ -1197,7 +1197,7 @@ theorem observeAfterPrefixFailure {V Ty : Type} (a : AnyOps V Ty)
     (displaySize : JInt64 × JInt64) (prior leading : Bytes) (error : ShowError)
     (suffix : JIO Unit V → BufferShowM Empty Unit)
     (ht : prior.length + leading.length < 2 ^ 62) :
-    Round1.observeExceptionAfter a displaySize prior
+    Layer1.observeExceptionAfter a displaySize prior
       (fun io => do
         printBytes (bufferPrims displaySize) io leading
         (throwThe ShowError error : BufferShowM Empty Unit)
@@ -1209,7 +1209,7 @@ theorem observeAfterPrefixFailure {V Ty : Type} (a : AnyOps V Ty)
     errorWriteCanonical first leading prior.length hufirst hcfirst ht
   have hp := errorPrintSuccess (V := V) displaySize prior _ _ _ hfirst
   have hq := errorPrintSuccess (V := V) displaySize leading _ _ _ hsecond
-  unfold Round1.observeExceptionAfter
+  unfold Layer1.observeExceptionAfter
   apply sprintFailure a displaySize _ (esBuf second (prior.length + leading.length)) (.display error)
   exact runBeforeError _ _ _ _ _ () _ hp
     (runBeforeError _ _ _ _ _ () _ hq (throwBeforeAction error (suffix (.plain ())) _))
@@ -1220,7 +1220,7 @@ theorem keyErrorRenderingFailure : KeyErrorRenderingFailure := by
     observeAfterPrefixFailure a displaySize prior (lit "KeyError: key ") error
       (fun io => printStr (bufferPrims displaySize) io " not found") hbound
 
-theorem initErrorRenderingFailure : Round1.InitErrorRenderingFailure := by
+theorem initErrorRenderingFailure : Layer1.InitErrorRenderingFailure := by
   intro V Ty E BT a displaySize prior moduleName ex bt backtrace error hbound
   simpa only [showInitError, printStr, printBytes] using
     observeAfterPrefixFailure a displaySize prior (lit "InitError: ") error
@@ -1228,7 +1228,7 @@ theorem initErrorRenderingFailure : Round1.InitErrorRenderingFailure := by
         [printStr (bufferPrims displaySize) io "\nduring initialization of module ",
          printBytes (bufferPrims displaySize) io moduleName]) hbound
 
-theorem initErrorDefaultRenderingFailure : Round1.InitErrorDefaultRenderingFailure := by
+theorem initErrorDefaultRenderingFailure : Layer1.InitErrorDefaultRenderingFailure := by
   intro V Ty E Frame a displaySize prior moduleName ex error hbound
   exact initErrorRenderingFailure V Ty E (List Frame) a displaySize prior moduleName ex [] true error hbound
 
@@ -1288,7 +1288,7 @@ theorem oneToRenderingFailure : OneToRenderingFailure := by
     errorWriteCanonical first (lit "1:") prior.length hufirst hcfirst hprefix
   have hp := errorPrintSuccess (V := V) displaySize prior _ _ _ hfirst
   have hq := errorPrintSuccess (V := V) displaySize (lit "1:") _ _ _ hsecond
-  unfold Round1.observeExceptionAfter
+  unfold Layer1.observeExceptionAfter
   apply sprintFailure a displaySize _ (esBuf second (prior.length + (lit "1:").length)) (.display error)
   apply runBeforeError _ _ _ _ _ () _ hp
   simpa only [showIndexOneTo, bufferPrintPair, printStr, printBytes] using
@@ -1304,27 +1304,27 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["showerror(::IO, ::DivideError)"],
     statement := "The descriptive text produced by showerror for this nullary exception, observed through the installed canonical sprint/IOBuffer path, is 'DivideError: integer division error'. Arbitrary bounded prior bytes are preserved exactly. The statement observes the complete exception-value domain through actual buffer construction/write/takestring execution; it does not assert arbitrary stream-specific failure behavior or equate the printer to its definition body. Source: base/errorshow.jl:160. Documentation: base/errorshow.jl:3-7; base/docs/basedocs.jl:2304-2320. Observation documentation: base/strings/io.jl:80-114. Realizability: bound total emitted bytes below 2^62 to exclude Int length/capacity wraparound.",
     source := "base/errorshow.jl:160; doctest base/docs/basedocs.jl:2304-2320; test/errorshow.jl:435-436",
-    status := .proven, prop := ``Round1.DivideErrorTextCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group18.ErrorshowErrorshowL160V2_proven },
+    status := .proven, prop := ``Layer1.DivideErrorTextCorrect, thm := some ``JuliaLean.Derived.Topic9.Group18.ErrorshowErrorshowL160V2_proven },
   { id := "errorshow-errorshow-l162-v2", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(::IO, ::UndefRefError)"],
     statement := "The descriptive text produced by showerror for this nullary exception, observed through the installed canonical sprint/IOBuffer path, is 'UndefRefError: access to undefined reference'. Arbitrary bounded prior bytes are preserved exactly. The statement observes the complete exception-value domain through actual buffer construction/write/takestring execution; it does not assert arbitrary stream-specific failure behavior or equate the printer to its definition body. Source: base/errorshow.jl:162. Documentation: base/errorshow.jl:3-7; base/docs/basedocs.jl:1918-1939; doc/src/manual/arrays.md:517-529. Observation documentation: base/strings/io.jl:80-114. Realizability: bound total emitted bytes below 2^62 to exclude Int length/capacity wraparound.",
     source := "base/errorshow.jl:162; doctest base/docs/basedocs.jl:1918-1939; test/errorshow.jl:437-438",
-    status := .proven, prop := ``Round1.UndefRefErrorTextCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group18.ErrorshowErrorshowL162V2_proven },
+    status := .proven, prop := ``Layer1.UndefRefErrorTextCorrect, thm := some ``JuliaLean.Derived.Topic9.Group18.ErrorshowErrorshowL162V2_proven },
   { id := "errorshow-errorshow-l163-v2", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(::IO, ::EOFError)"],
     statement := "The descriptive text produced by showerror for this nullary exception, observed through the installed canonical sprint/IOBuffer path, is 'EOFError: read end of file'. Arbitrary bounded prior bytes are preserved exactly. The statement observes the complete exception-value domain through actual buffer construction/write/takestring execution; it does not assert arbitrary stream-specific failure behavior or equate the printer to its definition body. Source: base/errorshow.jl:163. Documentation: base/errorshow.jl:3-7; base/io.jl:12-17. Observation documentation: base/strings/io.jl:80-114. Realizability: bound total emitted bytes below 2^62 to exclude Int length/capacity wraparound.",
     source := "base/errorshow.jl:163; test pin test/errorshow.jl:441-442",
-    status := .proven, prop := ``Round1.EOFErrorTextCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group18.ErrorshowErrorshowL163V2_proven },
+    status := .proven, prop := ``Layer1.EOFErrorTextCorrect, thm := some ``JuliaLean.Derived.Topic9.Group18.ErrorshowErrorshowL163V2_proven },
   { id := "errorshow-errorshow-l168-v2", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(::IO, ::InterruptException)"],
     statement := "The descriptive text produced by showerror for this nullary exception, observed through the installed canonical sprint/IOBuffer path, is 'InterruptException:'. Arbitrary bounded prior bytes are preserved exactly. The statement observes the complete exception-value domain through actual buffer construction/write/takestring execution; it does not assert arbitrary stream-specific failure behavior or equate the printer to its definition body. Source: base/errorshow.jl:168. Documentation: base/errorshow.jl:3-7; base/docs/basedocs.jl:2164-2177. Observation documentation: base/strings/io.jl:80-114. Realizability: bound total emitted bytes below 2^62 to exclude Int length/capacity wraparound.",
     source := "base/errorshow.jl:168; test pin test/errorshow.jl:445-446",
-    status := .proven, prop := ``Round1.InterruptExceptionTextCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group18.ErrorshowErrorshowL168V2_proven },
+    status := .proven, prop := ``Layer1.InterruptExceptionTextCorrect, thm := some ``JuliaLean.Derived.Topic9.Group18.ErrorshowErrorshowL168V2_proven },
   { id := "errorshow-errorshow-l174-v2", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(::IO, ::UndefKeywordError)"],
     statement := "For every Julia Symbol name, including empty and non-UTF-8 bytes but excluding NUL as required by Symbol construction, the descriptive text of UndefKeywordError retains the complete missing keyword name between its diagnostic label and unassigned-keyword explanation. Observed through the installed canonical sprint/IOBuffer path, after arbitrary bounded prior bytes; preserves those bytes exactly. No payload is pre-rendered by an assumed callback. Source: base/errorshow.jl:174-175. Documentation: base/errorshow.jl:3-7; base/docs/basedocs.jl:2129-2148; base/boot.jl:553-555. Observation documentation: base/strings/io.jl:80-114. Realizability: bound total emitted bytes below 2^62 to exclude Int length/capacity wraparound.",
     source := "base/errorshow.jl:174-175; doctest base/docs/basedocs.jl:2129-2148",
-    status := .proven, prop := ``Round1.UndefKeywordErrorTextCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group18.ErrorshowErrorshowL174V2_proven },
+    status := .proven, prop := ``Layer1.UndefKeywordErrorTextCorrect, thm := some ``JuliaLean.Derived.Topic9.Group18.ErrorshowErrorshowL174V2_proven },
   { id := "errorshow-stackoverflow-text", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(io::IO, ::StackOverflowError)"],
     statement := "StackOverflowError appends its exact diagnostic label through the installed sprint and IOBuffer implementation while preserving all prior bytes.",
@@ -2207,7 +2207,7 @@ open JuliaLean.Registry
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem striptypeClassification : Models2Group17.StriptypeClassification := by
   constructor
@@ -2224,9 +2224,9 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
-theorem backtraceFinallyEffects : Round1.BacktraceFinallyEffects := by
+theorem backtraceFinallyEffects : Layer1.BacktraceFinallyEffects := by
   intro World Io V E BT R render trace io ex bt value initial middle final error
   constructor
   · intro hr ht
@@ -2242,7 +2242,7 @@ end Completion
 namespace Completion
 open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
 open JuliaLean.base.strings.io
-open JuliaLean.ChatGPT.Batch9.Group18
+open JuliaLean.Derived.Topic9.Group18
 
 theorem printWithCompareSelection : Models2Group17.PrintWithCompareSelectionAndEffects := by
   intro Io V A B C World Error R ops io a b color initial
@@ -2338,6 +2338,677 @@ theorem stacktraceEnvironmentOptions : StacktraceEnvironmentOptions :=
 
 end EnvOptions
 
+section
+
+open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
+open JuliaLean.base.strings.io JuliaLean.base.iobuffer
+open JuliaLean.Derived.Topic4.Group24 JuliaLean.Derived.Topic9.Group18
+
+private theorem appendixBufferPrintFour {V : Type}
+    (displaySize : JInt64 × JInt64) (io : JIO Unit V)
+    (first second third fourth : BufferShowM Empty Unit) :
+    printAll (bufferPrims displaySize) io [first, second, third, fourth] =
+      (do first; second; third; fourth) := by
+  cases io <;>
+    simp only [printAll, lockIO, unlockIO, lock_IOContext, unlock_IOContext,
+      bufferPrims, List.forIn_cons, List.forIn_nil, bind_assoc, pure_bind,
+      Completion.bufferUnitReturn, Completion.bufferCatchRethrow]
+
+private theorem appendixCanonicalIndexFailure
+    (V Ty A : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
+    (prior func : Bytes) (value : A) (error : ShowError)
+    (hbound : prior.length + (lit "CanonicalIndexError: ").length + func.length +
+      (lit " not defined for ").length < 2 ^ 62) :
+    Layer1.observeExceptionAfter a displaySize prior
+      (fun io => showCanonicalIndexError (bufferPrims displaySize)
+        (fun _ (_ : A) => throwThe ShowError error) io func value) =
+      .error (.display error) := by
+  obtain ⟨first, hfirst, _, hufirst, hcfirst⟩ :=
+    errorWriteCanonical [] prior 0 (by simp) (by decide) (by omega)
+  simp only [Nat.zero_add, List.take_zero, List.nil_append] at hfirst hufirst
+  obtain ⟨second, hsecond, _, husecond, hcsecond⟩ :=
+    errorWriteCanonical first (lit "CanonicalIndexError: ") prior.length
+      hufirst hcfirst (by omega)
+  obtain ⟨third, hthird, _, huthird, hcthird⟩ :=
+    errorWriteCanonical second func
+      (prior.length + (lit "CanonicalIndexError: ").length)
+      husecond hcsecond (by omega)
+  obtain ⟨fourth, hfourth, _, _, _⟩ :=
+    errorWriteCanonical third (lit " not defined for ")
+      (prior.length + (lit "CanonicalIndexError: ").length + func.length)
+      huthird hcthird hbound
+  have hp := errorPrintSuccess (V := V) displaySize prior _ _ _ hfirst
+  have hq := errorPrintSuccess (V := V) displaySize
+    (lit "CanonicalIndexError: ") _ _ _ hsecond
+  have hr := errorPrintSuccess (V := V) displaySize func _ _ _ hthird
+  have hs := errorPrintSuccess (V := V) displaySize
+    (lit " not defined for ") _ _ _ hfourth
+  let final := esBuf fourth
+    (prior.length + (lit "CanonicalIndexError: ").length + func.length +
+      (lit " not defined for ").length)
+  have hthrow : (throwThe ShowError error : BufferShowM Empty Unit).run final =
+      .error (.display error) final := rfl
+  have hrender :
+      (showCanonicalIndexError (bufferPrims (E := Empty) displaySize)
+        (fun _ (_ : A) => throwThe ShowError error)
+        (JIO.plain (V := V) ()) func value).run (esBuf first prior.length) =
+        .error (.display error) final := by
+    simpa only [showCanonicalIndexError, appendixBufferPrintFour, printStr, printBytes] using
+      Completion.runBeforeError _ _ _ _ _ () _ hq
+        (Completion.runBeforeError _ _ _ _ _ () _ hr
+          (Completion.runBeforeError _ _ _ _ _ () _ hs hthrow))
+  unfold Layer1.observeExceptionAfter
+  apply Completion.sprintFailure a displaySize _ final (.display error)
+  exact Completion.runBeforeError _ _ _ _ _ () _ hp hrender
+
+end
+
+namespace Models2Group17
+
+open JuliaLean JuliaLean.base.show JuliaLean.base.errorshow.Models2Group17
+
+attribute [local instance] noStdioShowError
+
+private theorem noStdioAppendSeparator (literals : NoStdioLiteralPointers) :
+    noStdioLiteralCString literals .separator = .ok ⟨literals.separator.address⟩ := by
+  have htake := congrArg (List.take 2) literals.separatorBytes
+  have hspan : literals.heap.readBytes literals.separator.address.val.toNat 2 =
+      [JInt.lit .u8 58, JInt.lit .u8 10] := by
+    simpa [JuliaLean.base.pointer.ByteHeap.readBytes] using htake
+  unfold noStdioLiteralCString
+  dsimp only [JuliaLean.base.essentials.unsafeConvertStringInt8]
+  have hlength : (JInt.wrap .u64 (Int.ofNat (JuliaLean.base.show.lit ":\n").length)).val.toNat = 2 := by decide +kernel
+  rw [hlength, hspan] <;> rfl
+
+private theorem noStdioAppendNewline (literals : NoStdioLiteralPointers) :
+    noStdioLiteralCString literals .newline = .ok ⟨literals.newline.address⟩ := by
+  have htake := congrArg (List.take 1) literals.newlineBytes
+  have hspan : literals.heap.readBytes literals.newline.address.val.toNat 1 =
+      [JInt.lit .u8 10] := by
+    simpa [JuliaLean.base.pointer.ByteHeap.readBytes] using htake
+  unfold noStdioLiteralCString
+  dsimp only [JuliaLean.base.essentials.unsafeConvertStringInt8]
+  have hlength : (JInt.wrap .u64 (Int.ofNat (JuliaLean.base.show.lit "\n").length)).val.toNat = 1 := by decide +kernel
+  rw [hlength, hspan] <;> rfl
+
+private theorem noStdioAppendForallGetNil {A : Type} (P : Nat → A → Prop) :
+    (∀ i value, ([] : List A)[i]? = some value → P i value) ↔ True := by
+  simp
+
+private theorem noStdioAppendForallGetCons {A : Type}
+    (P : Nat → A → Prop) (head : A) (tail : List A) :
+    (∀ i value, (head :: tail)[i]? = some value → P i value) ↔
+      P 0 head ∧ ∀ i value, tail[i]? = some value → P (i + 1) value := by
+  constructor
+  · intro h
+    constructor
+    · exact h 0 head rfl
+    · intro i value hi
+      exact h (i + 1) value (by simpa using hi)
+  · rintro ⟨hhead, htail⟩ i value hi
+    cases i with
+    | zero =>
+        have hvalue : head = value := Option.some.inj hi
+        subst value
+        exact hhead
+    | succ i =>
+        exact htail i value (by simpa using hi)
+
+private theorem noStdioAppendForallGetNilExtra {A B : Type}
+    (P : Nat → A → B → Prop) :
+    (∀ i value extra, ([] : List A)[i]? = some value → P i value extra) ↔ True := by
+  simp
+
+private theorem noStdioAppendForallGetConsExtra {A B : Type}
+    (P : Nat → A → B → Prop) (head : A) (tail : List A) :
+    (∀ i value extra, (head :: tail)[i]? = some value → P i value extra) ↔
+      (∀ extra, P 0 head extra) ∧
+        ∀ i value extra, tail[i]? = some value → P (i + 1) value extra := by
+  constructor
+  · intro h
+    constructor
+    · intro extra
+      exact h 0 head extra rfl
+    · intro i value extra hi
+      exact h (i + 1) value extra (by simpa using hi)
+  · rintro ⟨hhead, htail⟩ i value extra hi
+    cases i with
+    | zero =>
+        have hvalue : head = value := Option.some.inj hi
+        subst value
+        exact hhead extra
+    | succ i =>
+        exact htail i value extra (by simpa using hi)
+
+private theorem noStdioAppendRunBind {E S A B : Type} (action : EStateM E S A)
+    (next : A → EStateM E S B) (state : S) :
+    (action >>= next) state =
+      match action state with
+      | .ok value final => next value final
+      | .error raised final => .error raised final := rfl
+
+private theorem noStdioAppendRunPure {E S A : Type} (value : A) (state : S) :
+    (pure value : EStateM E S A) state = .ok value state := rfl
+
+private theorem noStdioAppendStderrError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial final : World)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.error raised), initial, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[],
+    ⟨.stderr (.error raised), initial, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendMessageConvertError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.error raised), s1, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩],
+    ⟨.messageConvert message (.error raised), s1, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendMessageUnsafeError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.error raised), s2, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩],
+    ⟨.messageUnsafe messageRoot (.error raised), s2, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendFirstPrintfError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.error raised), s3, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩],
+    ⟨.printf stream messageCString (.error raised), s3, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendSeparatorPrintfError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.error raised), s4, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+     ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩],
+    ⟨.printf stream ⟨literals.separator.address⟩ (.error raised), s4, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendErrorConvertError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 s5 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (separatorResult : JInt .i32)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+         ⟨.errorConvert error (.error raised), s5, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+     ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+     ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩],
+    ⟨.errorConvert error (.error raised), s5, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendErrorUnsafeError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 s5 s6 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (separatorResult : JInt .i32)
+    (errorRoot : ErrorRoot)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+         ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+         ⟨.errorUnsafe errorRoot (.error raised), s6, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+     ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+     ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+     ⟨.errorConvert error (.ok errorRoot), s5, s6⟩],
+    ⟨.errorUnsafe errorRoot (.error raised), s6, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendStaticShowError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 s5 s6 s7 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (separatorResult : JInt .i32)
+    (errorRoot : ErrorRoot)
+    (errorValue : Value)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+         ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+         ⟨.errorUnsafe errorRoot (.ok errorValue), s6, s7⟩,
+         ⟨.staticShow stream errorValue (.error raised), s7, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+     ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+     ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+     ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+     ⟨.errorUnsafe errorRoot (.ok errorValue), s6, s7⟩],
+    ⟨.staticShow stream errorValue (.error raised), s7, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendNewlinePrintfError
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 s5 s6 s7 s8 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (separatorResult : JInt .i32)
+    (errorRoot : ErrorRoot)
+    (errorValue : Value)
+    (staticResult : JInt .u64)
+    (raised : ShowError ⊕ UserError) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error raised (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+         ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+         ⟨.errorUnsafe errorRoot (.ok errorValue), s6, s7⟩,
+         ⟨.staticShow stream errorValue (.ok staticResult), s7, s8⟩,
+         ⟨.printf stream ⟨literals.newline.address⟩ (.error raised), s8, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+     ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+     ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+     ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+     ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+     ⟨.errorUnsafe errorRoot (.ok errorValue), s6, s7⟩,
+     ⟨.staticShow stream errorValue (.ok staticResult), s7, s8⟩],
+    ⟨.printf stream ⟨literals.newline.address⟩ (.error raised), s8, final⟩, rfl, Or.inl rfl⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendRejected
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (wrong : Wrong) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.error (.inl ShowError.typeError) (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.rejected wrong)), s2, final⟩])) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨[⟨.stderr (.ok stream), initial, s1⟩,
+     ⟨.messageConvert message (.ok messageRoot), s1, s2⟩],
+    ⟨.messageUnsafe messageRoot (.ok (.rejected wrong)), s2, final⟩, rfl, Or.inr ⟨rfl, messageRoot, wrong, rfl⟩⟩⟩ <;>
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendSuccess
+    {Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type}
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial s1 s2 s3 s4 s5 s6 s7 s8 final : World)
+    (stream : JuliaLean.base.pointer.Ptr Unit)
+    (messageRoot : MessageRoot)
+    (messageCString : NativeCString)
+    (firstResult : JInt .i32)
+    (separatorResult : JInt .i32)
+    (errorRoot : ErrorRoot)
+    (errorValue : Value)
+    (staticResult : JInt .u64)
+    (result : JInt .i32) :
+    @noStdioObservedProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+      error message literals initial
+      (.ok result (final,
+        [⟨.stderr (.ok stream), initial, s1⟩,
+         ⟨.messageConvert message (.ok messageRoot), s1, s2⟩,
+         ⟨.messageUnsafe messageRoot (.ok (.accepted messageCString)), s2, s3⟩,
+         ⟨.printf stream messageCString (.ok firstResult), s3, s4⟩,
+         ⟨.printf stream ⟨literals.separator.address⟩ (.ok separatorResult), s4, s5⟩,
+         ⟨.errorConvert error (.ok errorRoot), s5, s6⟩,
+         ⟨.errorUnsafe errorRoot (.ok errorValue), s6, s7⟩,
+         ⟨.staticShow stream errorValue (.ok staticResult), s7, s8⟩,
+         ⟨.printf stream ⟨literals.newline.address⟩ (.ok result), s8, final⟩])) := by
+  simp [noStdioObservedProtocol, hintPlainView, noStdioStateChain,
+    noStdioDataFlow, noStdioCallKind, noStdioCallFailure,
+    noStdioAppendForallGetCons, noStdioAppendForallGetNil,
+    noStdioAppendForallGetConsExtra, noStdioAppendForallGetNilExtra,
+    List.cons_eq_append_iff]
+
+private theorem noStdioAppendProtocol
+    (Message MessageRoot Wrong Error ErrorRoot Value UserError World : Type)
+    (runtime : NoStdioRuntime (EStateM (ShowError ⊕ UserError) World) Value)
+    (dispatch : NoStdioDispatch (EStateM (ShowError ⊕ UserError) World)
+      Message MessageRoot Wrong Error ErrorRoot Value)
+    (literals : NoStdioLiteralPointers) (error : Error) (message : Message)
+    (initial : World) :
+    noStdioObservedProtocol error message literals initial
+      ((JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio
+        (tracingNoStdioRuntime runtime) (tracingNoStdioDispatch dispatch)
+        literals error message).run (initial, [])) := by
+  cases hstderr : runtime.stderrStream initial with
+  | error raised final =>
+    simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+      tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+      JuliaLean.base.essentials.cconvertPointer,
+      JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+      noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+      EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+      List.nil_append, List.cons_append, List.append_nil,
+      hstderr] using
+      (@noStdioAppendStderrError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+        literals error message initial final raised)
+  | ok stream s1 =>
+    cases hmessage : dispatch.cconvertMessage message s1 with
+    | error raised final =>
+      simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+        tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+        JuliaLean.base.essentials.cconvertPointer,
+        JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+        noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+        EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+        List.nil_append, List.cons_append, List.append_nil,
+        hstderr, hmessage] using
+        (@noStdioAppendMessageConvertError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+          literals error message initial s1 final stream raised)
+    | ok messageRoot s2 =>
+      cases hunsafeMessage : dispatch.unsafeConvertMessage messageRoot s2 with
+      | error raised final =>
+        simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+          tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+          JuliaLean.base.essentials.cconvertPointer,
+          JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+          noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+          EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+          List.nil_append, List.cons_append, List.append_nil,
+          hstderr, hmessage, hunsafeMessage] using
+          (@noStdioAppendMessageUnsafeError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+            literals error message initial s1 s2 final stream messageRoot raised)
+      | ok messageArg s3 =>
+        cases messageArg with
+        | rejected wrong =>
+          simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+            tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+            JuliaLean.base.essentials.cconvertPointer,
+            JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+            noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+            throw, throwThe, MonadExceptOf.throw, Bind.bind, EStateM.bind,
+            EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+            List.nil_append, List.cons_append, List.append_nil,
+            hstderr, hmessage, hunsafeMessage] using
+            (@noStdioAppendRejected Message MessageRoot Wrong Error ErrorRoot Value UserError World
+              literals error message initial s1 s2 s3 stream messageRoot wrong)
+        | accepted messageCString =>
+          cases hfirst : runtime.printf stream messageCString s3 with
+          | error raised final =>
+            simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+              tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+              JuliaLean.base.essentials.cconvertPointer,
+              JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+              noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+              EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+              List.nil_append, List.cons_append, List.append_nil,
+              hstderr, hmessage, hunsafeMessage, hfirst] using
+              (@noStdioAppendFirstPrintfError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                literals error message initial s1 s2 s3 final stream messageRoot messageCString raised)
+          | ok firstResult s4 =>
+            cases hseparator : runtime.printf stream ⟨literals.separator.address⟩ s4 with
+            | error raised final =>
+              simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                JuliaLean.base.essentials.cconvertPointer,
+                JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                List.nil_append, List.cons_append, List.append_nil,
+                hstderr, hmessage, hunsafeMessage, hfirst, hseparator] using
+                (@noStdioAppendSeparatorPrintfError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                  literals error message initial s1 s2 s3 s4 final stream messageRoot messageCString firstResult raised)
+            | ok separatorResult s5 =>
+              cases herror : dispatch.cconvertError error s5 with
+              | error raised final =>
+                simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                  tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                  JuliaLean.base.essentials.cconvertPointer,
+                  JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                  noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                  EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                  List.nil_append, List.cons_append, List.append_nil,
+                  hstderr, hmessage, hunsafeMessage, hfirst, hseparator, herror] using
+                  (@noStdioAppendErrorConvertError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                    literals error message initial s1 s2 s3 s4 s5 final stream messageRoot messageCString firstResult separatorResult raised)
+              | ok errorRoot s6 =>
+                cases hunsafeError : dispatch.unsafeConvertError errorRoot s6 with
+                | error raised final =>
+                  simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                    tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                    JuliaLean.base.essentials.cconvertPointer,
+                    JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                    noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                    EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                    List.nil_append, List.cons_append, List.append_nil,
+                    hstderr, hmessage, hunsafeMessage, hfirst, hseparator, herror, hunsafeError] using
+                    (@noStdioAppendErrorUnsafeError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                      literals error message initial s1 s2 s3 s4 s5 s6 final stream messageRoot messageCString firstResult separatorResult errorRoot raised)
+                | ok errorValue s7 =>
+                  cases hstatic : runtime.staticShow stream errorValue s7 with
+                  | error raised final =>
+                    simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                      tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                      JuliaLean.base.essentials.cconvertPointer,
+                      JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                      noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                      EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                      List.nil_append, List.cons_append, List.append_nil,
+                      hstderr, hmessage, hunsafeMessage, hfirst, hseparator, herror, hunsafeError, hstatic] using
+                      (@noStdioAppendStaticShowError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                        literals error message initial s1 s2 s3 s4 s5 s6 s7 final stream messageRoot messageCString firstResult separatorResult errorRoot errorValue raised)
+                  | ok staticResult s8 =>
+                    cases hnewline : runtime.printf stream ⟨literals.newline.address⟩ s8 with
+                    | error raised final =>
+                      simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                        tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                        JuliaLean.base.essentials.cconvertPointer,
+                        JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                        noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                        EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                        List.nil_append, List.cons_append, List.append_nil,
+                        hstderr, hmessage, hunsafeMessage, hfirst, hseparator, herror, hunsafeError, hstatic, hnewline] using
+                        (@noStdioAppendNewlinePrintfError Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                          literals error message initial s1 s2 s3 s4 s5 s6 s7 s8 final stream messageRoot messageCString firstResult separatorResult errorRoot errorValue staticResult raised)
+                    | ok result s9 =>
+                      simpa only [JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio,
+                        tracingNoStdioRuntime, tracingNoStdioDispatch, recordNoStdioCall,
+                        JuliaLean.base.essentials.cconvertPointer,
+                        JuliaLean.base.essentials.unsafeConvertPointerIdentity,
+                        noStdioAppendSeparator, noStdioAppendNewline, noStdioShowError,
+                        EStateM.run, noStdioAppendRunBind, noStdioAppendRunPure,
+                        List.nil_append, List.cons_append, List.append_nil,
+                        hstderr, hmessage, hunsafeMessage, hfirst, hseparator, herror, hunsafeError, hstatic, hnewline] using
+                        (@noStdioAppendSuccess Message MessageRoot Wrong Error ErrorRoot Value UserError World
+                          literals error message initial s1 s2 s3 s4 s5 s6 s7 s8 s9 stream messageRoot messageCString firstResult separatorResult errorRoot errorValue staticResult result)
+
+/-- There are no arithmetic input values in this protocol. The message,
+error, conversion roots and world are opaque, and pointer bits identify
+objects. Native integer returns and all final worlds stay unrestricted. -/
+def ShowErrorNoStdioCallEffectsReasonable : Prop := ShowErrorNoStdioCallEffects
+
+theorem ShowErrorNoStdioCallEffectsReasonable_weaken :
+    ShowErrorNoStdioCallEffects → ShowErrorNoStdioCallEffectsReasonable := by
+  intro h
+  apply h
+
+theorem ShowErrorNoStdioCallEffectsReasonable_proven :
+    ShowErrorNoStdioCallEffectsReasonable := by
+  intro Message MessageRoot Wrong Error ErrorRoot Value UserError World
+    runtime dispatch literals error message initial
+  exact noStdioAppendProtocol Message MessageRoot Wrong Error ErrorRoot Value UserError World
+    runtime dispatch literals error message initial
+
+theorem ShowErrorNoStdioCallEffects_proven : ShowErrorNoStdioCallEffects :=
+  ShowErrorNoStdioCallEffectsReasonable_proven
+
+end Models2Group17
+
+namespace Layer1
+
+open JuliaLean JuliaLean.base.errorshow JuliaLean.base.show
+open JuliaLean.base.strings.io JuliaLean.base.iobuffer
+open JuliaLean.Derived.Topic4.Group24 JuliaLean.Derived.Topic9.Group18
+
+/-- These inequalities are the defining integer bounds of ReasonableJInt
+and ReasonableInt. Opaque payloads are not used in arithmetic. -/
+def CanonicalIndexRenderingFailureReasonable : Prop :=
+  ∀ (V Ty A : Type) (a : AnyOps V Ty) (displaySize : JInt64 × JInt64)
+    (prior func : Bytes) (value : A) (error : ShowError),
+    displaySize.1.val.natAbs ≤ 2 ^ 31 →
+    displaySize.2.val.natAbs ≤ 2 ^ 31 →
+    prior.length ≤ 2 ^ 31 → func.length ≤ 2 ^ 31 →
+    prior.length + (lit "CanonicalIndexError: ").length + func.length +
+      (lit " not defined for ").length < 2 ^ 62 →
+    observeExceptionAfter a displaySize prior
+      (fun io => showCanonicalIndexError (bufferPrims displaySize)
+        (fun _ (_ : A) => throwThe ShowError error) io func value) =
+      .error (.display error)
+
+theorem CanonicalIndexRenderingFailureReasonable_weaken :
+    CanonicalIndexRenderingFailure → CanonicalIndexRenderingFailureReasonable := by
+  intro h V Ty A a displaySize prior func value error _ _ _ _ hbound
+  apply h V Ty A a displaySize prior func value error hbound
+
+theorem CanonicalIndexRenderingFailureReasonable_proven :
+    CanonicalIndexRenderingFailureReasonable := by
+  intro V Ty A a displaySize prior func value error _ _ _ _ hbound
+  exact appendixCanonicalIndexFailure V Ty A a displaySize prior func value error hbound
+
+theorem CanonicalIndexRenderingFailure_proven : CanonicalIndexRenderingFailure := by
+  intro V Ty A a displaySize prior func value error hbound
+  exact appendixCanonicalIndexFailure V Ty A a displaySize prior func value error hbound
+
+end Layer1
+
+
 def entriesModels2Group17 : List Entry := [
   { id := "errorshow-stacktrace-environment-options", juliaFile := "base/errorshow.jl",
     juliaFns := ["stacktrace_expand_basepaths()", "stacktrace_contract_userdir()",
@@ -2350,27 +3021,30 @@ def entriesModels2Group17 : List Entry := [
     juliaFns := ["showerror(io::IO, ex::Core.TypeNameError)"],
     statement := "TypeNameError emits the exact union-specific or ordinary typename diagnostic after arbitrary prior output.",
     source := "base/errorshow.jl:46-53", status := .proven,
-    prop := ``Round1.TypeNameErrorTextCorrect, thm := some ``Completion.typeNameErrorText },
+    prop := ``Layer1.TypeNameErrorTextCorrect, thm := some ``Completion.typeNameErrorText },
   { id := "errorshow-backtrace-finally-effects", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(io::IO, ex, bt; backtrace=true)"],
     statement := "Backtrace display follows normal rendering and exceptions through finally, retains all prior effects, preserves a successful renderer's raw result, and is omitted when disabled.",
     source := "base/errorshow.jl:107-113", status := .proven,
-    prop := ``Round1.BacktraceFinallyEffects, thm := some ``Completion.backtraceFinallyEffects },
+    prop := ``Layer1.BacktraceFinallyEffects, thm := some ``Completion.backtraceFinallyEffects },
   { id := "errorshow-initerror-rendering-failure", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(io::IO, ex::InitError, bt; backtrace=true)"],
     statement := "Initialization-error display propagates an exception raised while rendering the wrapped error instead of printing a completed initialization diagnostic.",
     source := "base/errorshow.jl:122-126", status := .proven,
-    prop := ``Round1.InitErrorRenderingFailure, thm := some ``Completion.initErrorRenderingFailure },
+    prop := ``Layer1.InitErrorRenderingFailure, thm := some ``Completion.initErrorRenderingFailure },
   { id := "errorshow-initerror-default-rendering-failure", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(io::IO, ex::InitError)"],
     statement := "Default initialization-error display retains exceptions from its wrapped error while supplying the source's empty backtrace.",
     source := "base/errorshow.jl:127", status := .proven,
-    prop := ``Round1.InitErrorDefaultRenderingFailure, thm := some ``Completion.initErrorDefaultRenderingFailure },
+    prop := ``Layer1.InitErrorDefaultRenderingFailure, thm := some ``Completion.initErrorDefaultRenderingFailure },
   { id := "errorshow-canonical-index-rendering-failure", juliaFile := "base/errorshow.jl",
     juliaFns := ["showerror(io::IO, ex::CanonicalIndexError)"],
     statement := "CanonicalIndexError display preserves an exception from custom printing of its arbitrary type-field payload.",
-    source := "base/errorshow.jl:207-209", status := .todo,
-    prop := ``Round1.CanonicalIndexRenderingFailure, thm := none },
+    source := "base/errorshow.jl:207-209", status := .proven,
+    prop := ``Layer1.CanonicalIndexRenderingFailure, thm := some ``Layer1.CanonicalIndexRenderingFailure_proven,
+    rprop := some ``Layer1.CanonicalIndexRenderingFailureReasonable,
+    rweaken := some ``Layer1.CanonicalIndexRenderingFailureReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer1.CanonicalIndexRenderingFailureReasonable_proven },
 { id := "errorshow-noncallable-number-hint-effects",
   juliaFile := "base/errorshow.jl",
   juliaFns := ["noncallable_number_hint_handler(io, ex, arg_types, kwargs)"],
@@ -2400,8 +3074,11 @@ def entriesModels2Group17 : List Entry := [
     juliaFns := ["showerror_nostdio(@nospecialize(err), msg::AbstractString)"],
     statement := "The no-stdio renderer acquires stderr before message conversion, preserves all implicit custom conversion arguments and effects, uses the concrete separator and newline Cstring pointers, and makes its five native ABI calls in source order. The first exception or failed CString assertion stops later calls with the same final state; normal completion returns the last printf's raw Int32 result, regardless of sign or earlier numeric results.",
     source := "base/errorshow.jl:450-456; base/strings/cstring.jl:31,65,78-88; base/docs/basedocs.jl:1490-1493; doc/src/manual/calling-c-and-fortran-code.md:246-268,370-388",
-    status := .todo, prop := ``Models2Group17.ShowErrorNoStdioCallEffects, thm := none,
-    notes := "Needs the full nine-operation trace proof: state continuity, indexed conversion/stream data flow, all first-error prefixes and the rejected-CString TypeError branch, plus the final signed printf return. Native runtime behavior is abstracted explicitly, so this is a missing protocol proof, not a runtime bug." },
+    status := .proven, prop := ``Models2Group17.ShowErrorNoStdioCallEffects,
+    thm := some ``Models2Group17.ShowErrorNoStdioCallEffects_proven,
+    rprop := some ``Models2Group17.ShowErrorNoStdioCallEffectsReasonable,
+    rweaken := some ``Models2Group17.ShowErrorNoStdioCallEffectsReasonable_weaken,
+    rstatus := .proven, rthm := some ``Models2Group17.ShowErrorNoStdioCallEffectsReasonable_proven },
 
   { id := "errorshow-print-with-compare-selection-effects", juliaFile := "base/errorshow.jl",
     juliaFns := ["print_with_compare(io::IO, @nospecialize(a), @nospecialize(b), color::Symbol)"],

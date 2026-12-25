@@ -20,8 +20,21 @@ maybe_intended: |
 reproducer: |
   using Dates
   d = Date(-1, 1, 1)
-  s = Dates.format(d, Dates.ISODateFormat)
-  parse(Date, s, Dates.ISODateFormat) == d
+  df = Dates.ISODateFormat
+  s = Dates.format(d, df)
+  parsed = parse(Date, s, df)
+  println("input = ", d)
+  println("ISODateFormat output = ", s)
+  println("parsed = ", parsed)
+  println("minimum-width year output = ", Dates.format(d, dateformat"YYYY-mm-dd"))
+  parsed != d && println("REPRODUCED dates-format-year-loss")
+  parsed != d && println("REPRODUCED dates-format-iso-roundtrip")
+
+  fixed = dateformat"yyyymmdd"
+  fixed_text = Dates.format(d, fixed)
+  fixed_parsed = parse(Date, fixed_text, fixed)
+  println("fixed output = ", fixed_text, "; parsed = ", fixed_parsed)
+  fixed_parsed != d && println("REPRODUCED dates-format-fixed-roundtrip")
 output:
   release: |
     input = -0001-01-01
@@ -29,12 +42,18 @@ output:
     parsed = 0001-01-01
     minimum-width year output = -0001-01-01
     REPRODUCED dates-format-year-loss
+    REPRODUCED dates-format-iso-roundtrip
+    fixed output = 00010101; parsed = 0001-01-01
+    REPRODUCED dates-format-fixed-roundtrip
   nightly: |
     input = -0001-01-01
     ISODateFormat output = 0001-01-01
     parsed = 0001-01-01
     minimum-width year output = -0001-01-01
     REPRODUCED dates-format-year-loss
+    REPRODUCED dates-format-iso-roundtrip
+    fixed output = 00010101; parsed = 0001-01-01
+    REPRODUCED dates-format-fixed-roundtrip
 reproduced: {release: true, nightly: true}
 expected: |
   Document that the built-in ISODateFormat is lossy for negative or extended
@@ -61,3 +80,9 @@ duplicates:
 lean:
   property: JuliaLean.Dates.FormatRoundtrip
   theorem: JuliaLean.Dates.formatRoundtrip_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Dates.FormatRoundtripReasonable_refuted (`JuliaLean/Proofs/stdlib/Dates/src/Dates.lean`)
+    - JuliaLean.Proofs.Search.dates.Formatting.IsoRoundTripReasonable_refuted (`JuliaLean/Proofs/Search/dates/Formatting.lean`)
+    - JuliaLean.Proofs.Search.dates.Formatting.FixedRoundTripReasonable_refuted (`JuliaLean/Proofs/Search/dates/Formatting.lean`)
+covers: [dates-format-iso-roundtrip, dates-format-fixed-roundtrip]

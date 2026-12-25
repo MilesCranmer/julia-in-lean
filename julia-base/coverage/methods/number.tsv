@@ -1,6 +1,6 @@
 file	line	endline	name	signature	status	entry	note
 base/number.jl	6	6	convert	convert(::Type{T}, x::T) where {T<:Number}	modelled	number-real-scalar-identities	Existing model reviewed against pinned f755f49 source.
-base/number.jl	7	7	convert	convert(::Type{T}, x::Number) where {T<:Number}	todo		Missing: the source typeasserts T(x)::T, but JlError has no TypeError constructor, so the model assumes the constructor returns a T.
+base/number.jl	7	7	convert	convert(::Type{T}, x::Number) where {T<:Number}	modelled	number-conversion-failures	
 base/number.jl	22	22	isinteger	isinteger(x::Integer)	modelled	number-integer-predicates	Existing model reviewed against pinned f755f49 source.
 base/number.jl	44	44	iszero	iszero(x)	modelled	number-integer-predicates	Existing model reviewed against pinned f755f49 source.
 base/number.jl	66	66	isone	isone(x)	modelled	number-integer-predicates	Existing model reviewed against pinned f755f49 source.
@@ -53,12 +53,12 @@ base/number.jl	332	332	in	in(x::Number, y::Number)	modelled	number-integer-membe
 base/number.jl	334	334	map	map(f, x::Number, ys::Number...)	modelled	number-real-scalar-identities	Existing model reviewed against pinned f755f49 source.
 base/number.jl	363	363	zero	zero(x::Number)	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
 base/number.jl	364	364	zero	zero(::Type{T}) where {T<:Number}	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
-base/number.jl	365	365	zero	zero(::Type{Union{}}, slurp...)	todo		Missing: the fixed callee Union{}(...) (base/boot.jl:398) must call boot.unionBottomCtor; boot uses its own error carrier, so the model still takes it as a parameter.
+base/number.jl	365	365	zero	zero(::Type{Union{}}, slurp...)	modelled	number-bottom-construction-errors	
 base/number.jl	405	405	one	one(::Type{T}) where {T<:Number}	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
 base/number.jl	406	406	one	one(x::T) where {T<:Number}	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
-base/number.jl	407	407	one	one(::Type{Union{}}, slurp...)	todo		Missing: the fixed callee Union{}(...) (base/boot.jl:398) must call boot.unionBottomCtor; boot uses its own error carrier, so the model still takes it as a parameter.
+base/number.jl	407	407	one	one(::Type{Union{}}, slurp...)	modelled	number-bottom-construction-errors	
 base/number.jl	430	430	oneunit	oneunit(x::T) where {T}	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
 base/number.jl	431	431	oneunit	oneunit(::Type{T}) where {T}	modelled	number-integer-zero-one-units	Existing model reviewed against pinned f755f49 source.
-base/number.jl	432	432	oneunit	oneunit(::Type{Union{}}, slurp...)	todo		Missing: the fixed callee Union{}(...) (base/boot.jl:398) must call boot.unionBottomCtor; boot uses its own error carrier, so the model still takes it as a parameter.
+base/number.jl	432	432	oneunit	oneunit(::Type{Union{}}, slurp...)	modelled	number-bottom-construction-errors	
 base/number.jl	452	452	big	big(::Type{T}) where {T<:Number}	modelled	number-big-type-stability	Existing model reviewed against pinned f755f49 source.
-base/number.jl	453	453	big	big(::Type{Union{}}, slurp...)	todo		Missing: the fixed callee Union{}(...) (base/boot.jl:398) must call boot.unionBottomCtor; boot uses its own error carrier, so the model still takes it as a parameter.
+base/number.jl	453	453	big	big(::Type{Union{}}, slurp...)	modelled	number-bottom-construction-errors	

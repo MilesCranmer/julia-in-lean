@@ -3,6 +3,8 @@ import JuliaLean.Core
 import JuliaLean.Runtime.Collections
 import JuliaLean.base.hashing
 import JuliaLean.base.locks_mt
+import JuliaLean.base.expr
+import JuliaLean.base.strings.string
 
 /-!
 # Model of `base/gcutils.jl`
@@ -10,7 +12,8 @@ import JuliaLean.base.locks_mt
 Typed wrappers for weak references, finalization, and garbage-collection calls at Julia
 `f755f49a9e41380d7da126b3c1db9fe7f83dd027`. Julia's weak-reference values and finalizer/runtime
 operations are typed interfaces. C-runtime GC behavior and object lifetime are not inferred.
-`GC.@preserve` expansion remains visible because it creates a compiler-specific expression.
+`GC.@preserve` validates its protected expressions and constructs the compiler expression;
+the expression's runtime root-lifetime effect is a separate boundary.
 -/
 
 namespace JuliaLean.base.gcutils
@@ -327,20 +330,7 @@ def enable {m : Type → Type} {Object Finalizer ThreadState Pointer Task Memory
   let requested := if on then JInt.lit .i32 1 else JInt.lit .i32 0
   pure ((← ops.setEnabled requested).val != 0)
 
-/--
-Julia source: base/gcutils.jl:151-159 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
-```julia
-"""
-    GC.enable_finalizers(on::Bool)
-
-Increment or decrement the counter that controls the running of finalizers on
-the current Task. Finalizers will only run when the counter is at zero. (Set
-`true` for enabling, `false` for disabling). They may still run concurrently on
-another Task or thread.
-"""
-enable_finalizers(on::Bool) = on ? enable_finalizers() : disable_finalizers()
-```
--/
+/-- Select one of two supplied actions. -/
 def enableFinalizersOn {m : Type → Type} [Monad m]
     (enableFinalizers disableFinalizers : Unit → m Unit) (on : Bool) : m Unit :=
   if on then enableFinalizers () else disableFinalizers ()
@@ -375,6 +365,25 @@ def disableFinalizers {m : Type → Type} {Object Finalizer ThreadState Pointer 
   ops.disableFinalizersInternal
 
 /--
+Julia source: base/gcutils.jl:151-159 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+"""
+    GC.enable_finalizers(on::Bool)
+
+Increment or decrement the counter that controls the running of finalizers on
+the current Task. Finalizers will only run when the counter is at zero. (Set
+`true` for enabling, `false` for disabling). They may still run concurrently on
+another Task or thread.
+"""
+enable_finalizers(on::Bool) = on ? enable_finalizers() : disable_finalizers()
+```
+-/
+def enableFinalizersBool {m : Type → Type} {Object Finalizer ThreadState Pointer Task MemoryOrder Error : Type}
+    [Monad m] (ops : GcOps m Object Finalizer ThreadState Pointer Task MemoryOrder Error)
+    (on : Bool) : m Unit :=
+  enableFinalizersOn (fun _ => enableFinalizers ops) (fun _ => disableFinalizers ops) on
+
+/--
 Julia source: base/gcutils.jl:172-187 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
 """
@@ -399,7 +408,7 @@ def inFinalizer {m : Type → Type} {Object Finalizer ThreadState Pointer Task M
     [Monad m] (ops : GcOps m Object Finalizer ThreadState Pointer Task MemoryOrder Error) : m Bool := do
   pure (decide (0 < (← ops.inFinalizer).val))
 
--- UNTRANSLATED
+-- Source documentation
 -- Source: base/gcutils.jl:189-243 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- """
 --     GC.@preserve x1 x2 ... xn expr
@@ -457,7 +466,40 @@ def inFinalizer {m : Type → Type} {Object Finalizer ThreadState Pointer Task M
 --     esc(Expr(:gc_preserve, args[end], syms...))
 -- end
 -- /Source
--- Reason: The macro validates syntax and constructs `Expr(:gc_preserve, ...)`; compiler root-lifetime behavior is not a runtime function body.
+-- Compiler root-lifetime behavior is separate from this syntax expansion.
+
+/-- Macro errors retain the message or the failed tuple and integer index. -/
+inductive PreserveError (L : Type) where
+  | errorException (message : String)
+  | boundsError (arguments : List (JuliaLean.base.expr.Value L)) (index : JInt .i64)
+
+/-- Check the protected expressions in their source order. -/
+def validatePreservedSymbols {L : Type} : List (JuliaLean.base.expr.Value L) →
+    Except (PreserveError L) Unit
+  | [] => .ok ()
+  | .symbol _ :: rest => validatePreservedSymbols rest
+  | _ :: _ => .error (.errorException "Preserved variable must be a symbol")
+
+/--
+Julia source: base/gcutils.jl:237-243 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+macro preserve(args...)
+    syms = args[1:end-1]
+    for x in syms
+        isa(x, Symbol) || error("Preserved variable must be a symbol")
+    end
+    esc(Expr(:gc_preserve, args[end], syms...))
+end
+```
+-/
+def preserve {L : Type} (args : List (JuliaLean.base.expr.Value L)) :
+    Except (PreserveError L) (JuliaLean.base.expr.Value L) := do
+  let syms := args.dropLast
+  validatePreservedSymbols syms
+  let body ← match args.getLast? with
+    | some body => pure body
+    | none => .error (.boundsError args (JInt.lit .i64 0))
+  pure (JuliaLean.base.expr.esc (JuliaLean.base.expr.mkExpr "gc_preserve" (body :: syms)))
 /--
 Julia source: base/gcutils.jl:245-267 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -525,6 +567,15 @@ def loggingEnabled {m : Type → Type} {Object Finalizer ThreadState Pointer Tas
     [Monad m] (ops : GcOps m Object Finalizer ThreadState Pointer Task MemoryOrder Error) : m Bool := do
   pure ((← ops.loggingEnabled).val != 0)
 
+/-- Evaluate an implementation pointer before converting it to a string. -/
+def gcActiveImplWith {m : Type → Type} [Monad m] {P S : Type}
+    (activeImplementation : m P) (unsafeString : P → m S) : m S := do
+  unsafeString (← activeImplementation)
+
+def gcActiveImpl {m : Type → Type} {Object Finalizer ThreadState Pointer Task MemoryOrder Error : Type}
+    [Monad m] (ops : GcOps m Object Finalizer ThreadState Pointer Task MemoryOrder Error) : m String :=
+  gcActiveImplWith ops.activeImplementation ops.unsafeString
+
 /--
 Julia source: base/gcutils.jl:287-295 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -539,9 +590,14 @@ function gc_active_impl()
 end
 ```
 -/
-def gcActiveImpl {m : Type → Type} {Object Finalizer ThreadState Pointer Task MemoryOrder Error : Type}
-    [Monad m] (ops : GcOps m Object Finalizer ThreadState Pointer Task MemoryOrder Error) : m String := do
-  ops.unsafeString (← ops.activeImplementation)
+def gcActiveImplNative
+    (jlGcActiveImpl : Unit → JuliaLean.base.pointer.Ptr (JInt .u8))
+    (jlCstrToString : JuliaLean.base.pointer.Ptr (JInt .u8) →
+      JuliaLean.base.strings.string.CStringOutcome (List UInt8)) :
+    JuliaLean.base.strings.string.CStringOutcome (List UInt8) :=
+  gcActiveImplWith (m := Id) (jlGcActiveImpl ()) (fun pointer =>
+    JuliaLean.base.strings.string.unsafeStringNul
+      (⟨JInt.lit .u64 0⟩ : JuliaLean.base.pointer.Ptr (JInt .u8)) jlCstrToString pointer)
 
 end GC
 

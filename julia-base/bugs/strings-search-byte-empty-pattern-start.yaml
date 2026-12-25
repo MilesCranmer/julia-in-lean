@@ -1,0 +1,87 @@
+id: strings-search-byte-empty-pattern-start
+covers:
+  - strings-search-byte-pattern-start-errors
+title: "Empty byte-pattern search returns relative ranges and accepts a wrapped start on offset axes"
+priority: P3
+kind: wrong-result
+area: Strings
+files: [base/strings/search.jl]
+functions: ["findnext(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)", "findprev(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)"]
+summary: |
+  Empty byte-pattern search returns ranges relative to one instead of to the
+  haystack axis. On an empty vector with axes 0:-1, forward and reverse search
+  return 1:0 and -1:-2 rather than 0:-1. On a singleton whose only index is
+  typemax(Int), a valid start at typemax(Int) returns 1:0, while the invalid
+  start typemin(Int) wraps during normalization and is accepted as 2:1.
+likelihood: |
+  Low. The valid-start error affects every non-one-based byte vector searched
+  for an empty pattern. Accepting typemin(Int) additionally requires an axis
+  near typemax(Int).
+maybe_intended: |
+  The byte-vector docstrings do not spell out empty-pattern ranges, but they say
+  search starts at the requested position. The implementation explicitly
+  rejects starts outside the forward domain, so accepting typemin(Int) is not a
+  separate convention.
+reproducer: |
+  Stored at repro/strings-search-byte-empty-pattern-start.jl.
+output:
+  release: |
+    findnext(empty, empty offset source, 0) = 1:0
+    findprev(empty, empty offset source, 0) = -1:-2
+    findnext(empty, EdgeByte(typemax), typemin) = 2:1
+    findnext(empty, EdgeByte(typemax), typemax) = 1:0
+    REPRODUCED strings-search-byte-empty-pattern-start
+  nightly: |
+    findnext(empty, empty offset source, 0) = 1:0
+    findprev(empty, empty offset source, 0) = -1:-2
+    findnext(empty, EdgeByte(typemax), typemin) = 2:1
+    findnext(empty, EdgeByte(typemax), typemax) = 1:0
+    REPRODUCED strings-search-byte-empty-pattern-start
+reproduced: {release: true, nightly: true}
+expected: |
+  A valid empty match starts at the requested haystack index, so the cases at 0
+  and typemax(Int) return 0:-1 and typemax(Int):typemax(Int)-1 respectively in
+  the axis's integer semantics. A forward start at typemin(Int) on the
+  typemax(Int)-indexed source throws BoundsError.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  The findnext and findprev byte-vector docstrings at
+  base/strings/search.jl:532-536 and 846-850 search starting at position start.
+  The forward implementation at lines 401-411 accepts only normalized starts
+  from 1 through length(source)+1.
+cause: |
+  base/strings/search.jl:404-411 converts the absolute start to a relative index
+  by subtracting firstindex(s)-1. The empty-pattern branch returns that relative
+  value without restoring the source origin. Near opposite Int endpoints, the
+  subtraction also wraps typemin(Int) to the accepted relative value 2. The
+  reverse branch at lines 721-729 performs the analogous normalization and
+  returns a relative empty-match index.
+possible_fix: |
+  Check starts against the absolute source bounds without overflowing, and
+  restore firstindex(s)-1 before returning an empty-pattern match. Apply the
+  same absolute-index convention in both directions.
+duplicates:
+  issues:
+    - {number: 64263, state: closed, relation: related}
+    - {number: 39940, state: open, relation: related}
+  prs:
+    - {number: 64279, state: merged, relation: related}
+    - {number: 40120, state: open, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "findnext empty byte pattern offset"'
+    - 'gh search issues --repo JuliaLang/julia "findnext byte vector typemin"'
+    - 'gh search issues --repo JuliaLang/julia "_searchindex overflow"'
+    - 'gh search prs --repo JuliaLang/julia "findnext empty byte pattern offset"'
+  notes: |
+    No direct duplicate was found. Issue #64263 and PR #64279 concern nonempty
+    offset-pattern ranges. Issue #39940 and PR #40120 concern reverse search for
+    an empty String pattern at the end, rather than byte vectors with offset
+    axes.
+lean:
+  property: JuliaLean.Proofs.base.strings.search.ByteEmptyPatternSpec
+  theorem: JuliaLean.Proofs.base.strings.search.byteEmptyPatternSpec_refuted
+  notes: |
+    stringsBytePatternStartErrors_refuted uses the typemax(Int)-indexed source
+    and typemin(Int) start now included in the same reproducer.
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.search.ByteEmptyPatternSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)

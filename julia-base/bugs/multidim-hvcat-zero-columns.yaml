@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.Multidim.HvcatColumnsError
   theorem: JuliaLean.Multidim.hvcatColumnsError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.HvcatNonpositiveColumnsReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

@@ -1,0 +1,59 @@
+id: reduce-accumulate-empty-destination-shape
+title: "accumulate! accepts a wrong-sized destination only when the input vector is empty"
+priority: P2
+kind: wrong-result
+area: Reduce
+files: [base/accumulate.jl]
+functions: ["accumulate!(op, B, A; dims=nothing, init)", "_accumulate!(op, B, A::AbstractVector, ::Nothing, init)"]
+summary: |
+  accumulate!(+, [99], Int[]) returns the unchanged one-element destination, although
+  the result for an empty input has zero elements. The equivalent vector call with
+  dims=1 throws DimensionMismatch, as does the dims-omitted call for a nonempty input
+  whose destination has the wrong size. The empty fast path alone skips shape validation.
+likelihood: |
+  Moderate: reusable preallocated buffers and empty batches are ordinary. A stale,
+  wrong-shaped destination is returned as if it held the cumulative result, which can
+  silently carry old values into later computation.
+maybe_intended: |
+  The result for an empty input is empty, so a nonempty destination cannot store it.
+  For vectors the documentation says dims is optional, making omitted dims and dims=1
+  two forms of the same operation rather than different shape contracts.
+reproducer: |
+  using Test
+  accumulate!(+, [99], Int[])  # returns [99]
+  @test_throws DimensionMismatch accumulate!(+, [99], Int[]; dims=1)
+  @test_throws DimensionMismatch accumulate!(+, [99], [1, 2])
+  println("REPRODUCED reduce-accumulate-empty-destination-shape")
+output:
+  release: |
+    empty, dims omitted = (:ok, [99])
+    empty, dims=1 = (:error, :DimensionMismatch, "DimensionMismatch: shape of B must match A")
+    nonempty shape mismatch = (:error, :DimensionMismatch, "DimensionMismatch: LinearIndices of A and B don't match")
+    REPRODUCED reduce-accumulate-empty-destination-shape
+  nightly: |
+    empty, dims omitted = (:ok, [99])
+    empty, dims=1 = (:error, :DimensionMismatch, "DimensionMismatch: shape of B must match A")
+    nonempty shape mismatch = (:error, :DimensionMismatch, "DimensionMismatch: LinearIndices of A and B don't match")
+    REPRODUCED reduce-accumulate-empty-destination-shape
+reproduced: {release: true, nightly: true}
+expected: |
+  The dims-omitted empty-vector call throws DimensionMismatch, matching dims=1 and the
+  nonempty shape-mismatch case. It must not return a stale destination with one element.
+promised_by: |
+  The accumulate! docstring at base/accumulate.jl:306-310 says it stores the cumulative
+  operation on A in B and that dims is optional for vectors. The dims path explicitly
+  requires axes(B) == axes(A) at lines 374-379, and the normal vector path requires equal
+  LinearIndices at lines 436-440.
+cause: |
+  base/accumulate.jl:362-370 returns B immediately when A is empty, before calling
+  _accumulate1!. The destination-axis check lives in _accumulate1! at lines 438-440,
+  so only empty vectors bypass it.
+possible_fix: |
+  Validate LinearIndices(A) == LinearIndices(B) before the empty-input return in both
+  vector methods, or move the validation to their shared caller.
+duplicates:
+  issues: []
+  queries: ["issues: accumulate! empty output DimensionMismatch", "issues: accumulate! empty vector destination", "prs: accumulate! empty", "prs: accumulate! DimensionMismatch"]
+lean:
+  property: ""
+  theorem: ""

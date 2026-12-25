@@ -1,0 +1,76 @@
+id: linearalgebra-diagonal-det-overflow
+title: "Diagonal determinant overflows although its exact Float16 result is one"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/diagonal.jl]
+functions: ["det(::Diagonal{Float16})"]
+summary: |
+  det(Diagonal(Float16[1024,1024,1/1024,1/1024])) returns Inf. All four
+  entries are exactly representable, and their exact product is 1.0. Reordering
+  the same factors to alternate large and small values returns 1.0, as does a
+  BigFloat reference rounded back to Float16.
+likelihood: |
+  Diagonal matrices with mixed physical scales are common in preconditioners,
+  unit conversions, and covariance calculations. The demonstrated values are
+  normal Float16 numbers far from either scalar endpoint.
+maybe_intended: |
+  Multiplication in Float16 may overflow, but det is a matrix-level operation
+  whose finite exact result is representable. The result depends only on the
+  fixed storage order of mathematically commutative diagonal factors.
+reproducer: |
+  using LinearAlgebra
+  values = Float16[1024, 1024, 1/1024, 1/1024]
+  D = Diagonal(values)
+  println(det(D))
+  println(prod(values[[1,3,2,4]]))
+  println(Float16(det(Diagonal(BigFloat.(values)))))
+  # The full reproducer is repro/linearalgebra-diagonal-det-overflow.jl.
+output:
+  release: |
+    VERSION 1.13.2
+    values = Float16[1.024e3, 1.024e3, 0.000977, 0.000977]
+    det(Diagonal(values)) = Inf
+    reordered product = 1.0
+    BigFloat reference rounded to Float16 = 1.0
+    REPRODUCED linearalgebra-diagonal-det-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    values = Float16[1.024e3, 1.024e3, 0.000977, 0.000977]
+    det(Diagonal(values)) = Inf
+    reordered product = 1.0
+    BigFloat reference rounded to Float16 = 1.0
+    REPRODUCED linearalgebra-diagonal-det-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  det(D) returns Float16(1.0), the exact determinant and the result obtained by
+  stable reassociation of the same exact factors.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  diagonal.jl:981-984 implements det of a numeric Diagonal as the product of its
+  diagonal entries. The mathematical product of these entries is exactly one.
+cause: |
+  diagonal.jl:982 evaluates prod(D.diag) directly in Float16. The first two
+  factors multiply to Inf before the reciprocal powers of two can cancel them,
+  so the finite exact determinant is lost.
+possible_fix: |
+  Accumulate floating-point diagonal determinants with explicit mantissa and
+  exponent scaling, then restore the final exponent after all factors have been
+  combined. Preserve zeros and nonfinite entries according to determinant
+  semantics.
+duplicates:
+  issues:
+    - {number: 1893, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl det Diagonal overflow'
+    - 'repo:JuliaLang/LinearAlgebra.jl determinant overflow cancellation'
+    - 'repo:JuliaLang/julia det Diagonal overflow'
+  notes: |
+    No exact duplicate was identified. LinearAlgebra issue 1893 concerns integer
+    Tridiagonal and SymTridiagonal recurrence wraparound. It does not cover the
+    Diagonal floating-point product or a finite result lost to intermediate
+    overflow.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

@@ -1,6 +1,7 @@
 import JuliaLean.base.array
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
+import JuliaLean.Proofs.base.essentials
 import JuliaLean.base.operators
 import JuliaLean.base.int
 import JuliaLean.base.number
@@ -20,6 +21,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Reasonable
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -393,55 +395,57 @@ theorem heapArrayCopy_run (convert : Option α → Except Error (Option α))
   · simp only [hz, ite_false]
     cases hc : xs.mapM convert <;> rfl
 
+/-- Allocation errors precede both the axis check and any element conversion. -/
+def heapConstructionResult {Tag α : Type} (el : MemoryLayout) (target : Tag)
+    (message : String) (heap : VectorHeap α) (src : HeapArray Tag)
+    (converted : Except Error (List (Option α))) : Except Error (HeapArray Tag × VectorHeap α) :=
+  match arrayAllocError el (src.dimensions.map (fun n : Nat => (n : Int))) with
+  | some e => .error e
+  | none =>
+    let axes := src.dimensions.map (fun n => ((1 : Int), n))
+    if normalizedHeapAxes axes = normalizedHeapAxes src.axes then
+      converted.map (fun values => (⟨heap.length, target, src.dimensions, axes⟩, heap ++ [values]))
+    else .error (.dimensionMismatch message)
+
 def HeapArrayConstructorSpec : Prop :=
   ∀ (Tag α : Type) (layout : Tag → Option MemoryLayout) (target : Tag)
     (check : List (Int × Nat) → List (Int × Nat) → VectorM α Bool)
     (convert : Option α → Except Error (Option α)) (message : String),
     HeapAxesLaw check message →
-    ∀ (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    ∀ (el : MemoryLayout) (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    layout target = some el →
     heap[src.handle]? = some xs → src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
     heapDimensionsFit src.dimensions = true →
     (heapArrayConstructor layout target check convert src).run heap =
-      if normalizedHeapAxes (src.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.axes then
-        (xs.mapM convert).map (fun values =>
-          (HeapArray.mk heap.length target src.dimensions (src.dimensions.map (fun n => (1, n))),
-            heap ++ [values]))
-      else .error (.dimensionMismatch message)
+      heapConstructionResult el target message heap src (xs.mapM convert)
 
 def HeapAbstractArrayConstructorSpec : Prop :=
   ∀ (Tag α : Type) (layout : Tag → Option MemoryLayout) (target : Tag)
     (check : List (Int × Nat) → List (Int × Nat) → VectorM α Bool)
     (convert : Option α → Except Error (Option α)) (message : String),
     HeapAxesLaw check message →
-    ∀ (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    ∀ (el : MemoryLayout) (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    layout target = some el →
     heap[src.handle]? = some xs → src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
     heapDimensionsFit src.dimensions = true →
     (abstractArrayConstructor
       (fun a => similar419 (heapAllocateArray layout target) a a.dimensions)
       (heapArrayAxesCopy check convert) src).run heap =
-      if normalizedHeapAxes (src.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.axes then
-        (xs.mapM convert).map (fun values =>
-          (HeapArray.mk heap.length target src.dimensions (src.dimensions.map (fun n => (1, n))),
-            heap ++ [values]))
-      else .error (.dimensionMismatch message)
+      heapConstructionResult el target message heap src (xs.mapM convert)
 
 def HeapArrayConvertSpec : Prop :=
   ∀ (Tag α : Type) [DecidableEq Tag] (layout : Tag → Option MemoryLayout) (target : Tag)
     (check : List (Int × Nat) → List (Int × Nat) → VectorM α Bool)
     (convert : Option α → Except Error (Option α)) (message : String),
-    HeapAxesLaw check message →
-    ∀ (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
-    heap[src.handle]? = some xs → src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
-    heapDimensionsFit src.dimensions = true →
+    ∀ (heap : VectorHeap α) (src : HeapArray Tag),
     let result := (convertArray (fun a => a.elementType == target) id
       (heapArrayConstructor layout target check convert) pure src).run heap
     (src.elementType = target → result = .ok (src, heap)) ∧
-    (src.elementType ≠ target →
-      result = if normalizedHeapAxes (src.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.axes then
-        (xs.mapM convert).map (fun values =>
-          (HeapArray.mk heap.length target src.dimensions (src.dimensions.map (fun n => (1, n))),
-            heap ++ [values]))
-      else .error (.dimensionMismatch message))
+    (src.elementType ≠ target → HeapAxesLaw check message →
+      ∀ (el : MemoryLayout) (xs : List (Option α)), layout target = some el →
+      heap[src.handle]? = some xs → src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
+      heapDimensionsFit src.dimensions = true →
+      result = heapConstructionResult el target message heap src (xs.mapM convert))
 
 structure ForeignHeapArray (Tag : Type) where
   view : HeapArray Tag
@@ -462,7 +466,8 @@ def ForeignHeapArrayConstructorSpec : Prop :=
     (copy : HeapArray Tag → ForeignHeapArray Tag → VectorM α (HeapArray Tag))
     (cast : ForeignHeapArray Tag → HeapArray Tag) (message : String),
     HeapAxesLaw check message → HeapGenericCopyLaw convert copy →
-    ∀ (heap : VectorHeap α) (src : ForeignHeapArray Tag) (xs : List (Option α)),
+    ∀ (el : MemoryLayout) (heap : VectorHeap α) (src : ForeignHeapArray Tag) (xs : List (Option α)),
+    layout target = some el →
     heap[src.view.handle]? = some xs → src.view.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
     heapDimensionsFit src.view.dimensions = true →
     let constructor := arrayConstructor (fun s : ForeignHeapArray Tag => pure s.view.dimensions)
@@ -470,11 +475,7 @@ def ForeignHeapArrayConstructorSpec : Prop :=
         (fun a : HeapArray Tag => pure a.axes) (fun s : ForeignHeapArray Tag => pure s.view.axes) check copy)
     ∀ operation ∈ [constructor, convertArray (fun _ => false) cast constructor pure],
       (operation src).run heap =
-        if normalizedHeapAxes (src.view.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.view.axes then
-          (xs.mapM convert).map (fun values =>
-            (HeapArray.mk heap.length target src.view.dimensions
-              (src.view.dimensions.map (fun n => (1, n))), heap ++ [values]))
-        else .error (.dimensionMismatch message)
+        heapConstructionResult el target message heap src.view (xs.mapM convert)
 
 def ForeignHeapAbstractConstructorSpec : Prop :=
   ∀ (Tag α : Type) (target : Tag)
@@ -558,15 +559,13 @@ def TypedHeapConstructionSpec : Prop :=
     (message : String),
     HeapAxesLaw check message →
     (∀ x, slotConvert (some (.inr x)) = (convert x).map (fun y => some (.inl y))) →
-    ∀ (heap : VectorHeap (Sum α β)) (src : HeapArray Tag) (xs : List β),
+    ∀ (el : MemoryLayout) (heap : VectorHeap (Sum α β)) (src : HeapArray Tag) (xs : List β),
+    layout target = some el →
     heap[src.handle]? = some (xs.map (fun x => some (.inr x))) →
     src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
     heapDimensionsFit src.dimensions = true →
-    let expected := if normalizedHeapAxes (src.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.axes then
-      (xs.mapM convert).map (fun values =>
-        (HeapArray.mk heap.length target src.dimensions (src.dimensions.map (fun n => (1, n))),
-          heap ++ [values.map (fun y => some (.inl y))]))
-      else .error (.dimensionMismatch message)
+    let expected := heapConstructionResult el target message heap src
+      ((xs.mapM convert).map (List.map (fun y => some (.inl y))))
     (∀ operation ∈ [heapArrayConstructor layout target check slotConvert,
       abstractArrayConstructor
         (fun a => similar419 (heapAllocateArray layout target) a a.dimensions)
@@ -589,18 +588,22 @@ def BitIntegerHeapConstructionSpec : Prop :=
     src.elementType = S → src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
     heapDimensionsFit src.dimensions = true →
     normalizedHeapAxes (src.dimensions.map (fun n => (1, n))) = normalizedHeapAxes src.axes →
+    let el := MemoryLayout.mk (T.bits / 8) false false
     let intLayout := fun t : IntTy => some (MemoryLayout.mk (t.bits / 8) false false)
     let operations := [heapArrayConstructor intLayout T check slotConvert,
       abstractArrayConstructor (fun a => similar419 (heapAllocateArray intLayout T) a a.dimensions)
         (heapArrayAxesCopy check slotConvert)]
-    (∀ operation ∈ operations,
-      (∀ x ∈ xs, T.min ≤ x.val ∧ x.val ≤ T.max) →
-      (operation src).run heap =
-        .ok (⟨heap.length, T, src.dimensions, src.dimensions.map (fun n => (1, n))⟩,
-          heap ++ [xs.map (fun x => some (.inl (JInt.wrap T x.val)))])) ∧
-    (∀ operation ∈ operations,
-      (∃ x ∈ xs, ¬(T.min ≤ x.val ∧ x.val ≤ T.max)) →
-      (operation src).run heap = .error .inexact)
+    match arrayAllocError el (src.dimensions.map (fun n : Nat => (n : Int))) with
+    | some e => ∀ operation ∈ operations, (operation src).run heap = .error e
+    | none =>
+      (∀ operation ∈ operations,
+        (∀ x ∈ xs, T.min ≤ x.val ∧ x.val ≤ T.max) →
+        (operation src).run heap =
+          .ok (⟨heap.length, T, src.dimensions, src.dimensions.map (fun n => (1, n))⟩,
+            heap ++ [xs.map (fun x => some (.inl (JInt.wrap T x.val)))])) ∧
+      (∀ operation ∈ operations,
+        (∃ x ∈ xs, ¬(T.min ≤ x.val ∧ x.val ≤ T.max)) →
+        (operation src).run heap = .error .inexact)
 
 def CompleteHeapArrayConstructorSpec : Prop :=
   HeapArrayConstructorSpec ∧ ForeignHeapArrayConstructorSpec ∧
@@ -913,7 +916,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1013,7 +1016,7 @@ def intDimensionShape (dims : List I) : Except Error (List Nat) :=
     let shape := dims.map (fun dim => dim.val.toNat)
     if shape.prod < 2 ^ 63 then .ok shape
     else .error (.argument "invalid Array dimensions")
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1025,7 +1028,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1039,7 +1042,7 @@ abbrev heapVcat {Tag α : Type} (layout : Tag → Option MemoryLayout) (target :
   vcat (fun a => heapLength a.handle) (fun n => heapAllocateIntDims layout target [n])
     heapColonMemoryCopy arrays
 end HeapRanges
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1051,7 +1054,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1079,7 +1082,7 @@ def KeepsContents (P : MutableMemory α → Prop) (handle : Nat) (act : Mutation
   ∀ s, P s → s.validVector handle → ∃ next, act.run s = (.ok (), next) ∧ P next ∧
     next.validVector handle ∧ next.contents handle = s.contents handle
 end GenericGrowth
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1091,7 +1094,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1103,7 +1106,7 @@ variable {α : Type} [DecidableEq α]
 /-- `Set{T}()` for the tracked set. -/
 def setEmpty : SetM α Unit := modify fun st => { st with set := [] }
 end VectorSets
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1115,7 +1118,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1131,7 +1134,7 @@ def literalNtuple {α : Type} (f : I → I) (k : I) : StateT (List (Option α)) 
   if k.val < 0 then throw (.argument ("tuple length should be ≥ 0, got " ++ toString k.val))
   else pure (List.map (fun j : Nat => f (JInt.wrap .i64 ((j : Int) + 1))) (List.range k.val.toNat))
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1143,7 +1146,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1365,7 +1368,7 @@ theorem emptyLiteralSpec : EmptyLiteralSpec := by
     rw [hw'] at hw
     cases hw
     exact Nat.ne_of_lt hmem
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1377,12 +1380,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section lifts
 variable {E U α β : Type}
 
@@ -1395,7 +1398,7 @@ def liftMemory (x : MutationM α β) : M E U α β := do
   | .ok b => pure b
   | .error e => fail (.base e)
 end lifts
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -1407,7 +1410,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6b
+namespace layer6b
 open JuliaLean JuliaLean.base.array
 
 def OpaqueIntegerOps.ComparisonLaw (ops : OpaqueIntegerOps) : Prop :=
@@ -1898,7 +1901,7 @@ theorem dimensionSuffixSpec : DimensionSuffixSpec := by
     simp [asizeFrom, Except.bind, Bind.bind, hwrapVal, rk, hnotgt, hconvFirst, hmap]
     rw [← hdropIndex, hdrop]
     exact hmapDrop.symm
-end round6b
+end layer6b
 end JuliaLean.Proofs.base.array
 
 
@@ -1931,19 +1934,19 @@ theorem dimension_wrap_val (dims : List Nat) (hfit : heapDimensionsFit dims = tr
     omega
 
 theorem heapSize_one {Tag : Type} (a : HeapArray Tag) (heap : VectorHeap α) :
-    (round4.heapSize (α := α) a one).run heap =
+    (layer4.heapSize (α := α) a one).run heap =
       .ok (JInt.wrap .i64 ((a.dimensions[0]?.getD 1 : Nat) : Int), heap) := by
   have h1 : (one : I).val = 1 := rfl
-  simp only [round4.heapSize, h1, show ¬ ((1 : Int) < 1) by decide, ite_false]
+  simp only [layer4.heapSize, h1, show ¬ ((1 : Int) < 1) by decide, ite_false]
   rfl
 
 theorem heapSize_two {Tag : Type} (a : HeapArray Tag) (heap : VectorHeap α) :
-    (round4.heapSize (α := α) a (JInt.wrap .i64 2)).run heap =
+    (layer4.heapSize (α := α) a (JInt.wrap .i64 2)).run heap =
       .ok (JInt.wrap .i64 ((a.dimensions[1]?.getD 1 : Nat) : Int), heap) := by
-  simp only [round4.heapSize, wval2', show ¬ ((2 : Int) < 1) by decide, ite_false]
+  simp only [layer4.heapSize, wval2', show ¬ ((2 : Int) < 1) by decide, ite_false]
   rfl
 
-theorem similarShapeSpec : round4.SimilarShapeSpec := by
+theorem similarShapeSpec : layer4.SimilarShapeSpec := by
   intro Tag α layout heap a S la lS m dims hla hlS hfit
   dsimp only
   have hv0 := dimension_wrap_val a.dimensions hfit 0
@@ -1976,13 +1979,13 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
  theorem MultidimcovArrayV2ElsizeSizeof_proven : JuliaLean.Proofs.base.array.StorageSizesSpec :=
   ⟨arrayStorageSizeSpec, pointerStrideSpec⟩
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2000,7 +2003,7 @@ set_option maxRecDepth 4096
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 /-- The constructor's copy phase is correct whenever its actual allocation succeeds. -/
@@ -2102,7 +2105,292 @@ theorem allocationAbstractConstructorEq {Tag α : Type}
         heapArrayConstructor layout target check convert src := by
   simp only [heapArrayConstructor, arrayConstructor, abstractArrayConstructor, similar419,
     pure_bind]
-end JuliaLean.ChatGPT.Batch5.Group3
+
+theorem heapArrayConstructor_proven : HeapArrayConstructorSpec := by
+  intro Tag α layout target check convert message hcheck el heap src xs hel hs hl hn hf
+  cases ha : arrayAllocError el (src.dimensions.map (fun n : Nat => (n : Int))) with
+  | none =>
+    simpa only [heapConstructionResult, ha] using
+      allocationConstructorOnDomain layout target el check convert message hcheck heap src xs
+        hs hl hn hf hel ha
+  | some error =>
+    simpa only [heapConstructionResult, ha] using
+      allocationConstructorDomainError layout target el check convert heap src error hel hf ha
+
+theorem heapAbstractArrayConstructor_proven : HeapAbstractArrayConstructorSpec := by
+  intro Tag α layout target check convert message hcheck el heap src xs hel hs hl hn hf
+  rw [allocationAbstractConstructorEq]
+  exact heapArrayConstructor_proven Tag α layout target check convert message hcheck
+    el heap src xs hel hs hl hn hf
+
+theorem heapArrayConvert_proven : HeapArrayConvertSpec := by
+  intro Tag α _ layout target check convert message heap src
+  dsimp only
+  constructor
+  · intro h
+    simp [convertArray, h, vector_pure_run]
+  · intro h hcheck el xs hel hs hl hn hf
+    simp only [convertArray, beq_iff_eq, h, ite_false, vector_bind_run, vector_pure_run]
+    rw [heapArrayConstructor_proven Tag α layout target check convert message hcheck
+      el heap src xs hel hs hl hn hf]
+    cases heapConstructionResult el target message heap src (xs.mapM convert) <;> rfl
+
+private theorem construction_mapSlots (convert : β → Except Error α)
+    (slotConvert : Option (Sum α β) → Except Error (Option (Sum α β)))
+    (hconvert : ∀ x, slotConvert (some (.inr x)) = (convert x).map (fun y => some (.inl y)))
+    (xs : List β) :
+    (xs.map (fun x => some (.inr x))).mapM slotConvert =
+      (xs.mapM convert).map (List.map (fun y => some (.inl y))) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.mapM_cons, hconvert, ih]
+    cases convert x <;> cases xs.mapM convert <;> rfl
+
+theorem typedHeapConstruction_proven : TypedHeapConstructionSpec := by
+  intro Tag α β _ layout target check convert slotConvert message hcheck hconvert
+    el heap src xs hel hs hl hn hf
+  have hlen : src.dimensions.prod = (xs.map (fun x : β => some (Sum.inr (α := α) x))).length := by
+    simpa only [List.length_map] using hl
+  have hcount : (xs.map (fun x : β => some (Sum.inr (α := α) x))).length < 2 ^ 63 := by
+    simpa only [List.length_map] using hn
+  have hc := heapArrayConstructor_proven Tag (Sum α β) layout target check slotConvert
+    message hcheck el heap src _ hel hs hlen hcount hf
+  rw [construction_mapSlots convert slotConvert hconvert xs] at hc
+  dsimp only
+  constructor
+  · intro operation hm
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · exact hc
+    · rw [allocationAbstractConstructorEq]
+      exact hc
+  · intro hty
+    simp only [convertArray, beq_iff_eq, hty, ite_false, vector_bind_run, vector_pure_run, hc]
+    cases heapConstructionResult el target message heap src
+      ((xs.mapM convert).map (List.map (fun y => some (Sum.inl (β := β) y)))) <;> rfl
+
+private theorem construction_badProduct (layout : Tag → Option MemoryLayout) (target : Tag)
+    (heap : VectorHeap α) (dims : List Nat) (hf : heapDimensionsFit dims = true)
+    (hp : 2 ^ 63 ≤ dims.prod) :
+    (heapAllocateArray layout target dims).run heap = .error (.argument "invalid Array dimensions") := by
+  let ints := dims.map (fun n : Nat => JInt.wrap .i64 (Int.ofNat n))
+  have castProd (ds : List Nat) : (ds.map (fun n : Nat => (n : Int))).prod = (ds.prod : Int) := by
+    induction ds with
+    | nil => rfl
+    | cons d ds ih => simp [ih, Int.natCast_mul]
+  have hp' : 9223372036854775807 < opusGrowth.dimProd ints := by
+    change 9223372036854775807 < (ints.map (·.val)).prod
+    rw [show ints.map (·.val) = _ from opusGrowth.dims_wrap_val dims hf, castProd]
+    omega
+  have hr : 2 ≤ ints.length := by
+    cases dims with
+    | nil => simp at hp
+    | cons a ds =>
+      cases ds with
+      | nil =>
+        have ha := heapNatDimension_value [a] hf a (by simp)
+        have upper := (JInt.wrap .i64 (a : Int)).property.2
+        rw [ha] at upper
+        change (a : Int) ≤ 9223372036854775807 at upper
+        simp at hp
+        omega
+      | cons b ds => simp [ints]
+  have fail : (checkedMulDims ints).2 = true := by
+    obtain ⟨bad, good⟩ := opusGrowth.checkedMulDims_spec ints hr
+    by_cases hasBad : ∃ d ∈ ints, opusGrowth.badDim d
+    · exact bad hasBad
+    · rw [(good (fun d hd hbad => hasBad ⟨d, hd, hbad⟩)).1]
+      exact decide_eq_true hp'
+  have stage : (heapArrayUndef layout target ints).run heap =
+      .error (.argument "invalid Array dimensions") := by
+    generalize hi : ints = values at hr fail ⊢
+    cases values with
+    | nil => simp at hr
+    | cons a ds =>
+      cases ds with
+      | nil => simp at hr
+      | cons b ds =>
+        cases ds with
+        | nil =>
+          simp only [heapArrayUndef, arrayUndef, arrayUndef2, checkedDims, checkedDimsMany,
+            fail, Bool.true_eq, ite_true, vector_bind_run, vector_throw_run]
+        | cons c ds =>
+          cases ds with
+          | nil =>
+            simp only [heapArrayUndef, arrayUndef, arrayUndef3, checkedDims, checkedDimsMany,
+              fail, Bool.true_eq, ite_true, vector_bind_run, vector_throw_run]
+          | cons d ds =>
+            simp only [heapArrayUndef, arrayUndef, arrayUndefN, checkedDims, checkedDimsMany,
+              fail, Bool.true_eq, ite_true, vector_bind_run, vector_throw_run]
+  simpa only [heapAllocateArray, hf, Bool.not_true, Bool.false_eq_true,
+    ite_false, ints] using stage
+
+private theorem construction_dimError (layout : Tag → Option MemoryLayout) (target : Tag)
+    (heap : VectorHeap α) (dims : List Nat)
+    (bad : heapDimensionsFit dims = false ∨ 2 ^ 63 ≤ dims.prod) :
+    (heapAllocateArray layout target dims).run heap = .error (heapArrayDimensionError dims) := by
+  cases hf : heapDimensionsFit dims with
+  | false => simpa only [heapArrayDimensionError, hf, Bool.false_eq_true, ite_false] using
+      heapAllocateArray_inexact_run layout target dims heap hf
+  | true =>
+    have hp : 2 ^ 63 ≤ dims.prod := bad.resolve_left (by simp [hf])
+    simpa only [heapArrayDimensionError, hf, Bool.true_eq, ite_true] using
+      construction_badProduct layout target heap dims hf hp
+
+theorem heapNativeDimensionErrors_proven : HeapNativeDimensionErrorsSpec := by
+  intro Tag α _ layout target check convert heap src bad
+  have failure := allocationConstructorError layout target check convert heap src _
+    (construction_dimError layout target heap src.dimensions bad)
+  refine ⟨failure, ?_, ?_⟩
+  · rwa [allocationAbstractConstructorEq]
+  · by_cases hs : src.elementType = target <;>
+      simp [convertArray, hs, vector_bind_run, vector_pure_run, failure]
+
+theorem heapForeignDimensionErrors_proven : HeapForeignDimensionErrorsSpec := by
+  intro Tag α layout target check copy cast heap src bad constructor operation hm
+  have failure : (constructor src).run heap =
+      .error (heapArrayDimensionError src.view.dimensions) := by
+    simp only [constructor, arrayConstructor, vector_bind_run, vector_pure_run,
+      construction_dimError layout target heap _ bad]
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact failure
+  · simp only [convertArray, Bool.false_eq_true, ite_false, vector_bind_run, failure]
+
+theorem foreignHeapArrayConstructor_proven : ForeignHeapArrayConstructorSpec := by
+  intro Tag α layout target check convert copy cast message hcheck hcopy
+    el heap src xs hel hs hlen hn hf constructor operation hm
+  have same : (operation src).run heap = (constructor src).run heap := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · rfl
+    · simp [convertArray, vector_bind_run, vector_pure_run]
+  rw [same]
+  cases ha : arrayAllocError el (src.view.dimensions.map (fun n : Nat => (n : Int))) with
+  | some error =>
+    simp only [constructor, arrayConstructor, vector_bind_run, vector_pure_run,
+      allocationNaturalDimensionsRun layout target el _ heap hel hf, allocOutcome, ha,
+      heapConstructionResult]
+  | none =>
+    let dest : HeapArray Tag :=
+      ⟨heap.length, target, src.view.dimensions, src.view.dimensions.map (fun n => (1, n))⟩
+    let next := heap ++ [List.replicate src.view.dimensions.prod (none : Option α)]
+    have halloc : (heapAllocateArray layout target src.view.dimensions).run heap =
+        .ok (dest, next) := allocationNaturalDimensionsSuccess layout target el _ heap hel hf ha
+    have hs' : next[src.view.handle]? = some xs := by
+      have hbound := (List.getElem?_eq_some_iff.mp hs).choose
+      simpa only [next, List.getElem?_append_left hbound] using hs
+    have hd' : next[dest.handle]? = some (List.replicate src.view.dimensions.prod none) := by
+      simp only [dest, next, List.getElem?_append, Nat.lt_irrefl, ite_false,
+        Nat.sub_self, List.getElem?_cons_zero]
+    simp only [constructor, arrayConstructor, vector_bind_run, vector_pure_run, halloc,
+      JuliaLean.base.abstractarray.copytoAxesCheck]
+    rw [hcheck]
+    by_cases hax : normalizedHeapAxes dest.axes = normalizedHeapAxes src.view.axes
+    · simp only [hax, ite_true]
+      rw [hcopy next dest src xs _ hs' hd' (by simp [hlen]) hn hax]
+      cases hc : xs.mapM convert <;>
+        simp [heapConstructionResult, ha, dest, next, hax, hc, List.set_append_right]
+    · simpa only [heapConstructionResult, ha, dest, hax, ite_false]
+
+private theorem construction_mapM_inexact (f : A → Except Error B) (xs : List A)
+    (all : ∀ x ∈ xs, f x = .error .inexact ∨ ∃ v, f x = .ok v)
+    (someError : ∃ x ∈ xs, f x = .error .inexact) :
+    xs.mapM f = .error .inexact := by
+  induction xs with
+  | nil => simp at someError
+  | cons x xs ih =>
+    rw [List.mapM_cons]
+    rcases all x (by simp) with h | ⟨v, h⟩
+    · rw [h]
+      rfl
+    · rcases someError with ⟨bad, hmem, hbad⟩
+      have inTail : bad ∈ xs := by
+        rcases List.mem_cons.mp hmem with rfl | ht
+        · rw [h] at hbad
+          cases hbad
+        · exact ht
+      have ht := ih (fun y hy => all y (List.mem_cons_of_mem _ hy)) ⟨bad, inTail, hbad⟩
+      rw [h]
+      simp [bind, Except.bind, ht]
+
+theorem bitIntegerHeapConstruction_proven : BitIntegerHeapConstructionSpec := by
+  intro T S check slotConvert message hcheck hconvert heap src xs hs _ hl hn hf hax
+  let convert := fun x : JInt S =>
+    (JuliaLean.base.int.convert T x).mapError (fun _ => Error.inexact)
+  let layout := fun t : IntTy => some (MemoryLayout.mk (t.bits / 8) false false)
+  let el := MemoryLayout.mk (T.bits / 8) false false
+  have hlen : src.dimensions.prod = (xs.map (fun x : JInt S => some (Sum.inr (α := JInt T) x))).length :=
+    by simpa only [List.length_map] using hl
+  have hcount : (xs.map (fun x : JInt S => some (Sum.inr (α := JInt T) x))).length < 2 ^ 63 :=
+    by simpa only [List.length_map] using hn
+  have hc := heapArrayConstructor_proven IntTy (Sum (JInt T) (JInt S)) layout T check slotConvert
+    message hcheck el heap src _ rfl hs hlen hcount hf
+  rw [construction_mapSlots convert slotConvert hconvert xs] at hc
+  have branch (x : JInt S) :
+      convert x =
+        if T.min ≤ x.val ∧ x.val ≤ T.max then .ok (JInt.wrap T x.val) else .error .inexact := by
+    unfold convert JuliaLean.base.int.convert JInt.convert
+    by_cases fits : T.min ≤ x.val ∧ x.val ≤ T.max
+    · simp only [dif_pos fits, if_pos fits, Except.mapError]
+      exact congrArg Except.ok (Subtype.ext (wrapInt_of_inRange T x.val fits).symm)
+    · simp only [dif_neg fits, if_neg fits, Except.mapError]
+  dsimp only
+  cases ha : arrayAllocError el (src.dimensions.map (fun n : Nat => (n : Int))) with
+  | some error =>
+    intro operation hm
+    simp only [heapConstructionResult, ha] at hc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl
+    · exact hc
+    · rw [allocationAbstractConstructorEq]
+      exact hc
+  | none =>
+    have results : ∀ operation ∈ [heapArrayConstructor layout T check slotConvert,
+        abstractArrayConstructor (fun a => similar419 (heapAllocateArray layout T) a a.dimensions)
+          (heapArrayAxesCopy check slotConvert)],
+        (operation src).run heap = heapConstructionResult el T message heap src
+          ((xs.mapM convert).map (List.map (fun y => some (.inl y)))) := by
+      intro operation hm
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl
+      · exact hc
+      · rw [allocationAbstractConstructorEq]
+        exact hc
+    constructor
+    · intro operation hm fits
+      rw [results operation hm, mapM_ok_of_mem convert (fun x => JInt.wrap T x.val) xs
+        (fun x hx => (branch x).trans (if_pos (fits x hx)))]
+      simp [heapConstructionResult, ha, hax, Except.map, List.map_map, Function.comp_def]
+    · intro operation hm bad
+      have fail := construction_mapM_inexact convert xs
+        (fun x _ => by
+          rw [branch]
+          split
+          · exact .inr ⟨_, rfl⟩
+          · exact .inl rfl)
+        (by
+          obtain ⟨x, hx, hbad⟩ := bad
+          exact ⟨x, hx, (branch x).trans (if_neg hbad)⟩)
+      rw [results operation hm, fail]
+      simp [heapConstructionResult, ha, hax, Except.map]
+
+theorem completeHeapArrayConstructor_proven : CompleteHeapArrayConstructorSpec :=
+  ⟨heapArrayConstructor_proven, foreignHeapArrayConstructor_proven,
+    heapNativeDimensionErrors_proven, heapForeignDimensionErrors_proven,
+    typedHeapConstruction_proven, bitIntegerHeapConstruction_proven⟩
+
+theorem completeHeapArrayConvert_proven : CompleteHeapArrayConvertSpec :=
+  ⟨heapArrayConvert_proven, foreignHeapArrayConstructor_proven,
+    heapNativeDimensionErrors_proven, heapForeignDimensionErrors_proven,
+    typedHeapConstruction_proven, bitIntegerHeapConstruction_proven⟩
+
+theorem completeHeapAbstractConstructor_proven : CompleteHeapAbstractConstructorSpec :=
+  ⟨heapAbstractArrayConstructor_proven, foreignHeapAbstractConstructorSpec,
+    heapNativeDimensionErrors_proven, typedHeapConstruction_proven,
+    bitIntegerHeapConstruction_proven⟩
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2128,7 +2416,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
@@ -2146,7 +2434,7 @@ theorem deleteSecondAboveLength {α : Type} (layout : MemoryLayoutMetadata)
   have hrun := deleteSecondInvalid layout s a mem off n slots hv i j post hi hbad
   rw [if_neg hnotlt] at hrun
   exact ⟨hrun, (opusGrowth.deleteatVector_run layout a (i :: j :: post) s).trans hrun⟩
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2192,6 +2480,10 @@ def SimilarAxesProtocol : Prop :=
   ∀ (X Axes : Type) (itr : X) (answer : Except Error Axes) (initial : List Nat),
     (JuliaLean.base.array.Completion.similarShapeAxes
       (fun _ => call 0 answer) itr).run initial = (answer, initial ++ [0])
+
+theorem SimilarAxesProtocol_proven : SimilarAxesProtocol := by
+  intro X Axes itr answer initial
+  cases answer <;> rfl
 
 /-- The selected similar method receives the original container and type,
 with exactly the dimensions promised by this iterator-size overload. -/
@@ -2454,7 +2746,7 @@ def MathematicalCount (header : SizeHeader V) : Int :=
 /-- Necessary live-header representation invariants, not constructor-success
 assumptions: machine rank, nonnegative machine dimensions, and a logical window
 that fits a representable live backing-memory capacity. The capacity bound
-matches the existing round6e.validMemory boundary and admits unsafe_wrap sizes.
+matches the existing layer6e.validMemory boundary and admits unsafe_wrap sizes.
 These are necessary header representation invariants, not a complete byte/address
 constructibility certificate: this predicate has no type/layout/address witness.
 A byte-level installation may add that existing native validity witness without
@@ -2509,6 +2801,476 @@ def SizeofSameCountSpec : Prop :=
     SizeHeaderValid a → SizeHeaderValid b →
     a.elementType = b.elementType → MathematicalCount a = MathematicalCount b →
     sizeofArrayRuntime runtime a before = sizeofArrayRuntime runtime b before
+
+private theorem lengthHeader_eq_prodDims (header : SizeHeader V) :
+    lengthHeader header = JuliaLean.base.essentials.prodDims header.dimensions := by
+  rcases header with ⟨elementType, dimensions⟩
+  cases dimensions with
+  | nil => rfl
+  | cons dimension rest =>
+    cases rest with
+    | nil =>
+      apply Subtype.ext
+      change dimension.val = wrapInt .i64 (dimension.val * wrapInt .i64 1)
+      have hone : wrapInt .i64 1 = 1 := by decide
+      rw [hone, Int.mul_one, wrapInt_of_inRange .i64 dimension.val dimension.property]
+    | cons next tail => rfl
+
+private theorem prodDims_mathematical (dimensions : List (JInt .i64)) :
+    (JuliaLean.base.essentials.prodDims dimensions).val =
+      wrapInt .i64 ((dimensions.map (fun dimension => dimension.val)).prod) := by
+  rw [JuliaLean.Derived.Topic4.Group17.essProdDimsVal]
+  congr 1
+  induction dimensions with
+  | nil => rfl
+  | cons dimension rest ih => simpa using congrArg (fun n => dimension.val * n) ih
+
+theorem sizeofSameCountSpec_proven : SizeofSameCountSpec := by
+  intro World V D N Mod P Sym Ref runtime a b before _ _ htype hcount
+  have hlength : lengthHeader a = lengthHeader b := by
+    rw [lengthHeader_eq_prodDims, lengthHeader_eq_prodDims]
+    apply Subtype.ext
+    rw [prodDims_mathematical, prodDims_mathematical]
+    exact congrArg (wrapInt .i64) hcount
+  simp only [JuliaLean.base.array.Models1Group13.sizeofArrayRuntime, hlength, htype]
+
+private theorem layoutWrap_emod (value : Int) :
+    wrapInt .i64 value % (2 : Int) ^ 64 = value % (2 : Int) ^ 64 :=
+  JuliaLean.Proofs.base.int.wrapInt_emod_self .i64 value
+
+private theorem layoutBitVec_wrap (value : Int) :
+    BitVec.ofInt 64 (wrapInt .i64 value) = BitVec.ofInt 64 value := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofInt]
+  exact congrArg Int.toNat
+    (JuliaLean.Proofs.base.int.wrapInt_emod_self .i64 value)
+
+private theorem layoutBitVec_highMask (value : BitVec 64) (shift : Nat) :
+    value &&& (BitVec.allOnes 64 <<< shift) = value >>> shift <<< shift := by
+  apply BitVec.eq_of_getElem_eq
+  intro index hindex
+  by_cases hshift : index < shift
+  · simp [hshift]
+  · have hsum : shift + (index - shift) = index := by omega
+    have hsub : index - shift < 64 := by omega
+    simp only [BitVec.getElem_and, BitVec.getElem_shiftLeft,
+      BitVec.getElem_allOnes, BitVec.getElem_ushiftRight, hshift, decide_false,
+      Bool.not_false, Bool.true_and, Bool.and_true, hsum,
+      BitVec.getLsbD_eq_getElem, hindex, dite_true]
+
+theorem alignInt_minimalAlignedWord (payload alignment : JInt .i64) :
+    MinimalAlignedWord payload.val alignment.val
+      (JuliaLean.base.runtime_internals.alignInt payload alignment) := by
+  intro exponent halignment
+  have hpositive : 0 < alignment.val := by
+    rw [halignment]
+    exact Int.pow_pos (by decide)
+  have hexponent : exponent ≤ 64 := by
+    by_cases h : exponent ≤ 64
+    · exact h
+    apply False.elim
+    have hlarge := Int.pow_lt_pow_of_lt (a := 2) (b := 64) (c := exponent)
+      (by decide) (by omega)
+    rw [← halignment] at hlarge
+    have hbounds := alignment.property
+    change -9223372036854775808 ≤ alignment.val ∧
+      alignment.val ≤ 9223372036854775807 at hbounds
+    omega
+  have hdivides : alignment.val ∣ (2 : Int) ^ 64 := by
+    rw [halignment]
+    refine ⟨(2 : Int) ^ (64 - exponent), ?_⟩
+    rw [← Int.pow_add, Nat.add_sub_of_le hexponent]
+  let upper := payload.val + alignment.val - 1
+  have hrem0 : 0 ≤ upper % alignment.val :=
+    Int.emod_nonneg _ (by omega)
+  have hremLt : upper % alignment.val < alignment.val :=
+    Int.emod_lt_of_pos _ hpositive
+  refine ⟨upper - upper % alignment.val, ?_, ?_, ?_, ?_⟩
+  · dsimp only [upper] at *
+    omega
+  · dsimp only [upper] at *
+    omega
+  · simp only [Int.sub_emod, Int.emod_emod, Int.sub_self, Int.zero_emod]
+  · have hupper :
+        BitVec.ofInt 64
+            (payload + alignment - JuliaLean.base.runtime_internals.i 1).val =
+          BitVec.ofInt 64 upper := by
+      change BitVec.ofInt 64
+          (wrapInt .i64 (wrapInt .i64 (payload.val + alignment.val) - wrapInt .i64 1)) = _
+      rw [JuliaLean.Proofs.base.int.wrapInt_sub_left,
+        JuliaLean.Proofs.base.int.wrapInt_sub_right, layoutBitVec_wrap]
+    have hpower : BitVec.ofInt 64 ((2 : Int) ^ exponent) =
+        BitVec.twoPow 64 exponent := by
+      have hcast : ((2 ^ exponent : Nat) : Int) = (2 : Int) ^ exponent := by simp
+      rw [← hcast, BitVec.ofInt_natCast]
+      apply BitVec.eq_of_toNat_eq
+      simp
+    have hmask : BitVec.ofInt 64 (-alignment).val =
+        BitVec.allOnes 64 <<< exponent := by
+      change BitVec.ofInt 64 (wrapInt .i64 (-alignment.val)) = _
+      rw [layoutBitVec_wrap, halignment, BitVec.ofInt_neg, hpower,
+        BitVec.twoPow_eq, ← BitVec.shiftLeft_neg, BitVec.neg_one_eq_allOnes]
+    have hbits :
+        (BitVec.ofInt 64 upper &&& (BitVec.allOnes 64 <<< exponent)).toNat =
+          (BitVec.ofInt 64 upper).toNat / 2 ^ exponent * 2 ^ exponent := by
+      rw [layoutBitVec_highMask, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+        Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
+      exact Nat.mod_eq_of_lt
+        (Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) (BitVec.ofInt 64 upper).isLt)
+    have hunsigned : ((BitVec.ofInt 64 upper).toNat : Int) =
+        upper % (2 : Int) ^ 64 := by
+      change ((upper % (2 : Int) ^ 64).toNat : Int) = _
+      exact Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))
+    have hremainder :
+        (upper % (2 : Int) ^ 64) % alignment.val = upper % alignment.val :=
+      Int.emod_emod_of_dvd _ hdivides
+    have hquotient :
+        (upper % (2 : Int) ^ 64) / alignment.val * alignment.val =
+          upper % (2 : Int) ^ 64 - upper % alignment.val := by
+      have hsplit := Int.emod_add_mul_ediv (upper % (2 : Int) ^ 64) alignment.val
+      rw [hremainder, Int.mul_comm alignment.val] at hsplit
+      omega
+    change wrapInt .i64
+        ((BitVec.ofInt 64
+            (payload + alignment - JuliaLean.base.runtime_internals.i 1).val &&&
+          BitVec.ofInt 64 (-alignment).val).toNat : Int) % (2 : Int) ^ 64 = _
+    rw [layoutWrap_emod, hupper, hmask, hbits]
+    simp only [Int.natCast_mul, Int.natCast_ediv, Int.natCast_pow]
+    have halignmentCast : alignment.val = ((2 : Nat) : Int) ^ exponent := halignment
+    rw [hunsigned, ← halignmentCast, hquotient]
+    simp only [Int.sub_emod, Int.emod_emod]
+
+private theorem nativeLayout_bind_apply (action : NativeM World A)
+    (next : A → NativeM World B) (before : World) :
+    (action >>= next) before =
+      match action before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (value, after)) => next value after := by
+  change Option.bind (action before)
+      (fun result =>
+        match result with
+        | .error error => some (Except.error error)
+        | .ok (value, after) => next value after) = _
+  cases action before with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem nativeLayout_pure_apply (value : A) (before : World) :
+    (pure value : NativeM World A) before = some (.ok (value, before)) := rfl
+
+private theorem nativeLayout_throw_apply (error : NativeError) (before : World) :
+    (throw error : NativeM World A) before = some (.error (error, before)) := rfl
+
+private theorem nativeLayout_pure_bind (value : A) (next : A → NativeM World B) :
+    (pure value >>= next : NativeM World B) = next value := rfl
+
+private theorem nativeLayout_throw_bind (error : NativeError) (next : A → NativeM World B) :
+    ((throw error : NativeM World A) >>= next) = (throw error : NativeM World B) := rfl
+
+private theorem nativeLayout_bind_assoc (action : NativeM World A)
+    (next : A → NativeM World B) (last : B → NativeM World C) :
+    ((action >>= next) >>= last) = (action >>= fun value => next value >>= last) := by
+  funext before
+  cases h : action before with
+  | none => simp [nativeLayout_bind_apply, h]
+  | some result =>
+      cases result <;> simp [nativeLayout_bind_apply, h]
+
+private theorem nativeLayout_bind_observation (action : NativeM World A)
+    (next : A → NativeM World (JInt .i64))
+    (relation : A → World → LayoutObservation World → Prop)
+    (before : World)
+    (hnext : ∀ value after, ∃ observed, relation value after observed ∧
+      StrideMatches observed (next value after)) :
+    ∃ observed, ObserveNative action before relation observed ∧
+      StrideMatches observed ((action >>= next) before) := by
+  cases h : action before with
+  | none =>
+      exact ⟨.diverged, by simp [ObserveNative, h],
+        by simp [StrideMatches, nativeLayout_bind_apply, h]⟩
+  | some result =>
+      cases result with
+      | error error =>
+          rcases error with ⟨error, after⟩
+          exact ⟨.failed error after, by simp [ObserveNative, h],
+            by simp [StrideMatches, nativeLayout_bind_apply, h]⟩
+      | ok result =>
+          rcases result with ⟨value, after⟩
+          obtain ⟨observed, hrelation, hstride⟩ := hnext value after
+          exact ⟨observed, by simpa [ObserveNative, h] using hrelation,
+            by simpa [nativeLayout_bind_apply, h] using hstride⟩
+
+private theorem unionLayout_stride
+    (runtime : LayoutBoundary World V D N Mod P Sym Ref)
+    (elementType : V) (before : World) :
+    ∃ observed, ObserveUnionLayout runtime elementType before observed ∧
+      StrideMatches observed
+        ((do
+          let (_, payload, alignment) ← JuliaLean.base.runtime_internals.uniontypeLayout
+            runtime.newRef runtime.readRef runtime.jlIslayoutInline elementType
+          pure (JuliaLean.base.runtime_internals.alignInt payload alignment)) before) := by
+  unfold ObserveUnionLayout JuliaLean.base.runtime_internals.uniontypeLayout
+  simp only [nativeLayout_bind_assoc, nativeLayout_pure_bind]
+  apply nativeLayout_bind_observation
+  intro sizeRef afterSizeRef
+  apply nativeLayout_bind_observation
+  intro alignmentRef afterAlignmentRef
+  apply nativeLayout_bind_observation
+  intro inlineFlag afterCall
+  apply nativeLayout_bind_observation
+  intro size afterSizeRead
+  by_cases hsize : IntTy.i64.max < size.val
+  · have hbad : ¬ (IntTy.i64.min ≤ size.val ∧ size.val ≤ IntTy.i64.max) := by omega
+    refine ⟨.failed (.jl (.inexactError "convert")) afterSizeRead, ?_, ?_⟩
+    · simp [hsize]
+    · simp [JInt.convert, hbad, JuliaLean.base.io.liftJl, StrideMatches,
+        nativeLayout_bind_apply, nativeLayout_throw_apply]
+  · have hsizeBounds : IntTy.i64.min ≤ size.val ∧ size.val ≤ IntTy.i64.max := by
+      have hb := size.property
+      change 0 ≤ size.val ∧ size.val ≤ 18446744073709551615 at hb
+      change -9223372036854775808 ≤ size.val ∧ size.val ≤ 9223372036854775807
+      change ¬ 9223372036854775807 < size.val at hsize
+      omega
+    simp only [hsize, ite_false, JInt.convert, hsizeBounds, dite_true,
+      JuliaLean.base.io.liftJl, nativeLayout_pure_bind]
+    apply nativeLayout_bind_observation
+    intro alignment afterAlignmentRead
+    by_cases halignment : IntTy.i64.max < alignment.val
+    · have hbad : ¬ (IntTy.i64.min ≤ alignment.val ∧ alignment.val ≤ IntTy.i64.max) := by
+        omega
+      refine ⟨.failed (.jl (.inexactError "convert")) afterAlignmentRead, ?_, ?_⟩
+      · simp [halignment]
+      · simp [JInt.convert, hbad, JuliaLean.base.io.liftJl, StrideMatches,
+          nativeLayout_bind_apply, nativeLayout_throw_apply]
+    · have halignmentBounds :
+          IntTy.i64.min ≤ alignment.val ∧ alignment.val ≤ IntTy.i64.max := by
+        have hb := alignment.property
+        change 0 ≤ alignment.val ∧ alignment.val ≤ 18446744073709551615 at hb
+        change -9223372036854775808 ≤ alignment.val ∧ alignment.val ≤ 9223372036854775807
+        change ¬ 9223372036854775807 < alignment.val at halignment
+        omega
+      refine ⟨.inlineExtent size.val alignment.val afterAlignmentRead, ?_, ?_⟩
+      · simp [halignment]
+      · simp only [JInt.convert, halignmentBounds, dite_true,
+          JuliaLean.base.io.liftJl, nativeLayout_pure_bind,
+          nativeLayout_pure_apply, StrideMatches]
+        exact ⟨_, rfl, alignInt_minimalAlignedWord
+          ⟨size.val, hsizeBounds⟩ ⟨alignment.val, halignmentBounds⟩⟩
+
+private theorem datatypeAlignmentLayout_value
+    (layout : JuliaLean.base.runtime_internals.DataTypeLayout) :
+    (JuliaLean.base.runtime_internals.datatypeAlignmentLayout layout).val =
+      layout.alignment.val := by
+  change wrapInt .i64 layout.alignment.val = layout.alignment.val
+  apply wrapInt_of_inRange
+  have hb := layout.alignment.property
+  change 0 ≤ layout.alignment.val ∧ layout.alignment.val ≤ 65535 at hb
+  change -9223372036854775808 ≤ layout.alignment.val ∧
+    layout.alignment.val ≤ 9223372036854775807
+  omega
+
+private theorem inlineDatatype_stride
+    (types : JuliaLean.base.runtime_internals.TypeOps World V D N Mod P Sym)
+    (elementType : V) (before : World) :
+    let effectiveType :=
+      if types.egal elementType types.typeOfBottomType then types.coreTypeofBottom
+      else elementType
+    ∃ observed, ObserveInlineDatatype types elementType before observed ∧
+      StrideMatches observed
+        ((match types.asDatatype effectiveType with
+          | none => throw (JuliaLean.base.io.Error.foreignError "MethodError" "datatype_alignment")
+          | some datatype => do
+              let alignment ← JuliaLean.base.runtime_internals.datatypeAlignment types datatype
+              let payload ← types.coreSizeof effectiveType
+              pure (JuliaLean.base.runtime_internals.alignInt payload alignment)) before) := by
+  dsimp only
+  unfold ObserveInlineDatatype
+  cases hdatatype : types.asDatatype
+      (if types.egal elementType types.typeOfBottomType then types.coreTypeofBottom
+       else elementType) with
+  | none =>
+      simp only [hdatatype]
+      exact ⟨.failed (.foreignError "MethodError" "datatype_alignment") before, rfl,
+        by simp [StrideMatches, nativeLayout_throw_apply]⟩
+  | some datatype =>
+      simp only [hdatatype]
+      unfold ObserveAlignment JuliaLean.base.runtime_internals.datatypeAlignment
+        JuliaLean.base.runtime_internals.dataTypeLayout
+      simp only [nativeLayout_bind_assoc, nativeLayout_pure_bind]
+      by_cases hnull : types.isNull (types.layout datatype) = true
+      · refine ⟨.failed (.foreignError "UndefRefError" "null datatype layout") before, ?_, ?_⟩
+        · simp [hnull]
+        · simp [hnull, StrideMatches, nativeLayout_bind_apply, nativeLayout_throw_apply]
+      · simp only [hnull, Bool.false_eq_true, ite_false]
+        apply nativeLayout_bind_observation
+        intro layout afterAlignment
+        apply nativeLayout_bind_observation
+        intro payload final
+        refine ⟨.inlineExtent payload.val layout.alignment.val final, rfl, ?_⟩
+        simp only [StrideMatches, nativeLayout_pure_apply]
+        refine ⟨_, rfl, ?_⟩
+        rw [← datatypeAlignmentLayout_value layout]
+        exact alignInt_minimalAlignedWord payload
+          (JuliaLean.base.runtime_internals.datatypeAlignmentLayout layout)
+
+theorem elsizeArrayRuntimeSpec_proven : ElsizeArrayRuntimeSpec := by
+  intro World V D N Mod P Sym Ref runtime elementType before
+  have heq : runtime.jlStoredInline elementType = JInt.wrap .i32 0 ↔
+      (runtime.jlStoredInline elementType).val = 0 := by
+    constructor
+    · intro h
+      rw [h]
+      rfl
+    · intro h
+      apply Subtype.ext
+      exact h
+  have hinline : JuliaLean.base.array.allocatedinline runtime.jlStoredInline elementType =
+      decide ((runtime.jlStoredInline elementType).val ≠ 0) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [JuliaLean.base.array.allocatedinline, bne_iff_ne, decide_eq_true_eq]
+    exact not_congr heq
+  by_cases hunion : (runtime.types.asUnion elementType).isSome = true
+  · by_cases hzero : (runtime.jlStoredInline elementType).val = 0
+    · refine ⟨.pointerSlot before, ?_, ?_⟩
+      · simp [ObserveArrayLayout, hunion, hzero]
+      · simpa [elsizeArrayRuntime, JuliaLean.base.runtime_internals.alignedSizeof,
+          hinline, hunion, hzero, nativeLayout_pure_bind,
+          nativeLayout_pure_apply, StrideMatches] using
+          (show (JInt.wrap .i64 8).val = 8 from rfl)
+    · simpa [ObserveArrayLayout, elsizeArrayRuntime,
+        JuliaLean.base.runtime_internals.alignedSizeof, hinline, hunion, hzero,
+        nativeLayout_pure_bind] using unionLayout_stride runtime elementType before
+  · by_cases hzero : (runtime.jlStoredInline elementType).val = 0
+    · refine ⟨.pointerSlot before, ?_, ?_⟩
+      · simp [ObserveArrayLayout, hunion, hzero]
+      · simpa [elsizeArrayRuntime, JuliaLean.base.runtime_internals.alignedSizeof,
+          hinline, hunion, hzero, nativeLayout_pure_bind,
+          nativeLayout_pure_apply, StrideMatches] using
+          (show (JInt.wrap .i64 8).val = 8 from rfl)
+    · cases halias : runtime.types.egal elementType runtime.types.typeOfBottomType <;>
+        cases hdt : runtime.types.asDatatype
+          (if runtime.types.egal elementType runtime.types.typeOfBottomType then
+            runtime.types.coreTypeofBottom else elementType) <;>
+        simp only [halias, Bool.false_eq_true, ite_false, ite_true] at hdt <;>
+        simpa [ObserveArrayLayout, elsizeArrayRuntime,
+          JuliaLean.base.runtime_internals.alignedSizeof, hinline, hunion, hzero,
+          halias, hdt, nativeLayout_pure_bind, nativeLayout_throw_bind] using
+          inlineDatatype_stride runtime.types elementType before
+
+private theorem pointerAfterCheck_stride
+    (types : JuliaLean.base.runtime_internals.TypeOps World V D N Mod P Sym)
+    (elementType : V) (before : World) :
+    ∃ observed, ObservePointerAfterCheck types elementType before observed ∧
+      StrideMatches observed
+        ((do
+          let payload ← types.coreSizeof elementType
+          let alignment ← match types.asDatatype elementType with
+            | none => throw (JuliaLean.base.io.Error.foreignError "MethodError" "datatype_alignment")
+            | some datatype =>
+                JuliaLean.base.runtime_internals.datatypeAlignment types datatype
+          pure (JuliaLean.base.runtime_internals.alignInt payload alignment)) before) := by
+  unfold ObservePointerAfterCheck
+  apply nativeLayout_bind_observation
+  intro payload afterPayload
+  cases hdatatype : types.asDatatype elementType with
+  | none =>
+      refine ⟨.failed (.foreignError "MethodError" "datatype_alignment") afterPayload,
+        rfl, ?_⟩
+      simp [StrideMatches, nativeLayout_bind_apply, nativeLayout_throw_apply]
+  | some datatype =>
+      unfold ObserveAlignment JuliaLean.base.runtime_internals.datatypeAlignment
+        JuliaLean.base.runtime_internals.dataTypeLayout
+      simp only [nativeLayout_bind_assoc, nativeLayout_pure_bind]
+      by_cases hnull : types.isNull (types.layout datatype) = true
+      · refine ⟨.failed (.foreignError "UndefRefError" "null datatype layout") afterPayload,
+          ?_, ?_⟩
+        · simp [hnull]
+        · simp [hnull, StrideMatches, nativeLayout_bind_apply, nativeLayout_throw_apply]
+      · simp only [hnull, Bool.false_eq_true, ite_false]
+        apply nativeLayout_bind_observation
+        intro layout afterAlignment
+        refine ⟨.inlineExtent payload.val layout.alignment.val afterAlignment, rfl, ?_⟩
+        simp only [StrideMatches, nativeLayout_pure_apply]
+        refine ⟨_, rfl, ?_⟩
+        rw [← datatypeAlignmentLayout_value layout]
+        exact alignInt_minimalAlignedWord payload
+          (JuliaLean.base.runtime_internals.datatypeAlignmentLayout layout)
+
+theorem elsizePtrRuntimeSpec_proven : ElsizePtrRuntimeSpec := by
+  intro World V D N Mod P Sym types elementType before
+  cases hany : types.egal elementType types.any with
+  | true =>
+      refine ⟨.pointerSlot before, ?_, ?_⟩
+      · simp [ObservePointerLayout, hany]
+      · simpa [elsizePtrRuntime, JuliaLean.base.array.elsizePtr, hany,
+          StrideMatches, nativeLayout_pure_apply] using
+          (show (JInt.wrap .i64 8).val = 8 from rfl)
+  | false =>
+      cases hdatatype : types.asDatatype elementType with
+      | some datatype =>
+          simpa [ObservePointerLayout, elsizePtrRuntime,
+            JuliaLean.base.array.elsizePtr, hany, hdatatype,
+            nativeLayout_bind_assoc, nativeLayout_pure_bind] using
+            pointerAfterCheck_stride types elementType before
+      | none =>
+          have h := nativeLayout_bind_observation
+            (types.coreSizeof types.any) _ _ before
+            (fun _ after => pointerAfterCheck_stride types elementType after)
+          simpa [ObservePointerLayout, elsizePtrRuntime,
+            JuliaLean.base.array.elsizePtr, hany, hdatatype,
+            nativeLayout_bind_assoc, nativeLayout_pure_bind] using h
+
+private theorem storageBytesMatch_multiply
+    (count : Int) (observed : LayoutObservation World)
+    (action : LayoutM World (JInt .i64)) (before : World)
+    (hstride : StrideMatches observed (action before)) :
+    StorageBytesMatch count observed
+      ((do
+        let stride ← action
+        pure (JInt.wrap .i64 count * stride)) before) := by
+  cases observed with
+  | diverged =>
+      change action before = none at hstride
+      simp [StorageBytesMatch, nativeLayout_bind_apply, hstride]
+  | failed error after =>
+      change action before = some (.error (error, after)) at hstride
+      simp [StorageBytesMatch, nativeLayout_bind_apply, hstride]
+  | pointerSlot after =>
+      obtain ⟨stride, hrun, hvalue⟩ := hstride
+      refine ⟨JInt.wrap .i64 count * stride, ?_, ?_⟩
+      · simp [nativeLayout_bind_apply, hrun, nativeLayout_pure_apply]
+      · change wrapInt .i64 (wrapInt .i64 count * stride.val) % (2 : Int) ^ 64 =
+          (count * 8) % (2 : Int) ^ 64
+        rw [JuliaLean.Proofs.base.int.wrapInt_mul_left, layoutWrap_emod, hvalue]
+  | inlineExtent payload alignment after =>
+      obtain ⟨stride, hrun, minimal⟩ := hstride
+      refine ⟨JInt.wrap .i64 count * stride, ?_, ?_, ?_⟩
+      · simp [nativeLayout_bind_apply, hrun, nativeLayout_pure_apply]
+      · intro hzero
+        subst count
+        change wrapInt .i64 (wrapInt .i64 0 * stride.val) = 0
+        simp only [show wrapInt .i64 0 = 0 from rfl, Int.zero_mul]
+      · intro exponent halignment
+        obtain ⟨padded, hlower, hupper, hdivisible, hresidue⟩ := minimal exponent halignment
+        refine ⟨padded, hlower, hupper, hdivisible, ?_⟩
+        change wrapInt .i64 (wrapInt .i64 count * stride.val) % (2 : Int) ^ 64 =
+          (count * padded) % (2 : Int) ^ 64
+        rw [JuliaLean.Proofs.base.int.wrapInt_mul_left, layoutWrap_emod]
+        rw [Int.mul_emod, hresidue, ← Int.mul_emod]
+
+theorem sizeofArrayRuntimeSpec_proven : SizeofArrayRuntimeSpec := by
+  intro World V D N Mod P Sym Ref runtime header before _
+  obtain ⟨observed, observation, hstride⟩ :=
+    elsizeArrayRuntimeSpec_proven World V D N Mod P Sym Ref runtime header.elementType before
+  refine ⟨observed, observation, ?_⟩
+  have hlength : lengthHeader header = JInt.wrap .i64 (MathematicalCount header) := by
+    apply Subtype.ext
+    rw [lengthHeader_eq_prodDims, prodDims_mathematical]
+    rfl
+  simpa only [sizeofArrayRuntime, JuliaLean.base.array.sizeofArray, hlength] using
+    storageBytesMatch_multiply (MathematicalCount header) observed
+      (elsizeArrayRuntime runtime header.elementType) before hstride
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -2606,6 +3368,329 @@ def Similar421NativeContract : Prop :=
     (before : NativeCopyWorld State) (sourceRank : I) (dimensions : TupleArgs I),
     NativeCopyObserve (nativeSimilar421 allocation sourceRank dimensions) before =
       NativeUndefRequest allocation dimensions.values before
+
+private theorem nativeObserve_pure (value : A) (before : World) :
+    NativeCopyObserve (pure value : NativeCopyM World A) before =
+      some (.ok (value, before)) := rfl
+
+private theorem nativeObserve_throw (error : Error) (before : World) :
+    NativeCopyObserve (throw error : NativeCopyM World A) before =
+      some (.error (.inl error, before)) := rfl
+
+private theorem nativeObserve_bind (action : NativeCopyM World A)
+    (next : A → NativeCopyM World B) (before : World) :
+    NativeCopyObserve (action >>= next) before =
+      match NativeCopyObserve action before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (value, after)) => NativeCopyObserve (next value) after := by
+  simp only [NativeCopyObserve, JuliaLean.Proofs.base.array.Completion3.nativeCopy_bind_run]
+  cases h : action.run.run before with
+  | none => rfl
+  | some result =>
+      cases result with
+      | error error => rfl
+      | ok result =>
+          rcases result with ⟨result, after⟩
+          cases result with
+          | error error => rfl
+          | ok result => cases result <;> rfl
+
+private theorem nativeObserve_lift_bind
+    (action : LayoutM (NativeCopyWorld State) A)
+    (next : A → NativeCopyM (NativeCopyWorld State) B) (before : NativeCopyWorld State) :
+    NativeCopyObserve (nativeCopyLift action >>= next) before =
+      NativeAllocationContinue action before
+        (fun value after => NativeCopyObserve (next value) after) := by
+  rw [nativeObserve_bind]
+  cases h : action before with
+  | none =>
+      simp [NativeCopyObserve, nativeCopyLift, NativeAllocationContinue,
+        ExceptT.lift, ExceptT.run, ExceptT.mk, ExceptT.map, Functor.map, bind, pure, h]
+  | some result =>
+      cases result <;>
+        simp [NativeCopyObserve, nativeCopyLift, NativeAllocationContinue,
+          ExceptT.lift, ExceptT.run, ExceptT.mk, ExceptT.map, Functor.map, bind, pure, h]
+
+private theorem nativeAllocation_guard (count width : Nat) (isunion : Bool) :
+    (let first := sizeMulOverflow count width
+     let result := if isunion then
+       let added := sizeAddOverflow count first.1
+       (added.1, first.2 || added.2)
+       else first
+     (decide (count ≥ maxIntVal - 1) || decide (result.1 ≥ maxIntVal - 1) ||
+       result.2)) =
+      !decide (count < 2 ^ 63 - 2 ∧
+        count * width + (if isunion then count else 0) < 2 ^ 63 - 2) := by
+  have hlimit (bytes : Nat) :
+      (9223372036854775806 ≤ bytes % 18446744073709551616 ∨
+        18446744073709551616 ≤ bytes) ↔ 9223372036854775806 ≤ bytes := by
+    by_cases h : bytes < 18446744073709551616
+    · rw [Nat.mod_eq_of_lt h]
+      omega
+    · omega
+  have hplain (bytes : Nat) :
+      (decide (count ≥ 9223372036854775806) ||
+        decide (bytes % 18446744073709551616 ≥ 9223372036854775806) ||
+        decide (18446744073709551616 ≤ bytes)) =
+      !decide (count < 9223372036854775806 ∧ bytes < 9223372036854775806) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_decide_eq_true, ge_iff_le]
+    have h := hlimit bytes
+    omega
+  have hunion (bytes : Nat) :
+      (decide (count ≥ 9223372036854775806) ||
+        decide ((count + bytes % 18446744073709551616) % 18446744073709551616 ≥
+          9223372036854775806) ||
+        (decide (18446744073709551616 ≤ bytes) ||
+          decide (18446744073709551616 ≤ count + bytes % 18446744073709551616))) =
+      !decide (count < 9223372036854775806 ∧ bytes + count < 9223372036854775806) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_decide_eq_true, ge_iff_le]
+    by_cases h : bytes < 18446744073709551616
+    · rw [Nat.mod_eq_of_lt h]
+      have hsum := hlimit (count + bytes)
+      omega
+    · omega
+  cases isunion
+  · change
+      (decide (count ≥ 9223372036854775806) ||
+        decide (count * width % 18446744073709551616 ≥ 9223372036854775806) ||
+        decide (18446744073709551616 ≤ count * width)) =
+      !decide (count < 9223372036854775806 ∧ count * width < 9223372036854775806)
+    exact hplain (count * width)
+  · change
+      (decide (count ≥ 9223372036854775806) ||
+        decide ((count + count * width % 18446744073709551616) % 18446744073709551616 ≥
+          9223372036854775806) ||
+        (decide (18446744073709551616 ≤ count * width) ||
+          decide (18446744073709551616 ≤ count + count * width % 18446744073709551616))) =
+      !decide (count < 9223372036854775806 ∧ count * width + count < 9223372036854775806)
+    exact hunion (count * width)
+
+private theorem nativeMemoryRequest_bind
+    (allocation : NativeAllocationBoundary State T) (count : I)
+    (next : NativeCopyMemory T → NativeCopyM (NativeCopyWorld State) A)
+    (before : NativeCopyWorld State) :
+    NativeCopyObserve
+      (do
+        let memory ← memoryUndef allocation.layout
+          (nativeCopyLift allocation.empty)
+          (fun n => nativeCopyLift (allocation.allocate n)) count
+        next memory) before =
+      NativeMemoryRequest allocation count.val before
+        (fun memory after => NativeCopyObserve (next memory) after) := by
+  unfold memoryUndef memorynew allocGenericMemory NativeMemoryRequest
+  cases hl : allocation.layout with
+  | none =>
+      simp [nativeObserve_bind, nativeObserve_throw]
+  | some metadata =>
+      by_cases hz : (count.val % (2 : Int) ^ 64).toNat = 0
+      · simp only [hz, ite_true]
+        exact nativeObserve_lift_bind allocation.empty next before
+      · simp only [hz, ite_false, newGenericMemory]
+        rw [nativeAllocation_guard]
+        by_cases hf :
+            (count.val % (2 : Int) ^ 64).toNat < 2 ^ 63 - 2 ∧
+              (count.val % (2 : Int) ^ 64).toNat *
+                  (if metadata.isboxed then 8 else metadata.size) +
+                (if metadata.isunion then (count.val % (2 : Int) ^ 64).toNat else 0) <
+                  2 ^ 63 - 2
+        · simp only [hf, and_self, decide_true, Bool.not_true,
+            Bool.false_eq_true, ite_false, ite_true]
+          exact nativeObserve_lift_bind _ next before
+        · simp only [hf, decide_false, Bool.not_false, ite_true, ite_false,
+            nativeObserve_bind, nativeObserve_throw, genericMemorySizeMessage]
+
+private theorem nativeMemoryref_zero (memory : NativeCopyMemory T) :
+    nativeCopyMemoryref memory = NativeCopyRefAt memory 0 := by
+  unfold nativeCopyMemoryref NativeCopyRefAt
+  split
+  · rfl
+  · congr 1
+    apply Subtype.ext
+    simp only [Int.natCast_zero, Int.zero_mul, Int.add_zero, JInt.wrap]
+    exact (wrapInt_of_inRange .u64 memory.ptr.address.val memory.ptr.address.property).symm
+
+private theorem nativeHeaderRequest_observe
+    (allocation : NativeAllocationBoundary State T) (memory : NativeCopyMemory T)
+    (dimensions : List I) (before : NativeCopyWorld State) :
+    NativeCopyObserve (nativeArrayFromMemory allocation memory dimensions) before =
+      NativeHeaderRequest allocation dimensions memory before := by
+  simp only [nativeArrayFromMemory, nativeArrayHeader, nativeMemoryref_zero,
+    nativeObserve_lift_bind, nativeObserve_pure, NativeHeaderRequest]
+
+private theorem nativeVectorRequest_observe
+    (allocation : NativeAllocationBoundary State T) (dimension : I)
+    (before : NativeCopyWorld State) :
+    NativeCopyObserve (nativeVectorUndef allocation dimension) before =
+      NativeUndefRequest allocation [dimension] before := by
+  simp only [nativeVectorUndef, arrayUndef1, nativeMemoryRequest_bind,
+    nativeHeaderRequest_observe]
+  simp [NativeUndefRequest, NativeArrayDimensionsRejected, NativeRequestedCount]
+
+theorem Similar418NativeContract_proven : Similar418NativeContract := by
+  intro State T allocation before array dimension
+  exact nativeVectorRequest_observe allocation dimension before
+
+private theorem nativeDimensionsRejected_eq (dimensions : List I)
+    (hlen : 2 ≤ dimensions.length) :
+    NativeArrayDimensionsRejected dimensions =
+      decide ((∃ d ∈ dimensions, JuliaLean.Proofs.base.array.opusGrowth.badDim d) ∨
+        9223372036854775807 <
+          JuliaLean.Proofs.base.array.opusGrowth.dimProd dimensions) := by
+  have hbad (d : I) :
+      (d.val < 0 ∨ (2 : Int) ^ 63 - 1 ≤ d.val) ↔
+        JuliaLean.Proofs.base.array.opusGrowth.badDim d := by
+    have hb := d.property
+    change -9223372036854775808 ≤ d.val ∧ d.val ≤ 9223372036854775807 at hb
+    unfold JuliaLean.Proofs.base.array.opusGrowth.badDim
+    simp only [Int.reducePow, Int.reduceSub]
+    omega
+  have hexists :
+      (∃ d ∈ dimensions, decide (d.val < 0 ∨ (2 : Int) ^ 63 - 1 ≤ d.val) = true) ↔
+        ∃ d ∈ dimensions, JuliaLean.Proofs.base.array.opusGrowth.badDim d := by
+    constructor
+    · rintro ⟨d, hd, hb⟩
+      exact ⟨d, hd, (hbad d).mp (of_decide_eq_true hb)⟩
+    · rintro ⟨d, hd, hb⟩
+      exact ⟨d, hd, decide_eq_true ((hbad d).mpr hb)⟩
+  unfold NativeArrayDimensionsRejected
+  rw [show decide (2 ≤ dimensions.length) = true from decide_eq_true hlen, Bool.true_and]
+  apply Bool.eq_iff_iff.mpr
+  rw [Bool.or_eq_true, List.any_eq_true, hexists, decide_eq_true_eq, decide_eq_true_eq] <;>
+    simp only [NativeRequestedCount, JuliaLean.Proofs.base.array.opusGrowth.dimProd,
+      Int.reducePow, Int.reduceSub]
+
+private theorem nativeArrayRequest_observe
+    (allocation : NativeAllocationBoundary State T) (dimensions : List I)
+    (before : NativeCopyWorld State) :
+    NativeCopyObserve (nativeArrayUndef allocation dimensions) before =
+      NativeUndefRequest allocation dimensions before := by
+  match dimensions with
+  | [dimension] => exact nativeVectorRequest_observe allocation dimension before
+  | [] =>
+      change NativeCopyObserve
+        (do
+          let count ← (pure one : NativeCopyM (NativeCopyWorld State) I)
+          let memory ← memoryUndef allocation.layout (nativeCopyLift allocation.empty)
+            (fun n => nativeCopyLift (allocation.allocate n)) count
+          nativeArrayFromMemory allocation memory []) before = _
+      rw [nativeObserve_bind, nativeObserve_pure]
+      dsimp only
+      rw [nativeMemoryRequest_bind]
+      simp [NativeUndefRequest, NativeArrayDimensionsRejected, NativeRequestedCount,
+        nativeHeaderRequest_observe, one, JInt.wrap, wrapInt, IntTy.bits, IntTy.signed]
+  | first :: second :: rest =>
+      have hlen : 2 ≤ (first :: second :: rest).length := by simp
+      have hbody :
+          nativeArrayUndef allocation (first :: second :: rest) =
+            (do
+              let count ← checkedDimsMany (first :: second :: rest)
+              let memory ← memoryUndef allocation.layout (nativeCopyLift allocation.empty)
+                (fun n => nativeCopyLift (allocation.allocate n)) count
+              nativeArrayFromMemory allocation memory (first :: second :: rest)) := by
+        match rest with
+        | [] => rfl
+        | [_] => rfl
+        | _ :: _ :: _ => rfl
+      rw [hbody]
+      unfold NativeUndefRequest
+      rw [nativeDimensionsRejected_eq _ hlen]
+      obtain ⟨hbad, hgood⟩ :=
+        JuliaLean.Proofs.base.array.opusGrowth.checkedMulDims_spec
+          (first :: second :: rest) hlen
+      by_cases hb : ∃ d ∈ first :: second :: rest,
+          JuliaLean.Proofs.base.array.opusGrowth.badDim d
+      · simp only [hb, true_or, decide_true, ite_true, checkedDimsMany,
+          hbad hb, nativeObserve_bind, nativeObserve_throw]
+      · have hg : ∀ d ∈ first :: second :: rest,
+            ¬ JuliaLean.Proofs.base.array.opusGrowth.badDim d :=
+          fun d hd bad => hb ⟨d, hd, bad⟩
+        obtain ⟨hflag, hvalue⟩ := hgood hg
+        by_cases hp : 9223372036854775807 <
+            JuliaLean.Proofs.base.array.opusGrowth.dimProd (first :: second :: rest)
+        · simp [checkedDimsMany, hflag, hp, nativeObserve_bind, nativeObserve_throw]
+        · have hf : (checkedMulDims (first :: second :: rest)).2 = false := by
+            rw [hflag]
+            simp [hp]
+          simp only [checkedDimsMany, hf, Bool.false_eq_true, ite_false]
+          rw [nativeObserve_bind, nativeObserve_pure]
+          dsimp only
+          rw [nativeMemoryRequest_bind, hvalue hf]
+          simp only [hb, false_or, decide_eq_false hp, Bool.false_eq_true, ite_false] <;>
+            simp only [NativeRequestedCount, JuliaLean.Proofs.base.array.opusGrowth.dimProd,
+              nativeHeaderRequest_observe]
+
+theorem Similar419NativeContract_proven : Similar419NativeContract := by
+  intro State T S allocation before array dimensions
+  exact nativeArrayRequest_observe allocation dimensions.values before
+
+theorem Similar420NativeContract_proven : Similar420NativeContract := by
+  intro State T allocation before array dimensions
+  exact nativeArrayRequest_observe allocation dimensions.values before
+
+theorem Similar421NativeContract_proven : Similar421NativeContract := by
+  intro State T allocation before sourceRank dimensions
+  exact nativeArrayRequest_observe allocation dimensions.values before
+
+theorem Similar414NativeContract_proven : Similar414NativeContract := by
+  intro State T allocation before array _
+  rcases array with ⟨⟨identity, reference, dimensions⟩, hrank⟩
+  cases dimensions with
+  | nil => simp at hrank
+  | cons dimension rest =>
+      cases rest with
+      | nil =>
+          change NativeCopyObserve (nativeVectorUndef allocation dimension) before =
+            NativeUndefRequest allocation [dimension] before
+          exact nativeVectorRequest_observe allocation dimension before
+      | cons second rest => simp at hrank
+
+theorem Similar415NativeContract_proven : Similar415NativeContract := by
+  intro State T allocation before array _
+  rcases array with ⟨⟨identity, reference, dimensions⟩, hrank⟩
+  cases dimensions with
+  | nil => simp at hrank
+  | cons rows rest =>
+      cases rest with
+      | nil => simp at hrank
+      | cons cols rest =>
+          cases rest with
+          | nil =>
+              change NativeCopyObserve (nativeMatrixUndef allocation rows cols) before =
+                NativeUndefRequest allocation [rows, cols] before
+              exact nativeArrayRequest_observe allocation [rows, cols] before
+          | cons third rest => simp at hrank
+
+theorem Similar416NativeContract_proven : Similar416NativeContract := by
+  intro State T S allocation before array _
+  rcases array with ⟨⟨identity, reference, dimensions⟩, hrank⟩
+  cases dimensions with
+  | nil => simp at hrank
+  | cons dimension rest =>
+      cases rest with
+      | nil =>
+          change NativeCopyObserve (nativeVectorUndef allocation dimension) before =
+            NativeUndefRequest allocation [dimension] before
+          exact nativeVectorRequest_observe allocation dimension before
+      | cons second rest => simp at hrank
+
+theorem Similar417NativeContract_proven : Similar417NativeContract := by
+  intro State T S allocation before array _
+  rcases array with ⟨⟨identity, reference, dimensions⟩, hrank⟩
+  cases dimensions with
+  | nil => simp at hrank
+  | cons rows rest =>
+      cases rest with
+      | nil => simp at hrank
+      | cons cols rest =>
+          cases rest with
+          | nil =>
+              change NativeCopyObserve (nativeMatrixUndef allocation rows cols) before =
+                NativeUndefRequest allocation [rows, cols] before
+              exact nativeArrayRequest_observe allocation [rows, cols] before
+          | cons third rest => simp at hrank
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -2630,6 +3715,300 @@ def ArrayNewMemoryRequestInvariant : Prop :=
     NativeCopyObserve (nativeArrayNewMemory allocation memory newLength) before =
       NativeMemoryRequest { allocation with layout := some metadata } newLength.val before
         (fun allocated after => some (.ok (allocated, after)))
+
+theorem ArrayNewMemoryRequestInvariant_proven : ArrayNewMemoryRequestInvariant := by
+  intro State T allocation memory newLength before
+  change NativeCopyObserve
+      (memoryUndef (some (nativeMemoryHeaderLayout memory))
+        (nativeCopyLift allocation.empty)
+        (fun n => nativeCopyLift (allocation.allocate n)) newLength) before = _
+  have h := nativeMemoryRequest_bind
+    { allocation with layout := some (nativeMemoryHeaderLayout memory) }
+    newLength (fun allocated => pure allocated) before
+  let action : NativeCopyM (NativeCopyWorld State) (NativeCopyMemory T) :=
+    memoryUndef (some (nativeMemoryHeaderLayout memory)) (nativeCopyLift allocation.empty)
+      (fun n => nativeCopyLift (allocation.allocate n)) newLength
+  have hid : NativeCopyObserve (action >>= fun allocated => pure allocated) before =
+      NativeCopyObserve action before := by
+    rw [nativeObserve_bind]
+    simp only [nativeObserve_pure]
+    cases NativeCopyObserve action before with
+    | none => rfl
+    | some result =>
+        cases result with
+        | error error => rfl
+        | ok pair => cases pair; rfl
+  exact hid.symm.trans h
+
+private theorem mutableLiteral_store_run (s : MutableMemory α)
+    (handle mem : Nat) (size index : I) (slots : List (Option α)) (value : α)
+    (ha : s.arrays[handle]? = some ⟨(mem, one), size⟩)
+    (hm : s.memories[mem]? = some slots)
+    (hi : 1 ≤ index.val ∧ index.val ≤ (slots.length : Int)) :
+    (safeSetindex1057
+      (fun a i _ => mutableMemoryref a i)
+      (fun reference value _ => memoryWrite reference.1 reference.2 (some value))
+      handle value index).run s =
+      (.ok handle,
+        {s with memories := s.memories.set mem (slots.set (index.val - 1).toNat (some value))}) := by
+  have hoffset : one + index - one = index := by
+    apply Subtype.ext
+    have hb := ival_bounds index
+    rw [ival_add_sub_one one index (by rw [ival_one]; omega), ival_one]
+    omega
+  simp only [safeSetindex1057, mutableMemoryref, stateExcept_bind,
+    mutableRef_run s handle ⟨(mem, one), size⟩ ha, stateExcept_pure, hoffset,
+    memoryWrite_run s mem slots hm index hi (some value)]
+
+private theorem mutableLiteral_write_tail
+    (values written : List α) (s : MutableMemory α) (handle mem : Nat) (size : I)
+    (ha : s.arrays[handle]? = some ⟨(mem, one), size⟩)
+    (hm : s.memories[mem]? =
+      some (written.map some ++ List.replicate values.length none))
+    (hfit : written.length + values.length < 2 ^ 63) :
+    (values.foldlM (fun (i, a) value => do
+      let a ← safeSetindex1057
+        (fun a i _ => mutableMemoryref a i)
+        (fun reference value _ => memoryWrite reference.1 reference.2 (some value))
+        a value i
+      pure (i + one, a)) (JInt.wrap .i64 ((written.length : Int) + 1), handle)).run s =
+      (.ok (JInt.wrap .i64 ((written.length : Int) + values.length + 1), handle),
+        {s with memories := s.memories.set mem ((written ++ values).map some)}) := by
+  induction values generalizing written s with
+  | nil =>
+      simp only [List.length_nil, List.replicate_zero, List.append_nil] at hm
+      have hself : s.memories.set mem (written.map some) = s.memories := by
+        obtain ⟨hlt, hvalue⟩ := List.getElem?_eq_some_iff.mp hm
+        rw [← hvalue]
+        exact List.set_getElem_self hlt
+      simp [hself]
+  | cons value rest ih =>
+      have hindex : (JInt.wrap .i64 ((written.length : Int) + 1)).val =
+          (written.length : Int) + 1 := by
+        change wrapInt .i64 ((written.length : Int) + 1) = (written.length : Int) + 1
+        apply wrapInt_of_inRange .i64
+        change -(2 : Int) ^ 63 ≤ (written.length : Int) + 1 ∧
+          (written.length : Int) + 1 ≤ (2 : Int) ^ 63 - 1
+        simp only [List.length_cons] at hfit
+        omega
+      have hi : 1 ≤ (JInt.wrap .i64 ((written.length : Int) + 1)).val ∧
+          (JInt.wrap .i64 ((written.length : Int) + 1)).val ≤
+            ((written.map some ++ List.replicate (value :: rest).length none).length : Int) := by
+        rw [hindex]
+        simp only [List.length_append, List.length_map, List.length_replicate,
+          List.length_cons]
+        omega
+      have hnext : JInt.wrap .i64 ((written.length : Int) + 1) + one =
+          JInt.wrap .i64 (((written ++ [value]).length : Int) + 1) := by
+        apply Subtype.ext
+        change wrapInt .i64 (wrapInt .i64 ((written.length : Int) + 1) + 1) = _
+        rw [JuliaLean.Proofs.base.int.wrapInt_add_left]
+        apply congrArg (wrapInt .i64)
+        simp only [List.length_append, List.length_singleton, Int.natCast_add,
+          Int.natCast_one]
+      have hslot :
+          (written.map some ++ List.replicate (value :: rest).length none).set
+            ((JInt.wrap .i64 ((written.length : Int) + 1)).val - 1).toNat (some value) =
+          (written ++ [value]).map some ++ List.replicate rest.length none := by
+        rw [hindex]
+        simp [List.replicate_succ, List.set_append, List.map_append]
+      let mid : MutableMemory α :=
+        {s with memories := (s.memories.set mem
+          ((written ++ [value]).map some ++ List.replicate rest.length none))}
+      have hmLt := (List.getElem?_eq_some_iff.mp hm).choose
+      have hmid : mid.memories[mem]? =
+          some ((written ++ [value]).map some ++ List.replicate rest.length none) :=
+        List.getElem?_set_self hmLt
+      have hrest := ih (written ++ [value]) mid ha hmid (by
+        simp only [List.length_append, List.length_cons, List.length_nil] at hfit ⊢
+        omega)
+      rw [List.foldlM_cons]
+      simp only [stateExcept_bind,
+        mutableLiteral_store_run s handle mem size
+          (JInt.wrap .i64 ((written.length : Int) + 1)) _ value ha hm hi,
+        stateExcept_pure, hslot, hnext]
+      rw [hrest]
+      simp [mid, List.set_set, List.map_append, List.append_assoc,
+        Int.add_assoc, Int.add_left_comm, Int.add_comm]
+
+private theorem mutableWriteValues_fresh
+    (before : MutableMemory α) (values : List α) (fits : values.length < 2 ^ 63) :
+    let allocated : MutableMemory α :=
+      ⟨before.memories ++ [List.replicate values.length none],
+        before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩]⟩
+    (writeValues
+      (safeSetindex1057
+        (fun a i _ => mutableMemoryref a i)
+        (fun reference value _ => memoryWrite reference.1 reference.2 (some value)))
+      before.arrays.length values).run allocated =
+      (.ok before.arrays.length,
+        ⟨before.memories ++ [values.map some], allocated.arrays⟩) := by
+  let allocated : MutableMemory α :=
+    ⟨before.memories ++ [List.replicate values.length none],
+      before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩]⟩
+  have ha : allocated.arrays[before.arrays.length]? =
+      some ⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩ := by
+    simp [allocated]
+  have hm : allocated.memories[before.memories.length]? =
+      some ([].map some ++ List.replicate values.length none) := by
+    simp [allocated]
+  have hloop := mutableLiteral_write_tail values [] allocated before.arrays.length
+    before.memories.length (JInt.wrap .i64 values.length) ha hm (by simpa using fits)
+  have hstart : JInt.wrap .i64 ((([] : List α).length : Int) + 1) = one := rfl
+  rw [hstart] at hloop
+  dsimp only [allocated] at hloop
+  dsimp only
+  rw [writeValues, stateExcept_bind]
+  rw [hloop]
+  simp [stateExcept_pure, allocated, List.set_append]
+
+private theorem mutableFreshVector_contents (before : MutableMemory α)
+    (values : List α) (fits : values.length < 2 ^ 63) :
+    FreshVectorContents before
+      ⟨before.memories ++ [values.map some],
+        before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩]⟩
+      before.arrays.length values := by
+  let after : MutableMemory α :=
+    ⟨before.memories ++ [values.map some],
+      before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩]⟩
+  have ha : after.arrays[before.arrays.length]? =
+      some ⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩ := by
+    simp [after]
+  have hm : after.memories[before.memories.length]? = some (values.map some) := by
+    simp [after]
+  have hcount : (JInt.wrap .i64 (values.length : Int)).val = values.length := by
+    change wrapInt .i64 (values.length : Int) = (values.length : Int)
+    apply wrapInt_of_inRange .i64
+    change -(2 : Int) ^ 63 ≤ (values.length : Int) ∧
+      (values.length : Int) ≤ (2 : Int) ^ 63 - 1
+    omega
+  refine ⟨Nat.le_refl _, ?_, ?_, ?_, ?_⟩
+  · change after.validVector before.arrays.length
+    simp [MutableMemory.validVector, ha, hm, hcount, fits]
+  · change after.contents before.arrays.length = values.map some
+    simp [MutableMemory.contents, ha, hm, hcount, List.take_of_length_le]
+  · change (mutableLength (α := α) before.arrays.length).run after =
+      (.ok (JInt.wrap .i64 values.length), after)
+    exact mutableLength_run after before.arrays.length
+      ⟨(before.memories.length, one), JInt.wrap .i64 values.length⟩ ha
+  · simp [PriorObjectsPreserved]
+
+private theorem mutableAllocate_positive_run (metadata : MemoryLayout)
+    (before : MutableMemory α) (count : Nat)
+    (positive : 0 < count) (fits : count < 2 ^ 63) :
+    (mutableAllocate (some metadata) 0 (JInt.wrap .i64 count)).run before =
+      if count < 2 ^ 63 - 2 ∧
+          count * (if metadata.isboxed then 8 else metadata.size) +
+            (if metadata.isunion then count else 0) < 2 ^ 63 - 2 then
+        (.ok before.arrays.length,
+          ⟨before.memories ++ [List.replicate count none],
+            before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 count⟩]⟩)
+      else (.error (.argument genericMemorySizeMessage), before) := by
+  have hvalue : (JInt.wrap .i64 (count : Int)).val = count := by
+    change wrapInt .i64 (count : Int) = (count : Int)
+    apply wrapInt_of_inRange .i64
+    change -(2 : Int) ^ 63 ≤ (count : Int) ∧ (count : Int) ≤ (2 : Int) ^ 63 - 1
+    omega
+  have hcount : ((JInt.wrap .i64 (count : Int)).val % (2 : Int) ^ 64).toNat = count := by
+    rw [hvalue, Int.emod_eq_of_lt (by omega) (by omega)]
+    exact Int.toNat_natCast _
+  unfold mutableAllocate arrayUndef1 memoryUndef memorynew allocGenericMemory
+  simp only [hcount, show count ≠ 0 by omega, ite_false, newGenericMemory]
+  rw [nativeAllocation_guard]
+  by_cases hvalid : count < 2 ^ 63 - 2 ∧
+      count * (if metadata.isboxed then 8 else metadata.size) +
+        (if metadata.isunion then count else 0) < 2 ^ 63 - 2
+  · simp only [hvalid, and_self, decide_true, Bool.not_true,
+      Bool.false_eq_true, ite_false, ite_true]
+    rfl
+  · simp [hvalid, stateExcept_bind, stateExcept_throw]
+
+private theorem vectHomogeneous_run_after_allocate (layout : Option MemoryLayout)
+    (args : TupleArgs α) (before : MutableMemory α) (result : Except Error Nat × MutableMemory α)
+    (allocated : (mutableAllocate layout 0 (JInt.wrap .i64 args.values.length)).run before = result) :
+    (vectHomogeneous layout args).run before =
+      match result with
+      | (.error error, after) => (.error error, after)
+      | (.ok handle, after) =>
+          (writeValues
+            (safeSetindex1057
+              (fun a i _ => mutableMemoryref a i)
+              (fun reference value _ => memoryWrite reference.1 reference.2 (some value)))
+            handle args.values).run after := by
+  simp only [vectHomogeneous, vectTyped, stateExcept_bind, allocated]
+  obtain ⟨outcome, after⟩ := result
+  cases outcome <;> rfl
+
+private theorem vectHomogeneous_allocated (metadata : MemoryLayout)
+    (args : TupleArgs α) (before : MutableMemory α)
+    (allocated :
+      (mutableAllocate (some metadata) 0 (JInt.wrap .i64 args.values.length)).run before =
+        (.ok before.arrays.length,
+          ⟨before.memories ++ [List.replicate args.values.length none],
+            before.arrays ++ [⟨(before.memories.length, one), JInt.wrap .i64 args.values.length⟩]⟩)) :
+    ∃ handle after, (vectHomogeneous (some metadata) args).run before = (.ok handle, after) ∧
+      FreshVectorContents before after handle args.values := by
+  exact ⟨before.arrays.length, _,
+    (vectHomogeneous_run_after_allocate _ args before _ allocated).trans
+      (mutableWriteValues_fresh before args.values args.lengthFits),
+    mutableFreshVector_contents before args.values args.lengthFits⟩
+
+private theorem vectHomogeneous_rejected (layout : Option MemoryLayout)
+    (args : TupleArgs α) (before : MutableMemory α) (error : Error)
+    (rejected : (mutableAllocate layout 0 (JInt.wrap .i64 args.values.length)).run before =
+      (.error error, before)) :
+    (vectHomogeneous layout args).run before = (.error error, before) :=
+  vectHomogeneous_run_after_allocate layout args before _ rejected
+
+private theorem mutableAllocate_missing_run (before : MutableMemory α) (count : I) :
+    (mutableAllocate none 0 count).run before = (.error (.typeError "GenericMemory"), before) := by
+  simp only [mutableAllocate, arrayUndef1, memoryUndef, memorynew, allocGenericMemory,
+    stateExcept_bind, stateExcept_throw]
+
+private theorem allocationIf (valid yes no : Prop) [Decidable valid]
+    (success : valid → yes) (rejection : ¬valid → no) :
+    if valid then yes else no :=
+  if h : valid then (ite_eq_left h).mpr (success h)
+  else (ite_eq_right h).mpr (rejection h)
+
+theorem vectHomogeneousContract_proven : VectHomogeneousContract := by
+  intro α layout args before nonempty
+  have positive : 0 < args.values.length := List.length_pos_iff.mpr nonempty
+  cases layout with
+  | none =>
+      exact ⟨"GenericMemory",
+        vectHomogeneous_rejected none args before (.typeError "GenericMemory")
+          (mutableAllocate_missing_run before (JInt.wrap .i64 args.values.length))⟩
+  | some metadata =>
+      dsimp only
+      have halloc :=
+        mutableAllocate_positive_run metadata before args.values.length positive args.lengthFits
+      refine allocationIf
+        (args.values.length < 2 ^ 63 - 2 ∧
+          args.values.length * (if metadata.isboxed then 8 else metadata.size) +
+            (if metadata.isunion then args.values.length else 0) < 2 ^ 63 - 2)
+        _ _ ?_ ?_
+      · intro hvalid
+        exact vectHomogeneous_allocated metadata args before (halloc.trans (ite_eq_left hvalid))
+      · intro hinvalid
+        exact ⟨genericMemorySizeMessage,
+          vectHomogeneous_rejected (some metadata) args before (.argument genericMemorySizeMessage)
+            (halloc.trans (ite_eq_right hinvalid))⟩
+
+theorem anyValues_size_rejected (args : TupleArgs α) (before : MutableMemory α)
+    (nonempty : args.values ≠ [])
+    (invalid : ¬ (args.values.length < 2 ^ 63 - 2 ∧
+      8 * args.values.length < 2 ^ 63 - 2)) :
+    (anyValues args).run before = (.error (.argument genericMemorySizeMessage), before) := by
+  let layout := allocationSummary boxedDictLayout
+  have halloc := mutableAllocate_positive_run layout before args.values.length
+    (List.length_pos_iff.mpr nonempty) args.lengthFits
+  change _ = (if args.values.length < 2 ^ 63 - 2 ∧
+    args.values.length * 8 + 0 < 2 ^ 63 - 2 then _ else _) at halloc
+  rw [Nat.add_zero, Nat.mul_comm args.values.length 8, if_neg invalid] at halloc
+  exact vectHomogeneous_rejected (some layout) args before
+    (.argument genericMemorySizeMessage) halloc
+
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -2730,26 +4109,241 @@ theorem JuliaLean.Proofs.base.array.Completion7.AbstractConstructorSimilarErrors
   | rfl
   | (repeat' (apply And.intro)) <;> intros <;> (try simp_all [JuliaLean.base.array.Completion7.abstractArrayConstructor, JuliaLean.base.array.abstractArrayConstructor, JuliaLean.Proofs.base.array.Completion.call, JuliaLean.Proofs.base.array.Completion2.call, JuliaLean.Proofs.base.array.Completion3.call, ExceptT.run, ExceptT.mk, ExceptT.bind, ExceptT.bindCont, ExceptT.pure, ExceptT.lift, StateT.run, StateT.bind, StateT.pure, StateT.map, StateT.modifyGet, MonadStateOf.modifyGet, MonadState.modifyGet, MonadLiftT.monadLift, MonadLift.monadLift, MonadExceptOf.throw, Functor.map, throw, throwThe, modify, modifyGet, bind, pure, List.append_assoc]) <;> (try rfl)
 
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private def reasonableLayout (d : Layout) : Prop :=
+  reasonableNat d.name ∧ reasonableNat d.size ∧ reasonableNat d.align
+
+private def reasonableStoredType : StoredType → Prop
+  | .any => True
+  | .bottom => True
+  | .abstractDT name => reasonableNat name
+  | .dt d => reasonableLayout d
+  | .union ds => reasonableNat ds.length ∧ ∀ d ∈ ds, reasonableLayout d
+
+private def reasonableWrapContract (operation : List Int → Except Error (Wrapped α))
+    (memory : List (Option α)) (offset : I) : Prop :=
+  (∀ (dims : List Int), reasonableNat dims.length → (∀ d ∈ dims, ReasonableInt d) → (∀ d ∈ dims, IntTy.i64.min ≤ d ∧ d ≤ IntTy.i64.max) →
+    (∃ d ∈ dims, d < 0) →
+    ∃ message, operation dims = .error (.argument message)) ∧
+  (∀ (dims : List Int), reasonableNat dims.length → (∀ d ∈ dims, ReasonableInt d) → (∀ d ∈ dims, 0 ≤ d ∧ d < IntTy.i64.max) →
+    dims.foldr (· * ·) 1 ≤ IntTy.i64.max →
+    (dims.foldr (· * ·) 1 ≤ (memory.length : Int) + 1 - offset.val →
+      operation dims = .ok ((memory, offset), dims.map (JInt.wrap .i64))) ∧
+    ((memory.length : Int) + 1 - offset.val < dims.foldr (· * ·) 1 →
+      ∃ message, operation dims = .error (.dimensionMismatch message))) ∧
+  (∀ (dims : List Int), reasonableNat dims.length → (∀ d ∈ dims, ReasonableInt d) → (∃ d ∈ dims, d < IntTy.i64.min ∨ IntTy.i64.max < d) →
+    operation dims = .error .inexact)
+
+private theorem reasonableWrapContract_weaken
+    (operation : List Int → Except Error (Wrapped α))
+    (memory : List (Option α)) (offset : I) :
+    wrapContract operation memory offset → reasonableWrapContract operation memory offset := by
+  intro h
+  apply And.intro
+  · intro dims _ _ hr hn
+    apply h.1 dims hr hn
+  · apply And.intro
+    · intro dims _ _ hr hp
+      apply h.2.1 dims hr hp
+    · intro dims _ _ hr
+      apply h.2.2 dims hr
+
+def WrapMemoryIntegerSpecReasonable : Prop :=
+  ∀ (nativeInt : Bool) (len capacity : Nat),
+    reasonableNat len → reasonableNat capacity →
+    len ≤ capacity → capacity < 2 ^ 63 →
+    wrapMemoryLength (m := Except Error)
+      (fun n : Nat => .ok (JInt.wrap .i64 n))
+      (fun cap : Nat => .ok (JInt.wrap .i64 cap, one))
+      (fun ref dims =>
+        if nativeInt then
+          wrapCheck Prod.fst id Prod.snd
+            (fun ds => .ok (JInt.wrap .i64 (ds.foldl (fun n d => n * d.val) 1)))
+            ref (dims.map (fun n : Nat => JInt.wrap .i64 (n : Int)))
+        else .error (.method "_wrap"))
+      (fun _ dims => .ok dims) capacity len = .ok [JInt.wrap .i64 len]
+
+theorem WrapMemoryIntegerSpecReasonable_weaken : WrapMemoryIntegerSpec → WrapMemoryIntegerSpecReasonable := by
+  intro h nativeInt len capacity _ _ hle hcap
+  apply h nativeInt len capacity hle hcap
+
+theorem WrapMemoryIntegerSpecReasonable_refuted : ¬ WrapMemoryIntegerSpecReasonable := by
+  intro h
+  have bad := h false 2 3 (by decide) (by decide) (by decide) (by decide)
+  change Except.error (Error.method "_wrap") = Except.ok [JInt.wrap .i64 2] at bad
+  cases bad
+
+
+def WrapDocumentedReasonable : Prop :=
+  ∀ (checkedDims : List I → Except Error I),
+    (∀ d, checkedDims [d] = .ok d) →
+    ∀ (α : Type) (memory : List (Option α)) (offset : I),
+      reasonableNat memory.length → ReasonableJInt offset →
+      memory.length < 2 ^ 63 → 1 ≤ offset.val → offset.val ≤ (memory.length : Int) + 1 →
+      let toInt := fun n : Int => (JInt.convert (IntTy.i64.name) .i64 n).mapError (fun _ => Error.inexact)
+      let check := wrapCheck Prod.fst (fun mem : List (Option α) => JInt.wrap .i64 mem.length)
+        Prod.snd checkedDims
+      let newArray := fun ref dims => Except.ok (ref, dims)
+      reasonableWrapContract
+        (wrapRefDims (fun ds => ds.mapM toInt) check newArray (memory, offset)) memory offset ∧
+      reasonableWrapContract
+        (wrapMemoryDims (fun ds => ds.mapM toInt) (fun mem => .ok (mem, one))
+          check newArray memory) memory one ∧
+      reasonableWrapContract
+        (fun ds => match ds with
+          | [l] => wrapRefLength toInt check newArray (memory, offset) l
+          | _ => .error (.method "wrap")) memory offset ∧
+      reasonableWrapContract
+        (fun ds => match ds with
+          | [l] => wrapMemoryLength toInt (fun mem => .ok (mem, one))
+              (fun ref ds => check ref (ds.map (JInt.wrap .i64))) newArray memory l
+          | _ => .error (.method "wrap")) memory one ∧
+      wrapMemory (fun mem => Except.ok (mem, one))
+        (fun mem => JInt.wrap .i64 mem.length) newArray memory =
+          .ok ((memory, one), [JInt.wrap .i64 memory.length])
+
+theorem WrapDocumentedReasonable_weaken : WrapDocumented → WrapDocumentedReasonable := by
+  intro h checkedDims hs α memory offset _ _ hm ho he
+  apply And.intro
+  · apply reasonableWrapContract_weaken
+    apply (h checkedDims hs α memory offset hm ho he).1
+  · apply And.intro
+    · apply reasonableWrapContract_weaken
+      apply (h checkedDims hs α memory offset hm ho he).2.1
+    · apply And.intro
+      · apply reasonableWrapContract_weaken
+        apply (h checkedDims hs α memory offset hm ho he).2.2.1
+      · apply And.intro
+        · apply reasonableWrapContract_weaken
+          apply (h checkedDims hs α memory offset hm ho he).2.2.2.1
+        · apply (h checkedDims hs α memory offset hm ho he).2.2.2.2
+
+theorem WrapDocumentedReasonable_refuted : ¬ WrapDocumentedReasonable := by
+  intro h
+  let check : List I → Except Error I := JuliaLean.base.array.checkedDims
+  have single : ∀ d, check [d] = .ok d := by
+    intro d
+    rfl
+  have hc := h check single Unit [none, none, none] one (by decide) (by decide) (by decide) (by decide) (by decide)
+  obtain ⟨message, bad⟩ := hc.2.2.1.1 [-1] (by decide)
+    (by intro d hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+        subst d; decide)
+    (by intro d hd; simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+        subst d; decide)
+    ⟨-1, by simp, by decide⟩
+  have actual :
+      wrapRefLength (m := Except Error)
+        (fun n : Int => (JInt.convert (IntTy.i64.name) .i64 n).mapError (fun _ => Error.inexact))
+        (wrapCheck Prod.fst (fun mem : List (Option Unit) => JInt.wrap .i64 mem.length)
+          Prod.snd check)
+        (fun ref dims => .ok (ref, dims))
+        ([none, none, none], one) (-1) =
+        .ok (([none, none, none], one), [JInt.wrap .i64 (-1)]) := by rfl
+  change (wrapRefLength (m := Except Error) _ _ _ _ (-1) : Except Error (Wrapped Unit)) =
+    Except.error (.argument message) at bad
+  rw [actual] at bad
+  cases bad
+
+open JuliaLean.Proofs.base.array.layer6b
+
+def IsBitsUnionSpecReasonable : Prop :=
+  (∀ u : StoredType, reasonableStoredType u → ValidStoredType u →
+    (isbitsunion unionType storedInline u = true ↔
+      match u with
+      | .union members => ∀ d ∈ members, d.isbits = true
+      | _ => False)) ∧
+  (∀ d : Layout, reasonableLayout d → d.WF → d.isbits = true →
+    allocatedinline storedInline (.dt d) = true) ∧
+  (∀ u : StoredType, reasonableStoredType u → ValidStoredType u → allocatedinline storedInline u = true →
+    match u with
+    | .dt d => d.mayInline = true
+    | .union members => ∀ d ∈ members, d.isbits = true
+    | _ => False)
+
+theorem IsBitsUnionSpecReasonable_weaken : IsBitsUnionSpec → IsBitsUnionSpecReasonable := by
+  intro h
+  apply And.intro
+  · intro u _ hv
+    apply h.1 u hv
+  · apply And.intro
+    · intro d _ hw hb
+      apply h.2.1 d hw hb
+    · intro u _ hv hi
+      apply h.2.2 u hv hi
+
+theorem IsBitsUnionSpecReasonable_refuted : ¬ IsBitsUnionSpecReasonable := by
+  intro h
+  have hn : (valTypes.map Layout.name).Nodup := by
+    simp [valTypes, List.map_map, Function.comp_def, List.nodup_range]
+  have hwf : ∀ d ∈ valTypes, d.WF := by
+    intro d hd
+    simp only [valTypes, List.mem_map] at hd
+    obtain ⟨i, _, rfl⟩ := hd
+    exact ⟨rfl, ⟨0, rfl⟩, Nat.dvd_zero 1⟩
+  have hb : ∀ d ∈ valTypes, d.isbits = true := by
+    intro d hd
+    simp only [valTypes, List.mem_map] at hd
+    obtain ⟨i, _, rfl⟩ := hd
+    rfl
+  have hlen : valTypes.length = 127 := by simp [valTypes]
+  have hvalid : ValidStoredType (.union valTypes) := by
+    simp only [ValidStoredType]
+    exact ⟨by rw [hlen]; omega, hn, hwf⟩
+  have hall : valTypes.all (fun d => inlineAlloc d true) = true := by
+    simp [valTypes, inlineAlloc]
+  have hz : isbitsunion unionType storedInline (.union valTypes) = false := by
+    simp [isbitsunion, unionType, allocatedinline, storedInline, unionInlineCount, hall, hlen,
+      JInt.wrap, wrapInt, IntTy.signed, IntTy.bits]
+  have hreasonable : reasonableStoredType (.union valTypes) := by
+    constructor
+    · change reasonableNat valTypes.length
+      rw [hlen]
+      decide
+    · intro d hd
+      simp only [valTypes, List.mem_map] at hd
+      obtain ⟨i, hi, rfl⟩ := hd
+      have hi' : i < 127 := List.mem_range.mp hi
+      refine ⟨?_, ?_, ?_⟩
+      · change i ≤ 2 ^ 31
+        omega
+      · change ReasonableInt 0
+        decide
+      · change ReasonableInt 1
+        decide
+  have htrue : isbitsunion unionType storedInline (.union valTypes) = true :=
+    (h.1 (.union valTypes) hreasonable hvalid).mpr hb
+  rw [hz] at htrue
+  cases htrue
+
+end JuliaLean.Proofs.base.array.Part2
+
 namespace JuliaLean.Proofs.base.array
 def entriesArray1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-convert-array", juliaFile := "base/array.jl",
     juliaFns := ["convert(::Type{T}, ::AbstractArray) where T<:Array"],
-    statement := "`convert(::Type{T}, a::AbstractArray) where {T<:Array}` (array.jl:657; `convert` docstring in essentials.jl: \"If `x` is already of type `T`, return `x` itself\") for a fully assigned heap array: an array already of the requested element type is returned itself with the heap unchanged; otherwise `T(a)` builds a fresh converted array.",
-    source := "base/array.jl:657", status := .todo,
-    prop := ``CompleteHeapArrayConvertSpec, thm := none,
-    notes := "Incomplete allocation domain: CompleteHeapArrayConvertSpec's copying conjuncts demand allocation success with layout target = none or byte sizes rejected by arrayAllocError. Such absent-metadata native success is not a Julia operation. Preserve the same-type identity case; copying must account for allocator errors with runtime-valid metadata. No exact full certificate was returned." },
+    statement := "Converting a fully assigned array already of the requested Array type returns the original array and leaves the heap unchanged. Other conversions allocate before checking axes and converting elements; allocation and conversion errors propagate.",
+    source := "base/array.jl:657", status := .proven,
+    prop := ``CompleteHeapArrayConvertSpec,
+    thm := some ``JuliaLean.Derived.Topic5.Group3.completeHeapArrayConvert_proven },
   { id := "multidimcov-array-v2-array-constructor", juliaFile := "base/array.jl",
     juliaFns := ["Array{T,N}(::AbstractArray{S,N})"],
-    statement := "`Array{T,N}(x::AbstractArray{S,N})` (array.jl:664; `Array` constructor docstring in boot.jl and the manual's \"Construct an array of the given type from the elements of `x`\") for a fully assigned heap array `x`: `Array{T,N}(undef, size(x))` and `copyto_axcheck!` give a fresh array of element type `T` and `x`'s dimensions holding `convert(T, x[i])` in order (any user conversion, whose first error propagates).",
-    source := "base/array.jl:664", status := .todo,
-    prop := ``CompleteHeapArrayConstructorSpec, thm := none,
-    notes := "Incomplete allocation domain: CompleteHeapArrayConstructorSpec includes success claims with layout target = none and an element-count bound that does not ensure allocator byte-size validity. Absent-metadata native success is not a Julia operation. Account for arrayAllocError before conversion using runtime-valid metadata; returned on-domain lemmas do not settle the exact conjunction." },
+    statement := "The Array constructor allocates storage before checking axes and converting elements. On success it returns a fresh array with the source's dimensions and the converted elements in their original order. The first allocation, axis or conversion error propagates.",
+    source := "base/array.jl:664", status := .proven,
+    prop := ``CompleteHeapArrayConstructorSpec,
+    thm := some ``JuliaLean.Derived.Topic5.Group3.completeHeapArrayConstructor_proven },
   { id := "multidimcov-array-v2-abstractarray-constructor", juliaFile := "base/array.jl",
     juliaFns := ["AbstractArray{T,N}(::AbstractArray{S,N})"],
-    statement := "`AbstractArray{T,N}(A::AbstractArray{S,N})` (array.jl:665) for a fully assigned heap array: `similar(A, T)` and `copyto_axcheck!` give a fresh array of element type `T` and `A`'s dimensions holding the converted values in order.",
-    source := "base/array.jl:665", status := .todo,
-    prop := ``CompleteHeapAbstractConstructorSpec, thm := none,
-    notes := "Incomplete allocation domain: CompleteHeapAbstractConstructorSpec's similar-and-copy claims omit the present runtime-valid target layout and allocator byte-size/error cases. A successful native array with absent metadata has no Julia counterpart. Account for allocation errors before copying; returned on-domain constructor lemmas do not settle the exact conjunction." }
+    statement := "The AbstractArray constructor calls similar with the requested element type before checking axes and converting elements. On success it returns the new array with the source's dimensions and the converted elements in their original order. The first allocation, axis or conversion error propagates.",
+    source := "base/array.jl:665", status := .proven,
+    prop := ``CompleteHeapAbstractConstructorSpec,
+    thm := some ``JuliaLean.Derived.Topic5.Group3.completeHeapAbstractConstructor_proven }
 ]
 def entriesArray2 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-similar", juliaFile := "base/array.jl",
@@ -2759,7 +4353,7 @@ def entriesArray2 : List JuliaLean.Registry.Entry := [
       "similar(::Type{Array{T,N}}, ::Dims)"],
     statement := "The `similar` methods for `Array` (array.jl:414-421, `similar` docstring in abstractarray.jl: \"Create an uninitialized mutable array with the given element type and size, based upon the given source array.\") on the shared heap, with `Vector{T}(undef, n)`, `Matrix{T}(undef, n, m)` and `Array{T,N}(undef, dims)` the Core allocators of the store (`heapVectorAllocate`, `heapAllocateIntDims`): each returns a fresh array of the requested element type (the source's element type when none is given) and the requested dimensions (`size(a, 1)`, `size(a, 2)` by default), with only unassigned slots, appended to the heap so that no existing array changes; a negative dimension raises `ArgumentError`.",
     source := "base/array.jl:414-421", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.SimilarShapeSpec, thm := some ``opusGrowth.similarShapeSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.SimilarShapeSpec, thm := some ``opusGrowth.similarShapeSpec,
     notes := "" }
 ]
 def entriesArray3 : List JuliaLean.Registry.Entry := [
@@ -2767,7 +4361,7 @@ def entriesArray3 : List JuliaLean.Registry.Entry := [
     juliaFns := ["vect()", "getindex(::Type{Any})"],
     statement := "`vect()` (array.jl:158, the empty literal `[]`; `vect(X...)` docstring at array.jl:168-181: \"Create a `Vector` ... containing the argument list\") and `getindex(::Type{Any})` (array.jl:471, `Any[]`; docstring at array.jl:424-444: \"Construct a 1-d array of the specified type\"), each `Vector{Any}()`, through the store's `Array` allocation: every call returns a new valid empty vector whose memory no existing array shares, and every existing array keeps its header and contents.",
     source := "base/array.jl:158, array.jl:168-181, array.jl:424-444, array.jl:471", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.EmptyLiteralSpec, thm := some ``JuliaLean.Proofs.base.array.round4.emptyLiteralSpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.EmptyLiteralSpec, thm := some ``JuliaLean.Proofs.base.array.layer4.emptyLiteralSpec,
     notes := "" },
   { id := "multidimcov-array-v2-vect-typed", juliaFile := "base/array.jl",
     juliaFns := ["vect(X::T...)", "getindex(::Type{Any}, vals...)"],
@@ -2788,7 +4382,7 @@ def entriesArray5 : List JuliaLean.Registry.Entry := [
       "elsize(::Type{Union{}})", "elsize(::Type{Union{}}, slurp...)", "sizeof(::Array)"],
     statement := "Inline element strides equal their runtime sizes, boxed arrays use pointer strides, sizeof counts element bytes, pointer strides respect alignment, and bottom-type queries return zero or MethodError for extra arguments.",
     source := "base/array.jl:218-229; runtime layout interface", status := .proven,
-    prop := ``StorageSizesSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2ElsizeSizeof_proven}
+    prop := ``StorageSizesSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2ElsizeSizeof_proven}
 ]
 def entriesArray6 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-wrap-negative-length", juliaFile := "base/array.jl",
@@ -2798,6 +4392,10 @@ def entriesArray6 : List JuliaLean.Registry.Entry := [
       "wrap(::Type{Array}, ::Memory)"],
     statement := "Wrapping preserves memory and requested nonnegative dimensions, rejects excessive size and negative dimensions, and checks Int conversion.",
     source := "base/array.jl:3228-3231 (docstring),3236-3274", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.WrapDocumentedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.WrapDocumentedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.WrapDocumentedReasonable_refuted,
     prop := ``WrapDocumented, thm := some ``wrapDocumented_refuted,
     issue := "none found (queries: wrap Memory negative dimensions)",
     notes := "The singleton Core.checked_dims method returns a negative size unchanged, and _wrap accepts it." },
@@ -2805,6 +4403,10 @@ def entriesArray6 : List JuliaLean.Registry.Entry := [
     juliaFns := ["wrap(::Type{Array}, ::Memory, ::Integer)"],
     statement := "Memory wrapping accepts every nonnegative Int-representable Integer length that fits.",
     source := "base/array.jl:3228-3231 (docstring),3265-3269", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.WrapMemoryIntegerSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.WrapMemoryIntegerSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.WrapMemoryIntegerSpecReasonable_refuted,
     prop := ``WrapMemoryIntegerSpec, thm := some ``wrapMemoryIntegerSpec_refuted,
     issue := "none found (queries: wrap Memory unsigned MethodError)",
     notes := "The Memory overload passes the unconverted length to _wrap, whose tuple method requires Int." }
@@ -2820,7 +4422,11 @@ def entriesArray8 : List JuliaLean.Registry.Entry := [
     juliaFns := ["isbitsunion(::Type)", "allocatedinline(::Type)"],
     statement := "Across every canonical StoredType, isbitsunion classifies exactly Unions whose members are isbitstype and rejects non-Union types, including Bottom. Concrete isbits DataTypes allocate inline; inline allocation requires eligible DataType or isbits Union members.",
     source := "base/array.jl:190-206", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.array.round6b.IsBitsUnionSpec, thm := some ``JuliaLean.Proofs.base.array.round6b.isBitsUnionSpec_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.IsBitsUnionSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.IsBitsUnionSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.IsBitsUnionSpecReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.array.layer6b.IsBitsUnionSpec, thm := some ``JuliaLean.Proofs.base.array.layer6b.isBitsUnionSpec_refuted,
     issue := "none found (queries: isbitsunion 127; isbitsunion members)",
     notes := "" }
 ]
@@ -2854,8 +4460,8 @@ def entriesArray10 : List JuliaLean.Registry.Entry := [
 { id := "array-similar-axes-protocol", juliaFile := "base/array.jl",
   juliaFns := ["_similar_shape(itr, ::HasShape)"],
   statement := "Axis discovery occurs once on the original iterator and preserves the returned axis object, including errors and effects from custom arrays.",
-  source := "base/array.jl:701-701", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion.SimilarAxesProtocol, thm := none,
+  source := "base/array.jl:701-701", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion.SimilarAxesProtocol, thm := some ``JuliaLean.Proofs.base.array.Completion.SimilarAxesProtocol_proven,
   notes := "User-selected methods remain explicit operations at the original call sites. No callee correctness law is assumed." },
 { id := "array-similar-unknown-arguments", juliaFile := "base/array.jl",
   juliaFns := ["_similar_for(c::AbstractArray, ::Type{T}, itr, ::SizeUnknown, ::Nothing) where {T}"],
@@ -2943,45 +4549,45 @@ def entriesArray17 : List JuliaLean.Registry.Entry := [
     juliaFns := ["vect(X::T...) where T"],
     statement := "The selected nonempty homogeneous vect overload allocates a fresh vector containing the argument values in order, preserves existing objects, and reports allocation type or size errors without mutation for the entire machine-sized tuple domain.",
     source := "base/array.jl:159-173; doc/src/manual/arrays.md:96-107; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.VectHomogeneousContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.vectHomogeneousContract_proven,
     notes := "Existing allocation/slot boundary; physical OOM, GC and empty-memory identity are not modeled. No allocation-success or callee-correctness hypothesis." },
 { id := "array-elsize-array-runtime",
     juliaFile := "base/array.jl",
     juliaFns := ["elsize(::Type{A}) where {T,A<:Array{T}}"],
     statement := "Across the existing native type/layout and RefValue interfaces, Array elsize preserves every error, divergence and state effect; a boxed element uses an eight-byte pointer slot, while a valid inline alignment yields the mathematically least sufficient aligned extent.",
     source := "base/array.jl:218; base/runtime_internals.jl:668-688",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.ElsizeArrayRuntimeSpec,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.elsizeArrayRuntimeSpec_proven,
     notes := "Composes installed alignedSizeof, uniontypeLayout, datatypeAlignment, alignInt and native Array length. TypeOps, C-call and RefValue operands remain their existing runtime/interface boundaries; no correctness law is assumed. Header validity records necessary native representation constraints, not a complete physical byte-address witness." },
   { id := "array-elsize-ptr-runtime",
     juliaFile := "base/array.jl",
     juliaFns := ["elsize(::Type{Ptr{T}}) where T"],
     statement := "Ptr elsize handles Any, non-DataTypes and datatype layouts in source order, preserving native errors, divergence and resulting state; valid alignments produce the mathematically least sufficient padded payload size.",
     source := "base/array.jl:219-225; base/runtime_internals.jl:642-656",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.ElsizePtrRuntimeSpec,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.elsizePtrRuntimeSpec_proven,
     notes := "Composes installed alignedSizeof, uniontypeLayout, datatypeAlignment, alignInt and native Array length. TypeOps, C-call and RefValue operands remain their existing runtime/interface boundaries; no correctness law is assumed. Header validity records necessary native representation constraints, not a complete physical byte-address witness." },
   { id := "array-sizeof-array-runtime",
     juliaFile := "base/array.jl",
     juliaFns := ["sizeof(a::Array)"],
     statement := "For every native-sized Array header projection, sizeof accounts for the mathematical element count times the independently aligned payload stride modulo the native word width, omits union selector bytes, and preserves layout failures and divergence even for empty arrays.",
     source := "base/array.jl:229; base/essentials.jl:12-13,1296",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.SizeofArrayRuntimeSpec,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.sizeofArrayRuntimeSpec_proven,
     notes := "Composes installed alignedSizeof, uniontypeLayout, datatypeAlignment, alignInt and native Array length. TypeOps, C-call and RefValue operands remain their existing runtime/interface boundaries; no correctness law is assumed. Header validity records necessary native representation constraints, not a complete physical byte-address witness." },
   { id := "array-sizeof-same-count",
     juliaFile := "base/array.jl",
     juliaFns := ["sizeof(a::Array)"],
     statement := "Arrays of the same element type and mathematical element count have the same complete sizeof outcome regardless of shape or rank, including native errors, divergence and final state.",
     source := "base/array.jl:229; base/essentials.jl:12-13,1296",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.SizeofSameCountSpec,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.sizeofSameCountSpec_proven,
     notes := "Composes installed alignedSizeof, uniontypeLayout, datatypeAlignment, alignInt and native Array length. TypeOps, C-call and RefValue operands remain their existing runtime/interface boundaries; no correctness law is assumed. Header validity records necessary native representation constraints, not a complete physical byte-address witness." }
 ]
 def entriesArray18 : List JuliaLean.Registry.Entry := [
@@ -2989,65 +4595,65 @@ def entriesArray18 : List JuliaLean.Registry.Entry := [
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Vector{T}) where {T}"],
     statement := "Every valid Vector source requests exactly its source shape and element type through the actual native allocation/header protocol, retaining all dimension/type/byte-size errors and native effects or divergence.",
     source := "base/array.jl:414; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar414NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar414NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-415-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Matrix{T}) where {T}"],
     statement := "Every valid Matrix source requests exactly its complete source shape and element type through the actual native allocation/header protocol, retaining all dimension/type/byte-size errors and native effects or divergence.",
     source := "base/array.jl:415; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar415NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar415NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-416-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Vector{T}, S::Type) where {T}"],
     statement := "Every valid Vector source requests its shape with the selected new element type through the native allocation/header protocol, including every type/size/native error, partial state and divergence.",
     source := "base/array.jl:416; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar416NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar416NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-417-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Matrix{T}, S::Type) where {T}"],
     statement := "Every valid Matrix source requests its complete shape with the selected new element type through the native allocation/header protocol, including every dimension/type/size/native error, partial state and divergence.",
     source := "base/array.jl:417; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar417NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar417NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-418-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Array{T}, m::Int) where {T}"],
     statement := "For every native Int length, similar requests a Vector of the source element type and that exact length, with independent negative/zero/native-size rejection and exact native allocation/header outcomes.",
     source := "base/array.jl:418; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar418NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar418NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-419-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Array, T::Type, dims::Dims{N}) where {N}"],
     statement := "For every representable native dimension tuple and selected new element type, similar requests exactly that shape and rank; independent dimension/type/byte-size checks and raw native outcomes determine the complete result.",
     source := "base/array.jl:419; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar419NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar419NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-420-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(a::Array{T}, dims::Dims{N}) where {T,N}"],
     statement := "For every representable native dimension tuple, similar retains the source element type and requests exactly that shape and rank, including all mathematical dimension/type/byte-size errors and native outcomes.",
     source := "base/array.jl:420; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar420NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar420NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." },
   { id := "array-similar-421-native-protocol",
     juliaFile := "base/array.jl", juliaFns := ["similar(::Type{Array{T,N}}, dims::Dims) where {T,N}"],
     statement := "The source Array type rank is discarded: every representable requested dimension tuple selects the result rank and exact shape, retaining the element type and all dimension/type/byte-size/native errors, effects and divergence.",
     source := "base/array.jl:421; base/boot.jl:782-838; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.Similar421NativeContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.Similar421NativeContract_proven,
     notes := "Protocol at existing raw Memory allocation and Core header identity boundaries. No all-None bits payload, allocation-success premise, native correctness law or freshness assertion. Output reference/type/shape fields are constructed concretely; every native failure/state/divergence is preserved." }
 ]
 end JuliaLean.Proofs.base.array
@@ -3062,8 +4668,9 @@ def entriesArray19 : List JuliaLean.Registry.Entry := [
   { id := "array-new-memory-request", juliaFile := "base/array.jl",
     juliaFns := ["array_new_memory(mem::Memory, newlen::Int)"],
     statement := "Every native requested capacity uses the source Memory element layout and independent mathematical element/byte-size checks, retaining every native allocation outcome and state.",
-    source := "base/array.jl:1114; src/genericmemory.c:55-102", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group13.ArrayNewMemoryRequestInvariant, thm := none }
+    source := "base/array.jl:1114; src/genericmemory.c:55-102", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group13.ArrayNewMemoryRequestInvariant,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.ArrayNewMemoryRequestInvariant_proven }
 ]
 end JuliaLean.Proofs.base.array
 

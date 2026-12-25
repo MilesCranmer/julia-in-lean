@@ -53,5 +53,8 @@ duplicates:
     - "issues: SplitIterator limit"
     - "prs: RSplitIterator limit"
 lean:
-  property: JuliaLean.Proofs.base.strings.util.Round6.SplitLimitInteger
-  theorem: JuliaLean.Proofs.base.strings.util.Round6.splitLimitInteger_refuted
+  property: JuliaLean.Proofs.base.strings.util.Layer6.SplitLimitInteger
+  theorem: JuliaLean.Proofs.base.strings.util.Layer6.splitLimitInteger_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.util.Layer6.SplitLimitIntegerReasonable_refuted (`JuliaLean/Proofs/base/strings/util.lean`)

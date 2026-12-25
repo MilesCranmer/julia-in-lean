@@ -47,3 +47,6 @@ duplicates:
 lean:
   property: JuliaLean.RegexUnicode.Uni.IsvalidCharIntTotal
   theorem: JuliaLean.RegexUnicode.Uni.isvalidCharIntTotal_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.strings.unicode.isvalidIntegerBoolTotalReasonable_refuted (`JuliaLean/Proofs/base/strings/unicode.lean`)

@@ -52,5 +52,5 @@ duplicates:
     - "issues: chop"
     - "issues: chop typemax BoundsError"
 lean:
-  property: JuliaLean.Proofs.base.strings.util.Round6.ChopTooMany
-  theorem: JuliaLean.Proofs.base.strings.util.Round6.chopTooMany_refuted
+  property: JuliaLean.Proofs.base.strings.util.Layer6.ChopTooMany
+  theorem: JuliaLean.Proofs.base.strings.util.Layer6.chopTooMany_refuted

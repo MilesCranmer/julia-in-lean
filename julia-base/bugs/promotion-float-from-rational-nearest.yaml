@@ -40,21 +40,32 @@ reproducer: |
   if d(prevfloat(f)) < d(f) || d2(nextfloat(g)) < d2(g)
       println("REPRODUCED promotion-float-from-rational-nearest")
   end
+  x = Int128(12293) // Int128(12287)
+  y = Int16(10244) // Int16(10239)
+  fx = Float16(x)
+  fy = Float16(y)
+  println("monotone inputs = ", x < y, "; Float16 values = ", fx, ", ", fy)
+  x < y && fx > fy && println("REPRODUCED search-rational-conversion-monotone")
 output:
   release: |
     Float64(9007199254740995//3) = 3.002399751580332e15
     prevfloat = 3.0023997515803315e15 is closer: true
     Float16(6322//8583) = 0.7363, nextfloat = 0.737 is closer: true
     REPRODUCED promotion-float-from-rational-nearest
+    monotone inputs = true; Float16 values = 1.001, 1.0
+    REPRODUCED search-rational-conversion-monotone
   nightly: |
     Float64(9007199254740995//3) = 3.002399751580332e15
     prevfloat = 3.0023997515803315e15 is closer: true
     Float16(6322//8583) = 0.7363, nextfloat = 0.737 is closer: true
     REPRODUCED promotion-float-from-rational-nearest
+    monotone inputs = true; Float16 values = 1.001, 1.0
+    REPRODUCED search-rational-conversion-monotone
 reproduced: {release: true, nightly: true}
 expected: |
   Float64(9007199254740995//3) == 3.0023997515803315e15 and
   Float16(Int16(6322)//Int16(8583)) == Float16(0.737), the nearest values.
+  Rational-to-float conversion should also preserve strict ordering.
 promised_by: |
   base/essentials.jl:443-445 (convert docstring): "If T is an AbstractFloat type,
   then it will return the closest value to x representable by T. Inf is treated as
@@ -70,7 +81,15 @@ duplicates:
     - {number: 49749, state: open, relation: duplicate}
     - {number: 45213, state: open, relation: related}
   queries: ["Rational Float64 conversion correctly rounded", "Float64 Rational rounding", "rational float conversion", "Float32 Rational", "Rational correctly rounded", "Float16 Rational", "rational to float inaccurate"]
-covers: [rational-small-float-no-spurious-overflow]
+covers: [rational-small-float-no-spurious-overflow, search-rational-conversion-monotone]
 lean:
-  property: JuliaLean.Proofs.base.rational.Round4.to_float_nearest
-  theorem: JuliaLean.Proofs.base.rational.Round4.to_float_nearest_refuted
+  property: JuliaLean.Proofs.base.rational.Layer4.to_float_nearest
+  theorem: JuliaLean.Proofs.base.rational.Layer4.to_float_nearest_refuted
+  notes: |
+    The reasonable-input theorem
+    JuliaLean.Proofs.base.rational.Layer4.toFloatNearestReasonable_refuted
+    compiles with the Float16(6322//8583) witness recorded here.
+    JuliaLean.Proofs.base.rational.Layer3.small_float_conversionReasonable_refuted
+    compiles with the same premature Float16 rounding mechanism.
+    JuliaLean.Proofs.Search.rational.RationalFloatMonotoneReasonable_refuted
+    compiles with x = 12293//12287 < y = 10244//10239 but Float16(x) > Float16(y).

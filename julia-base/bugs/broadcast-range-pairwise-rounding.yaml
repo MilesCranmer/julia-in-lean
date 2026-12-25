@@ -1,0 +1,81 @@
+id: broadcast-range-pairwise-rounding
+title: "Pairwise broadcast addition of ranges changes ordinary Float64 elements"
+priority: P2
+kind: wrong-result
+area: Broadcast
+files: [base/broadcast.jl, base/range.jl]
+functions:
+  - "broadcasted(::DefaultArrayStyle{1}, ::typeof(+), ::AbstractRange, ::AbstractRange)"
+  - "+(::Union{StepRangeLen,OrdinalRange,LinRange}, ::Union{StepRangeLen,OrdinalRange,LinRange})"
+summary: |
+  Broadcasting `+` over `-3:3` and `LinRange(-1.0, 1.0, 7)` returns a lazy range
+  whose third and fifth values differ from adding the corresponding source elements.
+  The errors are one or two ulps on small ordinary Float64 values.
+likelihood: |
+  Pairwise arithmetic between equal-length integer and floating ranges is ordinary.
+  Exact comparisons, cancellation, and downstream branch choices can observe the changed values.
+maybe_intended: |
+  Preserving a lazy range avoids allocation, but broadcast is documented as applying
+  the function to indexed elements. Combining range parameters performs different
+  floating-point operations from adding those elements.
+reproducer: |
+  a = -3:3
+  b = LinRange(-1.0, 1.0, 7)
+
+  got = collect(a .+ b)
+  expected = collect(a) .+ collect(b)
+  control = collect((1:3) .+ (4:6))
+  control_expected = collect(1:3) .+ collect(4:6)
+
+  println("range .+ range     = ", got)
+  println("vectors .+ vectors = ", expected)
+  println("equal elements     = ", isequal.(got, expected))
+  println("integer control    = ", control, " vs ", control_expected)
+
+  if !isequal(got, expected) && isequal(control, control_expected)
+      println("REPRODUCED broadcast-range-pairwise-rounding")
+  end
+output:
+  release: |
+    range .+ range     = [-4.0, -2.666666666666667, -1.3333333333333337, 0.0, 1.333333333333333, 2.666666666666667, 4.0]
+    vectors .+ vectors = [-4.0, -2.666666666666667, -1.3333333333333335, 0.0, 1.3333333333333333, 2.666666666666667, 4.0]
+    equal elements     = Bool[1, 1, 0, 1, 0, 1, 1]
+    integer control    = [5, 7, 9] vs [5, 7, 9]
+    REPRODUCED broadcast-range-pairwise-rounding
+  nightly: |
+    range .+ range     = [-4.0, -2.666666666666667, -1.3333333333333337, 0.0, 1.333333333333333, 2.666666666666667, 4.0]
+    vectors .+ vectors = [-4.0, -2.666666666666667, -1.3333333333333335, 0.0, 1.3333333333333333, 2.666666666666667, 4.0]
+    equal elements     = Bool[1, 1, 0, 1, 0, 1, 1]
+    integer control    = [5, 7, 9] vs [5, 7, 9]
+    REPRODUCED broadcast-range-pairwise-rounding
+reproduced: {release: true, nightly: true}
+expected: |
+  Materializing `a .+ b` produces the same Float64 values as materializing the inputs
+  and adding their corresponding elements.
+promised_by: |
+  base/broadcast.jl:785-792 says broadcasting applies the function over the elements
+  of container arguments and indexes them elementwise.
+cause: |
+  base/broadcast.jl:1198 forwards pairwise broadcast addition to `a + b`.
+  base/range.jl:1490-1522 promotes the inputs and combines their endpoints or affine
+  steps before reconstructing a new range. This rounds differently from adding each
+  already-rounded source element.
+possible_fix: |
+  Remove the pairwise range-preserving broadcast specialization when exact elementwise
+  Float64 behavior is required, or materialize when the promoted range arithmetic
+  cannot reproduce pointwise results.
+duplicates:
+  issues:
+    - {number: 54364, state: open, relation: related}
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "broadcast add two ranges rounding"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "range + range elementwise ulp"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "LinRange addition broadcast wrong result"'
+  notes: |
+    Issue #54364 now includes a scalar StepRangeLen subtraction discrepancy. It does
+    not report pairwise range addition or this mixed UnitRange/LinRange case.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

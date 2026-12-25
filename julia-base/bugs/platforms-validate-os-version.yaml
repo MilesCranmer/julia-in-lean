@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.StrictTripletTotal
   theorem: JuliaLean.Platforms.strictTripletTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.StrictTripletTotalReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

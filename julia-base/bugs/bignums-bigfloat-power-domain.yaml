@@ -1,0 +1,85 @@
+id: bignums-bigfloat-power-domain
+title: "Negative BigFloat to a noninteger real power returns NaN instead of DomainError"
+priority: P2
+kind: missing-error
+area: BigNums
+files: [base/mpfr.jl, base/special/pow.jl]
+functions: ["^(::BigFloat, ::BigFloat)", "^(::BigInt, ::BigFloat)"]
+summary: |
+  BigFloat(-1)^BigFloat(0.5) and BigInt(-1)^BigFloat(0.5) return a quiet
+  BigFloat NaN. The equivalent Float64 operation throws DomainError explaining
+  that a complex argument is required, while Complex{BigFloat} correctly
+  returns 0 + 1im.
+likelihood: |
+  Fractional powers of negative values are common accidental domain violations.
+  BigFloat is frequently substituted for Float64 to gain precision, so silently
+  changing the operation from an exception to NaN can hide the original error.
+maybe_intended: |
+  MPFR reports this domain violation through a NaN result, but Julia's real
+  power API deliberately converts the same condition into DomainError for
+  Float16, Float32, and Float64. BigFloat should preserve that public behavior.
+reproducer: |
+  function outcome(f)
+      try
+          return repr(f())
+      catch e
+          return "throws " * string(typeof(e))
+      end
+  end
+
+  float_result = outcome(() -> (-1.0)^0.5)
+  big_result = outcome(() -> big"-1.0"^big"0.5")
+  big_integer_base = outcome(() -> big(-1)^big"0.5")
+  complex_control = Complex(big"-1.0")^big"0.5"
+
+  println("(-1.0)^0.5 -> ", float_result)
+  println("BigFloat(-1)^BigFloat(0.5) -> ", big_result)
+  println("BigInt(-1)^BigFloat(0.5) -> ", big_integer_base)
+  println("Complex{BigFloat} control -> ", repr(complex_control))
+
+  @assert float_result == "throws DomainError"
+  @assert big_result == "NaN" && big_integer_base == "NaN"
+  @assert complex_control == complex(big"0.0", big"1.0")
+  println("REPRODUCED bignums-bigfloat-power-domain")
+output:
+  release: |
+    (-1.0)^0.5 -> throws DomainError
+    BigFloat(-1)^BigFloat(0.5) -> NaN
+    BigInt(-1)^BigFloat(0.5) -> NaN
+    Complex{BigFloat} control -> 0.0 + 1.0im
+    REPRODUCED bignums-bigfloat-power-domain
+  nightly: |
+    (-1.0)^0.5 -> throws DomainError
+    BigFloat(-1)^BigFloat(0.5) -> NaN
+    BigInt(-1)^BigFloat(0.5) -> NaN
+    Complex{BigFloat} control -> 0.0 + 1.0im
+    REPRODUCED bignums-bigfloat-power-domain
+reproduced: {release: true, nightly: true}
+expected: |
+  Throw DomainError for a negative real base and noninteger real exponent, with
+  the same guidance to use a complex base as the fixed-width float methods.
+promised_by: |
+  base/math.jl:43-47 at f755f49a defines the domain error for exponentiation
+  that would require a complex result. base/special/pow.jl:7-29 and 34-55 apply
+  it to all fixed-width floating types.
+cause: |
+  base/mpfr.jl:791-795 calls mpfr_pow and returns its result unconditionally.
+  MPFR encodes a negative-base, noninteger-exponent domain violation as NaN, and
+  the wrapper does not translate that result to Julia's DomainError. Promotion
+  sends the mixed BigInt/BigFloat case through the same method.
+possible_fix: |
+  Before calling mpfr_pow, detect a negative base with a noninteger exponent and
+  call Math.throw_exp_domainerror, while preserving the existing NaN-input and
+  complex-base behavior.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia BigFloat negative fractional power NaN DomainError'
+    - 'repo:JuliaLang/julia mpfr_pow NaN negative BigFloat'
+    - 'repo:JuliaLang/julia BigFloat power DomainError'
+  notes: No matching issue or pull request was identified.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

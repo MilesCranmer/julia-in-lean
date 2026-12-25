@@ -2,6 +2,7 @@ import JuliaLean.base.bool
 import JuliaLean.Registry.Types
 import JuliaLean.base.float
 import JuliaLean.Proofs.base.essentials
+import JuliaLean.Proofs.base.int
 
 /-!
 # Properties of `base/bool.jl`
@@ -22,6 +23,109 @@ def BoolShiftsMatchBitshiftDocs : Prop :=
     (shrBool x c).val = (if x then 1 else 0) / 2 ^ c.val.toNat ∧
     (lshrBool x c).val = (if x then 1 else 0) / 2 ^ c.val.toNat ∧
     (shlBool x c).val = wrapInt .i64 ((if x then 1 else 0) * 2 ^ c.val.toNat)
+
+section
+
+open JuliaLean.C JuliaLean.base.int JuliaLean.Proofs.base.int
+
+private theorem boolShiftUnsignedCount (c : JInt .u64) :
+    (fromJInt c).toNat = c.val.toNat := by
+  have lower : 0 ≤ c.val := c.property.1
+  have upper : c.val < 18446744073709551616 := by
+    have bound := c.property.2
+    change c.val ≤ 18446744073709551615 at bound
+    omega
+  simp only [fromJInt, BitVec.toNat_ofInt]
+  change (c.val % 18446744073709551616).toNat = c.val.toNat
+  rw [Int.emod_eq_of_lt lower upper]
+
+private theorem boolShiftInputSigned (b : Bool) :
+    (fromJInt (ofBool .i64 b)).toInt = (if b then 1 else 0) := by
+  cases b <;> decide
+
+private theorem boolShiftInputUnsigned (b : Bool) :
+    (fromJInt (ofBool .i64 b)).toNat = (if b then 1 else 0) := by
+  cases b <;> decide
+
+private theorem boolShiftInputCast (b : Bool) :
+    ((if b then 1 else 0 : Nat) : Int) = (if b then 1 else 0) := by
+  cases b <;> rfl
+
+private theorem boolShiftPositiveQuotient (b : Bool) (n : Nat) (positive : 1 ≤ n) :
+    (if b then 1 else 0 : Int) / 2 ^ n = 0 := by
+  have powerBound : (2 : Nat) ≤ 2 ^ n := by
+    simpa only [Nat.pow_one] using
+      (Nat.pow_le_pow_right (by decide : 0 < 2) positive)
+  have castPower : ((2 ^ n : Nat) : Int) = (2 : Int) ^ n := rfl
+  have denominator : (2 : Int) ≤ 2 ^ n := by omega
+  have lower : (0 : Int) ≤ (if b then 1 else 0) := by cases b <;> decide
+  have upper : (if b then 1 else 0 : Int) ≤ 1 := by cases b <;> decide
+  exact Int.ediv_eq_zero_of_lt lower (by omega)
+
+private theorem boolShiftQuotientFits (b : Bool) (n : Nat) :
+    wrapInt .i64 ((if b then 1 else 0 : Int) / 2 ^ n) =
+      (if b then 1 else 0 : Int) / 2 ^ n := by
+  cases n with
+  | zero => cases b <;> decide
+  | succ n =>
+    rw [boolShiftPositiveQuotient b _ (by omega)]
+    decide
+
+private theorem boolShiftArithmeticRight (b : Bool) (c : JInt .u64) :
+    (shrBool b c).val = (if b then 1 else 0) / 2 ^ c.val.toNat := by
+  simp only [shrBool, shr_BitSigned_BitUnsigned, ashr_int, jlAshrInt,
+    boolShiftUnsignedCount, boolShiftInputSigned]
+  rw [toJInt_ofInt_val]
+  split
+  · rename_i large
+    have positive : 1 ≤ c.val.toNat := by
+      change 64 ≤ c.val.toNat at large
+      omega
+    have nonnegative : ¬ (if b then 1 else 0 : Int) < 0 := by cases b <;> decide
+    rw [ite_eq_right nonnegative, boolShiftPositiveQuotient b _ positive]
+    decide
+  · exact boolShiftQuotientFits b c.val.toNat
+
+private theorem boolShiftLogicalRight (b : Bool) (c : JInt .u64) :
+    (lshrBool b c).val = (if b then 1 else 0) / 2 ^ c.val.toNat := by
+  simp only [lshrBool, lshr_BitInteger_BitUnsigned, lshr_int, jlLshrInt,
+    boolShiftUnsignedCount, boolShiftInputUnsigned]
+  split
+  · rename_i large
+    have positive : 1 ≤ c.val.toNat := by
+      change 64 ≤ c.val.toNat at large
+      omega
+    rw [toJInt_ofNat_val, boolShiftPositiveQuotient b _ positive]
+    decide
+  · rw [toJInt_ofNat_val]
+    simp only [Int.natCast_ediv, Int.natCast_pow, boolShiftInputCast]
+    exact boolShiftQuotientFits b c.val.toNat
+
+private theorem boolShiftLeft (b : Bool) (c : JInt .u64) :
+    (shlBool b c).val = wrapInt .i64 ((if b then 1 else 0) * 2 ^ c.val.toNat) := by
+  simp only [shlBool, shl_BitInteger_BitUnsigned, shl_int, jlShlInt,
+    boolShiftUnsignedCount, boolShiftInputUnsigned]
+  split
+  · rename_i large
+    change 64 ≤ c.val.toNat at large
+    rw [toJInt_ofNat_val]
+    apply wrapInt_congr .i64
+    have powerDivides : 2 ^ 64 ∣ (2 : Nat) ^ c.val.toNat := Nat.pow_dvd_pow 2 large
+    have productDivides : 2 ^ 64 ∣ (if b then 1 else 0 : Nat) * 2 ^ c.val.toNat :=
+      Nat.dvd_mul_left_of_dvd powerDivides _
+    have castDivides := Int.natCast_dvd_natCast.mpr productDivides
+    simp only [Int.natCast_mul, Int.natCast_pow, boolShiftInputCast,
+      Int.cast_ofNat_Int] at castDivides
+    simp only [Int.natCast_pow, Int.cast_ofNat_Int, Int.zero_emod]
+    exact (Int.emod_eq_zero_of_dvd castDivides).symm
+  · rw [toJInt_ofNat_val]
+    simp only [Int.natCast_mul, Int.natCast_pow, boolShiftInputCast, Int.cast_ofNat_Int]
+
+theorem boolShiftsMatchBitshiftDocs_proven : BoolShiftsMatchBitshiftDocs := by
+  intro b c
+  exact ⟨boolShiftArithmeticRight b c, boolShiftLogicalRight b c, boolShiftLeft b c⟩
+
+end
 
 /-! Nothing to promise: +(y::AbstractFloat, x::Bool)@158: forwards to the Bool-first float addition method. -/
 /-! Nothing to promise: *(y::AbstractFloat, x::Bool)@164: forwards to the Bool-first float product method. -/
@@ -316,7 +420,7 @@ theorem boolAbstractFloatStrongZeroFl (T : JuliaLean.base.float.FTy)
 
 end JuliaLean.Proofs.base.bool
 
-namespace JuliaLean.Proofs.Archive20261101PrimitiveNot
+namespace JuliaLean.Proofs.ArchiveSectionAPrimitiveNot
 
 
 
@@ -326,10 +430,10 @@ Julia documentation: doc/src/manual/mathematical-operations.md:50-64 @ f755f49a9
 -/
 def BooleanNegationValue : Prop :=
   ∀ x : Bool,
-    (if JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x then (1 : Nat) else 0) +
+    (if JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x then (1 : Nat) else 0) +
       (if x then (1 : Nat) else 0) = 1 ∧
-    JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool
-      (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x) = x
+    JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool
+      (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x) = x
 
 /-- Boolean bitwise complement exchanges zero and one and is an involution on all Bool inputs.
 Julia source: base/bool.jl:13; base/essentials.jl:1294 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -337,13 +441,13 @@ Julia documentation: doc/src/manual/mathematical-operations.md:50-64,87-103 @ f7
 -/
 def BooleanComplementValue : Prop :=
   ∀ x : Bool,
-    (if JuliaLean.base.bool.Archive20261101PrimitiveNot.notBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x then (1 : Nat) else 0) +
+    (if JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.notBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x then (1 : Nat) else 0) +
       (if x then (1 : Nat) else 0) = 1 ∧
-    JuliaLean.base.bool.Archive20261101PrimitiveNot.notBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool
-      (JuliaLean.base.bool.Archive20261101PrimitiveNot.notBool
-        JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x) = x
+    JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.notBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool
+      (JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.notBool
+        JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x) = x
 
 /-- The Boolean iszero method recognizes exactly numerical zero over its whole source signature.
 Julia source: base/bool.jl:131; base/essentials.jl:1294 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -351,8 +455,8 @@ Julia documentation: base/number.jl:24-66; doc/src/manual/mathematical-operation
 -/
 def BooleanZeroPredicate : Prop :=
   ∀ x : Bool,
-    JuliaLean.base.bool.Archive20261101PrimitiveNot.iszeroBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x = true ↔
+    JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.iszeroBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x = true ↔
       (if x then (1 : Nat) else 0) = 0
 
 /-- Both Boolean comparison methods agree with the mathematical integer order false=0 and true=1.
@@ -361,11 +465,11 @@ Julia documentation: doc/src/manual/mathematical-operations.md:62-64,232-245 @ f
 -/
 def BooleanIntegerOrder : Prop :=
   ∀ x y : Bool,
-    (JuliaLean.base.bool.Archive20261101PrimitiveNot.ltBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x y = true ↔
+    (JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.ltBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x y = true ↔
       (if x then (1 : Nat) else 0) < (if y then (1 : Nat) else 0)) ∧
-    (JuliaLean.base.bool.Archive20261101PrimitiveNot.leBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x y = true ↔
+    (JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.leBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x y = true ↔
       (if x then (1 : Nat) else 0) ≤ (if y then (1 : Nat) else 0))
 
 /-- The Bool-by-Bool power method equals mathematical exponentiation of zero-or-one values, including zero exponent.
@@ -374,11 +478,11 @@ Julia documentation: doc/src/manual/mathematical-operations.md:12-24,62-64 @ f75
 -/
 def BooleanIntegerPower : Prop :=
   ∀ x y : Bool,
-    (if JuliaLean.base.bool.Archive20261101PrimitiveNot.powBool
-      JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x y then (1 : Nat) else 0) =
+    (if JuliaLean.base.bool.ArchiveSectionAPrimitiveNot.powBool
+      JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x y then (1 : Nat) else 0) =
       (if x then (1 : Nat) else 0) ^ (if y then (1 : Nat) else 0)
 
-end JuliaLean.Proofs.Archive20261101PrimitiveNot
+end JuliaLean.Proofs.ArchiveSectionAPrimitiveNot
 
 namespace JuliaLean.Proofs.base.bool
 
@@ -387,35 +491,35 @@ open JuliaLean.Registry
 end JuliaLean.Proofs.base.bool
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group21
+namespace JuliaLean.Derived.Topic4.Group21
 open JuliaLean.Proofs.base.bool
 
 /-- essentials-bool-not-v2: Boolean negation complements the zero-or-one value and is an involution for every Bool. -/
-theorem EssentialsBoolNotV2_proven : JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanNegationValue := by
+theorem EssentialsBoolNotV2_proven : JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanNegationValue := by
   intro x
   cases x <;> decide
 
 /-- bool-source-complement: Boolean bitwise complement exchanges zero and one and is an involution on all Bool inputs. -/
-theorem BoolSourceComplement_proven : JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanComplementValue := by
+theorem BoolSourceComplement_proven : JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanComplementValue := by
   intro x
   cases x <;> decide
 
 /-- bool-source-iszero: The Boolean iszero method recognizes exactly numerical zero over its whole source signature. -/
-theorem BoolSourceIszero_proven : JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanZeroPredicate := by
+theorem BoolSourceIszero_proven : JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanZeroPredicate := by
   intro x
   cases x <;> decide
 
 /-- bool-ordering-v2: Both Boolean comparison methods agree with the mathematical integer order false=0 and true=1. -/
-theorem BoolOrderingV2_proven : JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanIntegerOrder := by
+theorem BoolOrderingV2_proven : JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanIntegerOrder := by
   intro x y
   cases x <;> cases y <;> decide
 
 /-- bool-source-bool-power: The Bool-by-Bool power method equals mathematical exponentiation of zero-or-one values, including zero exponent. -/
-theorem BoolSourceBoolPower_proven : JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanIntegerPower := by
+theorem BoolSourceBoolPower_proven : JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanIntegerPower := by
   intro x y
   cases x <;> cases y <;> decide
 
-end JuliaLean.ChatGPT.Batch4.Group21
+end JuliaLean.Derived.Topic4.Group21
 
 namespace JuliaLean.Proofs.base.bool
 
@@ -498,32 +602,32 @@ def entries : List Entry := [
     juliaFns := ["!(::Bool)"],
     statement := "Boolean negation complements the zero-or-one value and is an involution for every Bool.",
     source := "base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanNegationValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.EssentialsBoolNotV2_proven },
+    prop := ``JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanNegationValue, thm := some ``JuliaLean.Derived.Topic4.Group21.EssentialsBoolNotV2_proven },
   { id := "bool-source-complement", juliaFile := "base/bool.jl",
     juliaFns := ["~(::Bool)"],
     statement := "Boolean bitwise complement exchanges zero and one and is an involution on all Bool inputs.",
     source := "base/bool.jl:13; base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanComplementValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.BoolSourceComplement_proven },
+    prop := ``JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanComplementValue, thm := some ``JuliaLean.Derived.Topic4.Group21.BoolSourceComplement_proven },
   { id := "bool-source-iszero", juliaFile := "base/bool.jl",
     juliaFns := ["iszero(::Bool)"],
     statement := "The Boolean iszero method recognizes exactly numerical zero over its whole source signature.",
     source := "base/bool.jl:131; base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanZeroPredicate, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.BoolSourceIszero_proven },
+    prop := ``JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanZeroPredicate, thm := some ``JuliaLean.Derived.Topic4.Group21.BoolSourceIszero_proven },
   { id := "bool-ordering-v2", juliaFile := "base/bool.jl",
     juliaFns := ["<(::Bool, ::Bool)", "<=(::Bool, ::Bool)"],
     statement := "Both Boolean comparison methods agree with the mathematical integer order false=0 and true=1.",
     source := "base/bool.jl:135-136; base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanIntegerOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.BoolOrderingV2_proven },
+    prop := ``JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanIntegerOrder, thm := some ``JuliaLean.Derived.Topic4.Group21.BoolOrderingV2_proven },
   { id := "bool-source-bool-power", juliaFile := "base/bool.jl",
     juliaFns := ["^(::Bool, ::Bool)"],
     statement := "The Bool-by-Bool power method equals mathematical exponentiation of zero-or-one values, including zero exponent.",
     source := "base/bool.jl:151; base/essentials.jl:1294", status := .proven,
-    prop := ``JuliaLean.Proofs.Archive20261101PrimitiveNot.BooleanIntegerPower, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.BoolSourceBoolPower_proven },
+    prop := ``JuliaLean.Proofs.ArchiveSectionAPrimitiveNot.BooleanIntegerPower, thm := some ``JuliaLean.Derived.Topic4.Group21.BoolSourceBoolPower_proven },
   { id := "bool-shifts-match-bitshift-docs", juliaFile := "base/bool.jl",
     juliaFns := [">>(::Bool, ::UInt)", "<<(::Bool, ::UInt)", ">>>(::Bool, ::UInt)"],
     statement := "Shifting a Bool by an unsigned count returns the Int that the bitshift docstrings promise: floor division by 2^n for >> and >>>, and multiplication by 2^n wrapped to Int for <<.",
-    source := "base/bool.jl:123-125; base/operators.jl bitshift docstrings", status := .todo,
-    prop := ``BoolShiftsMatchBitshiftDocs, thm := none }
+    source := "base/bool.jl:123-125; base/operators.jl bitshift docstrings", status := .proven,
+    prop := ``BoolShiftsMatchBitshiftDocs, thm := some ``boolShiftsMatchBitshiftDocs_proven }
 ]
 
 end JuliaLean.Proofs.base.bool

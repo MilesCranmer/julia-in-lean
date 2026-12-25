@@ -61,3 +61,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.DecodeRejectsMidPadding
   theorem: JuliaLean.Base64Uuid.decodeRejectsMidPadding_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.DecodeRejectsMidPaddingReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

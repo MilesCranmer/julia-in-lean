@@ -85,4 +85,8 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.reinterpretarray.Strict.PublicReductionSafety
   theorem: JuliaLean.Proofs.base.reinterpretarray.approved_mapreduce_offset_overflow_refuted
+  notes: |
+    This report also covers the compiled refutations:
+    - JuliaLean.Proofs.base.reinterpretarray.Strict.approved_mapreduce_routing_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.approved_memsafety_mapreduce_refuted
 covers: [reinterpretarray-mapreduce-routing, memsafety-reinterpretarray-mapreduce]

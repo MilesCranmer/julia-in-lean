@@ -52,3 +52,4 @@ duplicates:
 lean:
   property: JuliaLean.IOCov.IOBuf.ShowPtrPosition
   theorem: JuliaLean.IOCov.IOBuf.showPtrPosition_refuted
+  notes: 'JuliaLean.Proofs.base.iobuffer.showPtrPosition_native_refuted gives the same counterexample on the native display path.'

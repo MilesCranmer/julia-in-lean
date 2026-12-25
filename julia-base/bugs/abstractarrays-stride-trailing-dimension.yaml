@@ -67,3 +67,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.abstractarray.TrailingStrideContiguous
   theorem: JuliaLean.Proofs.base.abstractarray.trailingStrideContiguous_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.TrailingStrideContiguousReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

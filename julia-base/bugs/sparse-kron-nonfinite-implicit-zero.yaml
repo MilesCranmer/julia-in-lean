@@ -1,0 +1,69 @@
+id: sparse-kron-nonfinite-implicit-zero
+title: "sparse kron drops NaN products between nonfinite values and implicit zeros"
+priority: P2
+kind: wrong-result
+area: SparseArrays
+files: [stdlib/SparseArrays/src/linalg.jl]
+functions: ["kron(::AbstractSparseMatrixCSC, ::AbstractSparseMatrixCSC)", "kron!(::SparseMatrixCSC, ::AbstractSparseMatrixCSC, ::AbstractSparseMatrixCSC)"]
+summary: |
+  kron(spzeros(1,1), sparse([Inf])) returns a sparse zero, while the equivalent
+  dense Kronecker product is NaN because IEEE arithmetic defines 0*Inf as NaN.
+  The sparse kernel forms products only between stored entries.
+likelihood: |
+  Kronecker products often combine sparse operators with coefficients or blocks
+  produced by numerical calculations. Silently replacing a NaN with zero can
+  remove an invalid block from a larger operator.
+maybe_intended: |
+  SparseArrays PR 1077 explicitly fixed the sparse-vector outer-product form of
+  kron for this exact 0*Inf interaction and states that it should equal the dense
+  product. The sparse-matrix kron path still violates that policy.
+reproducer: |
+  Run `julia repro/sparse-kron-nonfinite-implicit-zero.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    A = [0.0;;]
+    B = [Inf;;]
+    Matrix(kron(A, B)) = [0.0;;]
+    dense reference = [NaN;;]
+    REPRODUCED sparse-kron-nonfinite-implicit-zero
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    A = [0.0;;]
+    B = [Inf;;]
+    Matrix(kron(A, B)) = [0.0;;]
+    dense reference = [NaN;;]
+    REPRODUCED sparse-kron-nonfinite-implicit-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  Matrix(kron(A, B)) is [NaN;;], matching kron(Matrix(A), Matrix(B)) and the
+  already-fixed sparse-vector outer-product form.
+promised_by: |
+  SparseArrays main b0aa455e6b15482d95b2e98e9b8e5394076dc19a.
+  linalg.jl documents kron as the Kronecker product and includes dense factors
+  by first converting them to sparse matrices.
+cause: |
+  linalg.jl:1205-1237 sizes the result for nnz(A)*nnz(B) and multiplies only
+  pairs of stored entries. When either factor has an unstored zero, products
+  with nonfinite stored values in the other factor never enter the result.
+possible_fix: |
+  Apply the nonfinite-times-implicit-zero check used by the sparse-vector outer
+  product before the stored-entry kron shortcut, and materialize the required
+  NaN entries when that check fails.
+duplicates:
+  issues: []
+  prs:
+    - {number: 1077, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaSparse/SparseArrays.jl sparse kron Inf zero'
+    - 'repo:JuliaSparse/SparseArrays.jl kron sparse NaN implicit zero'
+    - 'repo:JuliaLang/julia kron Inf NaN sparse'
+    - 'repo:JuliaLang/julia Kronecker Inf NaN sparse'
+  notes: |
+    No exact duplicate was identified. PR 1077 fixes kron of a sparse vector
+    with an adjoint sparse vector, which uses broadcast, but not the matrix
+    kron! kernel demonstrated here.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

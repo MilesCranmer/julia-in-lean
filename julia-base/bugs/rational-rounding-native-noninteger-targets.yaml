@@ -69,5 +69,5 @@ duplicates:
     - "issues: round rational float directed"
     - "PRs: round rational float directed"
 lean:
-  property: JuliaLean.Proofs.base.rational.Round6.finite_noninteger_rounding
-  theorem: JuliaLean.Proofs.base.rational.Round6.finite_noninteger_rounding_refuted
+  property: JuliaLean.Proofs.base.rational.Layer6.finite_noninteger_rounding
+  theorem: JuliaLean.Proofs.base.rational.Layer6.finite_noninteger_rounding_refuted

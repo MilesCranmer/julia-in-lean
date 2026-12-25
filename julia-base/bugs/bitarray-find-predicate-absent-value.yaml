@@ -1,0 +1,101 @@
+id: bitarray-find-predicate-absent-value
+title: "BitArray find methods call predicates on Boolean values absent from the array"
+priority: P2
+kind: wrong-exception
+area: BitArrays
+files: [base/bitarray.jl, base/array.jl]
+functions: ["findfirst(::Function, ::BitArray)", "findlast(::Function, ::BitArray)", "findnext(::Function, ::BitArray, ::Integer)", "findprev(::Function, ::BitArray, ::Integer)"]
+summary: |
+  Searching trues(3) with a predicate that succeeds on true but throws on false
+  works on Vector{Bool} and throws DomainError on BitVector. The BitArray fast
+  path evaluates the predicate once on false and once on true before inspecting
+  the array, even when one of those values does not occur.
+likelihood: |
+  BitVector is a common compact representation for masks. Predicates may be
+  partial, instrumented, stateful, or expensive; all four public find methods
+  can therefore throw unexpectedly or perform observable extra work on ordinary
+  nonempty arrays.
+maybe_intended: |
+  Since Bool has only two values, evaluating the predicate twice enables a fast
+  bit scan. The find API does not require a pure or total predicate, however,
+  and the generic Array implementation evaluates it only on visited elements.
+reproducer: |
+  partial_predicate(x) = x ? true : throw(DomainError(x))
+
+  function result(f)
+      try
+          return f()
+      catch err
+          return nameof(typeof(err))
+      end
+  end
+
+  bits = trues(3)
+  values = Array(bits)
+  vector_results = (
+      findfirst(partial_predicate, values),
+      findlast(partial_predicate, values),
+      findnext(partial_predicate, values, 2),
+      findprev(partial_predicate, values, 2),
+  )
+  bit_results = (
+      result(() -> findfirst(partial_predicate, bits)),
+      result(() -> findlast(partial_predicate, bits)),
+      result(() -> findnext(partial_predicate, bits, 2)),
+      result(() -> findprev(partial_predicate, bits, 2)),
+  )
+  println("Vector{Bool} results = ", vector_results)
+  println("BitVector results = ", bit_results)
+
+  vector_calls = Bool[]
+  bit_calls = Bool[]
+  findfirst(x -> (push!(vector_calls, x); x), values)
+  findfirst(x -> (push!(bit_calls, x); x), bits)
+  println("Vector{Bool} predicate calls = ", vector_calls)
+  println("BitVector predicate calls = ", bit_calls)
+
+  if vector_results == (1, 3, 2, 2) &&
+     bit_results == (:DomainError, :DomainError, :DomainError, :DomainError) &&
+     vector_calls == [true] && bit_calls == [false, true]
+      println("REPRODUCED bitarray-find-predicate-absent-value")
+  end
+output:
+  release: |
+    Vector{Bool} results = (1, 3, 2, 2)
+    BitVector results = (:DomainError, :DomainError, :DomainError, :DomainError)
+    Vector{Bool} predicate calls = Bool[1]
+    BitVector predicate calls = Bool[0, 1]
+    REPRODUCED bitarray-find-predicate-absent-value
+  nightly: |
+    Vector{Bool} results = (1, 3, 2, 2)
+    BitVector results = (:DomainError, :DomainError, :DomainError, :DomainError)
+    Vector{Bool} predicate calls = Bool[1]
+    BitVector predicate calls = Bool[0, 1]
+    REPRODUCED bitarray-find-predicate-absent-value
+reproduced: {release: true, nightly: true}
+expected: |
+  The BitVector calls should match Vector{Bool}: (1, 3, 2, 2). A predicate
+  should not be called with false when every searched element is true.
+promised_by: |
+  The findnext docstring at base/array.jl:2447-2452 promises to find an element
+  of A for which the predicate returns true. The findprev docstring at
+  base/array.jl:2635-2640 gives the same element-based contract. Neither
+  permits evaluating the predicate on values absent from A.
+cause: |
+  _findnext_int at base/bitarray.jl:1522-1524 and _findprev_int at
+  base/bitarray.jl:1598-1600 call testf(false) and testf(true) unconditionally.
+  findfirst and findlast dispatch through these optimized methods.
+possible_fix: |
+  Check whether the searched BitArray contains each Boolean value before
+  evaluating the predicate on that value, while preserving the order in which
+  a generic scan would first encounter distinct values.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "BitArray findnext predicate"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "BitVector findfirst predicate false"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "findnext BitArray side effects"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "BitArray findfirst DomainError"'
+lean:
+  property: ""
+  theorem: ""

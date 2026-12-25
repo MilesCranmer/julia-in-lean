@@ -47,3 +47,6 @@ duplicates:
 lean:
   property: JuliaLean.Logging.SimpleMultilineValuePrefixed
   theorem: JuliaLean.Logging.simpleMultilineValuePrefixed_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Logging.SimpleMultilineValuePrefixedReasonable_refuted (`JuliaLean/Proofs/base/logging/logging/Registry.lean`)

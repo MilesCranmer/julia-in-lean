@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.ShowLexesUtf8
   theorem: JuliaLean.ShellCmd.showLexesUtf8_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.ShowLexesUtf8Reasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

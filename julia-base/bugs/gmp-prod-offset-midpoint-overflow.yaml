@@ -1,0 +1,93 @@
+id: gmp-prod-offset-midpoint-overflow
+title: "BigInt prod overflows its midpoint for high offset axes"
+priority: P3
+kind: wrong-exception
+area: BigNums
+files: [base/gmp.jl, base/reduce.jl]
+functions: ["prod(::AbstractArray{BigInt})", "_prod"]
+summary: |
+  prod on a 17-element AbstractVector{BigInt} indexed from typemax(Int)-17
+  through typemax(Int)-1 throws BoundsError at index -9. Its balanced product
+  tree adds the first and last indices in Int arithmetic, so the midpoint
+  wraps negative before the recursive split.
+likelihood: |
+  Low. The failure requires a BigInt array with at least 17 elements and axes
+  close enough to typemax(Int) for the endpoint sum to overflow. Offset arrays
+  are supported, but axes this far from zero are rare.
+maybe_intended: |
+  The specialized BigInt implementation uses a balanced product tree for
+  performance, but prod still promises the product of all collection elements.
+  It neither documents nor checks a one-based-axis restriction, and the input
+  has 17 valid Int indices.
+reproducer: |
+  struct HighAxisBigs <: AbstractVector{BigInt} end
+  const HI = typemax(Int) - 1
+  const LO = HI - 16
+  Base.size(::HighAxisBigs) = (17,)
+  Base.axes(::HighAxisBigs) = (Base.IdentityUnitRange(LO:HI),)
+  Base.IndexStyle(::Type{HighAxisBigs}) = IndexLinear()
+  Base.iterate(::HighAxisBigs, i::Int=1) = i <= 17 ? (big(2), i + 1) : nothing
+  Base.getindex(a::HighAxisBigs, i::Int) = LO <= i <= HI ? big(2) : throw(BoundsError(a, i))
+
+  result = try
+      prod(HighAxisBigs())
+  catch err
+      err
+  end
+  println("result: ", repr(result))
+  result == big(2)^17 || println("REPRODUCED gmp-prod-offset-midpoint-overflow")
+output:
+  release: |
+    result: BoundsError(BigInt[2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], -9)
+    REPRODUCED gmp-prod-offset-midpoint-overflow
+  nightly: |
+    result: BoundsError(BigInt[2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], -9)
+    REPRODUCED gmp-prod-offset-midpoint-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  prod returns big(2)^17 because all 17 valid elements are BigInt(2), even
+  though their indices run from typemax(Int)-17 through typemax(Int)-1.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/reduce.jl:604-607 documents prod(itr) and says: "Return the product of
+  all elements of a collection." base/gmp.jl:693-696 specializes that operation
+  for AbstractArray{BigInt} without requiring one-based axes.
+cause: |
+  base/gmp.jl:693-715 implements the BigInt array specialization and its
+  recursive product tree. At line 712, mid = (lo + hi) ÷ 2 adds two Int indices
+  before dividing. For lo = typemax(Int)-17 and hi = typemax(Int)-1, the sum
+  wraps to -20, so mid is -10 and the right recursive leaf starts at -9.
+  Line 713 then indexes the array at that invalid negative index.
+possible_fix: |
+  Compute the midpoint from the endpoint difference, for example
+  lo + ((hi - lo) >> 1), instead of adding the endpoints. Base's generic
+  pairwise reductions already use this overflow-safe split at
+  base/reduce.jl:269 and base/missing.jl:349; the Cartesian reduction uses the
+  same pattern at base/reinterpretarray.jl:977.
+duplicates:
+  issues: []
+  prs:
+    - number: 59456
+      state: merged
+      relation: introduced
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "BigInt prod" overflow'
+    - 'gh search issues --repo JuliaLang/julia "prod" "midpoint overflow"'
+    - 'gh search issues --repo JuliaLang/julia "offset axes" typemax prod'
+    - 'gh search issues --repo JuliaLang/julia "lo + hi" overflow'
+    - 'gh search issues --repo JuliaLang/julia "typemax(Int)" AbstractVector prod'
+    - 'gh search issues --repo JuliaLang/julia "custom axes BigInt prod"'
+    - 'gh search prs --repo JuliaLang/julia "BigInt prod" overflow'
+    - 'gh search prs --repo JuliaLang/julia "prod" "midpoint overflow"'
+    - 'gh search prs --repo JuliaLang/julia "offset axes" typemax prod'
+    - 'gh search prs --repo JuliaLang/julia "BigInt _prod"'
+  notes: |
+    No direct duplicate was found. Merged PR #59456 introduced the balanced
+    BigInt product tree and the overflowing midpoint expression; it addressed
+    product performance rather than high offset axes.
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    The Lean product statements assume one-based arrays and therefore do
+    not express this offset-axis behavior. No matching theorem exists.

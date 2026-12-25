@@ -3669,6 +3669,13 @@ def unsafeConvertBigFloatRef
     else pure ())
   pure (ops.bigFloatRef p)
 
+/-- The memory constructor repairs the embedded limb pointer before creating the wrapper. -/
+def bigFloatFromMemory {Memory LimbPointer PointerPointer BigFloatRef Order : Type}
+    (ops : BigFloatPointerOps Memory LimbPointer PointerPointer BigFloatRef Order)
+    (memory : Memory) : Jl (BigFloatData Memory) := do
+  let _ ← unsafeConvertBigFloatRef ops ⟨memory⟩
+  pure ⟨memory⟩
+
 
 /--
 Julia source: base/mpfr.jl:229-229 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

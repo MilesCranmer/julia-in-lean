@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.NamedTupleFieldName
   theorem: JuliaLean.Show.namedTupleFieldName_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.NamedTupleFieldNameReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

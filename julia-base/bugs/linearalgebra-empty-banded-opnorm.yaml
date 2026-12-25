@@ -1,0 +1,73 @@
+id: linearalgebra-empty-banded-opnorm
+title: "opnorm of empty banded matrices throws BoundsError instead of returning zero"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/bidiag.jl, stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["opnorm(::Bidiagonal, ::Real)", "opnorm(::SymTridiagonal, ::Real)", "opnorm(::Tridiagonal, ::Real)"]
+summary: |
+  opnorm with p=1 or p=Inf throws BoundsError for empty Bidiagonal,
+  SymTridiagonal, and Tridiagonal matrices. Each equivalent dense 0-by-0 matrix
+  has operator norm 0.0, and p=2 already returns 0.0 for these wrappers.
+likelihood: |
+  Empty matrices arise naturally in dimension-generic algorithms and block
+  decompositions. Banded wrappers are standard representations, and a bounds
+  error from a valid empty matrix is especially misleading.
+maybe_intended: |
+  The dense path and each wrapper's p=2 path return zero. LinearAlgebra also
+  defines the operator norm of other empty matrices as zero; no documented
+  banded exception exists.
+reproducer: |
+  Stored at repro/linearalgebra-empty-banded-opnorm.jl. Run with
+  `julia repro/linearalgebra-empty-banded-opnorm.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    Bidiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Bidiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    SymTridiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    SymTridiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Tridiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Tridiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    REPRODUCED linearalgebra-empty-banded-opnorm
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    Bidiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Bidiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    SymTridiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    SymTridiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Tridiagonal{Float64, Vector{Float64}} p=1 => BoundsError(Float64[], (1,)); dense reference = 0.0
+    Tridiagonal{Float64, Vector{Float64}} p=Inf => BoundsError(Float64[], (1,)); dense reference = 0.0
+    REPRODUCED linearalgebra-empty-banded-opnorm
+reproduced: {release: true, nightly: true}
+expected: |
+  opnorm(A, 1) and opnorm(A, Inf) return 0.0 for each empty banded matrix,
+  matching the dense and p=2 paths.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  generic.jl documents opnorm as the operator norm of a matrix.
+cause: |
+  bidiag.jl:287-292 and tridiag.jl:1213-1241 special-case size one and then
+  unconditionally call first or last on diagonal storage. They do not handle
+  size zero before indexing the empty vectors.
+possible_fix: |
+  Return a correctly typed zero when the matrix has size zero, before the
+  size-one and endpoint calculations in each _opnorm1Inf method.
+duplicates:
+  issues:
+    - {number: 1427, state: closed, relation: related}
+    - {number: 778, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl empty Bidiagonal opnorm BoundsError'
+    - 'repo:JuliaLang/LinearAlgebra.jl empty Tridiagonal opnorm'
+    - 'repo:JuliaLang/LinearAlgebra.jl empty SymTridiagonal opnorm'
+    - 'repo:JuliaLang/julia empty Bidiagonal opnorm'
+  notes: |
+    No exact duplicate was identified. Issue 1427 fixed the same methods for a
+    two-by-two SymTridiagonal but did not cover size zero. Issue 778 established
+    zero-valued norms and condition numbers for empty dense matrices.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.InvalidUtf8Rejected
   theorem: JuliaLean.Toml.invalidUtf8Rejected_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.InvalidUtf8RejectedReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

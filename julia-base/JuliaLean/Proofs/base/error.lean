@@ -2,6 +2,7 @@ import JuliaLean.base.error
 import JuliaLean.base.int
 import JuliaLean.base.operators
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 set_option maxRecDepth 10000
 set_option exponentiation.threshold 2048
 set_option maxHeartbeats 1000000
@@ -740,6 +741,54 @@ theorem currentExceptions_proven : currentExceptionsSpec := CurrentProof.current
 
 theorem backoffIteration_refuted : ¬ backoffIterationSpec := BoundsProof.bounds_fail
 
+open JuliaLean.Reasonable
+
+private def reasonableBackoff (b : ExponentialBackOff) : Prop :=
+  ReasonableInt b.n ∧ ReasonableF64 b.first_delay ∧ ReasonableF64 b.max_delay ∧
+  ReasonableF64 b.factor ∧ ReasonableF64 b.jitter
+
+def backoffIterationSpecReasonable : Prop :=
+  (∀ backoff, reasonableBackoff backoff → lengthExponentialBackOff backoff = backoff.n ∧
+    eltypeExponentialBackOff () = .float64) ∧
+  (∀ minimum backoff rng, reasonableBackoff backoff →
+    let (result, rngAfter) := iterateExponentialBackOff minimum backoff rng none
+    if backoff.n < 1 then result = none ∧ rngAfter = rng
+    else
+      result = some (minimum backoff.first_delay backoff.max_delay,
+        (backoff.n - 1,
+          minimum backoff.max_delay
+            (F64.mul (F64.mul (minimum backoff.first_delay backoff.max_delay) backoff.factor)
+              (backoffRateFactor backoff.jitter (rng.sample rng.cursor))))) ∧
+      rngAfter.cursor = rng.cursor + 1) ∧
+  (∀ minimum backoff rng state, reasonableBackoff backoff →
+    ReasonableInt state.1 → ReasonableF64 state.2 →
+    let (result, rngAfter) := iterateExponentialBackOff minimum backoff rng (some state)
+    if state.1 < 1 then result = none ∧ rngAfter = rng
+    else
+      result = some (state.2,
+        (state.1 - 1,
+          minimum backoff.max_delay
+            (F64.mul (F64.mul state.2 backoff.factor)
+              (backoffRateFactor backoff.jitter (rng.sample rng.cursor))))) ∧
+      rngAfter.cursor = rng.cursor + 1) ∧
+  (∀ jitter sample, ReasonableF64 jitter → ReasonableF64 sample →
+    F64.le F64.zero jitter = true → F64.le F64.zero sample = true →
+    F64.lt sample F64.one = true →
+      F64.le (F64.sub F64.one jitter) (backoffRateFactor jitter sample) = true ∧
+      F64.le (backoffRateFactor jitter sample) (F64.add F64.one jitter) = true)
+
+theorem backoffIterationReasonable_weaken : backoffIterationSpec → backoffIterationSpecReasonable :=
+  fun h => ⟨fun b _ => h.1 b, fun m b r _ => h.2.1 m b r,
+    fun m b r s _ _ _ => h.2.2.1 m b r s, fun j s _ _ => h.2.2.2 j s⟩
+
+theorem backoffIterationReasonable_refuted : ¬ backoffIterationSpecReasonable := by
+  intro h
+  have bad := (h.2.2.2 BoundsProof.infinity F64.zero
+    (by decide) (by decide) (by decide) (by decide) (by decide)).1
+  exact (by decide : F64.le (F64.sub F64.one BoundsProof.infinity)
+    (backoffRateFactor BoundsProof.infinity F64.zero) ≠ true) bad
+
+
 theorem retryBehavior_proven : retryBehaviorSpec := RetrySpec.proven
 
 theorem errorRuntimeContract_proven : errorRuntimeContractSpec :=
@@ -788,6 +837,8 @@ def entries : List Entry := [
     statement := "The iterator yields n Float64 delays, starts at min(first_delay,max_delay), decrements its count, multiplies each delay by factor times a jitter rate in [1-jitter,1+jitter), and clamps each result to max_delay.",
     source := "base/error.jl:283-300 (ExponentialBackOff docstring and iterator)", status := .refuted,
     prop := ``backoffIterationSpec, thm := some ``backoffIteration_refuted,
+    rprop := some ``backoffIterationSpecReasonable, rweaken := some ``backoffIterationReasonable_weaken,
+    rstatus := .refuted, rthm := some ``backoffIterationReasonable_refuted,
     issue := "none found (queries: ExponentialBackOff Inf jitter NaN; ExponentialBackOff in:title; jitter backoff in:title)" },
   { id := "error-retry-behavior", juliaFile := "base/error.jl",
     juliaFns := ["retry"],

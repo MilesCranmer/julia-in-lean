@@ -85,3 +85,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.ShowSymVarRoundTrip
   theorem: JuliaLean.Show.showSymVarRoundTrip_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.ShowSymVarRoundTripReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

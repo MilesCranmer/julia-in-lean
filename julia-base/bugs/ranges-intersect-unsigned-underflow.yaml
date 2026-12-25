@@ -1,0 +1,105 @@
+id: ranges-intersect-unsigned-underflow
+title: "intersect on small Unsigned UnitRange/StepRange inputs silently returns wrong elements or huge non-empty ranges due to wrapping subtraction"
+priority: P1
+kind: wrong-result
+area: Ranges
+files: [base/range.jl]
+functions:
+  - "intersect(r::AbstractUnitRange{<:Integer}, s::StepRange{<:Integer})"
+  - "intersect(r::StepRange, s::StepRange)"
+summary: |
+  Both `intersect(::AbstractUnitRange{<:Integer}, ::StepRange{<:Integer})` (`base/range.jl:1205-1217`)
+  and `intersect(::StepRange, ::StepRange)` (`base/range.jl:1235-1265`) perform unguarded subtractions
+  (`sta - lo`, `hi - sta`, `hi - mod(...)`, `start1 - start2`, `start1 - a`) directly in the
+  range's element type. For `Unsigned` integer ranges (including default 64-bit `UInt` as well as
+  `UInt8`/`UInt16`/`UInt32`) with tiny single-digit endpoints, subtraction wraps modulo `2^w`:
+  - `intersect(UInt(5):UInt(10), UInt(2):UInt(3):UInt(11))` returns `UInt(6):UInt(3):UInt(6)`
+    (`[0x06]`, an element absent from `2:3:11`, omitting `5` and `8`) because
+    `(UInt(2) - UInt(5)) % UInt(3) == (2^64 - 3) % 3 == 1` instead of `0`.
+  - `intersect(0x00:0x00, 0x02:0x03:0x08)` returns `0x02:0x03:0x08` (`[0x02, 0x05, 0x08]`) for two
+    disjoint ranges because `0x00 - mod(0x00 - 0x02, 0x03) == 0xfe`.
+  - `intersect(UInt(1):UInt(2):UInt(5), UInt(2):UInt(2):UInt(6))` returns
+    `0x01:0x02:0xffffffffffffffff` of length `9223372036854775808` (`2^63`) for two disjoint ranges
+    because the unaligned empty-range sentinel `start1 - a` wraps `0x01 - 0x02` to `typemax(UInt)`.
+  - `intersect(UInt(0):UInt(3):UInt(9), UInt(1):UInt(3):UInt(10))` returns `UInt(1):UInt(3):UInt(7)`
+    for two disjoint ranges because `(UInt(0) - UInt(1)) % UInt(3) == (2^64 - 1) % 3 == 0`.
+likelihood: |
+  High for any code intersecting unsigned address, byte-offset, index, or bit-position ranges:
+  even single-digit `UInt` ranges such as `UInt(5):UInt(10)` and `UInt(2):UInt(3):UInt(11)`
+  silently produce elements outside the inputs or ranges of length `2^63`.
+maybe_intended: ""
+reproducer: |
+  intersect(UInt(5):UInt(10), UInt(2):UInt(3):UInt(11))          # UInt64[0x06] instead of UInt64[0x05, 0x08]
+  intersect(0x00:0x00, 0x02:0x03:0x08)                           # UInt8[0x02, 0x05, 0x08] instead of UInt8[]
+  intersect(UInt(1):UInt(2):UInt(5), UInt(2):UInt(2):UInt(6))    # length 2^63 instead of 0
+  intersect(UInt(0):UInt(3):UInt(9), UInt(1):UInt(3):UInt(10))   # UInt64[0x01, 0x04, 0x07] instead of UInt64[]
+output:
+  release: |
+    1) intersect(UInt(5):UInt(10), UInt(2):UInt(3):UInt(11)) = 0x0000000000000006:0x0000000000000003:0x0000000000000006 collect=UInt64[0x0000000000000006] expected=UInt64[0x0000000000000005, 0x0000000000000008]
+    2) intersect(0x00:0x00, 0x02:0x03:0x08) = 0x02:0x03:0x08 collect=UInt8[0x02, 0x05, 0x08] expected=UInt8[]
+    3) intersect(UInt(1):UInt(2):UInt(5), UInt(2):UInt(2):UInt(6)) = 0x0000000000000001:0x0000000000000002:0xffffffffffffffff length=9223372036854775808 expected_length=0
+    4) intersect(UInt(0):UInt(3):UInt(9), UInt(1):UInt(3):UInt(10)) = 0x0000000000000001:0x0000000000000003:0x0000000000000007 collect=UInt64[0x0000000000000001, 0x0000000000000004, 0x0000000000000007] expected=UInt64[]
+    REPRODUCED ranges-intersect-unsigned-underflow
+  nightly: |
+    1) intersect(UInt(5):UInt(10), UInt(2):UInt(3):UInt(11)) = 0x0000000000000006:0x0000000000000003:0x0000000000000006 collect=UInt64[0x0000000000000006] expected=UInt64[0x0000000000000005, 0x0000000000000008]
+    2) intersect(0x00:0x00, 0x02:0x03:0x08) = 0x02:0x03:0x08 collect=UInt8[0x02, 0x05, 0x08] expected=UInt8[]
+    3) intersect(UInt(1):UInt(2):UInt(5), UInt(2):UInt(2):UInt(6)) = 0x0000000000000001:0x0000000000000002:0xffffffffffffffff length=9223372036854775808 expected_length=0
+    4) intersect(UInt(0):UInt(3):UInt(9), UInt(1):UInt(3):UInt(10)) = 0x0000000000000001:0x0000000000000003:0x0000000000000007 collect=UInt64[0x0000000000000001, 0x0000000000000004, 0x0000000000000007] expected=UInt64[]
+    REPRODUCED ranges-intersect-unsigned-underflow
+reproduced: {release: true, nightly: true}
+expected: |
+  `intersect(r, s)` must satisfy `x in intersect(r, s) == (x in r && x in s)` for all `x`:
+  returning `UInt(5):UInt(3):UInt(8)` for the first example and empty ranges for the other three,
+  matching `intersect(collect(r), collect(s))`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `intersect` (`base/abstractset.jl:106-119`) constructs the set of elements present in every
+  argument collection.
+cause: |
+  `base/range.jl:1205-1217`:
+      i0 = max(sta, lo + mod(sta - lo, ste))
+      i1 = min(sto, hi - mod(hi - sta, ste))
+  When `sta < lo` or `hi < sta` with `Unsigned` endpoints, `sta - lo` and `hi - sta` underflow
+  modulo `2^w`, corrupting the residue mod `ste` (since `2^w % ste != 0` for any non-power-of-two
+  `ste`) and allowing `hi - mod(...)` to wrap past `sto`.
+  `base/range.jl:1235-1265`:
+      if !iszero(rem(start1 - start2, g))
+          ...
+          return StepRange{T,S}(start1, a, start1-a)
+      end
+  When `start1 < start2`, `start1 - start2` wraps modulo `2^w` (e.g., `(0 - 1) % 3 == 0` for
+  `UInt64`), defeating the alignment check; when unaligned with `start1 < a`, `start1 - a` wraps
+  to a huge unsigned stop, turning an empty range into a range of length `~2^63`.
+possible_fix: |
+  Handle disjoint intervals (`hi < sta || sto < lo` or `isempty(r)`) up front using an
+  unsigned-safe empty sentinel (`StepRange{T,S}(one(T), ste, zero(T))` instead of `start - step`),
+  and compute non-negative differences (branching on `sta >= lo` vs `lo > sta`, `start1 >= start2`
+  vs `start2 > start1`, or using signed widened differences) before taking `mod`/`rem`/`div`.
+duplicates:
+  issues:
+    - {number: 47577, state: open, relation: related}
+  prs:
+    - {number: 61799, state: closed, relation: related}
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "intersect Unsigned StepRange OR intersect UInt range"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 15 --search "intersect StepRange OR intersect Unsigned range"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "intersect StepRange unsigned OR intersect UnitRange StepRange"'
+  notes: |
+    No matching upstream issue or PR for unsigned underflow on small UInt ranges. #47577 (and
+    closed PR #61799) specifically concerns signed Int8 overflow in `intersect(::StepRange, ::StepRange)`
+    and does not touch `intersect(::AbstractUnitRange, ::StepRange)` or unsigned `UInt64` subtraction
+    underflow on single-digit inputs. Distinct from `ranges-operations-unit-intersect-overflow`
+    (signed Int8 overflow), `ranges-operations-step-intersect-overflow` (signed Int8 / typemin(Int)
+    overflow), and `ranges-operations-intersect-mixed-regression` (mixed UInt8/Int8 master-only).
+lean:
+  property: JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.UnitStepUnsignedIntersectExact
+  theorem: JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.unitStepUnsignedIntersectExact_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.unitStepUnsignedIntersectExact_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.unitStepUnsignedIntersectExactReasonable_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.stepStepUnsignedIntersectExact_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.RangesIntersectUnsignedUnderflow.stepStepUnsignedIntersectReasonable_refuted
+    Witnesses: witness_unit_step_wrong_alignment, witness_unit_step_disjoint_nonempty,
+    witness_step_step_unaligned_huge, witness_step_step_disjoint_mod3;
+    Control: control_unit_step_aligned in JuliaLean/Proofs/Bugs/RangesAndDims.lean.

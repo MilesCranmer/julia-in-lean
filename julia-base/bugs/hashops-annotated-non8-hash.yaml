@@ -117,4 +117,7 @@ duplicates:
     - "gh search issues 'AnnotatedString' --repo JuliaLang/julia"
 lean:
   property: JuliaLean.Proofs.base.hashing.AnnotatedStringHash
-  theorem: JuliaLean.ChatGPT.Batch4.Group21.HashopsAnnotatedNon8Hash_refuted
+  theorem: JuliaLean.Derived.Topic4.Group21.HashopsAnnotatedNon8Hash_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.hashing.AnnotatedStringHashReasonable_refuted (`JuliaLean/Proofs/base/hashing.lean`)

@@ -55,6 +55,12 @@ duplicates:
   notes: |
     No exact report found. PR #63714 proposes exact Month/Year step counts as
     part of a broader accessor and range overhaul.
+covers:
+  - dates-ranges-requested-stop
 lean:
   property: JuliaLean.Dates.MonthRangeBound
   theorem: JuliaLean.Dates.monthRangeBound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.Search.dates.Ranges.RequestedStopBoundReasonable_refuted (`JuliaLean/Proofs/Search/dates/Ranges.lean`)
+    - JuliaLean.Dates.MonthRangeBoundReasonable_refuted (`JuliaLean/Proofs/stdlib/Dates/src/Dates.lean`)

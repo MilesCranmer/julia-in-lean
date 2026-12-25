@@ -62,6 +62,9 @@ possible_fix: |
   Add _pisdone(::Tuple{}, ::Tuple{}) = true.
 duplicates:
   issues:
+  - number: 64155
+    state: closed
+    relation: duplicate
   - number: 28753
     state: closed
     relation: related
@@ -74,6 +77,13 @@ duplicates:
   - tuple must be non-empty product
   - _pisdone
   - isdone product
+  - 'repo:JuliaLang/julia is:issue "product" "Stateful"'
 lean:
   property: JuliaLean.Iterators.ProductOneFactor
   theorem: JuliaLean.Iterators.productOneFactor_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.StatefulProduct.ProductOneFactorReasonable_refuted (`JuliaLean/Proofs/base/iterators/product_stateful.lean`)
+    - JuliaLean.Proofs.base.iterators.StatefulProduct.ProductOneFactorReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)
+covers:
+  - iterators-product-stateful-complete-emission

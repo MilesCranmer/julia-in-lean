@@ -1,0 +1,85 @@
+id: bitarray-comparison-alias-full
+title: "BitVector cmp reads stale padding from a resized reshape alias"
+priority: P1
+kind: wrong-result
+area: BitArrays
+files: [base/bitarray.jl]
+functions: ["cmp(::BitVector, ::BitVector)", "reshape(::BitArray, dims)", "vec(::BitArray)", "push!(::BitVector, x)"]
+summary: |
+  Resizing a vector view of a BitArray can set a padding bit beyond the
+  parent's logical length. On nightly, the specialized BitVector comparison
+  reads that physical bit and reports the all-false one-element parent as
+  greater than a fresh all-false vector, although their logical elements are
+  equal. Julia 1.13.2 uses the generic element-wise comparison and returns 0.
+likelihood: |
+  Requires retaining a BitArray parent while structurally growing a vector
+  returned by vec or reshape, then comparing the parent as a BitVector.
+maybe_intended: |
+  Reshaped BitArrays share storage, but an element appended beyond the parent's
+  logical extent is padding for the parent. The comparison contract is stated
+  in terms of logical vector elements, not all physical chunk bits.
+reproducer: |
+  a = falses(1)
+  push!(vec(reshape(a, 1, 1)), true)
+  b = falses(1)
+
+  logical = cmp(collect(a), collect(b))
+  packed = cmp(a, b)
+  println("logical cmp: ", logical, "; packed cmp: ", packed)
+  if a.chunks == UInt64[2] && b.chunks == UInt64[0] && logical == 0 && packed == 1
+      println("REPRODUCED bitarray-comparison-alias-full")
+  else
+      println("NOT_REPRODUCED bitarray-comparison-alias-full")
+  end
+output:
+  release: |
+    logical cmp: 0; packed cmp: 0
+    NOT_REPRODUCED bitarray-comparison-alias-full
+  nightly: |
+    logical cmp: 0; packed cmp: 1
+    REPRODUCED bitarray-comparison-alias-full
+reproduced: {release: false, nightly: true}
+expected: |
+  packed cmp is 0, matching element-wise comparison, because both one-element
+  vectors contain only false.
+promised_by: |
+  base/operators.jl:507-526 documents that cmp returns 0 for equal values.
+  base/abstractarray.jl:3110-3119 defines vector comparison lexicographically
+  over logical elements. base/bitarray.jl:5-6 states that unused bits must be
+  zero, and lines 8-10 define BitArray as an AbstractArray{Bool}.
+cause: |
+  PR #64114, merged as ec2e7c8aa035, added the specialized cmp at
+  base/bitarray.jl:1208-1215. It compares complete physical chunks and assumes
+  their unused suffix bits are zero. _bitreshape shares chunks while retaining
+  an independent logical length, and push! on the alias can set a bit outside
+  the parent's logical extent. The new packed comparison observes that stale
+  padding; the release generic comparison visits only logical elements.
+possible_fix: |
+  Restore the shared-storage invariant when structurally resizing reshape
+  aliases. The packed comparison should also mask the final common chunk to
+  the shorter logical length before deciding that a padding difference orders
+  the vectors.
+duplicates:
+  issues:
+    - number: 64147
+      state: open
+      relation: related
+  prs:
+    - number: 64114
+      state: merged
+      relation: introduced
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "BitArray cmp reshape alias"'
+    - 'gh search issues --repo JuliaLang/julia "BitArray comparison padding bits"'
+    - 'gh search issues --repo JuliaLang/julia "BitVector cmp wrong"'
+    - 'gh search issues --repo JuliaLang/julia "BitArray cmp wrong"'
+    - 'gh search prs --repo JuliaLang/julia "cmp BitVector padding"'
+  notes: |
+    No direct duplicate was found. Issue #64147 covers structural mutation of
+    shared BitArray storage; PR #64114 introduced the nightly-only packed cmp.
+lean:
+  property: JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitVectorComparisonFull
+  theorem: JuliaLean.Proofs.base.bitarray.SourceSectionD.bitarray_comparison_alias_full_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitVectorComparisonFullReasonable_refuted (`JuliaLean/Proofs/base/bitarray/cmp.lean`)

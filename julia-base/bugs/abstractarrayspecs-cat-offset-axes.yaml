@@ -137,3 +137,24 @@ duplicates:
 lean:
   property: JuliaLean.AbstractArraySpecs.CatOffsetInvariant
   theorem: JuliaLean.AbstractArraySpecs.catOffsetInvariant_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.CatInnerCompleteReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow1918Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2003Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2053Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2055Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2056Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2176Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2177Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2178Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2180Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2181Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2182Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2185Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2186Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2188Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatRow2189Reasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatSameArraysCompleteReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.CatPromoteCompleteReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

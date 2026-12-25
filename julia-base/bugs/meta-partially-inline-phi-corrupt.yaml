@@ -1,0 +1,88 @@
+id: meta-partially-inline-phi-corrupt
+title: "Meta.partially_inline! shifts Core.PhiNode.edges by slot_offset instead of statement_offset and leaves Core.PhiCNode.values untransformed"
+priority: P1
+kind: wrong-result
+area: Meta
+files: [base/meta.jl]
+functions:
+  - "Base.Meta.partially_inline!"
+  - "Base.Meta._partially_inline!"
+summary: |
+  `Meta._partially_inline!` (called by `Meta.partially_inline!`) contains two IR-corrupting bugs
+  in its handling of SSA phi nodes (`base/meta.jl:499-517`):
+  1. For `Core.PhiNode`, line 502 executes `x.edges .+= slot_offset` instead of
+     `x.edges .+= statement_offset`. Because `PhiNode.edges` stores predecessor IR statement
+     indices (not slot numbers), any call with `slot_offset != statement_offset`, such as
+     prepending statements (`statement_offset > 0`, `slot_offset == 0`) or shifting slots,
+     corrupts every phi predecessor edge.
+  2. For `Core.PhiCNode`, line 515 calls `_partially_inline!(x.values, ...)` (the single-node
+     helper) instead of `partially_inline!(x.values, ...)` (the vector-iterating function).
+     Because `x.values` is a `Vector{Any}`, `_partially_inline!` matches none of its node-type
+     branches and returns without transforming any element, leaving all `SSAValue`s and
+     `SlotNumber`s inside `Core.PhiCNode.values` unshifted and unreplaced.
+likelihood: |
+  High for any `@generated` function or IR pass using `Meta.partially_inline!` on lowered code
+  containing `Core.PhiNode` (whenever `slot_offset != statement_offset`) or `Core.PhiCNode`
+  (try/catch phi nodes in lowered IR): both produce silently malformed IR with wrong predecessor
+  edges or stale slot/SSA references.
+maybe_intended: ""
+reproducer: |
+  phi = Core.PhiNode(Int32[1, 3], Any[Core.SSAValue(1), Core.SlotNumber(2)])
+  Meta.partially_inline!(Any[phi], Any[:REPLACED], Tuple{}, Any[], 10, 5, :propagate)
+  phi.edges   # Int32[11, 13] instead of Int32[6, 8]
+
+  phic = Core.PhiCNode(Any[Core.SSAValue(1), Core.SlotNumber(1)])
+  Meta.partially_inline!(Any[phic], Any[:REPLACED], Tuple{}, Any[], 10, 5, :propagate)
+  phic.values # Any[SSAValue(1), SlotNumber(1)] instead of Any[SSAValue(6), :REPLACED]
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    PhiNode (slot_offset=10, statement_offset=5):
+      edges  = Int32[11, 13] (expected Int32[6, 8])
+      values = Any[:(%6), :(_12)] (expected Any[SSAValue(6), SlotNumber(12)])
+    PhiCNode (slot_replacements=[:REPLACED], slot_offset=10, statement_offset=5):
+      values = Any[:(%1), :(_1)] (expected Any[SSAValue(6), :REPLACED])
+    REPRODUCED meta-partially-inline-phi-corrupt
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    PhiNode (slot_offset=10, statement_offset=5):
+      edges  = Int32[11, 13] (expected Int32[6, 8])
+      values = Any[:(%6), :(_12)] (expected Any[SSAValue(6), SlotNumber(12)])
+    PhiCNode (slot_replacements=[:REPLACED], slot_offset=10, statement_offset=5):
+      values = Any[:(%1), :(_1)] (expected Any[SSAValue(6), :REPLACED])
+    REPRODUCED meta-partially-inline-phi-corrupt
+reproduced: {release: true, nightly: true}
+expected: |
+  `Meta.partially_inline!` shifts `Core.PhiNode.edges` by `statement_offset` (`Int32[6, 8]`)
+  and recursively substitutes/shifts `Core.PhiCNode.values` (`Any[SSAValue(6), :REPLACED]`).
+promised_by: |
+  `Meta.partially_inline!` docstring (`base/meta.jl:450-461`):
+  "- replace slot numbers in the range `1:length(slot_replacements)` with the corresponding items in `slot_replacements`
+   - increment other slot numbers by `slot_offset`
+   - increment any statement indices present in the IR (`GotoNode`s, `SSAValue`s, etc.) by `statement_offset`"
+cause: |
+  In `base/meta.jl:502`, `x.edges .+= slot_offset` uses `slot_offset` instead of `statement_offset`.
+  In `base/meta.jl:514-517`, the `Core.PhiCNode` branch calls `_partially_inline!(x.values, ...)`
+  instead of `partially_inline!(x.values, ...)` (and falls through to `return x` at line 620 without
+  having traversed `x.values`).
+possible_fix: |
+  Change `x.edges .+= slot_offset` to `x.edges .+= statement_offset` at `base/meta.jl:502`, and
+  change `_partially_inline!(x.values, ...)` to `partially_inline!(x.values, ...)` (returning `x`)
+  at `base/meta.jl:515`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia partially_inline PhiNode OR partially_inline PhiCNode"
+    - "JuliaLang/julia partially_inline!"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaPartiallyInlinePhiCorrupt.PartiallyInlinePhiSpec
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaPartiallyInlinePhiCorrupt.PartiallyInlinePhiSpec_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaPartiallyInlinePhiCorrupt.PartiallyInlinePhiSpec_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.MetaPartiallyInlinePhiCorrupt.PartiallyInlinePhiSpecReasonable_refuted
+    Also proved concrete witnesses for both `Core.PhiNode.edges` (`witness_phinode_edges_corrupted`)
+    and `Core.PhiCNode.values` (`witness_phicnode_values_untouched`) in
+    JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

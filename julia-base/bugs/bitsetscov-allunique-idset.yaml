@@ -70,4 +70,4 @@ duplicates:
   queries: ["issues: allunique IdSet", "issues: allequal IdSet", "issues: allunique AbstractSet", "prs: allunique AbstractSet", "prs: allunique"]
 lean:
   property: JuliaLean.Proofs.base.set.AlluniqueSetSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group14.BitsetscovAlluniqueIdset_refuted
+  theorem: JuliaLean.Derived.Topic4.Group14.BitsetscovAlluniqueIdset_refuted

@@ -76,7 +76,7 @@ open JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -91,6 +91,6 @@ instance optionSlotAssignedDecidable {α : Type} (o : Option (Option α)) :
 
 instance unitRangeIsAbstractUnitRange {t : IntTy} :
     JuliaLean.base.range.JIsAbstractUnitRange (JuliaLean.base.range.UnitRange (JInt t)) := ⟨true⟩
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 

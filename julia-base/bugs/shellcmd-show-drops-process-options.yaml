@@ -1,0 +1,80 @@
+id: shellcmd-show-drops-process-options
+title: "show(::Cmd) drops ignorestatus and detach process options"
+priority: P2
+kind: wrong-result
+area: ShellCmd
+files: [base/cmd.jl]
+functions: ["show(::IO, ::Cmd)", "Cmd(::Cmd; ignorestatus, detach)"]
+summary: |
+  `show(::Cmd)` omits the public `ignorestatus` and `detach` options. A command
+  configured with both prints exactly like a default command, and evaluating its
+  `repr` silently restores a command with both options disabled.
+likelihood: |
+  `ignorestatus=true` is common when a nonzero process exit is expected, and
+  `detach=true` is the documented way to let a child process outlive Julia. Commands
+  are routinely inspected in the REPL, logs, and error messages.
+maybe_intended: |
+  `show(::Cmd)` already includes nondefault environment, directory, CPU affinity,
+  user, and group settings. Omitting two other public execution settings makes the
+  displayed command misleading and breaks the otherwise parseable representation.
+reproducer: |
+  configured = Cmd(`echo`; ignorestatus=true, detach=true)
+  shown = repr(configured)
+  restored = eval(Meta.parse(shown))
+
+  configured_detach = configured.flags & Base.UV_PROCESS_DETACHED != 0
+  restored_detach = restored.flags & Base.UV_PROCESS_DETACHED != 0
+
+  println("configured repr = ", repr(shown))
+  println("ignorestatus: configured=", configured.ignorestatus,
+          ", restored=", restored.ignorestatus)
+  println("detach: configured=", configured_detach, ", restored=", restored_detach)
+
+  if configured.ignorestatus && configured_detach &&
+          !restored.ignorestatus && !restored_detach
+      println("REPRODUCED shellcmd-show-drops-process-options")
+  end
+output:
+  release: |
+    configured repr = "`echo`"
+    ignorestatus: configured=true, restored=false
+    detach: configured=true, restored=false
+    REPRODUCED shellcmd-show-drops-process-options
+  nightly: |
+    configured repr = "`echo`"
+    ignorestatus: configured=true, restored=false
+    detach: configured=true, restored=false
+    REPRODUCED shellcmd-show-drops-process-options
+reproduced: {release: true, nightly: true}
+expected: |
+  The representation should include `ignorestatus=true` and `detach=true`, and
+  evaluating it should preserve both execution options.
+promised_by: |
+  base/cmd.jl:89-101 documents `Cmd(cmd; ignorestatus, detach, ...)` as the public way
+  to configure these options. base/cmd.jl:185-241 implements `show(::Cmd)` and emits
+  other nondefault command settings. `repr` should distinguish commands whose
+  execution behavior differs.
+cause: |
+  base/cmd.jl:185-241 prints the executable, arguments, environment, directory, CPU
+  affinity, uid, and gid, but never reads `cmd.ignorestatus` or the
+  `UV_PROCESS_DETACHED` bit in `cmd.flags`. Equality and hashing at lines 99-101 do
+  include both fields, confirming that they are part of the command value.
+possible_fix: |
+  Wrap the command literal in a `Cmd` constructor when either option is nondefault,
+  printing `ignorestatus=true` and `detach=true` as needed. Preserve the current
+  concise literal for commands with default options.
+duplicates:
+  issues:
+    - {number: 57612, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Cmd show repr ignorestatus detach flags"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "show Cmd drops process options"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "Cmd repr ignorestatus"'
+  notes: |
+    Issue #57612 concerns the return value of `run(ignorestatus(cmd))`, not command
+    display. Exact GitHub issue and pull request searches returned no report of these
+    options being omitted from `show`.
+lean:
+  property: ""
+  theorem: ""

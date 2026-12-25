@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Multidim.HvcatNumbersAgree
   theorem: JuliaLean.Multidim.hvcatNumbersAgree_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.HvcatNumbersErrorAgreementReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

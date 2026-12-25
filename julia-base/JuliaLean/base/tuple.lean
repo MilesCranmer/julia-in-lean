@@ -78,7 +78,7 @@ def Index.value : Index → Int
 def convertIndex (i : Index) : R (JInt .i64) :=
   match i with
   | .integer .i64 value => .ok value
-  | .integer _ value => liftJ (JInt.convert (IntTy.i64.name) .i64 value.val)
+  | .integer _ value => liftJ (JuliaLean.base.int.convert .i64 value)
   | .big value => liftJ (JInt.convert (IntTy.i64.name) .i64 value)
   | .bool value => .ok (JInt.lit .i64 (if value then 1 else 0))
 

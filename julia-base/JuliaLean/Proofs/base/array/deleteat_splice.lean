@@ -1524,7 +1524,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1644,7 +1644,7 @@ abbrev nativeKeepatMask {α : Type} {layout : MemoryLayoutMetadata} (a : Nat) (m
 /-- Column-major order of a matrix given by its rows: column `j` lists entry `j` of every row. -/
 def columnMajor {β : Type} (rows : List (List β)) : List β :=
   (List.range (rows.headD []).length).flatMap fun j => rows.filterMap fun r => r[j]?
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1656,7 +1656,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1668,7 +1668,7 @@ abbrev vecDeleteat (α : Type) {layout : MemoryLayoutMetadata} : Nat → I → I
     (fun a b => decide (a ≤ b)) (· - ·) mutableCopy mutableCopy
     (deletebeg (mutableStorage layout) pure) (deleteend (mutableStorage layout) pure)
 end VectorDeletion
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1680,7 +1680,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1692,7 +1692,7 @@ def PushesAtEnd (P : MutableMemory α → Prop) (handle : Nat)
   ∀ s x, P s → s.validVector handle → ∃ next, (push handle x).run s = (.ok (), next) ∧ P next ∧
     next.validVector handle ∧ next.contents handle = s.contents handle ++ [some x]
 end GenericGrowth
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1704,7 +1704,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1718,7 +1718,7 @@ def vecFilter (pred : α → SetM α Bool) (_ : Unit) : SetM α Unit := do
   let ys ← (← get).vec.filterM pred
   modify fun st => { st with vec := ys }
 end VectorSets
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1730,7 +1730,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1876,7 +1876,7 @@ def typedCollectWithFirstPush {Tag α : Type} (layout : Tag → MemoryLayoutMeta
     TypedVector Tag → α → List α → List α → MutationM α (TypedVector Tag) :=
   collectWithFirst (typedPush layout) (fun d _ st => typedGrowTo layout L d st)
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1888,7 +1888,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -2016,7 +2016,7 @@ def GrowatSpec : Prop :=
         (next.contents handle).take (i.val - 1).toNat = w.take (i.val - 1).toNat ∧
         (next.contents handle).drop (i.val - 1 + delta.val).toNat = w.drop (i.val - 1).toNat ∧
         ∀ h', h' ≠ handle → next.arrays[h']? = s.arrays[h']?))
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -2028,7 +2028,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -2039,7 +2039,7 @@ def lastValue : IntegerUnitRange → Int
   | .bit _ r => r.stop.val
   | .big _ hi => hi
 end IntegerUnitRange
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -2051,7 +2051,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -2227,7 +2227,7 @@ def uniqueFilterRun {K : Type} (ops : JuliaLean.base.set.DictRuntime K)
   let after ← probe.mapM (fun y => setHas ops y ())
   pure (kept, after)
 
-/-- Complete concrete Set adapter replacing round12SetDictRuntime. Key layout
+/-- Complete concrete Set adapter replacing layer12SetDictRuntime. Key layout
 metadata distinguishes a non-isbits union from a pointer-bearing inline value.
 keyIsBits remains *only* the source copy dispatch, not the unset dispatch. -/
 def setDictRuntime {K : Type} (hash : K → JInt .u64) (equal : K → K → Bool)
@@ -2235,15 +2235,15 @@ def setDictRuntime {K : Type} (hash : K → JInt .u64) (equal : K → K → Bool
     (keyLayout : JuliaLean.src.genericmemory_c.DictLayout) : JuliaLean.base.set.DictRuntime K :=
   { hash := hash
     equal := equal
-    tablesz := JuliaLean.Proofs.base.dict.round2.jlTablesz
-    maxValues := JuliaLean.Proofs.base.dict.round2.jlMaxValues keyLayout.metadata.runtimeType.elementTag
-    cld := fun x => .ok (JuliaLean.Proofs.base.dict.round2.jlCld2 x)
-    fillSlots := JuliaLean.Proofs.base.dict.round2.memFill
-    unsetKey := JuliaLean.Proofs.base.dict.round2.memUnset keyLayout
-    unsetValue := JuliaLean.Proofs.base.dict.round2.memUnset JuliaLean.src.genericmemory_c.nothingDictLayout
-    copySlots := JuliaLean.Proofs.base.dict.round2.memCopySlots
-    copyKeys := JuliaLean.Proofs.base.dict.round2.memCopy keyIsBits
-    copyValues := JuliaLean.Proofs.base.dict.round2.memCopy true }
+    tablesz := JuliaLean.Proofs.base.dict.layer2.jlTablesz
+    maxValues := JuliaLean.Proofs.base.dict.layer2.jlMaxValues keyLayout.metadata.runtimeType.elementTag
+    cld := fun x => .ok (JuliaLean.Proofs.base.dict.layer2.jlCld2 x)
+    fillSlots := JuliaLean.Proofs.base.dict.layer2.memFill
+    unsetKey := JuliaLean.Proofs.base.dict.layer2.memUnset keyLayout
+    unsetValue := JuliaLean.Proofs.base.dict.layer2.memUnset JuliaLean.src.genericmemory_c.nothingDictLayout
+    copySlots := JuliaLean.Proofs.base.dict.layer2.memCopySlots
+    copyKeys := JuliaLean.Proofs.base.dict.layer2.memCopy keyIsBits
+    copyValues := JuliaLean.Proofs.base.dict.layer2.memCopy true }
 
 /-- `_unique_filter!(pred, update!, state)` (array.jl:3159) through `_grow_filter!(seen)` and
 `_shrink_filter!(keep)` (array.jl:3169-3170) as `filter` predicates over `ys`, with the `Set`
@@ -2524,7 +2524,7 @@ theorem deleteatRangeSpec_refuted : ¬ DeleteatRangeSpec := by
   have errors := congrArg Prod.fst bad
   revert errors
   decide
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -2536,9 +2536,9 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round9
+namespace JuliaLean.Proofs.base.array.layer9
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 def LiveMemorySize (s : MutableMemory α) (a : Nat) : Prop :=
   ∀ vector slots, s.arrays[a]? = some vector → s.memories[vector.reference.1]? = some slots →
@@ -2585,7 +2585,7 @@ def DeleteendSpec : Prop :=
       let after := deletionState (unsetRuntime := layout.runtime) s a vector slots d.val.toNat false
       run = (.ok (), after) ∧ after.validVector a ∧
       after.contents a = (s.contents a).take (n - d.val.toNat))
-end JuliaLean.Proofs.base.array.round9
+end JuliaLean.Proofs.base.array.layer9
 end JuliaLean.Proofs.base.array
 
 
@@ -2727,10 +2727,10 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round7
+namespace layer7
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 /-- Clearing just the removed physical slots leaves every other reference slot intact. -/
 def clearSpan {unsetRuntime : DictLayout} (slots : List (Option α)) (start count : Nat) : List (Option α) :=
@@ -2887,7 +2887,7 @@ theorem nativeAxisFilterBangSpec_refuted : ¬ NativeAxisFilterBangSpec := by
   rcases hsuccess with ⟨result, hresult⟩
   rw [hrun] at hresult
   cases hresult
-end round7
+end layer7
 end JuliaLean.Proofs.base.array
 
 
@@ -3017,7 +3017,7 @@ theorem growendInternal_follows (l : DictLayout) {s : MutableMemory α} {handle 
     cases he
     exact hrun
 
-theorem growendSpec : round4.GrowendSpec := by
+theorem growendSpec : layer4.GrowendSpec := by
   intro α l ops hops s handle delta hvalid
   obtain ⟨mem, off, n, slots, h⟩ := validVector_vecAt hvalid
   have hn0 := h.2.2.2.1
@@ -3070,24 +3070,24 @@ section
 variable {α : Type}
 
 
-theorem iteratorAllocationSpec : round4.IteratorAllocationSpec := by
+theorem iteratorAllocationSpec : layer4.IteratorAllocationSpec := by
   intro Tag α layout ops target l heap n axs hl hops
   dsimp only
   have hvec : ∀ x : I, (heapVectorAllocate (α := α) layout target x).run heap =
       allocOutcome l target [x.val] heap := fun x => heapArrayUndef_run layout target l hl [x] heap
   have hconv := integerValue_toInt hops n
-  have hlen : (arrayForLength (fun len => liftM (round4.valueToInt ops len))
+  have hlen : (arrayForLength (fun len => liftM (layer4.valueToInt ops len))
       (heapVectorAllocate (α := α) layout) target n).run heap =
       if IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max then allocOutcome l target [n.val] heap
       else .error .inexact := by
-    simp only [arrayForLength, vector_bind_run, vector_lift_run, round4.valueToInt, hconv]
+    simp only [arrayForLength, vector_bind_run, vector_lift_run, layer4.valueToInt, hconv]
     by_cases hf : IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max
     · simp only [hf, and_self, ite_true, Except.map, hvec, ival_wrap _ (show -9223372036854775808 ≤ n.val ∧
         n.val ≤ 9223372036854775807 from hf)]
     · simp only [hf, ite_false, Except.map]
   refine ⟨?_, fun hf => ?_, fun hf => ⟨?_, ?_⟩, ?_⟩
   · simp only [arrayForUnknown, hvec]
-    unfold allocOutcome round4.freshShapeAllocation arrayAllocError
+    unfold allocOutcome layer4.freshShapeAllocation arrayAllocError
     simp [memoryFits_zero, ival_zero]
   · rw [hlen, if_neg (show ¬ (IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max) from hf)]
   · rw [hlen, if_pos (show IntTy.i64.min ≤ n.val ∧ n.val ≤ IntTy.i64.max from hf)]
@@ -3108,11 +3108,11 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round10
+namespace JuliaLean.Proofs.base.array.layer10
 
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
-open JuliaLean.Proofs.base.array.round6b
+open JuliaLean.Proofs.base.array.layer4
+open JuliaLean.Proofs.base.array.layer6b
 
 /-- `_growbeg!` and `_growbeg_internal!` (base/array.jl:1116-1167; public-operation docstrings at
 base/array.jl:1452-1477, 1753-1771, 1844-1860). An existing backing Memory has fewer than
@@ -3143,7 +3143,7 @@ def GrowbegSpec : Prop :=
             (slots.drop (w.reference.2.val - 1 + d.val).toNat).take n.val.toNat =
               s.contents handle) ∧
           ∀ h', h' ≠ handle → next.arrays[h']? = s.arrays[h']?))
-end JuliaLean.Proofs.base.array.round10
+end JuliaLean.Proofs.base.array.layer10
 end JuliaLean.Proofs.base.array
 
 
@@ -3554,7 +3554,7 @@ theorem growbegInternal_follows (l : DictLayout) {s : MutableMemory α} {handle 
     cases he
     exact hrun
 
-theorem growbegSpec : JuliaLean.Proofs.base.array.round10.GrowbegSpec := by
+theorem growbegSpec : JuliaLean.Proofs.base.array.layer10.GrowbegSpec := by
   intro α l ops hops s handle delta hvalid hmem
   obtain ⟨mem, off, n, slots, h⟩ := validVector_vecAt hvalid
   have hedge : off.val + n.val ≤ 9223372036854775807 := by
@@ -3647,8 +3647,8 @@ open _root_.JuliaLean.Proofs.base.array.JuliaLean.Proofs.base.array
 set_option maxHeartbeats 1000000
 attribute [local irreducible] JInt.wrap wrapInt
 
-local instance (d : round4.IntegerValue) : Decidable d.fits := by
-  unfold round4.IntegerValue.fits
+local instance (d : layer4.IntegerValue) : Decidable d.fits := by
+  unfold layer4.IntegerValue.fits
   infer_instance
 
 private def clearedSlots (slots : List (Option α)) (off : I) (js : List I) : List (Option α) :=
@@ -3734,7 +3734,7 @@ private theorem vwUnset_layout {unsetRuntime : DictLayout} (slots : List (Option
 theorem vwUnset_range {unsetRuntime : DictLayout} (slots : List (Option α)) (off lo hi : I)
     (ho : 1 ≤ off.val) (hl : 1 ≤ lo.val) (hh : lo.val ≤ hi.val + 1) :
     vwUnset (unsetRuntime := unsetRuntime) slots off (intRange lo hi) =
-      round9.clearSpan (unsetRuntime := unsetRuntime) slots (off.val - 1 + lo.val - 1).toNat (hi.val - lo.val + 1).toNat := by
+      layer9.clearSpan (unsetRuntime := unsetRuntime) slots (off.val - 1 + lo.val - 1).toNat (hi.val - lo.val + 1).toNat := by
   have hit (k : Nat) : (∃ j ∈ intRange lo hi, k = (off.val - 1 + j.val - 1).toNat) ↔
       (off.val - 1 + lo.val - 1).toNat ≤ k ∧
         k < (off.val - 1 + lo.val - 1).toNat + (hi.val - lo.val + 1).toNat := by
@@ -3751,12 +3751,12 @@ theorem vwUnset_range {unsetRuntime : DictLayout} (slots : List (Option α)) (of
   intro k
   by_cases hk : k < slots.length
   · rw [vwUnset_get_hit slots off _ k hk]
-    simp only [round9.clearSpan, List.getElem?_mapIdx]
+    simp only [layer9.clearSpan, List.getElem?_mapIdx]
     simp only [hit k, List.getElem?_eq_getElem hk, Option.map_some]
     split <;> rfl
   · have hu : (vwUnset (unsetRuntime := unsetRuntime) slots off (intRange lo hi)).length = slots.length := vwUnset_length (unsetRuntime := unsetRuntime) ..
-    have hc : (round9.clearSpan (unsetRuntime := unsetRuntime) slots (off.val - 1 + lo.val - 1).toNat
-      (hi.val - lo.val + 1).toNat).length = slots.length := by simp [round9.clearSpan]
+    have hc : (layer9.clearSpan (unsetRuntime := unsetRuntime) slots (off.val - 1 + lo.val - 1).toNat
+      (hi.val - lo.val + 1).toNat).length = slots.length := by simp [layer9.clearSpan]
     rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
 
 theorem deleteend_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α}
@@ -3764,7 +3764,7 @@ theorem deleteend_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
     (h : VecAt s a mem off n slots) (d : I) (hd : 0 ≤ d.val) (hdn : d.val ≤ n.val)
     (hmax : n.val < 9223372036854775807) :
     (deleteend (mutableStorage layout) pure a d).run s =
-      (.ok (), round9.deletionState (unsetRuntime := layout.runtime) s a ⟨(mem,off),n⟩ slots d.val.toNat false) := by
+      (.ok (), layer9.deletionState (unsetRuntime := layout.runtime) s a ⟨(mem,off),n⟩ slots d.val.toNat false) := by
   have hn0 := h.2.2.2.1
   have ho := h.2.2.1
   have hsub : (n - d).val = n.val - d.val := ival_sub _ _ (by have := ival_bounds n; omega)
@@ -3788,7 +3788,7 @@ theorem deleteend_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
       by rw [vwUnset_length]; exact h.2.2.2.2.2⟩
   have hsize := vwSetSize_run (layout := layout) _ a mem off n _ hmidv (n-d)
   have hclear : vwUnset (unsetRuntime := layout.runtime) slots off (intRange (n-d+one) n) =
-      round9.clearSpan (unsetRuntime := layout.runtime) slots ((off.val-1).toNat + (n.val.toNat-d.val.toNat)) d.val.toNat := by
+      layer9.clearSpan (unsetRuntime := layout.runtime) slots ((off.val-1).toNat + (n.val.toNat-d.val.toNat)) d.val.toNat := by
     rw [vwUnset_range slots off _ n h.2.2.1 (by rw [hlo]; omega) (by rw [hlo]; omega)]
     congr 1 <;> rw [hlo] <;> omega
   have hsizeEq : n-d = JInt.wrap .i64 ((n.val.toNat-d.val.toNat : Nat) : Int) := by
@@ -3805,7 +3805,7 @@ theorem deletebeg_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
     (h : VecAt s a mem off n slots) (d : I) (hd : 0 ≤ d.val) (hdn : d.val ≤ n.val)
     (hmax : slots.length < 9223372036854775807) :
     (deletebeg (mutableStorage layout) pure a d).run s =
-      (.ok (), round9.deletionState (unsetRuntime := layout.runtime) s a ⟨(mem,off),n⟩ slots d.val.toNat true) := by
+      (.ok (), layer9.deletionState (unsetRuntime := layout.runtime) s a ⟨(mem,off),n⟩ slots d.val.toNat true) := by
   have hn0 := h.2.2.2.1
   have hsub : (n - d).val = n.val - d.val := ival_sub _ _ (by have := ival_bounds n; omega)
   have hsmall : ¬ (JInt.rem .u64 d > JInt.rem .u64 n) := by
@@ -3834,7 +3834,7 @@ theorem deletebeg_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
       by rw [vwUnset_length,hsub]; have := h.2.2.2.2.1; omega,
       by rw [vwUnset_length]; exact h.2.2.2.2.2⟩
   have hclear : vwUnset (unsetRuntime := layout.runtime) slots off (intRange one d) =
-      round9.clearSpan (unsetRuntime := layout.runtime) slots (off.val-1).toNat d.val.toNat := by
+      layer9.clearSpan (unsetRuntime := layout.runtime) slots (off.val-1).toNat d.val.toNat := by
     simpa [ival_one] using vwUnset_range (unsetRuntime := layout.runtime) slots off one d h.2.2.1 (by rw [ival_one]; omega)
       (by rw [ival_one]; omega)
   have hsizeEq : n-d = JInt.wrap .i64 ((n.val.toNat-d.val.toNat : Nat) : Int) := by
@@ -3847,7 +3847,7 @@ theorem deletebeg_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
     simp only [deletebeg, ms_length, ms_unsetArray, stateExcept_bind, stateExcept_pure,
       mutableLength_run s a _ h.1, hsmall, ite_false, hloop, hsize, hne, Bool.false_eq_true]
     rw [hclear,hsizeEq]
-    simp [round9.deletionState,hcount]
+    simp [layer9.deletionState,hcount]
   · have hne : ((n-d).val != 0) = true := by rw [hsub]; simpa using hz
     have hcount : n.val.toNat-d.val.toNat ≠ 0 := by omega
     have haddr : (off+(d+one)-one).val = off.val+d.val := by
@@ -3865,44 +3865,44 @@ theorem deletebeg_physical {layout : MemoryLayoutMetadata} {s : MutableMemory α
       stateExcept_pure, mutableLength_run s a _ h.1, hsmall, ite_false, hloop, hsize, hne,
       ite_true,href,hset,List.set_set]
     rw [hclear,hsizeEq,hrefEq]
-    simp [round9.deletionState,hcount]
+    simp [layer9.deletionState,hcount]
 
-theorem deletion_convert (ops : round4.BigIntegerOps) (hops : ops.Lawful) (d : round4.IntegerValue) :
-    round9.convertInteger ops .i64 d =
+theorem deletion_convert (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (d : layer4.IntegerValue) :
+    layer9.convertInteger ops .i64 d =
       if d.fits then .ok (JInt.wrap .i64 d.val) else .error .inexact := by
   exact opusGrowth.convertInteger_i64 hops d
 
 theorem deletebeg_integer_run {α : Type} (layout : MemoryLayoutMetadata)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α)
-    (a : Nat) (d : round4.IntegerValue) :
-    (deletebeg (mutableStorage layout) (round9.integerToInt ops) a d).run s =
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α)
+    (a : Nat) (d : layer4.IntegerValue) :
+    (deletebeg (mutableStorage layout) (layer9.integerToInt ops) a d).run s =
       if d.fits then (deletebeg (mutableStorage layout) pure a (JInt.wrap .i64 d.val)).run s
       else (.error .inexact,s) := by
-  have heq : deletebeg (mutableStorage (α := α) layout) (round9.integerToInt ops) a d =
-      round9.integerToInt ops d >>= fun delta => deletebeg (mutableStorage layout) pure a delta := by
+  have heq : deletebeg (mutableStorage (α := α) layout) (layer9.integerToInt ops) a d =
+      layer9.integerToInt ops d >>= fun delta => deletebeg (mutableStorage layout) pure a delta := by
     simp only [deletebeg,pure_bind,bind_assoc]
   rw [heq,stateExcept_bind]
-  rw [show (round9.integerToInt ops d : MutationM α I).run s =
-    (round9.convertInteger ops .i64 d,s) from rfl]
+  rw [show (layer9.integerToInt ops d : MutationM α I).run s =
+    (layer9.convertInteger ops .i64 d,s) from rfl]
   rw [deletion_convert ops hops d]
   by_cases hf : d.fits <;> simp only [hf,ite_true,ite_false]
 
 theorem deleteend_integer_run {α : Type} (layout : MemoryLayoutMetadata)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α)
-    (a : Nat) (d : round4.IntegerValue) :
-    (deleteend (mutableStorage layout) (round9.integerToInt ops) a d).run s =
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α)
+    (a : Nat) (d : layer4.IntegerValue) :
+    (deleteend (mutableStorage layout) (layer9.integerToInt ops) a d).run s =
       if d.fits then (deleteend (mutableStorage layout) pure a (JInt.wrap .i64 d.val)).run s
       else (.error .inexact,s) := by
-  have heq : deleteend (mutableStorage (α := α) layout) (round9.integerToInt ops) a d =
-      round9.integerToInt ops d >>= fun delta => deleteend (mutableStorage layout) pure a delta := by
+  have heq : deleteend (mutableStorage (α := α) layout) (layer9.integerToInt ops) a d =
+      layer9.integerToInt ops d >>= fun delta => deleteend (mutableStorage layout) pure a delta := by
     simp only [deleteend,pure_bind,bind_assoc]
   rw [heq,stateExcept_bind]
-  rw [show (round9.integerToInt ops d : MutationM α I).run s =
-    (round9.convertInteger ops .i64 d,s) from rfl]
+  rw [show (layer9.integerToInt ops d : MutationM α I).run s =
+    (layer9.convertInteger ops .i64 d,s) from rfl]
   rw [deletion_convert ops hops d]
   by_cases hf : d.fits <;> simp only [hf,ite_true,ite_false]
 
-theorem deletebegSpec : round9.DeletebegSpec := by
+theorem deletebegSpec : layer9.DeletebegSpec := by
   intro α layout ops hops s a d hvalid hsize
   obtain ⟨mem,off,n,slots,h⟩ := validVector_vecAt hvalid
   have hlen : (s.contents a).length = n.val.toNat := by rw [h.contents,vwWindow_length h]
@@ -3941,7 +3941,7 @@ theorem deletebegSpec : round9.DeletebegSpec := by
     refine ⟨hp,hv'.valid,?_⟩
     rw [hv'.contents,hw,hdN,← h.contents]
 
-theorem deleteendSpec : round9.DeleteendSpec := by
+theorem deleteendSpec : layer9.DeleteendSpec := by
   intro α layout ops hops s a d hvalid hsize
   obtain ⟨mem,off,n,slots,h⟩ := validVector_vecAt hvalid
   have hlen : (s.contents a).length = n.val.toNat := by rw [h.contents,vwWindow_length h]

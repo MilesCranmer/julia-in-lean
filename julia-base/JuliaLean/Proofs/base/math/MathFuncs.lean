@@ -9,6 +9,7 @@ import JuliaLean.Proofs.base.math.FloatBits
 import JuliaLean.Proofs.base.math.Eval
 import JuliaLean.Proofs.base.special.exp.IntExp2
 import JuliaLean.Proofs.base.special.trig.MathFuncs
+import JuliaLean.Reasonable
 
 /-!
 `base/math.jl` and the pure-Julia Float64 functions of `base/special/` (master
@@ -24,6 +25,60 @@ namespace JuliaLean.MathFuncs
 
 open JuliaLean.Registry
 
+open JuliaLean.Float JuliaLean.Reasonable in
+def remPio2KernelSignReasonable : Prop :=
+  ∀ x : F64, ReasonableF64 x → F64.isfinite x = true →
+    (F64.lt F64.zero x = true → 0 < (remPio2Kernel x).1) ∧
+    (F64.le x F64.zero = true → (remPio2Kernel x).1 < 0)
+
+theorem remPio2KernelSignReasonable_weaken :
+    remPio2KernelSign → remPio2KernelSignReasonable :=
+  fun h x _ => h x
+
+open JuliaLean.Float in
+theorem remPio2KernelSignReasonable_refuted : ¬ remPio2KernelSignReasonable := by
+  intro h
+  let x := F64.ofBits 0xc202a05f20000000
+  have bad := (h x (by decide +kernel) (by decide +kernel)).2 (by decide +kernel)
+  exact absurd bad (by decide +kernel)
+
+open JuliaLean.Float JuliaLean.Reasonable in
+def powNegZeroOddSignReasonable : Prop :=
+  ∀ n : Int, ReasonableInt n → n % 2 = 1 → n.natAbs < 2^53 →
+    ∃ r, powFF (F64.neg F64.zero) (F64.ofInt n) = .ok r ∧ F64.signbit r = true
+
+theorem powNegZeroOddSignReasonable_weaken (h : powNegZeroOddSign) :
+    powNegZeroOddSignReasonable := fun n _ => h n
+
+open JuliaLean.Float in
+set_option maxRecDepth 100000 in
+set_option exponentiation.threshold 4096 in
+theorem powNegZeroOddSignReasonable_refuted : ¬ powNegZeroOddSignReasonable := by
+  intro h
+  obtain ⟨r, hr, hs⟩ := h 24577 (by decide) (by decide) (by decide)
+  have hv : powFF (F64.neg F64.zero) (F64.ofInt 24577) = .ok F64.zero := by decide
+  rw [hv] at hr
+  cases hr
+  exact absurd hs (by decide)
+
+open JuliaLean.Reasonable in
+def rem2piFloat32RangeReasonable : Prop :=
+  ∀ x : F32, ReasonableFl (JuliaLean.Promotion.Fl.ofBits x.toNat :
+      JuliaLean.Promotion.Fl JuliaLean.Promotion.single) → F32.isfinite x = true →
+    0 ≤ (F32.toRat (mod2pi32 x)).1 ∧
+      (F32.toRat (mod2pi32 x)).1 * 10^17 < 628318530717958648 * ((F32.toRat (mod2pi32 x)).2 : Int)
+
+theorem rem2piFloat32RangeReasonable_weaken (h : rem2piFloat32Range) :
+    rem2piFloat32RangeReasonable := fun x _ => h x
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 10000000 in
+set_option exponentiation.threshold 4096 in
+theorem rem2piFloat32RangeReasonable_refuted : ¬ rem2piFloat32RangeReasonable := by
+  intro h
+  have bad := h (BitVec.ofNat 32 0xb2800000) (by decide) (by decide)
+  exact absurd bad.2 (by decide)
+
 /-- Registry entries of this area. -/
 def entries : List Entry := [
   { id := "mathfuncs-pow-negzero-odd", juliaFile := "base/special/pow.jl",
@@ -31,6 +86,8 @@ def entries : List Entry := [
     statement := "(-0.0)^Float64(n) is -0.0 or -Inf for every odd integer n with |n| < 2^53.",
     source := "IEEE 754-2019 9.2.1 pow; agreement with ^(::Float64, ::Integer), base/special/pow.jl:7-31,58-75", status := .refuted,
     prop := ``powNegZeroOddSign, thm := some ``powNegZeroOddSign_refuted,
+    rprop := some ``powNegZeroOddSignReasonable, rweaken := some ``powNegZeroOddSignReasonable_weaken,
+    rstatus := .refuted, rthm := some ``powNegZeroOddSignReasonable_refuted,
     issue := "none found (queries: negative zero power odd, pow -0.0 odd, signed zero pow, pow_body zero, pow negative zero, power negative zero sign)",
     notes := "(-0.0)^24577.0 === 0.0 and (-0.0)^-24577.0 === Inf, but (-0.0)^24577 === -0.0: line 22 ignores odd exponents outside the power-by-squaring range." },
   { id := "mathfuncs-exp2-int128-wrap", juliaFile := "base/special/exp.jl",
@@ -55,6 +112,8 @@ def entries : List Entry := [
     statement := "mod2pi(x) lies in [0, 2pi) for every finite Float32 x.",
     source := "base/math.jl:1223 (mod2pi docstring)", status := .refuted,
     prop := ``rem2piFloat32Range, thm := some ``rem2piFloat32Range_refuted,
+    rprop := some ``rem2piFloat32RangeReasonable, rweaken := some ``rem2piFloat32RangeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``rem2piFloat32RangeReasonable_refuted,
     issue := "none found (queries: mod2pi Float32, rem2pi Float32, mod2pi range, rem2pi range, mod2pi returns 2pi, mod2pi, rem2pi)",
     notes := "mod2pi(-nextfloat(0f0)) == 6.2831855f0 > 2pi: Float32(rem2pi(Float64(x))) rounds to Float32(2pi). Documentation-level (P3)." },
   { id := "mathfuncs-rempio2-kernel-sign", juliaFile := "base/special/rem_pio2.jl",
@@ -62,6 +121,8 @@ def entries : List Entry := [
     statement := "rem_pio2_kernel(x) returns k > 0 for x > 0 and k < 0 for x <= 0, for every finite Float64.",
     source := "base/special/rem_pio2.jl:218 (rem_pio2_kernel docstring)", status := .refuted,
     prop := ``remPio2KernelSign, thm := some ``remPio2KernelSign_refuted,
+    rprop := some ``remPio2KernelSignReasonable, rweaken := some ``remPio2KernelSignReasonable_weaken,
+    rstatus := .refuted, rthm := some ``remPio2KernelSignReasonable_refuted,
     issue := "none found (queries: rem_pio2_kernel, paynehanek quadrant, rem2pi, Payne-Hanek); related #63574",
     notes := "rem_pio2_kernel(-3.0e300) returns k = 0; the Payne-Hanek branch returns the quadrant mod 4 only." },
   { id := "mathfuncs-copysign-float", juliaFile := "base/floatfuncs.jl",

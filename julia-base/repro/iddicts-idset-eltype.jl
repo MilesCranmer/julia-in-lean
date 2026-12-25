@@ -1,27 +1,63 @@
-# IdSet push! (base/idset.jl:48-70) neither converts nor checks its argument
-# against the element type. An IdSet{Int} accepts a String; iterate's
-# s.list[state]::S cast (base/idset.jl:125) then throws TypeError, and
-# union! (base/abstractset.jl:105-111) stops early because it trusts
-# length(s) == max_values(T).
-s = IdSet{Int}()
-push!(s, "a string")
-accepted = ("a string" in s) && length(s) == 1
-c = try
-    collect(s); "no error"
+id = "iddicts-idset-eltype"
+
+# push! accepts a value outside IdSet's declared element type.
+bad_iter = IdSet{Int}()
+push!(bad_iter, "a string")
+accepted = ("a string" in bad_iter) && length(bad_iter) == 1
+iter_error = try
+    collect(bad_iter)
+    "no error"
 catch e
     typeof(e)
 end
-setcmp = try
-    push!(Set{Int}(), "a string"); "accepted"
+set_error = try
+    push!(Set{Int}(), "a string")
+    "accepted"
 catch e
     typeof(e)
 end
-b = IdSet{Bool}(Any[1, 2, true, false])
-println("IdSet{Int} push!(s, \"a string\"): in = ", "a string" in s, ", length = ", length(s))
-println("collect(s) threw: ", c)
-println("push!(Set{Int}(), \"a string\") threw: ", setcmp)
-println("IdSet{Bool}(Any[1, 2, true, false]): length = ", length(b),
-        ", true in = ", true in b, ", false in = ", false in b)
-if accepted && c === TypeError
-    println("REPRODUCED iddicts-idset-eltype")
+
+# union! trusts the declared Bool eltype and stops at max_values(Bool), even
+# though s already contains an Int that is distinct under IdSet identity.
+s = push!(Base.IdSet{Bool}(), 1)
+t = push!(push!(Base.IdSet{Bool}(), true), false)
+ref = copy(s)
+foreach(x -> push!(ref, x), t)
+union!(s, t)
+union_result = (length(s), true in s, false in s)
+push_result = (length(ref), true in ref, false in ref)
+s_collect = try
+    collect(s)
+    "no error"
+catch e
+    typeof(e)
 end
+
+control = push!(Base.IdSet{Bool}(), true)
+union!(control, t)
+control_result = (length(control), true in control, false in control)
+
+# The eltype guard prevents early exit for an Any input on pinned Julia.
+any_input = IdSet{Bool}(Any[1, 2, true, false])
+any_result = (length(any_input), true in any_input, false in any_input)
+set_control = collect(push!(Set{Bool}(), 1))
+
+println("IdSet{Int} push!(s, \"a string\"): in = ", "a string" in bad_iter,
+        ", length = ", length(bad_iter))
+println("collect(IdSet{Int}) threw: ", iter_error)
+println("push!(Set{Int}(), \"a string\") threw: ", set_error)
+println("union! result (length, true in, false in) = ", union_result)
+println("one-by-one result (length, true in, false in) = ", push_result)
+println("collect(union! result) threw: ", s_collect)
+println("valid Bool control (length, true in, false in) = ", control_result)
+println("Any-input constructor (length, true in, false in) = ", any_result)
+println("Set{Bool} conversion control = ", set_control)
+
+reproduced =
+    accepted && iter_error === TypeError && set_error === MethodError &&
+    union_result == (2, true, false) &&
+    push_result == (3, true, true) &&
+    s_collect === TypeError &&
+    control_result == (2, true, true) &&
+    set_control == Bool[1]
+println((reproduced ? "REPRODUCED " : "NOT_REPRODUCED ") * id)

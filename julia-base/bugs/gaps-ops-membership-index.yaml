@@ -1,0 +1,70 @@
+id: gaps-ops-membership-index
+title: "StepRangeLen membership rejects values returned by indexing"
+priority: P1
+kind: wrong-result
+area: Base
+files: [base/range.jl, base/twiceprecision.jl]
+functions: ["in(::Real, ::AbstractRange)", "_in_range", "getindex(::StepRangeLen, ::Int64)"]
+summary: |
+  Several finite StepRangeLen values returned at valid indices fail membership
+  in the same range. A two-element Float16 range constructed from ordinary
+  values returns Float16(64.06) from last(r), but last(r) in r is false.
+  Rounded quotient reconstruction can select an adjacent or out-of-bounds index
+  even though direct indexing produced the queried value.
+likelihood: |
+  Public ranges with Float16, Float32, or Float64 elements trigger the defect.
+  The leading Float16 and Float64 witnesses have only two elements and ordinary
+  finite values. Large lengths and values near rounding boundaries increase its
+  frequency.
+maybe_intended: ""
+reproducer: |
+  r = Base.StepRangeLen{Float16}(64.03125f0, 0.02f0, 2)
+  x = last(r)
+  collect(r)             # Float16[64.0, 64.06]
+  x in r                 # false
+  x in collect(r)        # true
+
+  r64 = range(1.0; step=1.2e-16, length=2)
+  r64[2] in r64          # false
+output:
+  release: |
+    VERSION=1.13.2 values=[1.0, 1.0000000000000002] range_membership=false collected_membership=true
+    REPRODUCED gaps-ops-membership-index
+    typeof(r) = StepRangeLen{Float16, Float32, Float32, Int64}
+    collect(r): Float16[64.0, 64.06]
+    step(r): Float16(0.02)
+    (x - first(r)) / step(r) + 1: Float16(4.125)
+    x in r: false
+    REPRODUCED gaps-ops-membership-index-steprangelen-f16
+  nightly: |
+    VERSION=1.15.0-DEV.unknown values=[1.0, 1.0000000000000002] range_membership=false collected_membership=true
+    REPRODUCED gaps-ops-membership-index
+    typeof(r) = StepRangeLen{Float16, Float32, Float32, Int64}
+    collect(r): Float16[64.0, 64.06]
+    step(r): Float16(0.02)
+    (x - first(r)) / step(r) + 1: Float16(4.125)
+    x in r: false
+    REPRODUCED gaps-ops-membership-index-steprangelen-f16
+reproduced: {release: true, nightly: true}
+expected: |
+  Every finite value returned from a valid index is a member of the same finite
+  range.
+promised_by: |
+  Collection membership must agree with collection indexing. The relevant
+  implementation is `base/range.jl:1475-1484`.
+cause: |
+  Membership estimates an index from a rounded floating quotient, then checks
+  only that estimated index. Rounding can select the wrong adjacent index.
+possible_fix: |
+  Check adjacent candidate indices when the quotient is near a rounding boundary,
+  or compare against the endpoint/index representation without lossy inversion.
+duplicates:
+  issues: []
+  queries: ["range membership Float16 Float32 LinRange", "StepRangeLen indexed value in range false"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.Operations.MembershipContainsIndexedValues
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.Operations.membershipContainsIndexedValuesRefuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.Operations.MembershipContainsIndexedValuesReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/operations.lean`)
+covers: [gaps-search-membership-f16, gaps-search-membership-f32]

@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.ShowCov.AlignmentInf
   theorem: JuliaLean.ShowCov.alignmentInf_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShowCov.AlignmentInfReasonable_refuted (`JuliaLean/Proofs/base/show/coverage.lean`)

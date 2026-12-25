@@ -6,7 +6,7 @@ namespace JuliaLean.Proofs.base.osinfo
 
 open JuliaLean.Registry
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.osinfo
 open JuliaLean.base.strings.io (JuliaSymbol)
@@ -89,15 +89,15 @@ def KernelFamilyExclusionCorrect : Prop :=
     let name := symbolClassifierCarrier os
     [iswindows name, islinux name, isbsd name, isjsvm name].count true ≤ 1
 
-end Round1
+end Layer1
 
 end JuliaLean.Proofs.base.osinfo
 
 section
-namespace JuliaLean.ChatGPT.Batch4.Group10
-open JuliaLean.base.osinfo JuliaLean.Proofs.base.osinfo.Round1
+namespace JuliaLean.Derived.Topic4.Group10
+open JuliaLean.base.osinfo JuliaLean.Proofs.base.osinfo.Layer1
 
-theorem OsinfoUnixFamilyRelations_proven : JuliaLean.Proofs.base.osinfo.Round1.UnixFamilyRelationshipCorrect := by
+theorem OsinfoUnixFamilyRelations_proven : JuliaLean.Proofs.base.osinfo.Layer1.UnixFamilyRelationshipCorrect := by
   intro os _
   dsimp only
   by_cases h0 : symbolClassifierCarrier os = "Linux"
@@ -114,7 +114,7 @@ theorem OsinfoUnixFamilyRelations_proven : JuliaLean.Proofs.base.osinfo.Round1.U
     decide
   simp [islinux, isapple, isfreebsd, isopenbsd, isnetbsd, isdragonfly, iswindows, isjsvm, isbsd, isunix, h0, h1, h2, h3]
 
-theorem OsinfoBsdFamilyPartition_proven : JuliaLean.Proofs.base.osinfo.Round1.BsdFamilyPartitionCorrect := by
+theorem OsinfoBsdFamilyPartition_proven : JuliaLean.Proofs.base.osinfo.Layer1.BsdFamilyPartitionCorrect := by
   intro os _
   dsimp only
   by_cases h0 : symbolClassifierCarrier os = "FreeBSD"
@@ -137,7 +137,7 @@ theorem OsinfoBsdFamilyPartition_proven : JuliaLean.Proofs.base.osinfo.Round1.Bs
     decide
   simp [islinux, isapple, isfreebsd, isopenbsd, isnetbsd, isdragonfly, iswindows, isjsvm, isbsd, isunix, h0, h1, h2, h3, h4, h5]
 
-theorem OsinfoKernelFamilySeparation_proven : JuliaLean.Proofs.base.osinfo.Round1.KernelFamilyExclusionCorrect := by
+theorem OsinfoKernelFamilySeparation_proven : JuliaLean.Proofs.base.osinfo.Layer1.KernelFamilyExclusionCorrect := by
   intro os _
   dsimp only
   by_cases h0 : symbolClassifierCarrier os = "Windows"
@@ -172,7 +172,7 @@ theorem OsinfoKernelFamilySeparation_proven : JuliaLean.Proofs.base.osinfo.Round
     decide
   simp [islinux, isapple, isfreebsd, isopenbsd, isnetbsd, isdragonfly, iswindows, isjsvm, isbsd, isunix, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9]
 
-end JuliaLean.ChatGPT.Batch4.Group10
+end JuliaLean.Derived.Topic4.Group10
 end
 
 namespace JuliaLean.Proofs.base.osinfo
@@ -181,17 +181,17 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["islinux(::Symbol)", "isapple(::Symbol)", "isfreebsd(::Symbol)", "isunix(::Symbol)"],
     statement := "For every Symbol name, Linux, Apple and FreeBSD are pairwise exclusive, and each of them is Unix.",
     source := "doc/src/manual/handling-operating-system-variation.md:15; base/osinfo.jl:29-43,51,64,78,136", status := .proven,
-    prop := ``JuliaLean.Proofs.base.osinfo.Round1.UnixFamilyRelationshipCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group10.OsinfoUnixFamilyRelations_proven },
+    prop := ``JuliaLean.Proofs.base.osinfo.Layer1.UnixFamilyRelationshipCorrect, thm := some ``JuliaLean.Derived.Topic4.Group10.OsinfoUnixFamilyRelations_proven },
   { id := "osinfo-bsd-family-partition", juliaFile := "base/osinfo.jl",
     juliaFns := ["isbsd(::Symbol)", "isfreebsd(::Symbol)", "isopenbsd(::Symbol)", "isnetbsd(::Symbol)", "isdragonfly(::Symbol)", "isapple(::Symbol)"],
     statement := "For every Symbol name, FreeBSD, OpenBSD, NetBSD, DragonFly and Apple are mutually exclusive, isbsd holds exactly when one of them does, and isbsd without isapple selects exactly the four non-Apple families.",
     source := "base/osinfo.jl:53-136 (isbsd and family docstrings)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.osinfo.Round1.BsdFamilyPartitionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group10.OsinfoBsdFamilyPartition_proven },
+    prop := ``JuliaLean.Proofs.base.osinfo.Layer1.BsdFamilyPartitionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group10.OsinfoBsdFamilyPartition_proven },
   { id := "osinfo-kernel-family-separation", juliaFile := "base/osinfo.jl",
     juliaFns := ["iswindows(::Symbol)", "islinux(::Symbol)", "isbsd(::Symbol)", "isjsvm(::Symbol)"],
     statement := "For every Symbol name, at most one of the Windows, Linux, BSD and JavaScript-VM family predicates holds.",
     source := "base/osinfo.jl:23-147; doc/src/manual/handling-operating-system-variation.md:3-15", status := .proven,
-    prop := ``JuliaLean.Proofs.base.osinfo.Round1.KernelFamilyExclusionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group10.OsinfoKernelFamilySeparation_proven }
+    prop := ``JuliaLean.Proofs.base.osinfo.Layer1.KernelFamilyExclusionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group10.OsinfoKernelFamilySeparation_proven }
 ]
 
 end JuliaLean.Proofs.base.osinfo

@@ -71,5 +71,8 @@ duplicates:
     - "issues: signed unsigned"
     - "prs: signed unsigned"
 lean:
-  property: JuliaLean.Proofs.base.div.Round1.AllBitIntegerDirectedWrappers
-  theorem: JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerDirectedWrapperCorrectV2_refuted
+  property: JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappers
+  theorem: JuliaLean.Derived.Topic4.Group17.DivBitintegerDirectedWrapperCorrectV2_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappersReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

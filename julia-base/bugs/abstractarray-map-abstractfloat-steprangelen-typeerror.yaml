@@ -1,0 +1,72 @@
+id: abstractarray-map-abstractfloat-steprangelen-typeerror
+title: "map(AbstractFloat, StepRangeLen) throws TypeError"
+priority: P2
+kind: wrong-exception
+area: Arrays
+files: [base/abstractarray.jl, base/range.jl]
+functions: ["map(::Type{T}, r::StepRangeLen) where {T<:AbstractFloat}"]
+summary: |
+  Mapping AbstractFloat over a Float64 StepRangeLen throws TypeError instead of
+  returning the mapped range. For example, map(AbstractFloat,
+  Base.StepRangeLen(1.0, 0.25, 3)) constructs a StepRangeLen{Float64}, then
+  asserts that result as StepRangeLen{AbstractFloat}. The same failure occurs
+  for a floating colon range. Mapping Real over the colon range and mapping
+  AbstractFloat over a collected Vector both succeed.
+likelihood: |
+  Any caller mapping AbstractFloat over a floating StepRangeLen encounters this
+  TypeError, including ranges built directly or with colon syntax.
+maybe_intended: ""
+reproducer: |
+  map(AbstractFloat, Base.StepRangeLen(1.0, 0.25, 3))
+  map(AbstractFloat, 1.0:0.25:1.5)
+  map(Real, 1.0:0.25:1.5)
+  map(AbstractFloat, collect(1.0:0.25:1.5))
+  map(AbstractFloat, [1.0, 1.25, 1.5])
+output:
+  release: |
+    StepRangeLen constructor: TypeError: expected StepRangeLen{AbstractFloat}, got StepRangeLen{Float64, Float64, Float64, Int64}
+    floating colon range: TypeError: expected StepRangeLen{AbstractFloat}, got StepRangeLen{Float64, Float64, Float64, Int64}
+    Real colon range: [1.0, 1.25, 1.5]
+    collected range: [1.0, 1.25, 1.5]
+    dense vector: [1.0, 1.25, 1.5]
+    REPRODUCED abstractarray-map-abstractfloat-steprangelen-typeerror
+  nightly: |
+    StepRangeLen constructor: TypeError: expected StepRangeLen{AbstractFloat}, got StepRangeLen{Float64, Float64, Float64, Int64}
+    floating colon range: TypeError: expected StepRangeLen{AbstractFloat}, got StepRangeLen{Float64, Float64, Float64, Int64}
+    Real colon range: [1.0, 1.25, 1.5]
+    collected range: [1.0, 1.25, 1.5]
+    dense vector: [1.0, 1.25, 1.5]
+    REPRODUCED abstractarray-map-abstractfloat-steprangelen-typeerror
+reproduced: {release: true, nightly: true}
+expected: |
+  map(AbstractFloat, Base.StepRangeLen(1.0, 0.25, 3)) returns a range of length
+  three rather than throwing. The dense Vector contrast succeeds, as do the
+  AbstractFloat mapping of a collected range and Real mapping of the colon range.
+promised_by: |
+  base/abstractarray.jl:1269 defines the AbstractFloat-specific StepRangeLen map
+  method. Scalar conversion accepts the Float64 elements, and the public map
+  operation should return the mapped elements without failing its result type
+  assertion.
+cause: |
+  The method builds its output StepRangeLen using the mapped reference and step.
+  Converting those Float64 values to AbstractFloat returns Float64 values, so
+  construction infers StepRangeLen{Float64}; the method then asserts the
+  incompatible StepRangeLen{AbstractFloat} type.
+possible_fix: |
+  Avoid asserting the constructed Float64 StepRangeLen as
+  StepRangeLen{AbstractFloat}; construct a representation compatible with the
+  requested element type or use the generic mapping behavior.
+duplicates:
+  issues:
+    - {number: 54364, relation: related}
+  queries:
+    - "issues: JuliaLang/julia map AbstractFloat StepRangeLen TypeError"
+    - "issues: JuliaLang/julia map AbstractFloat floating range"
+lean:
+  property: JuliaLean.Proofs.base.abstractarray.ExtendedRange.mapAbstractFloatProp
+  theorem: JuliaLean.Proofs.base.abstractarray.ExtendedRange.mapAbstractFloatRefuted
+  notes: |
+    Compiled reasonable-input refutation:
+    JuliaLean.Proofs.base.abstractarray.ExtendedRange.mapAbstractFloatReasonableRefuted
+    Registry entry: abstractarray-extended-1269.
+covers: [abstractarray-extended-1269]

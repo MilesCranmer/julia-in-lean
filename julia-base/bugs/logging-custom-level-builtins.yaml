@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.Logging.CustomLevelAcceptedByBuiltins
   theorem: JuliaLean.Logging.customLevelAcceptedByBuiltins_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Logging.CustomLevelAcceptedByBuiltinsReasonable_refuted (`JuliaLean/Proofs/base/logging/logging/Registry.lean`)

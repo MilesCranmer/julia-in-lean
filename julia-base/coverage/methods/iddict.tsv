@@ -28,4 +28,4 @@ base/iddict.jl	151	160	get!	get!(d::IdDict{K,V}, @nospecialize(key), @nospeciali
 base/iddict.jl	162	169	get	get(default::Callable, d::IdDict{K,V}, @nospecialize(key)) where {K, V}	modelled	iddict-callable-get	
 base/iddict.jl	171	183	get!	get!(default::Callable, d::IdDict{K,V}, @nospecialize(key)) where {K, V}	modelled	iddicts-token-getbang	
 base/iddict.jl	185	185	in	in(@nospecialize(k), v::KeySet{<:Any,<:IdDict})	modelled	iddicts-token-lookup	
-base/iddict.jl	189	189	filter!	filter!(f, d::IdDict)	todo		trivial: direct forwarder to AbstractDict's shared one-pass filter model; no IdDict-specific behavior remains.
+base/iddict.jl	189	189	filter!	filter!(f, d::IdDict)	modelled	iddict-one-pass-filter-identity-lookups	A successful filter preserves a lookup unless a rejected pair has the queried key identity.

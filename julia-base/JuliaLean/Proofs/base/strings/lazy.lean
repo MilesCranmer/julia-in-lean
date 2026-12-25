@@ -255,7 +255,7 @@ def ForwardingContract : Prop :=
 end JuliaLean.Proofs.base.strings.lazy
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group21
+namespace JuliaLean.Derived.Topic4.Group21
 
 set_option Elab.async false
 
@@ -1470,8 +1470,8 @@ theorem lazyPrintSprintSuccess {E V Ty : Type} (c : JuliaLean.base.intfuncs.Digi
     change bytes = printed.bytes at hp
     exact ⟨finalState, by rw [hp]⟩
 
-end JuliaLean.ChatGPT.Batch4.Group21
-namespace JuliaLean.ChatGPT.Batch8.Group13
+end JuliaLean.Derived.Topic4.Group21
+namespace JuliaLean.Derived.Topic8.Group13
 universe u
 
 set_option Elab.async false
@@ -1479,7 +1479,7 @@ set_option maxHeartbeats 2000000
 set_option maxRecDepth 32768
 
 open JuliaLean JuliaLean.base.strings.lazy JuliaLean.Proofs.base.strings.lazy
-open JuliaLean.ChatGPT.Batch4.Group21
+open JuliaLean.Derived.Topic4.Group21
 
 /-- Keep the source wrapper's matcher abstract until its result is specialized. -/
 theorem lazyLastindexForwards {E V Ty : Type}
@@ -1515,11 +1515,403 @@ theorem StringscovaLazyForwarders_proven : JuliaLean.Proofs.base.strings.lazy.Fo
     StringscovaLazyCodeunitFaithful_proven, StringscovaLazyCodeunitsFaithful_proven,
     StringscovaLazyIsvalidFaithful_proven⟩
 
-end JuliaLean.ChatGPT.Batch8.Group13
+end JuliaLean.Derived.Topic8.Group13
 
 namespace JuliaLean.Proofs.base.strings.lazy
 
 open JuliaLean.Registry
+
+open JuliaLean JuliaLean.base.strings.lazy
+open JuliaLean.Derived.Topic4.Group21
+
+private theorem tailEnsureRoom (data : List UInt8) (len n : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (htotal : len + n < 2 ^ 63) :
+    ∃ ready : List UInt8,
+      (LazyPrintOps.ensureroom (LazyPrintOps.u n)).run (lazyPrintBuffer data len) =
+        .ok () (lazyPrintBuffer ready len) ∧
+      len + n ≤ ready.length ∧ ready.length < 2 ^ 63 ∧
+      ready.take len = data.take len := by
+  rw [lazyPrintEnsureEquation data len n hfits hdata (by omega)]
+  by_cases hgrow : data.length - len < n
+  · rw [if_pos hgrow]
+    let desired := LazyPrintOps.i ((len : Int) + n)
+    have hover := lazyPrintOverallocationBound desired (by
+      rw [lazyPrintIVal _ (by omega) (by omega)]
+      omega)
+    generalize halloc : LazyPrintOps.overallocation desired = capacity at hover
+    let cap := capacity.val.toNat
+    have hd : desired.val = (len : Int) + n :=
+      lazyPrintIVal _ (by omega) (by omega)
+    rw [hd] at hover
+    have hnonneg : 0 ≤ capacity.val := by omega
+    have hcv : (cap : Int) = capacity.val := by
+      exact Int.toNat_of_nonneg hnonneg
+    have hcap : 0 < cap := by omega
+    have hcsmall : cap < 2 ^ 63 := by omega
+    have hroom : len + n ≤ cap := by omega
+    have hceq : capacity = LazyPrintOps.i cap := by
+      apply Subtype.ext
+      rw [lazyPrintIVal _ (by omega) (by omega)]
+      exact hcv.symm
+    have hc : LazyPrintOps.imin LazyPrintOps.imaxval
+        (LazyPrintOps.overallocation (LazyPrintOps.i ((len : Int) + n))) =
+          LazyPrintOps.i cap := by
+      change LazyPrintOps.imin LazyPrintOps.imaxval (LazyPrintOps.overallocation desired) = _
+      rw [halloc, lazyPrintCapSelf, hceq]
+    have hdcast : LazyPrintOps.i ((len : Int) + n) = LazyPrintOps.i ((len + n : Nat) : Int) :=
+      congrArg LazyPrintOps.i (Int.natCast_add len n).symm
+    have hresize := lazyPrintResizeBuffer data len (len + n) cap
+      (by omega) hfits hcap hcsmall (by omega) (by simpa only [hdcast] using hc)
+    refine ⟨data.take len ++ List.replicate (cap - len) 0, ?_, ?_, ?_, ?_⟩
+    · simpa only [hdcast] using hresize
+    · simp only [List.length_append, List.length_take, List.length_replicate,
+        Nat.min_eq_left hfits]
+      omega
+    · simp only [List.length_append, List.length_take, List.length_replicate,
+        Nat.min_eq_left hfits]
+      omega
+    · simpa only [List.length_take, Nat.min_eq_left hfits] using
+        (List.take_append_length (l₁ := data.take len)
+          (l₂ := List.replicate (cap - len) (0 : UInt8)))
+  · rw [if_neg hgrow]
+    exact ⟨data, rfl, by omega, hdata, rfl⟩
+
+private theorem tailWriteAll (data src : List UInt8) (len : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (htotal : len + src.length < 2 ^ 63) :
+    ∃ written : List UInt8,
+      (LazyPrintOps.unsafeWrite src).run (lazyPrintBuffer data len) =
+        .ok (LazyPrintOps.i src.length) (lazyPrintBuffer written (len + src.length)) ∧
+      len + src.length ≤ written.length ∧ written.length < 2 ^ 63 ∧
+      written.take (len + src.length) = data.take len ++ src := by
+  obtain ⟨ready, hens, hroom, hcap, hprefix⟩ :=
+    tailEnsureRoom data len src.length hfits hdata htotal
+  have hready : len ≤ ready.length := by omega
+  have hmin : min src.length (ready.length - len) = src.length := Nat.min_eq_left (by omega)
+  have hw := lazyPrintWriteAfterEnsure src ready len (lazyPrintBuffer data len)
+    hready hcap (by omega) hens
+  rw [hmin, List.take_length] at hw
+  let written := ready.take len ++ src ++ ready.drop (len + src.length)
+  have hlength : written.length = ready.length := by
+    simpa only [written, List.take_length] using
+      (lazyPrintWriteDataLength ready src len src.length hready (Nat.le_refl _) hroom)
+  refine ⟨written, hw, by omega, by omega, ?_⟩
+  have hp := lazyPrintWriteDataPrefix ready src len src.length hready (Nat.le_refl _)
+  simpa only [written, List.take_length, hprefix] using hp
+
+private theorem tailTakeStringBytes (data : List UInt8) (len : Nat)
+    (hlen : len < 2 ^ 63) (bytes : List UInt8) (finalState : LazyPrintOps.BufferState)
+    (h : LazyPrintOps.takestring.run (lazyPrintBuffer data len) = .ok bytes finalState) :
+    bytes = data.take len := by
+  have hv : (LazyPrintOps.i len).val = (len : Int) :=
+    lazyPrintIVal _ (by omega) (by omega)
+  have hslice : LazyPrintOps.slice data (LazyPrintOps.i 1).val (LazyPrintOps.i len).val =
+      data.take len := by
+    simp only [LazyPrintOps.slice, hv, show (LazyPrintOps.i 1).val = 1 from rfl,
+      Int.sub_self, Int.toNat_zero, List.drop_zero]
+    rw [Int.sub_add_cancel, Int.toNat_natCast]
+  have hz : (if (LazyPrintOps.i len).val = 0 then [] else data.take len) = data.take len := by
+    rw [hv]
+    by_cases he : len = 0
+    · simp only [he, Int.natCast_zero, ite_true, List.take_zero]
+    · rw [if_neg (by omega)]
+  change EStateM.Result.ok
+    (if (LazyPrintOps.rangeLength (LazyPrintOps.i 1) (LazyPrintOps.i len)).val = 0
+      then ([] : List UInt8)
+      else LazyPrintOps.slice data (LazyPrintOps.i 1).val (LazyPrintOps.i len).val)
+    _ = .ok bytes finalState at h
+  rw [lazyPrintRangeLengthOne len hlen, hslice, hz] at h
+  cases h
+  rfl
+
+private theorem tailSimilarData (data : List UInt8) (len : Nat) (capacity : LazyPrintOps.I) :
+    LazyPrintOps.similarData (lazyPrintBuffer data len) capacity =
+      if capacity.val < 0 then .error (.jl (.inexactError "convert"))
+      else .ok (List.replicate capacity.val.toNat 0) := rfl
+
+private theorem tailResizeSuccess (data : List UInt8) (len : Nat) (desired : Nat)
+    (capacity : LazyPrintOps.I) (hfits : len ≤ data.length) (hlen : len < 2 ^ 63)
+    (hc : LazyPrintOps.imin LazyPrintOps.imaxval
+      (LazyPrintOps.overallocation (LazyPrintOps.i desired)) = capacity)
+    (hcapNonzero : capacity.val ≠ 0) (nextState : LazyPrintOps.BufferState)
+    (h : (LazyPrintOps.resize (LazyPrintOps.i desired) false).run (lazyPrintBuffer data len) =
+      .ok () nextState) :
+    ∃ ready : List UInt8, nextState = lazyPrintBuffer ready len ∧
+      len ≤ ready.length ∧ ready.length < 2 ^ 63 := by
+  have hspan := lazyPrintBufferSpan data len
+  have hcapNonneg : 0 ≤ capacity.val := by
+    apply Classical.byContradiction
+    intro hneg
+    have hncap : capacity.val < 0 := by omega
+    have halloc : LazyPrintOps.similarData (lazyPrintBuffer data len) capacity =
+        .error (.jl (.inexactError "convert")) := by
+      rw [tailSimilarData, if_pos hncap]
+    exact lazyPrintResizeAllocError (lazyPrintBuffer data len) (LazyPrintOps.i desired) capacity
+      (LazyPrintOps.i 1) (LazyPrintOps.i len) nextState _ hc hspan halloc h
+  let cap := capacity.val.toNat
+  have hcv : (cap : Int) = capacity.val := by
+    dsimp only [cap]
+    omega
+  have hcmax := capacity.property.2
+  change capacity.val ≤ 9223372036854775807 at hcmax
+  have hcap : 0 < cap := by omega
+  have hcsmall : cap < 2 ^ 63 := by omega
+  have hceq : capacity = LazyPrintOps.i cap := by
+    apply Subtype.ext
+    rw [lazyPrintIVal _ (by omega) (by omega)]
+    exact hcv.symm
+  have halloc : LazyPrintOps.similarData (lazyPrintBuffer data len) capacity =
+      .ok (List.replicate cap 0) := by
+    rw [tailSimilarData, if_neg (Int.not_lt.mpr hcapNonneg)]
+  have hfitcap : len ≤ cap := by
+    apply Classical.byContradiction
+    intro hout
+    have hlv : (LazyPrintOps.i len).val = (len : Int) := lazyPrintIVal _ (by omega) (by omega)
+    have hone : (LazyPrintOps.i 1).val = 1 := by decide
+    have hcopy : (if (LazyPrintOps.i len).val = 0 then Except.ok (List.replicate cap (0 : UInt8))
+        else LazyPrintOps.copyto (List.replicate cap 0) (LazyPrintOps.i 1) data
+          (LazyPrintOps.i 1) (LazyPrintOps.i len)) = .error (.jl .boundsError) := by
+      simp only [hlv, show (len : Int) ≠ 0 by omega, ↓reduceIte,
+        LazyPrintOps.copyto, hlv, show ¬ (len : Int) < 0 by omega, ↓reduceIte,
+        hone, List.length_replicate]
+      rw [if_neg (by omega)]
+    exact lazyPrintResizeCopyError (lazyPrintBuffer data len) (LazyPrintOps.i desired) capacity
+      (LazyPrintOps.i 1) (LazyPrintOps.i len) (LazyPrintOps.i len)
+      (List.replicate cap 0) nextState (.jl .boundsError) hc hspan halloc hcapNonzero
+      (lazyPrintRangeLengthOne len (by omega)) hcopy h
+  have hresize := lazyPrintResizeBuffer data len desired cap hlen hfits hcap hcsmall hfitcap
+    (hc.trans hceq)
+  rw [hresize] at h
+  have hstate := (EStateM.Result.ok.inj h).2.symm
+  refine ⟨_, hstate, ?_, ?_⟩ <;>
+    simp only [List.length_append, List.length_take, List.length_replicate,
+      Nat.min_eq_left hfits] <;> omega
+
+private theorem tailWrappedSize (size : Int) (lower : 2 ^ 63 ≤ size)
+    (upper : size < 2 ^ 63 + 2 ^ 62) :
+    (LazyPrintOps.i size).val ≤ -(2 ^ 62 : Int) := by
+  change (size + 2 ^ 63) % (2 ^ 64 : Int) - 2 ^ 63 ≤ -(2 ^ 62 : Int)
+  omega
+
+private theorem tailOverallocation_ne_zero (size : Int) (positive : 0 < size)
+    (upper : size < 2 ^ 63 + 2 ^ 62) :
+    (LazyPrintOps.overallocation (LazyPrintOps.i size)).val ≠ 0 := by
+  by_cases small : size < 2 ^ 63
+  · have hsize := lazyPrintIVal size (by omega) small
+    have hn : 0 ≤ (LazyPrintOps.i size).val := hsize.symm ▸ Int.le_of_lt positive
+    exact Int.ne_of_gt (Int.lt_of_lt_of_le (hsize.symm ▸ positive)
+      (lazyPrintOverallocationBound (LazyPrintOps.i size) hn).1)
+  · exact lazyPrintOverallocationFarNegative _ (tailWrappedSize size (by omega) upper)
+
+private theorem tailEnsureSuccess (data : List UInt8) (len n : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (hn : n < 2 ^ 62) (nextState : LazyPrintOps.BufferState)
+    (h : (LazyPrintOps.ensureroom (LazyPrintOps.u n)).run (lazyPrintBuffer data len) =
+      .ok () nextState) :
+    ∃ ready : List UInt8, nextState = lazyPrintBuffer ready len ∧
+      len ≤ ready.length ∧ ready.length < 2 ^ 63 := by
+  rw [lazyPrintEnsureEquation data len n hfits hdata (by omega)] at h
+  by_cases hgrow : data.length - len < n
+  · rw [if_pos hgrow] at h
+    have hcapNonzero := tailOverallocation_ne_zero ((len + n : Nat) : Int) (by omega) (by omega)
+    have hdesired : (len : Int) + n = ((len + n : Nat) : Int) :=
+      (Int.natCast_add len n).symm
+    rw [hdesired] at h
+    exact tailResizeSuccess data len (len + n) _ hfits (by omega)
+      (lazyPrintCapSelf _) hcapNonzero nextState h
+  · rw [if_neg hgrow] at h
+    exact ⟨data, (EStateM.Result.ok.inj h).2.symm, hfits, hdata⟩
+
+private theorem tailWriteSuccess (data src : List UInt8) (len : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (hn : src.length < 2 ^ 62) (count : LazyPrintOps.I) (nextState : LazyPrintOps.BufferState)
+    (h : (LazyPrintOps.unsafeWrite src).run (lazyPrintBuffer data len) = .ok count nextState) :
+    ∃ (written : List UInt8) (len' : Nat), nextState = lazyPrintBuffer written len' ∧
+      len ≤ len' ∧ len' ≤ written.length ∧ written.length < 2 ^ 63 := by
+  cases hens : (LazyPrintOps.ensureroom (LazyPrintOps.u src.length)).run
+      (lazyPrintBuffer data len) with
+  | error error errorState =>
+    rw [lazyPrintRawUnsafeWriteEq] at h
+    unfold lazyPrintRawUnsafeWrite at h
+    change (LazyPrintOps.ensureroom (LazyPrintOps.u src.length) >>= _).run
+      (lazyPrintBuffer data len) = .ok count nextState at h
+    rw [lazyPrintStateBindError _ _ _ _ _ hens] at h
+    cases h
+  | ok unit readyState =>
+    cases unit
+    obtain ⟨ready, hr, hfit, hcap⟩ := tailEnsureSuccess data len src.length
+      hfits hdata hn readyState hens
+    subst readyState
+    have hw := lazyPrintWriteAfterEnsure src ready len (lazyPrintBuffer data len)
+      hfit hcap (by omega) hens
+    rw [hw] at h
+    have hstate := (EStateM.Result.ok.inj h).2
+    let w := min src.length (ready.length - len)
+    have hwsrc : w ≤ src.length := Nat.min_le_left _ _
+    have hwroom : len + w ≤ ready.length := by
+      have := Nat.min_le_right src.length (ready.length - len)
+      omega
+    have hlength := lazyPrintWriteDataLength ready src len w hfit hwsrc hwroom
+    exact ⟨ready.take len ++ src.take w ++ ready.drop (len + w), len + w,
+      hstate.symm, by omega, by omega, by omega⟩
+
+private theorem tailLoopSuccess (strs : List JString) (data : List UInt8) (len : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (finalState : LazyPrintOps.BufferState)
+    (h : ((forM strs (fun s => do
+      let _ ← LazyPrintOps.unsafeWrite s.bytes
+      pure ()) : LazyPrintOps.M PUnit)).run (lazyPrintBuffer data len) = .ok () finalState) :
+    ∃ (written : List UInt8) (len' : Nat), finalState = lazyPrintBuffer written len' ∧
+      len ≤ len' ∧ len' ≤ written.length ∧ written.length < 2 ^ 63 := by
+  induction strs generalizing data len with
+  | nil =>
+    change EStateM.Result.ok () (lazyPrintBuffer data len) = .ok () finalState at h
+    cases h
+    exact ⟨data, len, rfl, Nat.le_refl _, hfits, hdata⟩
+  | cons s rest ih =>
+    simp only [List.forM_cons] at h
+    cases hw : (LazyPrintOps.unsafeWrite s.bytes).run (lazyPrintBuffer data len) with
+    | error error errorState =>
+      have ha : ((do
+          let _ ← LazyPrintOps.unsafeWrite s.bytes
+          pure ()) : LazyPrintOps.M PUnit).run (lazyPrintBuffer data len) =
+            .error error errorState := by
+        rw [lazyPrintStateBindError _ _ _ _ _ hw]
+      rw [lazyPrintStateBindError _ _ _ _ _ ha] at h
+      cases h
+    | ok count middleState =>
+      obtain ⟨middle, middleLen, hmiddle, hmlo, hmfit, hmsmall⟩ :=
+        tailWriteSuccess data s.bytes len hfits hdata s.small count middleState hw
+      subst middleState
+      have ha : ((do
+          let _ ← LazyPrintOps.unsafeWrite s.bytes
+          pure ()) : LazyPrintOps.M PUnit).run (lazyPrintBuffer data len) =
+            .ok () (lazyPrintBuffer middle middleLen) := by
+        rw [lazyPrintStateBindOk _ _ _ _ _ hw]
+        rfl
+      rw [lazyPrintStateBindOk _ _ _ _ _ ha] at h
+      obtain ⟨written, len', hf, hlow, hfit, hsmall⟩ := ih middle middleLen hmfit hmsmall h
+      exact ⟨written, len', hf, by omega, hfit, hsmall⟩
+
+private theorem tailBufferLength (data data' : List UInt8) (len len' : Nat)
+    (hlen : len < 2 ^ 63) (hlen' : len' < 2 ^ 63)
+    (h : lazyPrintBuffer data len = lazyPrintBuffer data' len') : len = len' := by
+  have hs := congrArg (fun st : LazyPrintOps.BufferState => st.size.val) h
+  change (LazyPrintOps.i len).val = (LazyPrintOps.i len').val at hs
+  rw [lazyPrintIVal _ (by omega) (by omega), lazyPrintIVal _ (by omega) (by omega)] at hs
+  omega
+
+private theorem tailLoopSmall (strs : List JString) (data output : List UInt8) (len len' : Nat)
+    (hfits : len ≤ data.length) (hdata : data.length < 2 ^ 63)
+    (hout : len' < 2 ^ 62)
+    (h : ((forM strs (fun s => do
+      let _ ← LazyPrintOps.unsafeWrite s.bytes
+      pure ()) : LazyPrintOps.M PUnit)).run (lazyPrintBuffer data len) =
+        .ok () (lazyPrintBuffer output len')) :
+    len' = len + (strs.map (·.bytes)).flatten.length ∧
+      output.take len' = data.take len ++ (strs.map (·.bytes)).flatten := by
+  induction strs generalizing data len with
+  | nil =>
+    change EStateM.Result.ok () (lazyPrintBuffer data len) =
+      .ok () (lazyPrintBuffer output len') at h
+    have heq : lazyPrintBuffer data len = lazyPrintBuffer output len' :=
+      (EStateM.Result.ok.inj h).2
+    have hlen := tailBufferLength data output len len' (by omega) (by omega) heq
+    have hd := congrArg JuliaLean.base.iobuffer.BufferState.data heq
+    change data = output at hd
+    subst output
+    subst len'
+    simp
+  | cons s rest ih =>
+    obtain ⟨allData, allLen, hall, hlo, hallfit, hallsmall⟩ :=
+      tailLoopSuccess (s :: rest) data len hfits hdata (lazyPrintBuffer output len') h
+    have hlen : len' = allLen := tailBufferLength output allData len' allLen
+      (by omega) (by omega) hall
+    have hstart : len < 2 ^ 62 := by omega
+    have hs := s.small
+    have htotal : len + s.bytes.length < 2 ^ 63 := by omega
+    obtain ⟨middle, hw, hmfit, hmsmall, hmprefix⟩ :=
+      tailWriteAll data s.bytes len hfits hdata htotal
+    have ha : ((do
+        let _ ← LazyPrintOps.unsafeWrite s.bytes
+        pure ()) : LazyPrintOps.M PUnit).run (lazyPrintBuffer data len) =
+          .ok () (lazyPrintBuffer middle (len + s.bytes.length)) := by
+      rw [lazyPrintStateBindOk _ _ _ _ _ hw]
+      rfl
+    simp only [List.forM_cons] at h
+    rw [lazyPrintStateBindOk _ _ _ _ _ ha] at h
+    obtain ⟨hlength, hprefix⟩ := ih middle (len + s.bytes.length) hmfit hmsmall h
+    constructor
+    · simpa only [List.map_cons, List.flatten_cons, List.length_append, Nat.add_assoc] using hlength
+    · simpa only [List.map_cons, List.flatten_cons, hmprefix, List.append_assoc] using hprefix
+
+private theorem tailProgramSmall (strs : List JString)
+    (bytes : List UInt8) (finalState : LazyPrintOps.BufferState)
+    (hsmall : bytes.length < 2 ^ 62)
+    (h : (lazyPrintBufferProgram strs).run lazyPrintInitialBuffer = .ok bytes finalState) :
+    bytes = (strs.map (·.bytes)).flatten := by
+  let loop : LazyPrintOps.M PUnit := forM strs (fun s => do
+    let _ ← LazyPrintOps.unsafeWrite s.bytes
+    pure ())
+  change (loop >>= fun _ => LazyPrintOps.takestring).run (lazyPrintBuffer [] 0) = _ at h
+  cases hr : loop.run (lazyPrintBuffer [] 0) with
+  | error error errorState =>
+    rw [lazyPrintStateBindError _ _ _ _ _ hr] at h
+    cases h
+  | ok unit middleState =>
+    cases unit
+    obtain ⟨middle, middleLen, hm, hlo, hfit, hcap⟩ :=
+      tailLoopSuccess strs [] 0 (by simp) (by decide) middleState hr
+    subst middleState
+    rw [lazyPrintStateBindOk _ _ _ _ _ hr] at h
+    have hb := tailTakeStringBytes middle middleLen (by omega) bytes finalState h
+    have hlen : bytes.length = middleLen := by
+      rw [hb, List.length_take, Nat.min_eq_left hfit]
+    obtain ⟨_, hprefix⟩ := tailLoopSmall strs [] middle 0 middleLen
+      (by simp) (by decide) (by omega) hr
+    simpa only [List.take_zero, List.nil_append] using hb.trans hprefix
+
+private theorem tailAllPartsPrinted : lazyStringPartsPrinted := by
+  intro E V Ty c ds a strs compact ref printed hp hsmall
+  change JuliaLean.base.strings.io.sprintIOBuffer (Args := Unit)
+    (JuliaLean.base.iobuffer.bitsConversions .i64) ds a
+    JuliaLean.base.strings.io.SprintContext.none (JuliaLean.base.iobuffer.i 0)
+    (lazyPrintStringParts (E := E) c ds a strs compact) () = .ok printed at hp
+  obtain ⟨finalState, hrun⟩ := lazyPrintSprintSuccess c ds a strs compact printed hp
+  exact tailProgramSmall strs printed.bytes finalState hsmall hrun
+
+
+/-- Numeric bounds are the unfolded ReasonableInt/ReasonableJInt conditions.
+The constructor outputs and conversion outputs remain unrestricted. -/
+def MaterializationContractReasonable : Prop :=
+  ∀ {E V Ty : Type} (c : JuliaLean.base.intfuncs.DigitCallees) (displaySize : JInt64 × JInt64)
+    (a : JuliaLean.base.show.AnyOps V Ty) (strs : List JString) (compact : Bool) (heap : LazyHeap)
+    (l : LazyString CellRef E V) (heap₁ : LazyHeap) (result : JString) (heap₂ : LazyHeap),
+    displaySize.1.val.natAbs ≤ 2 ^ 31 →
+    displaySize.2.val.natAbs ≤ 2 ^ 31 →
+    strs.length ≤ 2 ^ 31 →
+    (∀ s ∈ strs, s.bytes.length ≤ 2 ^ 31) →
+    heap.cells.length ≤ 2 ^ 31 →
+    (∀ cached ∈ heap.cells, ∀ s, cached = some s → s.bytes.length ≤ 2 ^ 31) →
+    lazyStringCtor lazyFields
+      (strs.map (fun s => (JuliaLean.base.strings.io.StrArg.string s : LazyPart E V))) compact heap =
+        some (.ok (l, heap₁)) →
+    toString lazyFields c displaySize a l heap₁ = some (.ok (result, heap₂)) →
+      result.bytes = (strs.map (·.bytes)).flatten ∧
+      lazyFields.getfield l.ref .acquire heap₂ = some (.ok (some result, heap₂))
+
+theorem MaterializationContractReasonable_weaken :
+    MaterializationContract → MaterializationContractReasonable := by
+  intro h E V Ty c ds a strs compact heap l heap₁ result heap₂ _ _ _ _ _ _ hctor hstring
+  apply h c ds a strs compact heap l heap₁ result heap₂ hctor hstring
+
+/-- The unrestricted contract also follows from successful output size and monotone growth. -/
+theorem MaterializationContract_proven : MaterializationContract := by
+  exact lazyMaterializationOfPrinting tailAllPartsPrinted
+
+theorem MaterializationContractReasonable_proven : MaterializationContractReasonable :=
+  MaterializationContractReasonable_weaken MaterializationContract_proven
 
 /-- Registry entries for the source-mirrored methods in `base/strings/lazy.jl`. -/
 def entries : List Entry := [
@@ -1527,87 +1919,91 @@ def entries : List Entry := [
     juliaFns := ["_LazyString(parts, str)", "LazyString(args...; compact::Bool=false)", "lazy_str(text, flags...)"]
     statement := "The public constructor preserves the captured parts and compact setting and starts uncached, `_LazyString` stores the given cache (for arguments already of the field types), and the macro parses interpolation parts while accepting only the empty or c flag tuple."
     source := "base/strings/lazy.jl:36-43,45-87"
-    status := .proven, prop := ``ConstructionContract, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyConstruction_proven },
+    status := .proven, prop := ``ConstructionContract, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyConstruction_proven },
   { id := "stringscova-lazy-materialization", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["String(::LazyString)"]
     statement := "For a lazy string whose parts are Strings, a successful String conversion returns their bytes left to right and stores that String in the cache (restricted to parts that do not force the same lazy string and to String parts)."
     source := "base/strings/lazy.jl:1-35,89-101"
-    status := .todo, prop := ``MaterializationContract, notes := "The complete buffer-growth, allocation and materialization contract remains unproved." },
+    status := .proven, prop := ``MaterializationContract,
+    thm := some ``MaterializationContract_proven,
+    rprop := some ``MaterializationContractReasonable,
+    rweaken := some ``MaterializationContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``MaterializationContractReasonable_proven },
   { id := "stringscova-lazy-forwarders", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["hash(::LazyString, ::UInt64)", "lastindex(::LazyString)", "iterate(::LazyString)", "iterate(::LazyString, ::Integer)", "isequal(::LazyString, ::LazyString)", "==(::LazyString, ::LazyString)", "ncodeunits(::LazyString)", "codeunit(::LazyString)", "codeunit(::LazyString, ::Integer)", "codeunits(::LazyString)", "isvalid(::LazyString, ::Integer)"]
     statement := "Hashing, iteration, indexing, equality and code-unit operations on a lazy string use the same results as those operations on its materialized String, with the same errors (index conversions for Base integer index types: BitInteger, Bool, BigInt)."
     source := "base/strings/lazy.jl:103-113"
-    status := .proven, prop := ``ForwardingContract, thm := some ``JuliaLean.ChatGPT.Batch8.Group13.StringscovaLazyForwarders_proven },
+    status := .proven, prop := ``ForwardingContract, thm := some ``JuliaLean.Derived.Topic8.Group13.StringscovaLazyForwarders_proven },
   { id := "stringscova-lazy-ctor-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["LazyString(args...; compact::Bool=false)"]
     statement := "LazyString retains every supplied part and the compact flag and leaves the string cache empty."
     source := "base/strings/lazy.jl:42"
-    status := .proven, prop := ``CtorProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyCtorFaithful_proven },
+    status := .proven, prop := ``CtorProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyCtorFaithful_proven },
   { id := "stringscova-lazy-macro-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["lazy_str(text, flags...)"]
     statement := "The macro rejects every flag tuple except empty and c, parses interpolation at the following byte index using the source filename, escapes parsed expressions and records compact output."
     source := "base/strings/lazy.jl:45-87"
-    status := .proven, prop := ``LazyStrProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyMacroFaithful_proven },
+    status := .proven, prop := ``LazyStrProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyMacroFaithful_proven },
   { id := "stringscova-lazy-string-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["String(::LazyString)"]
     statement := "A successful String conversion caches its returned String, so every later conversion returns the same String and leaves the heap unchanged."
     source := "base/strings/lazy.jl:89-101"
-    status := .proven, prop := ``ToStringProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyStringFaithful_proven },
+    status := .proven, prop := ``ToStringProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyStringFaithful_proven },
   { id := "stringscova-lazy-hash-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["hash(::LazyString, ::UInt64)"]
     statement := "hash of a lazy string equals hash of its materialized String with the same UInt64 seed, and materialization errors propagate."
     source := "base/strings/lazy.jl:103"
-    status := .proven, prop := ``HashProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyHashFaithful_proven },
+    status := .proven, prop := ``HashProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyHashFaithful_proven },
   { id := "stringscova-lazy-lastindex-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["lastindex(::LazyString)"]
     statement := "lastindex of a lazy string is the last index of the eager String produced from it."
     source := "base/strings/lazy.jl:104"
-    status := .proven, prop := ``LastindexProperty, thm := some ``JuliaLean.ChatGPT.Batch8.Group13.StringscovaLazyLastindexFaithful_proven },
+    status := .proven, prop := ``LastindexProperty, thm := some ``JuliaLean.Derived.Topic8.Group13.StringscovaLazyLastindexFaithful_proven },
   { id := "stringscova-lazy-iterate0-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["iterate(::LazyString)"]
     statement := "The first iteration result of a lazy string is the first iteration result of its materialized String, with materialization and iteration errors preserved."
     source := "base/strings/lazy.jl:105"
-    status := .proven, prop := ``Iterate0Property, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyIterate0Faithful_proven },
+    status := .proven, prop := ``Iterate0Property, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyIterate0Faithful_proven },
   { id := "stringscova-lazy-iterate-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["iterate(::LazyString, ::Integer)"]
     statement := "Iteration at an Integer state uses that same state on the materialized String and preserves either error (for BitInteger, Bool and BigInt states)."
     source := "base/strings/lazy.jl:106"
-    status := .proven, prop := ``IterateAtProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyIterateFaithful_proven },
+    status := .proven, prop := ``IterateAtProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyIterateFaithful_proven },
   { id := "stringscova-lazy-isequal-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["isequal(::LazyString, ::LazyString)"]
     statement := "isequal compares the two materialized Strings in argument order and propagates the first materialization error."
     source := "base/strings/lazy.jl:107"
-    status := .proven, prop := ``IsequalProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyIsequalFaithful_proven },
+    status := .proven, prop := ``IsequalProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyIsequalFaithful_proven },
   { id := "stringscova-lazy-eq-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["==(::LazyString, ::LazyString)"]
     statement := "LazyString equality agrees with String equality after materializing left then right, and propagates the first materialization error."
     source := "base/strings/lazy.jl:108"
-    status := .proven, prop := ``EqProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyEqFaithful_proven },
+    status := .proven, prop := ``EqProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyEqFaithful_proven },
   { id := "stringscova-lazy-ncodeunits-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["ncodeunits(::LazyString)"]
     statement := "ncodeunits of a lazy string equals ncodeunits of its materialized String."
     source := "base/strings/lazy.jl:109"
-    status := .proven, prop := ``NcodeunitsProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyNcodeunitsFaithful_proven },
+    status := .proven, prop := ``NcodeunitsProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyNcodeunitsFaithful_proven },
   { id := "stringscova-lazy-codeunit-type-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["codeunit(::LazyString)"]
     statement := "The code-unit type of a lazy string is UInt8, as for the empty String."
     source := "base/strings/lazy.jl:110"
-    status := .proven, prop := ``CodeunitTypeProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyCodeunitTypeFaithful_proven },
+    status := .proven, prop := ``CodeunitTypeProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyCodeunitTypeFaithful_proven },
   { id := "stringscova-lazy-codeunit-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["codeunit(::LazyString, ::Integer)"]
     statement := "Indexed codeunit reads of a lazy string equal reads at the same Integer index from its materialized String (for BitInteger, Bool and BigInt indices)."
     source := "base/strings/lazy.jl:111"
-    status := .proven, prop := ``CodeunitAtProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyCodeunitFaithful_proven },
+    status := .proven, prop := ``CodeunitAtProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyCodeunitFaithful_proven },
   { id := "stringscova-lazy-codeunits-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["codeunits(::LazyString)"]
     statement := "codeunits of a lazy string exposes the code-unit view of its materialized String."
     source := "base/strings/lazy.jl:112"
-    status := .proven, prop := ``CodeunitsProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyCodeunitsFaithful_proven },
+    status := .proven, prop := ``CodeunitsProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyCodeunitsFaithful_proven },
   { id := "stringscova-lazy-isvalid-faithful", juliaFile := "base/strings/lazy.jl"
     juliaFns := ["isvalid(::LazyString, ::Integer)"]
     statement := "isvalid at an Integer index agrees with isvalid on the materialized String and preserves its errors (for BitInteger, Bool and BigInt indices)."
     source := "base/strings/lazy.jl:113"
-    status := .proven, prop := ``IsvalidProperty, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.StringscovaLazyIsvalidFaithful_proven }
+    status := .proven, prop := ``IsvalidProperty, thm := some ``JuliaLean.Derived.Topic4.Group21.StringscovaLazyIsvalidFaithful_proven }
 ]
 
 end JuliaLean.Proofs.base.strings.lazy

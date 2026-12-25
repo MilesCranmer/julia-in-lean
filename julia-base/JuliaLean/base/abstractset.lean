@@ -84,7 +84,7 @@ Julia source: base/abstractset.jl:4-4 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 sizehint!(s::AbstractSet, n) = s
 ```
 -/
-def sizehintAbstractSet {C : Type} (s : C) (_n : Nat) : C := s
+def sizehintAbstractSet {C N : Type} (s : C) (_n : N) : C := s
 
 /--
 Julia source: base/abstractset.jl:92-92 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

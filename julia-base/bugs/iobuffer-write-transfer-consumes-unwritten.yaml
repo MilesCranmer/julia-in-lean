@@ -1,0 +1,89 @@
+id: iobuffer-write-transfer-consumes-unwritten
+title: "write(to, from::IOBuffer) consumes bytes rejected by a short-writing destination"
+priority: P1
+kind: wrong-result
+area: IOBuffers
+files: [base/iobuffer.jl, base/io.jl]
+functions: ["write(::IO, ::GenericIOBuffer)", "unsafe_write(::GenericIOBuffer, ::Ptr{UInt8}, ::UInt)"]
+summary: |
+  Writing IOBuffer("abcd") into an IOBuffer with maxsize=2 returns 2 and places
+  only "ab" in the destination, but advances the source to EOF. The unwritten
+  suffix "cd" is silently discarded, so the caller cannot retry the short
+  transfer even though the return value reports it.
+likelihood: |
+  IOBuffer-to-IO transfers are ordinary, and bounded IOBuffer is the public
+  in-memory stream for limiting output. Any source larger than the destination's
+  remaining capacity loses its suffix.
+maybe_intended: |
+  The implementation comment says that writing an IOBuffer should read it to
+  the end. That is safe only after a complete write; bounded IOBuffer short
+  writes are established behavior, and write reports the accepted byte count.
+reproducer: |
+  src = IOBuffer("abcd")
+  dst = IOBuffer(maxsize=2)
+  written = write(dst, src)
+  payload = String(take!(dst))
+  remainder = String(read(src))
+  println("bounded write returned = ", written)
+  println("destination = ", repr(payload))
+  println("source remainder = ", repr(remainder))
+
+  control_src = IOBuffer("abcd")
+  control_dst = IOBuffer(maxsize=4)
+  control_written = write(control_dst, control_src)
+  control = (control_written, String(take!(control_dst)), String(read(control_src)))
+  println("full-capacity control = ", repr(control))
+
+  if written == 2 && payload == "ab" && remainder == "" && control == (4, "abcd", "")
+      println("REPRODUCED iobuffer-write-transfer-consumes-unwritten")
+  end
+output:
+  release: |
+    bounded write returned = 2
+    destination = "ab"
+    source remainder = ""
+    full-capacity control = (4, "abcd", "")
+    REPRODUCED iobuffer-write-transfer-consumes-unwritten
+  nightly: |
+    bounded write returned = 2
+    destination = "ab"
+    source remainder = ""
+    full-capacity control = (4, "abcd", "")
+    REPRODUCED iobuffer-write-transfer-consumes-unwritten
+reproduced: {release: true, nightly: true}
+expected: |
+  After the destination accepts two bytes, the source should retain "cd" as
+  its readable remainder. Alternatively, write should throw before making the
+  unwritten suffix unrecoverable.
+promised_by: |
+  The write docstring at base/io.jl:267-271 says that write returns the number
+  of bytes written into the stream. A normal short transfer must preserve the
+  unwritten source suffix so that the returned count can be used to continue
+  the transfer; silently consuming bytes that were not written violates that
+  stream-transfer invariant.
+cause: |
+  write(to, from::GenericIOBuffer) at base/iobuffer.jl:886-896 passes all
+  remaining source bytes to write(to, view(...)), but then sets from.ptr to
+  from.size + 1 regardless of the returned count. unsafe_write for the bounded
+  destination correctly returns the accepted prefix length at
+  base/iobuffer.jl:902-920.
+possible_fix: |
+  Advance from.ptr only by the number of bytes that write reports. Preserve
+  the current move-to-EOF behavior when the complete source suffix was accepted.
+duplicates:
+  issues:
+    - {number: 10292, state: open, relation: related}
+    - {number: 57011, state: open, relation: related}
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "write(to, from) IOBuffer short write"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "IOBuffer write IOBuffer maxsize"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "GenericIOBuffer write short"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "IOBuffer source consumed write"'
+  notes: |
+    Issue #10292 establishes the open design question around bounded IOBuffer
+    short writes but does not discuss consuming a source IOBuffer. Issue #57011
+    covers torn writes in generic elementwise write loops, not advancement of a
+    GenericIOBuffer source after a normally returned short write.
+lean:
+  property: ""
+  theorem: ""

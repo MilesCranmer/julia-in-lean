@@ -95,4 +95,7 @@ duplicates:
     alignment, so it is related search work rather than a verified fix here.
 lean:
   property: JuliaLean.Proofs.base.array.FindfirstCartesian
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.MultidimFindfirstEmptyMatrix_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.MultidimFindfirstEmptyMatrix_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.FindfirstCartesianReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

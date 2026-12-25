@@ -46,3 +46,6 @@ duplicates:
 lean:
   property: JuliaLean.Logging.MaxlogIntegerBound
   theorem: JuliaLean.Logging.maxlogIntegerBound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Logging.MaxlogIntegerBoundReasonable_refuted (`JuliaLean/Proofs/base/logging/logging/Registry.lean`)

@@ -13,11 +13,67 @@ import JuliaLean.Proofs.base.bool.NumMisc
 import JuliaLean.Proofs.base.summarysize.NumMisc
 import JuliaLean.Proofs.base.ryu.exp.numeric_coverage
 import JuliaLean.Proofs.base.ryu.fixed.numeric_coverage
+import JuliaLean.Reasonable
 
 namespace JuliaLean.NumMisc
 
 open JuliaLean.Registry
 open JuliaLean.NumMisc.Coverage
+open JuliaLean.Reasonable
+
+def FloatGrammarExactReasonable : Prop :=
+  ∀ s : List Byte, ReasonableInt (s.length : Int) →
+    (sourceNanPayload s).isSome = documentedNanPayload s
+
+theorem FloatGrammarExactReasonable_weaken (h : FloatGrammarExact) :
+    FloatGrammarExactReasonable := fun s _ => h s
+
+theorem FloatGrammarExactReasonable_refuted : ¬ FloatGrammarExactReasonable := by
+  intro h
+  have hs := h fooPayload (by decide)
+  rw [sourceNanPayload_foo, documentedNanPayload_foo] at hs
+  simp at hs
+
+def IrrationalRoundingCorrectReasonable : Prop :=
+  ∀ (x : IrrationalNearOne), ReasonableInt (x.separationBits : Int) → ∀ r : RoundMode,
+    sourceIrrationalConvert x r = exactIrrationalConvert x r
+
+theorem IrrationalRoundingCorrectReasonable_weaken (h : IrrationalRoundingCorrect) :
+    IrrationalRoundingCorrectReasonable := fun x _ r => h x r
+
+theorem IrrationalRoundingCorrectReasonable_refuted : ¬ IrrationalRoundingCorrectReasonable := by
+  intro h
+  have bad := h tinyAboveOne (by decide) .up
+  rw [tinyAbove_source, tinyAbove_exact] at bad
+  cases bad
+
+def FastMathCoverageReasonable : Prop :=
+  ∀ n : Nat, ReasonableInt (n : Int) →
+    hypotSupportsArity n = true → hypotFastSupportsArity n = true
+
+theorem FastMathCoverageReasonable_weaken (h : FastMathCoverage) :
+    FastMathCoverageReasonable := fun n _ => h n
+
+theorem FastMathCoverageReasonable_refuted : ¬ FastMathCoverageReasonable := by
+  intro h
+  have bad := h 3 (by decide) (by decide)
+  simp [hypotFastSupportsArity] at bad
+
+def TanhMonotoneReasonable : Prop :=
+  ∀ x y : NF32, ReasonableFl x → ReasonableFl y →
+    takesTanhSmall32 x = true → takesTanhSmall32 y = true →
+    JuliaLean.Promotion.Fl.le x y = true →
+    JuliaLean.Promotion.Fl.le (tanhSmall32 x) (tanhSmall32 y) = true
+
+theorem TanhMonotoneReasonable_weaken (h : TanhMonotone) :
+    TanhMonotoneReasonable := fun x y _ _ => h x y
+
+theorem TanhMonotoneReasonable_refuted : ¬ TanhMonotoneReasonable := by
+  intro h
+  have bad := h tanhX32 tanhY32 (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  rw [tanhX32_value, tanhY32_value, tanhResultsNotOrdered] at bad
+  cases bad
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -29,6 +85,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``FloatGrammarExact
     thm := some ``floatGrammarExact_refuted
+    rprop := some ``FloatGrammarExactReasonable, rweaken := some ``FloatGrammarExactReasonable_weaken
+    rstatus := .refuted, rthm := some ``FloatGrammarExactReasonable_refuted
     issue := "none found (queries: nan payload parse Float64; nan(foo); parsefloat nan payload; nanpayload invalid)"
     notes := "nan(foo), nan(_), and nan(0x) return NaN with payload zero on 1.13.2 and master." },
   { id := "nummisc-float-exact-integer-rounding"
@@ -47,6 +105,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``IrrationalRoundingCorrect
     thm := some ``irrationalRoundingCorrect_refuted
+    rprop := some ``IrrationalRoundingCorrectReasonable, rweaken := some ``IrrationalRoundingCorrectReasonable_weaken
+    rstatus := .refuted, rthm := some ``IrrationalRoundingCorrectReasonable_refuted
     issue := "none found (queries: AbstractIrrational rounding; Irrational RoundUp; _irrational_to_float; irrational correctly rounded)"
     notes := "A conforming irrational 1 + sqrt(2)*2^-1000 becomes 1 at the fixed 256-bit intermediate, so Float64(x, RoundUp) returns 1 instead of nextfloat(1). Same on 1.13.2 and master." },
   { id := "nummisc-irrational-separated-rounding"
@@ -65,6 +125,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``FastMathCoverage
     thm := some ``fastMathCoverage_refuted
+    rprop := some ``FastMathCoverageReasonable, rweaken := some ``FastMathCoverageReasonable_weaken
+    rstatus := .refuted, rthm := some ``FastMathCoverageReasonable_refuted
     issue := "none found (queries: fastmath hypot; hypot_fast; @fastmath MethodError hypot)"
     notes := "@fastmath hypot(3.0, 4.0, 12.0) throws MethodError while hypot returns 13.0. Same on 1.13.2 and master." },
   { id := "nummisc-hyperbolic-symmetry"
@@ -83,6 +145,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``TanhMonotone
     thm := some ``tanhMonotone_refuted
+    rprop := some ``TanhMonotoneReasonable, rweaken := some ``TanhMonotoneReasonable_weaken
+    rstatus := .refuted, rthm := some ``TanhMonotoneReasonable_refuted
     issue := "none found (queries: tanh Float32 monotonic; tanh nonmonotonic; hyperbolic monotonic; tanh_kernel)"
     notes := "For adjacent inputs 0x3efbfa81 < 0x3efbfa82, tanh returns 0x3ee96e0c > 0x3ee96e0b. Same on 1.13.2 and master." },
   { id := "nummisc-hyperbolic-special-values"

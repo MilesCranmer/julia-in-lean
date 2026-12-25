@@ -1,0 +1,47 @@
+id: gaps-low-endpoints-f16
+title: "Small-float endpoint ranges miss the supplied stop"
+priority: P2
+kind: wrong-result
+area: Base
+files: [base/twiceprecision.jl]
+functions: ["range_start_stop_length", "_linspace"]
+summary: |
+  Public Float16 and Float32 endpoint/length ranges can return a final value
+  whose bits differ from the supplied stop. The Float16 witness ends at 0x068d
+  instead of 0x068e; the Float32 witness also misses its stop by two bit patterns.
+likelihood: |
+  The witnesses use ordinary public range constructors with finite endpoints and
+  small lengths. Very small endpoints make the discrepancy easier to expose.
+maybe_intended: ""
+reproducer: |
+  stop = Float16(1e-4)
+  r = range(Float16(0), stop=stop, length=4)
+  reproduced = reinterpret(UInt16, last(r)) == 0x068d && last(r) != stop
+  println("last bits = ", string(reinterpret(UInt16, last(r)), base=16),
+          ", stop bits = ", string(reinterpret(UInt16, stop), base=16))
+  println(reproduced ? "REPRODUCED gaps-low-endpoints-f16" : "NOT_REPRODUCED gaps-low-endpoints-f16")
+output:
+  release: |
+    REPRODUCED gaps-low-endpoints-f16
+  nightly: |
+    REPRODUCED gaps-low-endpoints-f16
+reproduced: {release: true, nightly: true}
+expected: |
+  Successful endpoint/length construction of length at least two preserves both
+  finite endpoints exactly in the requested element type.
+promised_by: |
+  The high-precision endpoint construction in `base/twiceprecision.jl:701-712`
+  is intended to preserve the supplied start and stop.
+cause: |
+  The small-float `_linspace` fallback reconstructs its final value from rounded
+  internal step data, which can differ from the supplied endpoint.
+possible_fix: |
+  Preserve the supplied endpoint for first and last indexing instead of
+  reconstructing it solely from rounded internal arithmetic.
+duplicates:
+  issues: []
+  queries: ["range endpoint Float16 Float32", "_linspace endpoint mismatch"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.LowEndpoints.EndpointsExactF16
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.LowEndpoints.endpointsExactF16_refuted
+covers: [gaps-low-endpoints-f32]

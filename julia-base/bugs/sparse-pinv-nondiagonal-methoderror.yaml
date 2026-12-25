@@ -1,0 +1,66 @@
+id: sparse-pinv-nondiagonal-methoderror
+title: "pinv of a non-diagonal sparse matrix reaches an internal svd! MethodError"
+priority: P3
+kind: wrong-exception
+area: SparseArrays
+files: [stdlib/LinearAlgebra/src/dense.jl, stdlib/LinearAlgebra/src/svd.jl]
+functions: ["pinv(::SparseMatrixCSC)", "svd(::AbstractVecOrMat)"]
+summary: |
+  pinv of an ordinary three-by-three nonsingular SparseMatrixCSC throws an
+  internal MethodError for svd!. The equal dense matrix has a finite
+  pseudoinverse and satisfies A*pinv(A) approximately equal to the identity.
+likelihood: |
+  Sparse matrices are a primary LinearAlgebra input type, and pseudoinverses are
+  natural for rank-deficient and least-squares workflows. The failure also
+  depends unexpectedly on structure: diagonal sparse matrices take a shortcut
+  and succeed, while adding one off-diagonal entry exposes the MethodError.
+maybe_intended: |
+  A general sparse pseudoinverse may be dense and expensive, but pinv documents
+  an AbstractMatrix method and does not exclude sparse matrices. If implicit
+  densification is intentionally unsupported, the current internal dispatch
+  error is still not an intentional or informative API result.
+reproducer: |
+  Run `julia repro/sparse-pinv-nondiagonal-methoderror.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    pinv(A) result type = MethodError
+    dense control = [1.0 -0.5 0.12499999999999997; -8.326672684688674e-17 0.4999999999999999 -0.12499999999999992; 1.734723475976807e-17 4.163336342344337e-17 0.2500000000000001]
+    REPRODUCED sparse-pinv-nondiagonal-methoderror
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    pinv(A) result type = MethodError
+    dense control = [1.0 -0.5 0.12499999999999997; -8.326672684688674e-17 0.4999999999999999 -0.12499999999999992; 1.734723475976807e-17 4.163336342344337e-17 0.2500000000000001]
+    REPRODUCED sparse-pinv-nondiagonal-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  pinv(A) returns the dense Moore-Penrose pseudoinverse shown by the control, or
+  the API explicitly documents and reports that sparse pseudoinverses are not
+  supported instead of exposing an internal MethodError.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5 and
+  SparseArrays main b0aa455e6b15482d95b2e98e9b8e5394076dc19a.
+  dense.jl:1777-1847 documents and implements pinv for AbstractMatrix.
+cause: |
+  dense.jl:1848-1864 handles diagonal sparse matrices directly, but otherwise
+  calls svd(A). svd.jl:191-192 preserves the SparseMatrixCSC storage through
+  eigencopy_oftype and calls svd!, for which no sparse matrix method exists.
+possible_fix: |
+  Add an AbstractSparseMatrixCSC pinv path that explicitly forms the dense input
+  and result, with the allocation documented. If sparse pseudoinverse formation
+  remains unsupported, reject it at the public pinv boundary with an informative
+  error and document the restriction.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'repo:JuliaSparse/SparseArrays.jl pinv sparse matrix MethodError'
+    - 'repo:JuliaSparse/SparseArrays.jl pseudoinverse sparse matrix'
+    - 'repo:JuliaLang/LinearAlgebra.jl pinv sparse matrix MethodError'
+    - 'repo:JuliaLang/julia pseudoinverse sparse matrix'
+  notes: |
+    No exact or related upstream report was identified.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.ShowEnvTotal
   theorem: JuliaLean.ShellCmd.showEnvTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.ShowEnvTotalReasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

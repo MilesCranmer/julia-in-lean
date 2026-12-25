@@ -1,0 +1,88 @@
+id: parseprint-complex-nonfinite-roundtrip
+title: "tryparse cannot read the standard text representation of Complex values with nonfinite imaginary parts"
+priority: P3
+kind: wrong-result
+area: ParsePrint
+files: [base/parse.jl, base/show.jl]
+functions: ["tryparse(::Type{Complex{T}}, ::AbstractString)", "show(::IO, ::Complex)"]
+summary: |
+  repr(1.0 + Inf*im), repr(1.0 + NaN*im), and related ComplexF64 values
+  contain "*im", but tryparse(ComplexF64, repr(z)) returns nothing. Removing
+  only the multiplication sign makes every string parse successfully, and
+  finite Complex repr strings already round-trip through tryparse.
+likelihood: |
+  Saving scalar numeric values as their standard text representations and
+  reading them back with tryparse is common in configuration files, logs, and
+  lightweight data formats. Nonfinite imaginary components break that path.
+maybe_intended: |
+  The parse docstring specifies forms ending in "Iim" and does not explicitly
+  mention an optional multiplication sign. However, show deliberately adds the
+  sign for nonfinite imaginary components, while tryparse already accepts Inf
+  and NaN as the coefficient. The two standard Base APIs therefore disagree on
+  precisely these Complex values.
+reproducer: |
+  values = (
+      complex(1.0, Inf),
+      complex(1.0, -Inf),
+      complex(1.0, NaN),
+      complex(Inf, Inf),
+  )
+  for z in values
+      text = repr(z)
+      parsed = tryparse(ComplexF64, text)
+      without_star = replace(text, "*im" => "im")
+      control = tryparse(ComplexF64, without_star)
+      println(repr(z), " -> ", repr(text), " -> ", repr(parsed),
+              "; without * -> ", repr(control))
+      @assert parsed === nothing
+      @assert control !== nothing
+  end
+  finite = complex(1.0, 2.0)
+  @assert tryparse(ComplexF64, repr(finite)) == finite
+  println("REPRODUCED parseprint-complex-nonfinite-roundtrip")
+output:
+  release: |
+    1.0 + Inf*im -> "1.0 + Inf*im" -> nothing; without * -> 1.0 + Inf*im
+    1.0 - Inf*im -> "1.0 - Inf*im" -> nothing; without * -> 1.0 - Inf*im
+    1.0 + NaN*im -> "1.0 + NaN*im" -> nothing; without * -> 1.0 + NaN*im
+    Inf + Inf*im -> "Inf + Inf*im" -> nothing; without * -> Inf + Inf*im
+    REPRODUCED parseprint-complex-nonfinite-roundtrip
+  nightly: |
+    1.0 + Inf*im -> "1.0 + Inf*im" -> nothing; without * -> 1.0 + Inf*im
+    1.0 - Inf*im -> "1.0 - Inf*im" -> nothing; without * -> 1.0 - Inf*im
+    1.0 + NaN*im -> "1.0 + NaN*im" -> nothing; without * -> 1.0 + NaN*im
+    Inf + Inf*im -> "Inf + Inf*im" -> nothing; without * -> Inf + Inf*im
+    REPRODUCED parseprint-complex-nonfinite-roundtrip
+reproduced: {release: true, nightly: true}
+expected: |
+  tryparse(ComplexF64, repr(z)) should recover each ComplexF64 value, including
+  its infinite or NaN imaginary component, as it does for finite values.
+promised_by: |
+  base/parse.jl:10-13 documents Complex parsing in R +/- Iim form and permits a
+  purely imaginary Iim form. The coefficient parser accepts Inf and NaN. Base's
+  standard show output uses the equivalent Julia-expression spelling Inf*im or
+  NaN*im for these coefficients.
+cause: |
+  base/parse.jl:303-338 locates the trailing imaginary unit and sends every byte
+  between the separating sign and that unit to tryparse(T, ...). For show output,
+  that substring is " Inf*" or " NaN*"; the component parser rejects the trailing
+  multiplication sign because the Complex parser does not strip an optional '*'.
+possible_fix: |
+  Permit one optional '*' immediately before the trailing im/i/j when parsing a
+  Complex value, while retaining the existing rejection of other trailing text.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia "parse Complex" "Inf*im"'
+    - 'repo:JuliaLang/julia "Complex parse imaginary Inf NaN"'
+    - 'repo:JuliaLang/julia "parse Complex repr" Inf'
+  notes: |
+    No exact issue or pull request was identified. The
+    docssyntaxcov-parse-complex-trailing report concerns accepting garbage after
+    the imaginary unit; this report concerns rejecting Base's own valid spelling
+    immediately before that unit.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

@@ -93,5 +93,5 @@ duplicates:
     - tool: gh search prs --repo JuliaLang/julia
       query: setrounding modes
 lean:
-  property: JuliaLean.Proofs.base.mpfr.Round1.PublicRoundingControlsCorrect
-  theorem: JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfrSetupRoundingV2_refuted
+  property: JuliaLean.Proofs.base.mpfr.Layer1.PublicRoundingControlsCorrect
+  theorem: JuliaLean.Derived.Topic4.Group3.BignumscovMpfrSetupRoundingV2_refuted

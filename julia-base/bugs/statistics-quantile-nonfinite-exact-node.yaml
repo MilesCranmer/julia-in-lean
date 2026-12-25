@@ -1,0 +1,67 @@
+id: statistics-quantile-nonfinite-exact-node
+title: "quantile returns NaN at exact order statistics adjacent to infinity"
+priority: P2
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions: ["quantile(::Vector{Float64}, ::Float64)", "Statistics._quantile"]
+summary: |
+  quantile([1.0, 2.0, Inf], 0.5) returns NaN even though the requested type-7
+  quantile lands exactly on the finite value 2.0. quantile([Inf], 0.5) also
+  returns NaN instead of its sole value, Inf.
+likelihood: |
+  Infinite values routinely represent unbounded measurements or censored data.
+  Selecting an exact order statistic should not contaminate the result with an
+  adjacent value, and singleton collections are a basic generic-code case.
+maybe_intended: |
+  Statistics already tests that quantile([Inf, Inf], 0.5) equals Inf and that
+  quantile([-Inf, 1], 0.5) equals -Inf. The finite control returns the exact
+  middle value, and the documentation does not exclude infinity.
+reproducer: |
+  Run `julia repro/statistics-quantile-nonfinite-exact-node.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    quantile([1.0, 2.0, Inf], 0.5) = NaN
+    quantile([Inf], 0.5) = NaN
+    finite control = 2.0
+    REPRODUCED statistics-quantile-nonfinite-exact-node
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    quantile([1.0, 2.0, Inf], 0.5) = NaN
+    quantile([Inf], 0.5) = NaN
+    finite control = 2.0
+    REPRODUCED statistics-quantile-nonfinite-exact-node
+reproduced: {release: true, nightly: true}
+expected: |
+  The first call returns 2.0 because p=0.5 selects the second of three sorted
+  values exactly. The singleton call returns Inf.
+promised_by: |
+  Statistics master 59c5fece0f641364caf14f91e7d18afc3b33403d.
+  Statistics.jl:923-946 defines the default estimator by linear interpolation,
+  and test/runtests.jl:665-666 establishes support for infinite values.
+cause: |
+  Statistics.jl:1069-1075 uses (1-gamma)*a + gamma*b whenever either adjacent
+  value is nonfinite. At an exact node, the zero-weighted infinite endpoint
+  contributes 0*Inf = NaN. For a singleton, the clamped index makes gamma one,
+  so the same operation evaluates 0*Inf + Inf.
+possible_fix: |
+  Return a when gamma is zero, b when gamma is one, and a directly when a and b
+  are equal, before evaluating either interpolation formula.
+duplicates:
+  issues:
+    - {number: 144, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaStats/Statistics.jl quantile Inf NaN exact order statistic'
+    - 'repo:JuliaStats/Statistics.jl quantile zero times Inf'
+    - 'repo:JuliaStats/Statistics.jl quantile infinity interpolation NaN'
+    - 'repo:JuliaLang/julia quantile Inf NaN'
+  notes: |
+    No exact duplicate was identified. Statistics issue 144 concerned overflow
+    and cancellation for finite interpolation endpoints. This report concerns
+    zero-weighted nonfinite endpoints at an exact selected value.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

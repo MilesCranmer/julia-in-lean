@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.GeneralStyle
   theorem: JuliaLean.Printf.generalStyle_refuted
+  notes: |
+    JuliaLean.Printf.GeneralStyleReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

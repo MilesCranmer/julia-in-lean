@@ -1,10 +1,12 @@
 import JuliaLean.base.ordering
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.ordering
 
 open JuliaLean.Registry
 open JuliaLean.base.ordering
+open JuliaLean.Reasonable
 
 /-! The expected comparisons below are stated directly from ordering semantics. -/
 
@@ -662,18 +664,30 @@ theorem reverseOrderingPermLtSwap_refuted : ¬ ReverseOrderingPermLtSwap := by
   have hs' : (Except.ok true : OrderingResult Bool) = Except.ok false := hs
   simp at hs'
 
-namespace JuliaLean.ChatGPT.Batch3.Group5
+/-- Reasonable-input tier for `ReverseOrderingPermLtSwap`: the polymorphic ordering statement
+contains no extreme integer, float, or offset-array parameters and already fails on a 2-element
+index space (`[0, 0]` at indices 1 and 2). -/
+def ReverseOrderingPermLtSwapReasonable : Prop := ReverseOrderingPermLtSwap
+
+theorem ReverseOrderingPermLtSwapReasonable_weaken :
+    ReverseOrderingPermLtSwap → ReverseOrderingPermLtSwapReasonable :=
+  id
+
+theorem ReverseOrderingPermLtSwapReasonable_refuted : ¬ ReverseOrderingPermLtSwapReasonable :=
+  reverseOrderingPermLtSwap_refuted
+
+namespace JuliaLean.Derived.Topic3.Group5
 open JuliaLean.Proofs.base.ordering
 
 /-- ordering-reverse-default: The default Reverse wraps Forward and preserves strict weakness when it reverses the arguments to isless. -/
 theorem OrderingReverseDefault_proven : JuliaLean.Proofs.base.ordering.ReverseDefaultUsesIsless := by
   exact JuliaLean.Proofs.base.ordering.reverseDefaultUsesIsless_proven
 
-end JuliaLean.ChatGPT.Batch3.Group5
+end JuliaLean.Derived.Topic3.Group5
 
 end JuliaLean.Proofs.base.ordering
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean.Proofs.base.ordering
 open JuliaLean.base.ordering
 
@@ -689,7 +703,7 @@ theorem SortOrderPermStability_proven : JuliaLean.Proofs.base.ordering.PermStabi
   simp only [ltPerm, hi, hj, hxy, hyx, assertBool, Bool.not_false,
     Bool.true_and, Bool.false_or]
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 namespace JuliaLean.Proofs.base.ordering
 
@@ -701,13 +715,13 @@ def entries : List Entry := [
     statement := "Reversing twice and unwrapping both layers preserves the strict weak behavior of the original comparator."
     source := "base/ordering.jl:33-48 (ReverseOrdering construction)"
     status := .proven
-    prop := ``ReverseCancellation, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SortOrderReverseCancellation_proven },
+    prop := ``ReverseCancellation, thm := some ``JuliaLean.Derived.Topic4.Group14.SortOrderReverseCancellation_proven },
   { id := "sort-order-perm-stability", juliaFile := "base/ordering.jl"
     juliaFns := ["Perm", "lt(::Perm, a, b)"]
     statement := "When both wrapped comparisons are false, Perm compares the indices by mathematical integer order."
     source := "base/ordering.jl:98-103 (Perm docstring)"
     status := .proven
-    prop := ``PermStability, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SortOrderPermStability_proven },
+    prop := ``PermStability, thm := some ``JuliaLean.Derived.Topic4.Group14.SortOrderPermStability_proven },
   { id := "sorttuplescov-reverseordering-perm-lt", juliaFile := "base/ordering.jl"
     juliaFns := ["ReverseOrdering(perm::Perm)", "lt(::Perm, a, b)"]
     statement := "Reversing a Perm ordering swaps every pair of valid indices in its comparison result."
@@ -715,6 +729,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``ReverseOrderingPermLtSwap
     thm := some ``reverseOrderingPermLtSwap_refuted
+    rprop := some ``ReverseOrderingPermLtSwapReasonable
+    rweaken := some ``ReverseOrderingPermLtSwapReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``ReverseOrderingPermLtSwapReasonable_refuted
     issue := "related: #46732 (merged)"
     notes := "ReverseOrdering(perm::Perm) = Perm(ReverseOrdering(perm.order), perm.data) keeps the ascending index tie-break, so with Perm(Forward, [0, 0]) lt(ReverseOrdering(p), 1, 2) is true while lt(p, 2, 1) is false. The Lean model refutes through the same index asymmetry; retained reproducer repro/sorttuplescov-reverseordering-perm-lt.jl." },
   { id := "sorttuplescov-reverse-ordering", juliaFile := "base/ordering.jl"
@@ -753,7 +771,7 @@ def entries : List Entry := [
     statement := "The default Reverse wraps Forward and preserves strict weakness when it reverses the arguments to isless."
     source := "base/ordering.jl:68-72 (Reverse docstring and default constructor)"
     status := .proven
-    prop := ``ReverseDefaultUsesIsless, thm := some ``JuliaLean.ChatGPT.Batch3.Group5.OrderingReverseDefault_proven },
+    prop := ``ReverseDefaultUsesIsless, thm := some ``JuliaLean.Derived.Topic3.Group5.OrderingReverseDefault_proven },
   { id := "ordering-ord-combinations", juliaFile := "base/ordering.jl"
     juliaFns := ["_ord", "_by", "ord"]
     statement := "For rev=nothing and rev::Bool, ord applies the selected isless or custom comparator to transformed values and reverses exactly when rev=true differs from order=Reverse."

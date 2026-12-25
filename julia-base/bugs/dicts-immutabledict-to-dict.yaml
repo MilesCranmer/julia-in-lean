@@ -95,4 +95,4 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "ImmutableDict iteration"'
 lean:
   property: JuliaLean.Proofs.base.dict.ImmutableDictToDict
-  theorem: JuliaLean.ChatGPT.Batch4.Group1.DictsImmutabledictToDict_refuted
+  theorem: JuliaLean.Derived.Topic4.Group1.DictsImmutabledictToDict_refuted

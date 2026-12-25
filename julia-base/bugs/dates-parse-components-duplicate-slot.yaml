@@ -1,0 +1,99 @@
+id: dates-parse-components-duplicate-slot
+title: "Dates.parse_components / tryparsenext_core aliases local variables by Period type, silently overwriting earlier parsed values on repeated directives (e.g. DateFormat(\"u m\") or \"yyyy-yyyy\")"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/parse.jl]
+functions:
+  - "Dates.parse_components"
+  - "Dates.tryparsenext_core"
+summary: |
+  In `stdlib/Dates/src/parse.jl:38-97`, the `@generated function tryparsenext_core` assigns
+  local variable names via `value_names = Symbol[genvar(t) for t in tokens]`, where `genvar(t)`
+  depends only on the target `Period` type (`Month` -> `:month`, `Year` -> `:year`, `Hour` -> `:hour`).
+  When a `DateFormat` contains multiple `DatePart` directives mapping to the same `Period` type
+  (for example `DateFormat("u m")` with abbreviated and numeric month, `DateFormat("yyyy-yyyy")`
+  for a year range, or `DateFormat("H I")` for 24h and 12h hours), `value_names` contains duplicate
+  symbols (`[:month, :month]`, `[:year, :year]`, `[:hour, :hour]`). Each subsequent directive
+  overwrites the same local variable before `return $(Expr(:tuple, value_names...)), pos, num_parsed`.
+  As a result:
+  - `Dates.parse_components("Jan 2", DateFormat("u m"))` returns `Any[Month(2), Month(2)]`
+    instead of `Any[Month(1), Month(2)]` (silently discarding `"Jan"`).
+  - `Dates.parse_components("2020-2024", DateFormat("yyyy-yyyy"))` returns
+    `Any[Year(2024), Year(2024)]` instead of `Any[Year(2020), Year(2024)]`.
+  - `Dates.parse_components("14 02", DateFormat("H I"))` returns `Any[Hour(2), Hour(2)]`
+    instead of `Any[Hour(14), Hour(2)]`.
+  - `Dates.tryparsenext_core("2020-2024", 1, 9, DateFormat("yyyy-yyyy"), true)` directly
+    returns `((2024, 2024), 10, 2)` instead of `((2020, 2024), 10, 2)`.
+likelihood: |
+  Occurs whenever custom date/interval parsers or format validators use `Dates.parse_components`
+  with a `DateFormat` containing redundant or repeated fields (e.g. `"u m"` / `"yyyy (yy)"` /
+  `"yyyy-yyyy"`), silently clobbering the first parsed value with the second instead of returning
+  both parsed values or rejecting duplicate directives.
+maybe_intended: ""
+reproducer: |
+  using Dates
+  Dates.parse_components("Jan 2", DateFormat("u m"))
+  # => Any[Month(2), Month(2)]  (expected Any[Month(1), Month(2)])
+  Dates.parse_components("2020-2024", DateFormat("yyyy-yyyy"))
+  # => Any[Year(2024), Year(2024)]  (expected Any[Year(2020), Year(2024)])
+  Dates.parse_components("14 02", DateFormat("H I"))
+  # => Any[Hour(2), Hour(2)]  (expected Any[Hour(14), Hour(2)])
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Dates.parse_components("Jan 2", DateFormat("u m")) = Any[Month(2), Month(2)] (expected Any[Month(1), Month(2)])
+    Dates.parse_components("2020-2024", DateFormat("yyyy-yyyy")) = Any[Year(2024), Year(2024)] (expected Any[Year(2020), Year(2024)])
+    Dates.parse_components("14 02", DateFormat("H I")) = Any[Hour(2), Hour(2)] (expected Any[Hour(14), Hour(2)])
+    Dates.tryparsenext_core("2020-2024", ...) = ((2024, 2024), 10, 2) (expected ((2020, 2024), 10, 2))
+    REPRODUCED dates-parse-components-duplicate-slot
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Dates.parse_components("Jan 2", DateFormat("u m")) = Any[Month(2), Month(2)] (expected Any[Month(1), Month(2)])
+    Dates.parse_components("2020-2024", DateFormat("yyyy-yyyy")) = Any[Year(2024), Year(2024)] (expected Any[Year(2020), Year(2024)])
+    Dates.parse_components("14 02", DateFormat("H I")) = Any[Hour(2), Hour(2)] (expected Any[Hour(14), Hour(2)])
+    Dates.tryparsenext_core("2020-2024", ...) = ((2024, 2024), 10, 2) (expected ((2020, 2024), 10, 2))
+    REPRODUCED dates-parse-components-duplicate-slot
+reproduced: {release: true, nightly: true}
+expected: |
+  `Dates.parse_components("Jan 2", DateFormat("u m"))` should return `Any[Month(1), Month(2)]`
+  (preserving each directive's own parsed value in directive order), and `tryparsenext_core`
+  should return `((2020, 2024), 10, 2)` for `"2020-2024"` under `DateFormat("yyyy-yyyy")`.
+promised_by: |
+  `Dates.parse_components` docstring (`stdlib/Dates/src/parse.jl:347-353`):
+  "Parse the string into its components according to the directives in the `DateFormat`. ... The
+  order of the components will match the order of the `DatePart` directives within the `DateFormat`."
+  and `Dates.tryparsenext_core` docstring (`stdlib/Dates/src/parse.jl:25-37`):
+  "Parse the string according to the directives within the `DateFormat`. ... `values::Tuple`:
+  A tuple which contains a value for each `DatePart` within the `DateFormat`."
+cause: |
+  In `stdlib/Dates/src/parse.jl:43-44`:
+  ```julia
+  tokens = Type[CONVERSION_SPECIFIERS[letter] for letter in letters]
+  value_names = Symbol[genvar(t) for t in tokens]
+  ```
+  `value_names` reuses the exact same local variable symbol whenever two directives share the same
+  `CONVERSION_SPECIFIERS` target type (e.g. `'u'` and `'m'` both yield `:month`). Assigning
+  `$name, pos = val` in line 66 overwrites the earlier slot's variable, and returning
+  `$(Expr(:tuple, value_names...))` in line 96 reads the overwritten variable twice.
+possible_fix: |
+  Use distinct per-position variable names in `tryparsenext_core` (for example
+  `value_names = Symbol[Symbol(:val_, i) for i in eachindex(tokens)]` or `gensym` per directive
+  position) so each `DatePart` directive stores its parsed value in its own slot without aliasing.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "parse_components" OR "tryparsenext_core" "genvar"'
+    - 'JuliaLang/julia PRs "parse_components" OR "tryparsenext_core"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.DatesParseComponentsDuplicateSlot.ParseComponentsPreservesParsedValues
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.DatesParseComponentsDuplicateSlot.ParseComponentsPreservesParsedValues_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.DatesParseComponentsDuplicateSlot.ParseComponentsPreservesParsedValues_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.DatesParseComponentsDuplicateSlot.ParseComponentsPreservesParsedValuesReasonable_refuted
+    Also proved `witness_month_dup_clobbered`, `witness_year_dup_clobbered`,
+    `witness_hour_dup_clobbered`, and positive control `control_distinct_periods_ok` in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

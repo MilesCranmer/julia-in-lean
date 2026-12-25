@@ -1,5 +1,6 @@
 import JuliaLean.Core
 import JuliaLean.Runtime.Axioms
+import JuliaLean.Reasonable
 import JuliaLean.Registry
 import JuliaLean.base.missing
 import JuliaLean.base.special.exp
@@ -80,6 +81,7 @@ import JuliaLean.base.rawbigfloats
 import JuliaLean.base.asyncevent
 import JuliaLean.base.iostream
 import JuliaLean.base.irrationals
+import JuliaLean.Proofs.base.irrationals
 import JuliaLean.base.expr
 import JuliaLean.base.opaque_closure
 import JuliaLean.base.meta

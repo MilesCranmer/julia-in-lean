@@ -1,6 +1,7 @@
 import JuliaLean.CRuntime.Memory
 import JuliaLean.CRuntime.Types
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 Page stacks and page sweeping at Julia bbfa0ce4150ea33f2532198cabcf319a49399360.
@@ -1855,15 +1856,141 @@ theorem PopEpochDistinctResults_proven : PopEpochDistinctResults := by
   exact ⟨nodup_prefix hall, remaining,
     linked_transport hf.2.1 hf.2.2.1, nodup_separates hall⟩
 
+def NoABAContractReasonable : Prop :=
+  ∀ p t k (s : State p t k),
+    JuliaLean.Reasonable.ReasonableInt (p : Int) →
+    JuliaLean.Reasonable.ReasonableInt (t : Int) →
+    JuliaLean.Reasonable.ReasonableInt (k : Int) →
+    WellFormed s → s.mutatorViolation = false →
+    ∀ schedule,
+      JuliaLean.Reasonable.ReasonableInt (schedule.length : Int) →
+      (run schedule s).mutatorViolation = false
+
+theorem NoABAContractReasonable_weaken : NoABAContract → NoABAContractReasonable :=
+  fun h p t k s _ _ _ hwf hmv schedule _ => h p t k s hwf hmv schedule
+
+theorem NoABAContractReasonable_refuted : ¬ NoABAContractReasonable := by
+  intro h
+  have bad := h 2 4 1 abaInitial (by decide) (by decide) (by decide)
+    abaInitial_wellFormed rfl rollbackSchedule (by decide)
+  rw [windows_reinserts_same_epoch] at bad
+  contradiction
+
+def PageNextDataRaceFreedomReasonable : Prop :=
+  ∀ p t k (s : State p t k),
+    JuliaLean.Reasonable.ReasonableInt (p : Int) →
+    JuliaLean.Reasonable.ReasonableInt (t : Int) →
+    JuliaLean.Reasonable.ReasonableInt (k : Int) →
+    WellFormed s →
+    ∀ reader writer beforeRead between node before after,
+      JuliaLean.Reasonable.ReasonableInt (beforeRead.length : Int) →
+      JuliaLean.Reasonable.ReasonableInt (between.length : Int) →
+      reader ≠ writer →
+      NextSliceMatches s reader writer beforeRead between node before after →
+      (nextAccessCandidate reader writer node before after).consistent = true →
+      (nextAccessCandidate reader writer node before after).dataRaceFree = true
+
+theorem PageNextDataRaceFreedomReasonable_weaken :
+    PageNextDataRaceFreedom → PageNextDataRaceFreedomReasonable :=
+  fun h p t k s _ _ _ hwf reader writer beforeRead between node before after _ _ =>
+    h p t k s hwf reader writer beforeRead between node before after
+
+theorem PageNextDataRaceFreedomReasonable_refuted : ¬ PageNextDataRaceFreedomReasonable := by
+  intro h
+  have bad := h 2 4 1 abaInitial (by decide) (by decide) (by decide) abaInitial_wellFormed
+    0 1 nextReadPrefix nextWriteBetween 0 (some 1) (some 1) (by decide) (by decide)
+    (by decide) next_accesses_match_source next_pointer_race_checked.1
+  rw [show (nextAccessCandidate (0 : Fin 4) 1 (0 : Fin 2) (some 1) (some 1)).dataRaceFree =
+    false from next_pointer_race_checked.2] at bad
+  contradiction
+
+def NeighborMapDataRaceFreedomReasonable : Prop :=
+  ∀ p t k (s : State p t k),
+    JuliaLean.Reasonable.ReasonableInt (p : Int) →
+    JuliaLean.Reasonable.ReasonableInt (t : Int) →
+    JuliaLean.Reasonable.ReasonableInt (k : Int) →
+    JuliaLean.Reasonable.ReasonableInt (s.pageBytes.toNat : Int) →
+    JuliaLean.Reasonable.ReasonableInt (s.osPageBytes.toNat : Int) →
+    WellFormed s → PhysicalPagePartition s →
+    ∀ reader writer beforeRead between node before after,
+      JuliaLean.Reasonable.ReasonableInt (beforeRead.length : Int) →
+      JuliaLean.Reasonable.ReasonableInt (between.length : Int) →
+      reader ≠ writer →
+      NeighborSliceMatches s reader writer beforeRead between node before after →
+      (neighborAccessCandidate reader writer node before after).consistent = true →
+      (neighborAccessCandidate reader writer node before after).dataRaceFree = true
+
+theorem NeighborMapDataRaceFreedomReasonable_weaken :
+    NeighborMapDataRaceFreedom → NeighborMapDataRaceFreedomReasonable :=
+  fun h p t k s _ _ _ _ _ hwf hpart reader writer beforeRead between node before after _ _ =>
+    h p t k s hwf hpart reader writer beforeRead between node before after
+
+theorem NeighborMapDataRaceFreedomReasonable_refuted :
+    ¬ NeighborMapDataRaceFreedomReasonable := by
+  intro h
+  have bad := h 4 4 1 physicalInitial (by decide) (by decide) (by decide) (by decide) (by decide)
+    physicalInitial_wellFormed physicalInitial_partition 3 0 neighborReadPrefix neighborWriteBetween 1
+    .freed .allocated (by decide) (by decide) (by decide)
+    neighbor_accesses_match_source neighbor_map_race_checked.1
+  rw [show (neighborAccessCandidate (3 : Fin 4) 0 (1 : Fin 4) .freed .allocated).dataRaceFree =
+    false from neighbor_map_race_checked.2] at bad
+  contradiction
+
+def AcquireZeroCheckpointExcludesRetainedScratchReasonable : Prop :=
+  ∀ t (s : BarrierState t),
+    JuliaLean.Reasonable.ReasonableInt (t : Int) →
+    BarrierWellFormed s → ∀ schedule,
+      JuliaLean.Reasonable.ReasonableInt (schedule.length : Int) →
+      (barrierCandidate schedule s).consistent = true →
+      (barrierCandidate schedule s).dataRaceFree = true →
+      barrierAccepted (barrierRun schedule s (barrierInits s)).1 →
+      ∀ worker, (barrierRun schedule s (barrierInits s)).1.retained worker = false
+
+def LoadedScratchLifetimeSafetyReasonable : Prop :=
+  ∀ schedule (address : Nat),
+    JuliaLean.Reasonable.ReasonableInt (schedule.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (address : Int) →
+    let final := scratchLifetimeRun schedule scratchLifetimeInitial
+    (scratchLifetimeCandidate schedule).consistent = true →
+    (scratchLifetimeCandidate schedule).dataRaceFree = true →
+    (scratchLifetimeCandidate schedule).ReadFromTyped →
+    (scratchLifetimeCandidate schedule).DeclaredAccessTyped barrierDeclaredAccessClass →
+    final.collector = .done →
+    final.barrier.workers 1 = .sweeping →
+    final.barrier.collector = .accepted →
+    final.barrier.retained 1 = true →
+    final.workerLoadedAllocation = some final.scratchAllocation →
+    final.workerLoadedAddress = some address →
+    final.allocationBase ≤ address →
+    address < final.allocationBase + final.allocationWords →
+    final.allocationLive = true
+
+def AcquireZeroExcludesRetainedScratchReasonable : Prop :=
+  AcquireZeroCheckpointExcludesRetainedScratchReasonable ∧ LoadedScratchLifetimeSafetyReasonable
+
+theorem AcquireZeroExcludesRetainedScratchReasonable_weaken :
+    AcquireZeroExcludesRetainedScratch → AcquireZeroExcludesRetainedScratchReasonable :=
+  fun h => ⟨fun t s _ hwf sched _ => h.1 t s hwf sched, fun sched addr _ _ => h.2 sched addr⟩
+
+theorem AcquireZeroExcludesRetainedScratchReasonable_refuted :
+    ¬ AcquireZeroExcludesRetainedScratchReasonable := by
+  intro safe
+  have live := safe.2 scratchLifetimeSchedule 4096 (by decide) (by decide)
+    lifetime_barrier_consistent lifetime_barrier_race_free
+    lifetime_barrier_read_from_typed lifetime_barrier_access_typed
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  exact (by decide : scratchLifetimeFinal.allocationLive ≠ true) live
+
 /-- Source-level claims at bbfa0ce4150. Race findings stop at the
 conflicting ordinary accesses. The scratch-lifetime trace records only the
 worker's pre-free load and stops before line 1471 pointer arithmetic,
 dereference or decrement. -/
 def entries : List JuliaLean.Registry.Entry := [
-  { id := "c-runtime-page-no-aba-contract", juliaFile := "src/gc-pages.c", juliaFns := ["jl_gc_alloc_page: Windows MEM_COMMIT failure", "push_lf_back", "pop_lf_back"], statement := "A mutator-popped page is not reinserted into the same stack in the same GC epoch.", source := "bbfa0ce4150 src/gc-stock.h:161-163; src/gc-pages.c:127,171-174", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``NoABAContract, thm := some ``NoABAContract_refuted, issue := "#64149 (open, duplicate); #62162, #62274 (merged, related); queries: MEM_COMMIT global_page_pool_freed; gc page pool ABA commit failure", notes := "One mutator pops a freed page, fails MEM_COMMIT and republishes that page to the freed stack before throwing. This defined single-thread source path refutes the mutator epoch rule. No claim is made about the separate GC-thread forever rule or Windows API internals." },
-  { id := "c-runtime-page-next-data-race", juliaFile := "src/gc-stock.h", juliaFns := ["push_lf_back", "pop_lf_back", "jl_gc_alloc_page"], statement := "Source-matched ordinary metadata next reads and rollback next writes are data-race-free.", source := "bbfa0ce4150 src/gc-stock.h:183,198,224; src/gc-pages.c:127,171-174", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``PageNextDataRaceFreedom, thm := some ``PageNextDataRaceFreedom_refuted, issue := "#64149 (open, duplicate); #62162, #62274 (merged, related); queries: MEM_COMMIT global_page_pool_freed; gc page pool ABA commit failure", notes := "The source-PC checks locate a plain next read and rollback write on one prefix. The typed memory slice is consistent and fails the ordinary-access race check. No ownership, duplicate-pop or allocation-map outcome after undefined behavior is registered." },
-  { id := "c-runtime-page-neighbor-map-data-race", juliaFile := "src/gc-pages.c", juliaFns := ["jl_gc_free_page", "jl_gc_alloc_page", "gc_alloc_map_is_set", "gc_alloc_map_set"], statement := "With GC_PAGE_SZ < jl_page_size and a valid physical-page partition, source-matched neighbor-map reads and allocation-map writes are data-race-free.", source := "bbfa0ce4150 src/gc-pages.c:192-203,130; src/gc-stock.h:325-366", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``NeighborMapDataRaceFreedom, thm := some ``NeighborMapDataRaceFreedom_refuted, issue := "none found (queries: gc_alloc_map jl_gc_free_page race)", notes := "The witness has four aligned 4-KiB GC pages exactly covering one 16-KiB OS page. Source-PC checks match one neighbor-byte read and its concurrent allocation write. The ordinary race is the result; no later madvise outcome for defined C is claimed." },
-  { id := "c-runtime-page-acquire-zero-retained-scratch", juliaFile := "src/gc-stock.c", juliaFns := ["gc_sweep_pool_parallel", "gc_sweep_wait_for_all_pages", "gc_sweep_pool"], statement := "After an accepted acquire-zero counter read, no worker retains the previous non-NULL scratch pointer and cleanup does not end the scratch allocation while execution history records a still-paused worker's earlier non-NULL base load.", source := "bbfa0ce4150 src/gc-stock.c:1449-1505,1584-1635", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``AcquireZeroExcludesRetainedScratch, thm := some ``AcquireZeroExcludesRetainedScratch_refuted, issue := "none found (queries: gc_n_threads_sweeping_pools gc_allocd_scratch; page sweep scratch stale counter)", notes := "The checkpoint prefix accepts zero while a worker retains the non-NULL scratch pointer. The lifetime trace adds the collecting thread's own +1/load/-1 call, a later worker +1 and concrete base load, the close and acquire-zero that reads the collecting thread's earlier decrement, empty copy and merge steps, and scratch deallocation. Its memory projection is C11-consistent, data-race-free, read-from typed and declaration typed. The loaded-address field is ghost history of the pre-free load while the worker remains paused. No post-free C pointer value is evaluated or asserted, and no line 1471 pointer arithmetic, dereference, use-after-free, crash or current hardware manifestation is modeled." },
+  { id := "c-runtime-page-no-aba-contract", juliaFile := "src/gc-pages.c", juliaFns := ["jl_gc_alloc_page: Windows MEM_COMMIT failure", "push_lf_back", "pop_lf_back"], statement := "A mutator-popped page is not reinserted into the same stack in the same GC epoch.", source := "bbfa0ce4150 src/gc-stock.h:161-163; src/gc-pages.c:127,171-174", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``NoABAContract, thm := some ``NoABAContract_refuted, rprop := some ``NoABAContractReasonable, rweaken := some ``NoABAContractReasonable_weaken, rstatus := .refuted, rthm := some ``NoABAContractReasonable_refuted, issue := "#64149 (open, duplicate); #62162, #62274 (merged, related); queries: MEM_COMMIT global_page_pool_freed; gc page pool ABA commit failure", notes := "One mutator pops a freed page, fails MEM_COMMIT and republishes that page to the freed stack before throwing. This defined single-thread source path refutes the mutator epoch rule. No claim is made about the separate GC-thread forever rule or Windows API internals." },
+  { id := "c-runtime-page-next-data-race", juliaFile := "src/gc-stock.h", juliaFns := ["push_lf_back", "pop_lf_back", "jl_gc_alloc_page"], statement := "Source-matched ordinary metadata next reads and rollback next writes are data-race-free.", source := "bbfa0ce4150 src/gc-stock.h:183,198,224; src/gc-pages.c:127,171-174", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``PageNextDataRaceFreedom, thm := some ``PageNextDataRaceFreedom_refuted, rprop := some ``PageNextDataRaceFreedomReasonable, rweaken := some ``PageNextDataRaceFreedomReasonable_weaken, rstatus := .refuted, rthm := some ``PageNextDataRaceFreedomReasonable_refuted, issue := "#64149 (open, duplicate); #62162, #62274 (merged, related); queries: MEM_COMMIT global_page_pool_freed; gc page pool ABA commit failure", notes := "The source-PC checks locate a plain next read and rollback write on one prefix. The typed memory slice is consistent and fails the ordinary-access race check. No ownership, duplicate-pop or allocation-map outcome after undefined behavior is registered." },
+  { id := "c-runtime-page-neighbor-map-data-race", juliaFile := "src/gc-pages.c", juliaFns := ["jl_gc_free_page", "jl_gc_alloc_page", "gc_alloc_map_is_set", "gc_alloc_map_set"], statement := "With GC_PAGE_SZ < jl_page_size and a valid physical-page partition, source-matched neighbor-map reads and allocation-map writes are data-race-free.", source := "bbfa0ce4150 src/gc-pages.c:192-203,130; src/gc-stock.h:325-366", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``NeighborMapDataRaceFreedom, thm := some ``NeighborMapDataRaceFreedom_refuted, rprop := some ``NeighborMapDataRaceFreedomReasonable, rweaken := some ``NeighborMapDataRaceFreedomReasonable_weaken, rstatus := .refuted, rthm := some ``NeighborMapDataRaceFreedomReasonable_refuted, issue := "none found (queries: gc_alloc_map jl_gc_free_page race)", notes := "The witness has four aligned 4-KiB GC pages exactly covering one 16-KiB OS page. Source-PC checks match one neighbor-byte read and its concurrent allocation write. The ordinary race is the result; no later madvise outcome for defined C is claimed." },
+  { id := "c-runtime-page-acquire-zero-retained-scratch", juliaFile := "src/gc-stock.c", juliaFns := ["gc_sweep_pool_parallel", "gc_sweep_wait_for_all_pages", "gc_sweep_pool"], statement := "After an accepted acquire-zero counter read, no worker retains the previous non-NULL scratch pointer and cleanup does not end the scratch allocation while execution history records a still-paused worker's earlier non-NULL base load.", source := "bbfa0ce4150 src/gc-stock.c:1449-1505,1584-1635", status := .refuted, refutationEvidence := .modelCounterexample, prop := ``AcquireZeroExcludesRetainedScratch, thm := some ``AcquireZeroExcludesRetainedScratch_refuted, rprop := some ``AcquireZeroExcludesRetainedScratchReasonable, rweaken := some ``AcquireZeroExcludesRetainedScratchReasonable_weaken, rstatus := .refuted, rthm := some ``AcquireZeroExcludesRetainedScratchReasonable_refuted, issue := "none found (queries: gc_n_threads_sweeping_pools gc_allocd_scratch; page sweep scratch stale counter)", notes := "The checkpoint prefix accepts zero while a worker retains the non-NULL scratch pointer. The lifetime trace adds the collecting thread's own +1/load/-1 call, a later worker +1 and concrete base load, the close and acquire-zero that reads the collecting thread's earlier decrement, empty copy and merge steps, and scratch deallocation. Its memory projection is C11-consistent, data-race-free, read-from typed and declaration typed. The loaded-address field is ghost history of the pre-free load while the worker remains paused. No post-free C pointer value is evaluated or asserted, and no line 1471 pointer arithmetic, dereference, use-after-free, crash or current hardware manifestation is modeled." },
   { id := "c-runtime-page-pop-epoch-distinct-results", juliaFile := "src/gc-stock.h", juliaFns := ["try_pop_lf_back", "pop_lf_back", "gc_sweep_pool_parallel"], statement := "In a pop-only parallel-sweep input-stack epoch, successful pop results are distinct and disjoint from the remaining linked stack.", source := "bbfa0ce4150 src/gc-stock.h:159-169,193-201,219-227; src/gc-stock.c:1471-1479", status := .proven, prop := ``PopEpochDistinctResults, thm := some ``PopEpochDistinctResults_proven, notes := "The theorem quantifies over arbitrary finite pages, workers, valid initial linked chains and source-step interleavings. Input-stack reinsertion is excluded for this documented phase; removed next fields may be rewritten for other destination stacks. C11 consistency and ordinary race freedom are explicit admission conditions. Result uniqueness follows from the invariant and is never a precondition." }
 ]
 

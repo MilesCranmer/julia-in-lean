@@ -1,4 +1,5 @@
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.cartesian.LegacyProofs
 import JuliaLean.Proofs.base.cartesian.Refutations
 import JuliaLean.Proofs.base.cartesian.RowEntries
@@ -6,6 +7,22 @@ import JuliaLean.Proofs.base.cartesian.RowEntries
 namespace JuliaLean.ExprReflect
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def CartesianLoopsTotalReasonable : Prop := ∀ (dimensions : Nat) iterator array body,
+  ReasonableInt (dimensions : Int) →
+  nloops dimensions iterator array body =
+    .ok (documentedLoops dimensions iterator array body)
+
+theorem CartesianLoopsTotalReasonable_weaken :
+    CartesianLoopsTotal → CartesianLoopsTotalReasonable :=
+  fun h dimensions iterator array body _ => h dimensions iterator array body
+
+theorem CartesianLoopsTotalReasonable_refuted : ¬ CartesianLoopsTotalReasonable := by
+  unfold CartesianLoopsTotalReasonable
+  intro h
+  have wrong := h 2 "i" "A" (.atom "body") (by decide)
+  simp [nloops, isCompound] at wrong
 
 def entriesCartesian : List Entry := [
   { id := "exprreflect-nref", juliaFile := "base/cartesian.jl"
@@ -23,6 +40,8 @@ def entriesCartesian : List Entry := [
     statement := "For every natural dimension count and every body expression, @nloops expands to the documented normalized loop nest."
     source := "base/cartesian.jl:9-38", status := .refuted
     prop := ``CartesianLoopsTotal, thm := some ``cartesianLoopsTotal_refuted
+    rprop := some ``CartesianLoopsTotalReasonable, rweaken := some ``CartesianLoopsTotalReasonable_weaken,
+    rstatus := .refuted, rthm := some ``CartesianLoopsTotalReasonable_refuted,
     issue := "none found (queries: Cartesian @nloops body MethodError)"
     notes := "An atomic body such as the symbol body dispatches to no _nloops method because args is restricted to Expr..., although symbols and literals are valid macro body expressions." },
   { id := "exprreflect-nloops-compound", juliaFile := "base/cartesian.jl"

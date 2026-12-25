@@ -1,0 +1,95 @@
+id: strings-replace-count-skipped-empty
+title: "replace(s, pat => repl...; count=k) decrements count on skipped empty matches and stops before performing k replacements"
+priority: P2
+kind: wrong-result
+area: StringUtil
+files: [base/strings/util.jl]
+functions:
+  - "Base._replace_finish"
+  - "Base._replace_once"
+  - "replace(::AbstractString, ::Pair...; count)"
+summary: |
+  When `replace` skips an empty match immediately following a non-empty match
+  (`i != start && i > k` in `_replace_once`), no replacement is written, yet `_replace_finish`
+  still increments `n` and `_replace_once` still stops when `n == count`. As a result, a
+  skipped empty match consumes one unit of the `count` budget and prevents later matches from
+  being replaced: `replace("aba", r"a*" => "X")` performs 2 replacements (`"XbX"`), yet
+  `replace("aba", r"a*" => "X"; count=2)` performs only 1 (`"Xba"`). Likewise
+  `replace("ab", "a" => "X", "" => "Y"; count=2)` returns `"Xb"` instead of `"XbY"`, and
+  `replace("abc", "a" => "X", "c" => "Z", "" => "Y"; count=2)` returns `"Xbc"` instead of `"XbZ"`.
+likelihood: |
+  Occurs whenever `replace(..., count=k)` is used with a regex that can match empty (such as
+  `r"a*"`, `r"\s*"`, `r"b?"`) or multi-pattern replacements including an empty pattern: the
+  caller asks for up to `k` replacements and silently gets fewer even though unreplaced
+  matches remain.
+maybe_intended: ""
+reproducer: |
+  replace("ab", "a" => "X", "" => "Y")                        # "XbY" (2 replacements)
+  replace("ab", "a" => "X", "" => "Y"; count=2)               # "Xb"  (only 1 replacement)
+  replace("abc", "a" => "X", "c" => "Z", "" => "Y")           # "XbZ" (2 replacements)
+  replace("abc", "a" => "X", "c" => "Z", "" => "Y"; count=2)  # "Xbc" (only 1 replacement)
+  replace("aba", r"a*" => "X")                                # "XbX" (2 replacements)
+  replace("aba", r"a*" => "X"; count=2)                       # "Xba" (only 1 replacement)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    replace("ab", "a"=>"X", ""=>"Y")           = "XbY"
+    replace("ab", "a"=>"X", ""=>"Y"; count=2)  = "Xb"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y")          = "XbZ"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y"; count=2) = "Xbc"
+    replace("aba", r"a*"=>"X")          = "XbX"
+    replace("aba", r"a*"=>"X"; count=2) = "Xba"
+    replace("ab", "a"=>"X", ""=>"Y"; count=3)  = "XbY"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y"; count=3) = "XbZ"
+    replace("aba", r"a*"=>"X"; count=3) = "XbX"
+    REPRODUCED strings-replace-count-skipped-empty
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    replace("ab", "a"=>"X", ""=>"Y")           = "XbY"
+    replace("ab", "a"=>"X", ""=>"Y"; count=2)  = "Xb"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y")          = "XbZ"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y"; count=2) = "Xbc"
+    replace("aba", r"a*"=>"X")          = "XbX"
+    replace("aba", r"a*"=>"X"; count=2) = "Xba"
+    replace("ab", "a"=>"X", ""=>"Y"; count=3)  = "XbY"
+    replace("abc", "a"=>"X", "c"=>"Z", ""=>"Y"; count=3) = "XbZ"
+    replace("aba", r"a*"=>"X"; count=3) = "XbX"
+    REPRODUCED strings-replace-count-skipped-empty
+reproduced: {release: true, nightly: true}
+expected: |
+  `replace("ab", "a" => "X", "" => "Y"; count=2) == "XbY"`,
+  `replace("abc", "a" => "X", "c" => "Z", "" => "Y"; count=2) == "XbZ"`, and
+  `replace("aba", r"a*" => "X"; count=2) == "XbX"`: when unlimited `replace` performs only 2
+  replacements, `count=2` must perform both of them.
+promised_by: |
+  `replace` docstring (base/strings/util.jl:1136-1143): "Search for the given pattern `pat` in
+  `s`, and replace each occurrence with `r`. If `count` is provided, replace at most `count`
+  occurrences." A skipped position where no replacement occurs must not consume the `count`
+  limit.
+cause: |
+  In base/strings/util.jl:1057-1062 (`_replace_finish`), the loop increments `n += 1` after
+  every call to `_replace_once`, and base/strings/util.jl:1089 (`_replace_once`) exits early
+  when `n == count`, even when line 1075 (`i == start || i <= k`) was false and no replacement
+  was written.
+possible_fix: |
+  Only increment `n` (and only trigger the `n == count` early exit) when a replacement was
+  actually performed (`i == start || i <= k`).
+duplicates:
+  issues:
+    - {number: 64524, state: open, relation: related}
+  queries:
+    - "JuliaLang/julia replace count empty match"
+    - "JuliaLang/julia _replace_once count"
+    - "JuliaLang/julia replace count regex"
+  notes: |
+    Issue #64524 asks whether empty matches adjacent to a non-empty match should be skipped at
+    all; even under Julia's current skipping rule (tested in test/strings/util.jl:339),
+    consuming `count` on a skipped match causes `count=2` to stop after 1 replacement.
+lean:
+  property: JuliaLean.Proofs.Bugs.StringsAndParsing.ReplaceCountSkippedEmpty.ReplaceCountSufficient
+  theorem: JuliaLean.Proofs.Bugs.StringsAndParsing.ReplaceCountSkippedEmpty.ReplaceCountSufficient_refuted
+  notes: |
+    Compiled refutations against the JuliaLean.base.strings.util model:
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.ReplaceCountSkippedEmpty.ReplaceCountSufficient_refuted
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.ReplaceCountSkippedEmpty.ReplaceCountSufficientReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StringsAndParsing.lean.

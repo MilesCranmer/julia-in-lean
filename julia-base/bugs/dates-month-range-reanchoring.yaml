@@ -1,0 +1,98 @@
+id: dates-month-range-reanchoring
+title: "Reversing, sorting, or slicing a Month-stepped Date range can change its dates"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [base/range.jl, stdlib/Dates/src/ranges.jl, stdlib/Dates/src/arithmetic.jl]
+functions: ["reverse", "sort", "getindex(::StepRange, ::AbstractRange{<:Integer})"]
+summary: |
+  Reversing or sorting a descending monthly range containing May 31 and
+  April 30 replaces May 31 with May 30. Slicing positions 2:3 of a monthly
+  range starting January 31 replaces March 31 with March 28.
+likelihood: |
+  Two- and three-element ranges of ordinary dates suffice. Monthly schedules
+  that cross a shorter month can silently acquire different dates. The same
+  reverse and sort calls starting on May 30, and the same slice starting on
+  January 28, agree with the reference results.
+maybe_intended: |
+  Month addition intentionally clips the day to the destination month's last
+  day. Returning a range is an optimization; it should still return the
+  original elements in the requested order.
+reproducer: |
+  using Dates
+
+  descending = Date(2023, 5, 31):Month(-1):Date(2023, 4, 30)
+  original = collect(descending)
+  reversed = collect(reverse(descending))
+  sorted = collect(sort(descending))
+  println("original = ", original)
+  println("reverse(range) = ", reversed, "; reverse(vector) = ", reverse(original))
+  println("sort(range) = ", sorted, "; sort(vector) = ", sort(original))
+
+  ascending = Date(2023, 1, 31):Month(1):Date(2023, 3, 31)
+  selected = [ascending[2], ascending[3]]
+  sliced = collect(ascending[2:3])
+  println("range[2:3] = ", sliced, "; scalar selections = ", selected)
+  control = Date(2023, 1, 28):Month(1):Date(2023, 3, 28)
+  control_ok = collect(control[2:3]) == [control[2], control[3]]
+  println("day-28 slice agrees with scalar indexing: ", control_ok)
+
+  if original == [Date(2023, 5, 31), Date(2023, 4, 30)] &&
+     reversed != reverse(original) && sorted != sort(original) &&
+     selected == [Date(2023, 2, 28), Date(2023, 3, 31)] && sliced != selected && control_ok
+      println("REPRODUCED dates-month-range-reanchoring")
+  end
+output:
+  release: |
+    original = [Date("2023-05-31"), Date("2023-04-30")]
+    reverse(range) = [Date("2023-04-30"), Date("2023-05-30")]; reverse(vector) = [Date("2023-04-30"), Date("2023-05-31")]
+    sort(range) = [Date("2023-04-30"), Date("2023-05-30")]; sort(vector) = [Date("2023-04-30"), Date("2023-05-31")]
+    range[2:3] = [Date("2023-02-28"), Date("2023-03-28")]; scalar selections = [Date("2023-02-28"), Date("2023-03-31")]
+    day-28 slice agrees with scalar indexing: true
+    REPRODUCED dates-month-range-reanchoring
+  nightly: |
+    original = [Date("2023-05-31"), Date("2023-04-30")]
+    reverse(range) = [Date("2023-04-30"), Date("2023-05-30")]; reverse(vector) = [Date("2023-04-30"), Date("2023-05-31")]
+    sort(range) = [Date("2023-04-30"), Date("2023-05-30")]; sort(vector) = [Date("2023-04-30"), Date("2023-05-31")]
+    range[2:3] = [Date("2023-02-28"), Date("2023-03-28")]; scalar selections = [Date("2023-02-28"), Date("2023-03-31")]
+    day-28 slice agrees with scalar indexing: true
+    REPRODUCED dates-month-range-reanchoring
+reproduced: {release: true, nightly: true}
+expected: |
+  Reversing or sorting the descending range should yield April 30 and May 31.
+  The slice should yield February 28 and March 31, matching scalar indexing.
+promised_by: |
+  At f755f49a, the reverse docstring (base/array.jl:2208-2211) promises a
+  reversed copy, and sort (base/sort.jl:1744-1747) promises a sorted copy.
+  The getindex docstring (base/abstractarray.jl:1306-1311) describes range
+  indexing as selecting a subset of the input array.
+cause: |
+  At f755f49a, Dates iteration computes each element from the original start
+  as r.start + r.step * i (stdlib/Dates/src/ranges.jl:70-71). Adding a Month
+  clips the day to the destination month's length (stdlib/Dates/src/arithmetic.jl:56-61).
+  The generic reverse starts a new range at last(r) with a negated step
+  (base/range.jl:1445), and sort delegates to reverse for a descending range
+  (base/range.jl:1457-1463). Range indexing starts a new range at the first
+  selected date and also computes its stop from that date (base/range.jl:1051-1071).
+  Starting again from a clipped date loses the original day: April 30 plus
+  one month is May 30, and February 28 plus one month is March 28.
+possible_fix: |
+  For Month-stepped Date ranges, keep the original start and map output
+  indices to the original range, or return the selected dates as a vector
+  when the result cannot be represented by a reanchored StepRange.
+duplicates:
+  issues:
+    - {number: 56479, state: open, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia "Date" "Month" "reverse"'
+    - 'repo:JuliaLang/julia "Date" "Month" "StepRange" "getindex"'
+    - 'repo:JuliaLang/julia "Date" "Month" "StepRange" "slice"'
+  notes: |
+    Issue #56479 discusses range semantics in general. Issue #7941 and
+    PR #18777 were reviewed as general range discussions. The issue and PR
+    searches found no exact duplicate.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

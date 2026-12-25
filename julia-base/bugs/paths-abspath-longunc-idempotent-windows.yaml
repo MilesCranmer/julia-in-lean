@@ -1,0 +1,93 @@
+id: paths-abspath-longunc-idempotent-windows
+covers:
+  - paths-abspath-laws
+  - path-abspath-absolute-input
+title: "Windows abspath is not idempotent after normalizing a doubled long-UNC separator"
+priority: P3
+kind: wrong-result
+area: Paths
+files: [base/path.jl]
+functions: ["abspath(::String)", "normpath(::String)", "splitdrive(::String)", "isdirpath(::String)"]
+summary: |
+  Under the pinned Windows implementation, abspath("\\\\?\\UNC\\\\a\\b")
+  first returns "\\\\?\\UNC\\a\\b". Calling abspath again, or calling
+  normpath on that first result, appends a trailing separator. The first call
+  collapses the doubled separator and thereby changes the string from a fallback
+  UNC parse into a complete long-UNC drive, but it retains the directory status
+  computed under the original parse.
+likelihood: |
+  Low. The input uses a doubled separator immediately after the long-UNC prefix.
+  Such strings can arise from mechanical path assembly, but well-formed long-UNC
+  roots normally provide the server component immediately after the prefix.
+maybe_intended: |
+  Collapsing duplicate separators may be intended. Returning a value that changes
+  again under the same absolute normalization is not: the first result already
+  has the canonical spelling that the second call reparses.
+reproducer: |
+  Run repro/paths-abspath-longunc-idempotent-windows.jl. It selects the matching
+  Windows source harness for Julia 1.13.2 or the pinned nightly. Each harness
+  copies that version's Windows path definitions into a module and forces only
+  the Windows branch conditions to true. This exercises both versions' actual
+  Windows-branch source on Linux; it is not a run on Windows.
+output:
+  release: |
+    input = "\\\\?\\UNC\\\\a\\b"
+    first abspath = "\\\\?\\UNC\\a\\b"
+    second abspath = "\\\\?\\UNC\\a\\b\\"
+    normpath(first abspath) = "\\\\?\\UNC\\a\\b\\"
+    expected fixed point = "\\\\?\\UNC\\a\\b"
+    REPRODUCED paths-abspath-longunc-idempotent-windows
+  nightly: |
+    input = "\\\\?\\UNC\\\\a\\b"
+    first abspath = "\\\\?\\UNC\\a\\b"
+    second abspath = "\\\\?\\UNC\\a\\b\\"
+    normpath(first abspath) = "\\\\?\\UNC\\a\\b\\"
+    expected fixed point = "\\\\?\\UNC\\a\\b"
+    REPRODUCED paths-abspath-longunc-idempotent-windows
+reproduced: {release: true, nightly: true}
+expected: |
+  Once abspath has normalized the absolute input, repeating abspath or normpath
+  should return the same string rather than append a separator.
+promised_by: |
+  abspath docstring, base/path.jl:598-601, says it converts to an absolute path and
+  normalizes as normpath does. normpath's base/path.jl:541-544 contract describes
+  removal of dot entries and canonicalization of separators; repeated application
+  should not continue changing an already normalized result.
+cause: |
+  base/path.jl:555-586 records isdir before splitting and cleaning the original
+  spelling. The doubled separator prevents _split_longunc at base/path.jl:42-73
+  from recognizing the complete drive, but normalization removes that separator.
+  The next call recognizes the whole result as a long-UNC drive with an empty path
+  part, classifies it as a directory, and appends the trailing separator.
+possible_fix: |
+  Reclassify the cleaned Windows drive and directory status before constructing the
+  final result, or preserve enough of the original parse to prevent normalization
+  from producing a spelling whose second parse has different structural meaning.
+duplicates:
+  issues: []
+  prs:
+    - number: 60677
+      state: merged
+      relation: related
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "normpath UNC"'
+    - 'gh search issues --repo JuliaLang/julia "abspath UNC"'
+    - 'gh search issues --repo JuliaLang/julia "long UNC path"'
+    - 'gh search issues --repo JuliaLang/julia "splitpath UNC"'
+    - 'gh search prs --repo JuliaLang/julia "UNC normpath Windows"'
+    - 'gh search prs --repo JuliaLang/julia "long UNC normpath"'
+  notes: |
+    No direct duplicate was found. PR #60677 introduced the pinned non-regex
+    implementation while aiming to preserve the previous behavior. The bug
+    reproduces through both versions' own Windows definitions, so that PR is
+    related rather than introducing. Its discussion does not mention this
+    doubled-after-UNC normalization fixed-point failure.
+lean:
+  property: JuliaLean.Proofs.base.path.AbspathLaws
+  theorem: JuliaLean.Proofs.base.path.abspathLaws_refuted
+  notes: |
+    abspathAbsoluteInputCorrect_refuted uses the same doubled-after-UNC witness and
+    is covered by this report.
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.path.AbspathLawsReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)
+    - JuliaLean.Proofs.base.path.Layer4.AbspathAbsoluteInputCorrectReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)

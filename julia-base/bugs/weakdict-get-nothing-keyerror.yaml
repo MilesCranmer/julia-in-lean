@@ -1,0 +1,106 @@
+id: weakdict-get-nothing-keyerror
+title: "WeakKeyDict and WeakValueIdDict throw KeyError(nothing) in get(d, nothing, default), breaking nothing in keys(d) and (nothing => v) in d"
+priority: P1
+kind: wrong-exception
+area: Dicts
+files: [base/weakdict.jl, base/abstractdict.jl]
+functions:
+  - "get(wkh::WeakKeyDict{K}, key, default)"
+  - "get(default::Callable, wkh::WeakKeyDict{K}, key)"
+  - "get(h::WeakValueIdDict{K,V}, key, default)"
+  - "get(default::Callable, h::WeakValueIdDict{K,V}, key)"
+summary: |
+  `get(wkh::WeakKeyDict, key, default)` (`base/weakdict.jl:140-145`) and
+  `get(default::Callable, wkh::WeakKeyDict, key)` (`base/weakdict.jl:146-151`), and identically
+  `WeakValueIdDict` on nightly (`base/weakdict.jl:324-337`), immediately execute
+  `key === nothing && throw(KeyError(nothing))` instead of returning `default` / `default()`.
+  Because generic `AbstractDict` membership tests delegate to `get` with a sentinel default
+  (`in(k, v::KeySet)` at `base/abstractdict.jl:73` and `in(p::Pair, a::AbstractDict)` at
+  `base/abstractdict.jl:21-27`), calling `nothing in keys(wkd)` or `(nothing => 1) in wkd`
+  also crashes with `KeyError(nothing)`, directly contradicting `haskey(wkd, nothing) === false`,
+  `pop!(wkd, nothing, :d) === :d`, and `getkey(wkd, nothing, :d) === :d`.
+likelihood: |
+  Common in generic `AbstractDict` / cache / memoization code where keys may be `Union{T, Nothing}`
+  (e.g. checking `get(cache, maybe_key, default)` or `k in keys(d)` or `(k => v) in d`): passing
+  `nothing` to a `WeakKeyDict` or `WeakValueIdDict` crashes with `KeyError(nothing)` instead of
+  taking the missing-key fallback.
+maybe_intended: ""
+reproducer: |
+  wkd = WeakKeyDict()
+  haskey(wkd, nothing)            # false
+  pop!(wkd, nothing, :d)          # :d
+  getkey(wkd, nothing, :d)        # :d
+  get(wkd, nothing, :d)           # KeyError: key nothing not found
+  get(() -> :d, wkd, nothing)     # KeyError: key nothing not found
+  nothing in keys(wkd)            # KeyError: key nothing not found
+  (nothing => 1) in wkd           # KeyError: key nothing not found
+output:
+  release: |
+    haskey(wkd, nothing) = false
+    pop!(wkd, nothing, :d) = :d
+    getkey(wkd, nothing, :d) = :d
+    get(wkd, nothing, :d) => KeyError(nothing)
+    get(() -> :d, wkd, nothing) => KeyError(nothing)
+    nothing in keys(wkd) => KeyError(nothing)
+    (nothing => 1) in wkd => KeyError(nothing)
+    REPRODUCED weakdict-get-nothing-keyerror
+  nightly: |
+    haskey(wkd, nothing) = false
+    pop!(wkd, nothing, :d) = :d
+    getkey(wkd, nothing, :d) = :d
+    get(wkd, nothing, :d) => KeyError(nothing)
+    get(() -> :d, wkd, nothing) => KeyError(nothing)
+    nothing in keys(wkd) => KeyError(nothing)
+    (nothing => 1) in wkd => KeyError(nothing)
+    WeakValueIdDict get(wvd, nothing, :d) => KeyError(nothing)
+    WeakValueIdDict (nothing => 1) in wvd => KeyError(nothing)
+    REPRODUCED weakdict-get-nothing-keyerror
+reproduced: {release: true, nightly: true}
+expected: |
+  `get(wkd, nothing, :d)` and `get(() -> :d, wkd, nothing)` should return `:d`;
+  `nothing in keys(wkd)` and `(nothing => 1) in wkd` should return `false` (matching
+  `haskey(wkd, nothing)`, `pop!(wkd, nothing, :d)`, `getkey(wkd, nothing, :d)`, and `Dict`).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `get(collection, key, default)` (`base/abstractdict.jl:603-610`) and
+  `get(f::Union{Function, Type}, collection, key)` (`base/abstractdict.jl:625-633`) are
+  documented to return `default` / `f()` whenever `key` is not stored in `collection`.
+  `AbstractDict` relies on this contract in `in(::Pair, ::AbstractDict)` (`base/abstractdict.jl:21-27`)
+  and `in(k, ::KeySet)` (`base/abstractdict.jl:73`). `WeakKeyDict` itself already returns
+  `default` / `false` for `nothing` in `pop!(wkh, key, default)` (`base/weakdict.jl:159`),
+  `getkey(wkh, kk, default)` (`base/weakdict.jl:129-135`), and `haskey(wkh, key)` (`base/weakdict.jl:178`).
+cause: |
+  `base/weakdict.jl:140-151` (and `base/weakdict.jl:324-337` for `WeakValueIdDict`):
+      function get(wkh::WeakKeyDict{K}, key, default) where {K}
+          key === nothing && throw(KeyError(nothing))
+          ...
+      end
+      function get(default::Callable, wkh::WeakKeyDict{K}, key) where {K}
+          key === nothing && throw(KeyError(nothing))
+          ...
+      end
+  Throwing `KeyError(nothing)` was mistakenly copied from `getindex` / 2-arg `pop!` instead of
+  returning `default` / `default()` as `pop!(wkh, key, default)` does at line 159.
+possible_fix: |
+  Replace `key === nothing && throw(KeyError(nothing))` with `key === nothing && return default`
+  in `get(::WeakKeyDict, key, default)` and `get(::WeakValueIdDict, key, default)`, and with
+  `key === nothing && return default()` in the `Callable` overloads (`base/weakdict.jl:141, 147, 325, 332`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "WeakKeyDict nothing OR WeakKeyDict get KeyError"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 15 --search "WeakKeyDict nothing OR WeakKeyDict get"'
+  notes: |
+    No matching upstream issue or PR found. #24721 (closed) concerned `get!` failing to register
+    a finalizer on WeakKeyDict keys; PR #64700 concerned finalizers holding strong references to
+    WeakKeyDict/WeakValueIdDict.
+lean:
+  property: JuliaLean.Proofs.Bugs.RangesAndDims.WeakDictGetNothingKeyError.WeakDictGetAndInKeysConsistent
+  theorem: JuliaLean.Proofs.Bugs.RangesAndDims.WeakDictGetNothingKeyError.weakDictGetAndInKeysConsistent_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.RangesAndDims.WeakDictGetNothingKeyError.weakDictGetAndInKeysConsistent_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.WeakDictGetNothingKeyError.weakDictGetAndInKeysConsistentReasonable_refuted
+    Witnesses: witness_weakdict_get_nothing_keyerror, witness_weakdict_in_keys_nothing_keyerror,
+    witness_weakdict_in_pair_nothing_keyerror;
+    Control: control_weakdict_live_key_absent in JuliaLean/Proofs/Bugs/RangesAndDims.lean.

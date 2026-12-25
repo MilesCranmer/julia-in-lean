@@ -20,6 +20,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Reasonable
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -250,7 +251,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -313,7 +314,7 @@ def HcatEltypeSpec : Prop :=
           ((columns[j]?).getD []).map some))) ∧
     ((∃ c ∈ columns, c.length ≠ h) →
       (typedHcat layout L T vs).run heap = .error (.dimensionMismatch "vectors must have same lengths"))
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -328,7 +329,7 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayExtra
+namespace DerivedTopic1.ArrayExtra
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.int
 
@@ -340,7 +341,7 @@ theorem batchWrapValue (t : IntTy) (n : Int) :
 
 theorem batchAddValue (a b : I) :
     (a + b).val = wrapInt .i64 (a.val + b.val) := rfl
-end ChatGPTBatch1.ArrayExtra
+end DerivedTopic1.ArrayExtra
 end
 end JuliaLean.Proofs.base.array
 
@@ -356,7 +357,7 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayExtra
+namespace DerivedTopic1.ArrayExtra
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.int
 
@@ -962,7 +963,7 @@ theorem MultidimcovArrayV2VcatSame_proven : VcatSpec := by
   · intro halloc pre c post hcontents hp hbad
     exact batchVcatOverflow layout l target hl heap arrays contents hc hb
       halloc pre c post hcontents hp hbad
-end ChatGPTBatch1.ArrayExtra
+end DerivedTopic1.ArrayExtra
 end
 end JuliaLean.Proofs.base.array
 
@@ -972,7 +973,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -1016,12 +1017,99 @@ theorem MultidimcovHcatVectorEltype_refuted :
   change (some HcatDemoType.int : Option HcatDemoType) = some r.elementType at bad
   rw [ht] at bad
   cases bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private def reasonableHeap {α : Type} (heap : VectorHeap α) : Prop :=
+  reasonableNat heap.length ∧ ∀ slots ∈ heap, reasonableNat slots.length
+
+private def reasonableHeader {Tag : Type} (a : HeapArray Tag) : Prop :=
+  reasonableNat a.handle ∧ reasonableNat a.dimensions.length ∧
+  (∀ d ∈ a.dimensions, reasonableNat d) ∧ reasonableNat a.axes.length ∧
+  ∀ ax ∈ a.axes, ReasonableInt ax.1 ∧ reasonableNat ax.2
+
+def HcatEltypeSpecReasonable : Prop :=
+  ∀ (Tag α : Type) (layout : Tag → Option MemoryLayout) (L : TypeLattice Tag α) (T : Tag) (heap : VectorHeap α)
+    (vs : List (HeapArray Tag)) (h : Nat),
+    reasonableHeap heap → reasonableNat vs.length → reasonableNat h →
+    (∀ v ∈ vs, reasonableHeader v) →
+    (∀ l, layout T = some l → reasonableNat l.size) →
+    vs ≠ [] → 0 < h →
+    (∀ v ∈ vs, v.elementType = T ∧ ∃ xs : List α, xs.length = h ∧ heap[v.handle]? = some (xs.map some) ∧
+      ∀ x ∈ xs, L.isa x T = true) →
+    ∃ r next, (typedHcat layout L T vs).run heap = .ok (r, next) ∧ r.elementType = T
+
+theorem HcatEltypeSpecReasonable_weaken : HcatEltypeSpec → HcatEltypeSpecReasonable := by
+  intro h Tag α layout L T heap vs height _ _ _ _ _ hn hh hv
+  apply h Tag α layout L T heap vs height hn hh hv
+
+open JuliaLean.Derived.Topic4.Group2 (hcatAllocation)
+
+theorem HcatEltypeSpecReasonable_refuted : ¬ HcatEltypeSpecReasonable := by
+  intro h
+  obtain ⟨r, next, hr, ht⟩ := h HcatDemoType Int hcatAllocation hcatDemoLattice
+    .any hcatDemoHeap hcatDemoVectors 1
+    (by
+      constructor
+      · decide
+      · intro slots hs
+        simp only [hcatDemoHeap, List.mem_cons, List.not_mem_nil, or_false] at hs
+        rcases hs with rfl | rfl <;> decide)
+    (by decide) (by decide)
+    (by
+      intro v hv
+      simp only [hcatDemoVectors, List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl <;>
+        simp [reasonableHeader, reasonableNat, ReasonableInt])
+    (by
+      intro l hl
+      change some (MemoryLayout.mk 8 true false) = some l at hl
+      cases hl
+      decide)
+    (by decide) (by decide) (by
+      intro v hv
+      simp only [hcatDemoVectors, List.mem_cons, List.not_mem_nil, or_false] at hv
+      rcases hv with rfl | rfl
+      · exact ⟨rfl, [1], rfl, rfl, by intro x hx; rfl⟩
+      · exact ⟨rfl, [2], rfl, rfl, by intro x hx; rfl⟩)
+  have bad := congrArg (fun result => result.toOption.map (fun p => p.1.elementType)) hr
+  have computed : ((typedHcat hcatAllocation hcatDemoLattice HcatDemoType.any
+      hcatDemoVectors).run hcatDemoHeap).toOption.map (fun p => p.1.elementType) =
+      (some HcatDemoType.int : Option HcatDemoType) := by
+    change (((typedCollectTo hcatAllocation hcatDemoLattice
+        (⟨2, .int, [1, 2], [(1, 1), (1, 2)]⟩ : HeapArray HcatDemoType)
+        (JInt.wrap .i64 2) [2]) >>= (fun result => pure result)).run
+        [[some 1], [some 2], [some 1, none]]).toOption.map
+      (fun p => p.1.elementType) = some HcatDemoType.int
+    simp only [bind_pure]
+    unfold typedCollectTo
+    rw [collectTo]
+    change ((typedCollectTo hcatAllocation hcatDemoLattice
+        (⟨2, .int, [1, 2], [(1, 1), (1, 2)]⟩ : HeapArray HcatDemoType)
+        (JInt.wrap .i64 3) []).run
+        [[some 1], [some 2], [some 1, some 2]]).toOption.map
+      (fun p => p.1.elementType) = some HcatDemoType.int
+    unfold typedCollectTo
+    rw [collectTo]
+    rfl
+  rw [computed] at bad
+  change (some HcatDemoType.int : Option HcatDemoType) = some r.elementType at bad
+  rw [ht] at bad
+  cases bad
+
+end JuliaLean.Proofs.base.array.Part2
+
 namespace JuliaLean.Proofs.base.array
 def entriesHcat1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-hcat-vector-eltype", juliaFile := "base/array.jl",
@@ -1029,7 +1117,11 @@ def entriesHcat1 : List JuliaLean.Registry.Entry := [
     statement := "`hcat(V::Vector{T}...)` (array.jl:2335; `hcat` docstring in abstractarray.jl: \"Concatenate arrays or numbers horizontally\") for one or more vectors of one element type (the call with no argument is `hcat()`, `multidimcov-array-v2-empty-concat`): when every vector has the length `h` of the first (including `h = 0`), the result is a fresh `h × n` `Matrix{T}` holding the vectors as its columns; when some vector's length differs from the first's, `DimensionMismatch(\"vectors must have same lengths\")` is raised.",
     source := "base/array.jl:2335", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #26004, #33919, #64568, #19387; see bugs/multidimcov-hcat-vector-eltype.yaml",
-    prop := ``HcatEltypeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovHcatVectorEltype_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.HcatEltypeSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.HcatEltypeSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.HcatEltypeSpecReasonable_refuted,
+    prop := ``HcatEltypeSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovHcatVectorEltype_refuted,
     notes := "" }
 ]
 def entriesHcat2 : List JuliaLean.Registry.Entry := [
@@ -1037,7 +1129,7 @@ def entriesHcat2 : List JuliaLean.Registry.Entry := [
     juliaFns := ["vcat(arrays::Vector{T}...) where T"],
     statement := "vcat of Vector{T}s is a fresh Vector{T} of the total length holding their slots one after another, with every argument unchanged.",
     source := "base/array.jl:2346-2360",
-    status := .proven, prop := ``VcatSpec, thm := some ``ChatGPTBatch1.ArrayExtra.MultidimcovArrayV2VcatSame_proven}
+    status := .proven, prop := ``VcatSpec, thm := some ``DerivedTopic1.ArrayExtra.MultidimcovArrayV2VcatSame_proven}
 ]
 def entriesHcat3 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-empty-concat", juliaFile := "base/array.jl",

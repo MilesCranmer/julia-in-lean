@@ -1,0 +1,73 @@
+id: statistics-middle-integer-cancellation
+title: "middle and median lose a unit offset through cancellation for large integers"
+priority: P2
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions: ["middle(::Int64, ::Int64)", "middle(::Int128, ::Int128)", "median(::Vector{<:Integer})"]
+summary: |
+  middle(10^18 + 1, -10^18 + 1) and median of the same two Int64 values
+  return 0.0 instead of 1.0. The same failure occurs for Int128 values near
+  10^30. The exact sum is two, so the midpoint is exactly representable.
+likelihood: |
+  Large signed integer offsets arise in timestamps, coordinates, counters, and
+  centered data. Both examples are far from their integer type limits, and the
+  returned error is the full small offset rather than a final rounding error.
+maybe_intended: |
+  Computing the halves separately avoids overflow when two same-sign values are
+  added. It does not preserve a small common offset when large opposite-sign
+  values cancel. The documented operation is their midpoint, which is exactly one.
+reproducer: |
+  Run `julia repro/statistics-middle-integer-cancellation.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    Int64 middle = 0.0
+    Int64 median = 0.0
+    Int64 expected = 1.0
+    Int128 middle = 0.0
+    Int128 median = 0.0
+    Int128 expected = 1.0
+    REPRODUCED statistics-middle-integer-cancellation
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    Int64 middle = 0.0
+    Int64 median = 0.0
+    Int64 expected = 1.0
+    Int128 middle = 0.0
+    Int128 median = 0.0
+    Int128 expected = 1.0
+    REPRODUCED statistics-middle-integer-cancellation
+reproduced: {release: true, nightly: true}
+expected: |
+  middle and median return 1.0 for both pairs, the exactly representable average
+  of values whose exact sum is two.
+promised_by: |
+  Statistics master 59c5fece0f641364caf14f91e7d18afc3b33403d.
+  Statistics.jl:783-825 documents middle as the middle of two numbers and median
+  as the middle of the two central elements for an even-length collection.
+cause: |
+  Statistics.jl:791 defines middle(x::Number, y::Number) as x/2 + y/2. Each
+  large integer is converted to Float64 and rounded before addition. The +1
+  offsets disappear in those conversions, leaving equal and opposite halves.
+possible_fix: |
+  Specialize integer middle to combine exact integer quotients and remainders by
+  two before converting to the floating result. This retains cancellation safety
+  without adding the original values in their narrow integer type.
+duplicates:
+  issues:
+    - {number: 45213, state: open, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaStats/Statistics.jl middle Int128 cancellation'
+    - 'repo:JuliaStats/Statistics.jl median large integers cancellation'
+    - 'repo:JuliaLang/julia middle integer precision'
+    - 'repo:JuliaLang/julia median Int128 wrong'
+  notes: |
+    No exact duplicate was identified. Julia issue 45213 concerns accuracy of a
+    single Int/Int division. Here each division is acceptably rounded in isolation;
+    the full-unit error appears when middle adds two rounded, cancelling halves.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

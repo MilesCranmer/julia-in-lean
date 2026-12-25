@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.HtmlTextEscaped
   theorem: JuliaLean.Markdown.htmlTextEscaped_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.HtmlTextEscapedReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

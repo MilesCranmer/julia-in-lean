@@ -1,6 +1,8 @@
 import JuliaLean.base.shell
 import JuliaLean.Proofs.base.shell.Oracles
 import JuliaLean.base.cmd
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.cmd.StreamProps
 
 /-! # Properties of `base/shell.jl` and `base/cmd.jl` -/
 
@@ -140,3 +142,233 @@ def InterpSplice : Prop :=
       .ok (xs.flatMap (fun x => ys.map (fun y => x ++ sep ++ y)))
 
 end JuliaLean.ShellCmd
+
+namespace JuliaLean.ShellCmd
+
+open JuliaLean.Reasonable
+
+private abbrev tierNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private abbrev tierWord (s : JS) : Prop :=
+  tierNat s.length ∧ ReasonableInt (ncu s)
+
+private abbrev tierWords (xs : List JS) : Prop :=
+  tierNat xs.length ∧ ∀ s ∈ xs, tierWord s
+
+private abbrev tierEnv (xs : List (JS × JS)) : Prop :=
+  tierNat xs.length ∧ ∀ kv ∈ xs, tierWord kv.1 ∧ tierWord kv.2
+
+private abbrev tierCmd (c : CmdM) : Prop :=
+  tierWords c.exec ∧
+  ReasonableInt (c.flags.toNat : Int) ∧
+  (match c.env with | none => True | some es => tierWords es) ∧
+  tierWord c.dir ∧
+  (match c.cpus with
+   | none => True
+   | some cs => tierNat cs.length ∧ ∀ v ∈ cs, ReasonableInt (v.toNat : Int)) ∧
+  (match c.uid with | none => True | some v => ReasonableInt (v.toNat : Int)) ∧
+  (match c.gid with | none => True | some v => ReasonableInt (v.toNat : Int))
+
+private def tierCommand : JuliaLean.Streams.CommandM → Prop
+  | .leaf c => tierCmd c
+  | .stdoutPipe a b => tierCommand a ∧ tierCommand b
+  | .stderrPipe a b => tierCommand a ∧ tierCommand b
+  | .concurrent a b => tierCommand a ∧ tierCommand b
+  | .redirect c => tierCommand c
+
+private def tierTrueCmd : CmdM := cmdOf [S "/bin/true"]
+
+private def tierEnvKey : JS := [0xc3a90000]
+
+private def tierUnicodeEnvCmd : CmdM :=
+  { cmdOf [S "/bin/true"] with env := some [tierEnvKey ++ [A '=']] }
+
+private theorem tierTrueCmd_ok : tierCmd tierTrueCmd := by
+  unfold tierCmd tierTrueCmd cmdOf
+  decide
+
+private theorem tierUnicodeEnvCmd_built :
+    setenvPairs (cmdOf [S "/bin/true"]) [(tierEnvKey, [])] = .ok tierUnicodeEnvCmd := by
+  decide
+
+private theorem tierUnicodeEnvCmd_show :
+    showCmdEnvOk .all (fun _ => false) tierUnicodeEnvCmd = false := by
+  decide
+
+private theorem tierUnicodeEnvCmd_add :
+    addenv [] true tierUnicodeEnvCmd [(S "X", some [])] = .error .stringIndex := by
+  decide
+
+private theorem tierBackslash_lex :
+    lexCmdLiteral (showExec [[A '\\', A '`']]) ≠
+      some (showBody [[A '\\', A '`']], []) := by
+  decide
+
+private theorem tierCR_lex :
+    lexCmdLiteral (showExec [[A '\r']]) ≠ some (showBody [[A '\r']], []) := by
+  decide
+
+private theorem tierInvalidUtf8_lex :
+    lexCmdLiteral (showExec [[(0xff000000 : JC)]]) ≠
+      some (showBody [[(0xff000000 : JC)]], []) := by
+  decide
+
+private theorem tierUid_boundary :
+    (showCmdNoEnv { cmdOf [] with uid := some (2147483648 : UInt32) }).toOption.isSome = false := by
+  decide
+
+/-- Bounds apply to argument counts and string lengths; characters remain characters. -/
+def ShowLexesBackslashReasonable : Prop :=
+  ∀ exec : List JS, tierWords exec →
+    (∀ w ∈ exec, ∀ c ∈ w, JuliaLean.Strings.isvalidChar c = true ∧ c ≠ A '\r') →
+    lexCmdLiteral (showExec exec) = some (showBody exec, [])
+
+theorem ShowLexesBackslashReasonable_weaken :
+    ShowLexesBackslash → ShowLexesBackslashReasonable := by
+  intro h exec _ hchars
+  apply h exec hchars
+
+theorem ShowLexesBackslashReasonable_refuted : ¬ ShowLexesBackslashReasonable := by
+  intro h
+  apply tierBackslash_lex
+  apply h [[A '\\', A '`']] (by decide) (by decide)
+
+def ShowLexesCRReasonable : Prop :=
+  ∀ exec : List JS, tierWords exec →
+    (∀ w ∈ exec, ∀ c ∈ w, JuliaLean.Strings.isvalidChar c = true ∧ c ≠ A '\\') →
+    lexCmdLiteral (showExec exec) = some (showBody exec, [])
+
+theorem ShowLexesCRReasonable_weaken : ShowLexesCR → ShowLexesCRReasonable := by
+  intro h exec _ hchars
+  apply h exec hchars
+
+theorem ShowLexesCRReasonable_refuted : ¬ ShowLexesCRReasonable := by
+  intro h
+  apply tierCR_lex
+  apply h [[A '\r']] (by decide) (by decide)
+
+def ShowLexesUtf8Reasonable : Prop :=
+  ∀ exec : List JS, tierWords exec →
+    (∀ w ∈ exec, ∀ c ∈ w, c ≠ A '\r' ∧ c ≠ A '\\') →
+    lexCmdLiteral (showExec exec) = some (showBody exec, [])
+
+theorem ShowLexesUtf8Reasonable_weaken : ShowLexesUtf8 → ShowLexesUtf8Reasonable := by
+  intro h exec _ hchars
+  apply h exec hchars
+
+theorem ShowLexesUtf8Reasonable_refuted : ¬ ShowLexesUtf8Reasonable := by
+  intro h
+  apply tierInvalidUtf8_lex
+  apply h [[(0xff000000 : JC)]] (by decide) (by decide)
+
+/-- The inclusive bound retains the endpoint UInt32(2^31). -/
+def ShowUidTotalReasonable : Prop :=
+  ∀ (exec : List JS) (u : UInt32), tierWords exec →
+    ReasonableInt (u.toNat : Int) →
+    (showCmdNoEnv { cmdOf exec with uid := some u }).toOption.isSome
+
+theorem ShowUidTotalReasonable_weaken : ShowUidTotal → ShowUidTotalReasonable := by
+  intro h exec u _ _
+  apply h exec u
+
+theorem ShowUidTotalReasonable_refuted : ¬ ShowUidTotalReasonable := by
+  intro h
+  have hu := h [] (2147483648 : UInt32) (by decide) (by decide)
+  rw [tierUid_boundary] at hu
+  cases hu
+
+/-- c is the result of setenvPairs, so its fields are not restricted again. -/
+def ShowEnvTotalReasonable : Prop :=
+  ∀ (exec : List JS) (k v : JS) (mode : ShowEnvMode) (sens : JS → Bool) (c : CmdM),
+    tierWords exec → tierWord k → tierWord v →
+    k ≠ [] → A '=' ∉ k →
+    setenvPairs (cmdOf exec) [(k, v)] = .ok c → showCmdEnvOk mode sens c = true
+
+theorem ShowEnvTotalReasonable_weaken : ShowEnvTotal → ShowEnvTotalReasonable := by
+  intro h exec k v mode sens c _ _ _ hne heq hbuild
+  apply h exec k v mode sens c hne heq hbuild
+
+theorem ShowEnvTotalReasonable_refuted : ¬ ShowEnvTotalReasonable := by
+  intro h
+  have hh := h [S "/bin/true"] tierEnvKey [] .all (fun _ => false)
+    tierUnicodeEnvCmd (by decide) (by decide) (by decide) (by decide) (by decide)
+    tierUnicodeEnvCmd_built
+  rw [tierUnicodeEnvCmd_show] at hh
+  cases hh
+
+def CmdEqFieldwiseReasonable : Prop :=
+  ∀ x y : CmdM, tierCmd x → tierCmd y → cmdEq x y = true → x = y
+
+theorem CmdEqFieldwiseReasonable_weaken : CmdEqFieldwise → CmdEqFieldwiseReasonable := by
+  intro h x y _ _ heq
+  apply h x y heq
+
+theorem CmdEqFieldwiseReasonable_refuted : ¬ CmdEqFieldwiseReasonable := by
+  intro h
+  have heq := h tierTrueCmd (setcpuaffinity tierTrueCmd [1])
+    tierTrueCmd_ok (by
+      unfold tierCmd setcpuaffinity tierTrueCmd cmdOf
+      decide) (by decide)
+  have hc := congrArg CmdM.cpus heq
+  change (none : Option (List UInt16)) = some [1] at hc
+  cases hc
+
+/-- c and c' are outputs; only the environment and argument inputs are bounded. -/
+def AddenvSetsReasonable : Prop :=
+  ∀ (envENV : List (JS × JS)) (exec : List JS) (k0 v0 k v : JS) (c : CmdM),
+    tierEnv envENV → tierWords exec →
+    tierWord k0 → tierWord v0 → tierWord k → tierWord v →
+    k0 ≠ [] → k ≠ [] → A '=' ∉ k0 → A '=' ∉ k →
+    A '\x00' ∉ k0 ++ v0 ++ k ++ v →
+    setenvPairs (cmdOf exec) [(k0, v0)] = .ok c →
+    ∃ c', addenv envENV true c [(k, some v)] = .ok c' ∧
+      ∃ env, c'.env = some env ∧ (k ++ [A '='] ++ v) ∈ env
+
+theorem AddenvSetsReasonable_weaken : AddenvSets → AddenvSetsReasonable := by
+  intro h envENV exec k0 v0 k v c _ _ _ _ _ _ h0 hk he0 he hn hb
+  apply h envENV exec k0 v0 k v c h0 hk he0 he hn hb
+
+theorem AddenvSetsReasonable_refuted : ¬ AddenvSetsReasonable := by
+  intro h
+  obtain ⟨c', hc, _⟩ := h [] [S "/bin/true"] tierEnvKey [] (S "X") []
+    tierUnicodeEnvCmd (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) tierUnicodeEnvCmd_built
+  rw [tierUnicodeEnvCmd_add] at hc
+  cases hc
+
+end JuliaLean.ShellCmd
+
+namespace JuliaLean.Streams
+
+open JuliaLean.ShellCmd
+
+/-- All numeric fields and input sequence lengths in each leaf are bounded. -/
+def IgnoreStatusAllCommandsReasonable : Prop :=
+  ∀ command, tierCommand command → ∃ marked, ignoreStatus command = .ok marked
+
+theorem IgnoreStatusAllCommandsReasonable_weaken :
+    IgnoreStatusAllCommands → IgnoreStatusAllCommandsReasonable := by
+  intro h command _
+  apply h command
+
+theorem IgnoreStatusAllCommandsReasonable_refuted : ¬ IgnoreStatusAllCommandsReasonable := by
+  intro h
+  obtain ⟨marked, hm⟩ := h (.stderrPipe (.leaf tierTrueCmd) (.leaf tierTrueCmd))
+    ⟨tierTrueCmd_ok, tierTrueCmd_ok⟩
+  simp [ignoreStatus] at hm
+
+def DetachAllCommandsReasonable : Prop :=
+  ∀ command, tierCommand command → ∃ detached, detachCommand command = .ok detached
+
+theorem DetachAllCommandsReasonable_weaken :
+    DetachAllCommands → DetachAllCommandsReasonable := by
+  intro h command _
+  apply h command
+
+theorem DetachAllCommandsReasonable_refuted : ¬ DetachAllCommandsReasonable := by
+  intro h
+  obtain ⟨detached, hm⟩ := h (.stdoutPipe (.leaf tierTrueCmd) (.leaf tierTrueCmd))
+    ⟨tierTrueCmd_ok, tierTrueCmd_ok⟩
+  simp [detachCommand] at hm
+
+end JuliaLean.Streams

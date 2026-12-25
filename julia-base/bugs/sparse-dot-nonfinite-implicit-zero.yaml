@@ -1,0 +1,74 @@
+id: sparse-dot-nonfinite-implicit-zero
+title: "sparse dot skips NaN products between nonfinite values and implicit zeros"
+priority: P2
+kind: wrong-result
+area: SparseArrays
+files: [stdlib/SparseArrays/src/linalg.jl]
+functions: ["dot(::AbstractSparseMatrixCSC, ::AbstractSparseMatrixCSC)", "dot(::AbstractSparseMatrixCSC, ::AbstractMatrix)"]
+summary: |
+  dot of a sparse matrix with a sparse or dense matrix returns 2.0 for a
+  two-by-two example whose dense dot product is NaN. Sparse dot visits only
+  stored positions, omitting the IEEE products 0*Inf and 0*NaN.
+likelihood: |
+  Sparse and dense matrices are routinely mixed in numerical code, and Inf or
+  NaN commonly marks failed or unbounded data. Returning an ordinary finite
+  scalar hides the nonfinite input and can silently validate a bad objective or
+  convergence metric.
+maybe_intended: |
+  LinearAlgebra documents dot of arrays as the sum of elementwise dot products.
+  SparseArrays PR 1077 already made sparse outer products preserve NaN from a
+  nonfinite value times an unstored zero, establishing the same IEEE behavior.
+reproducer: |
+  Run `julia repro/sparse-dot-nonfinite-implicit-zero.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    A = [1.0 0.0; 0.0 0.0]
+    B = [2.0 Inf; NaN 3.0]
+    dot(A, sparse(B)) = 2.0
+    dot(A, B) = 2.0
+    dense reference = NaN
+    REPRODUCED sparse-dot-nonfinite-implicit-zero
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    A = [1.0 0.0; 0.0 0.0]
+    B = [2.0 Inf; NaN 3.0]
+    dot(A, sparse(B)) = 2.0
+    dot(A, B) = 2.0
+    dense reference = NaN
+    REPRODUCED sparse-dot-nonfinite-implicit-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  Both sparse dot calls return NaN, matching the documented elementwise sum and
+  the equivalent dense matrices.
+promised_by: |
+  SparseArrays main b0aa455e6b15482d95b2e98e9b8e5394076dc19a.
+  linalg.jl defines sparse dot as the Frobenius inner product trace(A'B).
+cause: |
+  linalg.jl:13-74 intersects the stored positions of two sparse matrices, and
+  linalg.jl:132-166 visits only the stored positions of the sparse operand in a
+  mixed sparse-dense dot. Neither path checks whether an omitted zero times a
+  nonfinite value is NaN.
+possible_fix: |
+  Before taking the stored-entry shortcut, detect whether either operand has a
+  nonfinite stored value whose counterpart includes an unstored zero. Fall back
+  to an elementwise path, or fold the resulting NaN into the accumulator.
+duplicates:
+  issues:
+    - {number: 22921, state: closed, relation: related}
+  prs:
+    - {number: 1077, state: merged, relation: related}
+    - {number: 1101, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaSparse/SparseArrays.jl sparse dot Inf implicit zero'
+    - 'repo:JuliaSparse/SparseArrays.jl sparse dot NaN zero'
+    - 'repo:JuliaLang/julia sparse inner product Inf'
+    - 'repo:JuliaLang/julia sparse dot wrong NaN'
+  notes: |
+    No exact duplicate was identified. Julia issue 22921 concerns matrix
+    multiplication with Inf. SparseArrays PRs 1077 and 1101 fix the same omitted
+    IEEE-zero interaction in outer products and scalar scaling, not dot.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

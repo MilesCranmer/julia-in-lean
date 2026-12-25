@@ -1,4 +1,6 @@
 id: reduce-maxabs-dims-typemin
+covers:
+  - reducedim-generated-wrappers
 title: "maximum(abs, A; dims) returns 0 for [typemin(Int)] (start value 0 assumes abs(x) >= 0)"
 priority: P2
 kind: wrong-result

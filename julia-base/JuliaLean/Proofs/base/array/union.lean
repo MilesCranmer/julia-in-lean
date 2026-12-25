@@ -20,6 +20,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Reasonable
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -481,7 +482,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -496,7 +497,7 @@ abbrev vectorFindprev (xs : List α) (test : α → Except Error Bool) {t : IntT
     (start : JInt t) : Except Error (Option I) :=
   findprev (fun _ => one) (fun _ j => indexConvert j) (fun j k => decide (j.val < k.val))
     vectorGet test backwardRank prevVectorIndex xs start
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -508,7 +509,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -542,7 +543,7 @@ abbrev mutableVectorSetindex {α : Type} (already : α → Bool) (convert : α �
       pure ())
     a x idx
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -554,7 +555,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -710,7 +711,7 @@ def VectorResultPlanned {σ K : Type} (contents : σ → List (Option K)) (valid
       contents run.2 = (expected xs).map some) ∧
     (∀ e, plan xs = .error e → run.1 = .error e)) ∧
   (none ∈ contents s → run.1 = .error .undefinedReference)
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -719,7 +720,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -733,7 +734,7 @@ theorem MultidimcovIntersectRangeVector_refuted :
   change (Except.ok [some (2 : Int), some 1] : Except Error (List (Option Int))) =
     .ok [some 1, some 2] at bad
   cases bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -742,7 +743,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 section SetProofs
@@ -820,7 +821,7 @@ theorem sets_shrink_run (v seen : List α) (pred : α → Bool) (itrs : List (Li
   simp only [sets_bind_run, sets_growFilter_run, List.nil_append, sets_modify_run,
     sets_inFilter_run, shrink_keep]
 end SetProofs
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -829,7 +830,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -862,7 +863,7 @@ theorem MultidimcovArrayV2IntersectBangVector_proven :
 theorem MultidimcovArrayV2SetdiffBangVector_proven :
     JuliaLean.Proofs.base.array.ShrinkBangSpec :=
   MultidimcovArrayV2IntersectBangVector_proven
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -871,7 +872,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 section FilterLiftProofs
@@ -913,7 +914,7 @@ theorem sets_vectorfilter_run (test : α → SetM α Bool) (xs : List α) (st : 
   rw [operation]
   exact sets_filterLift_run test xs st
 end FilterLiftProofs
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -922,7 +923,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -940,7 +941,7 @@ theorem MultidimcovArrayV2IntersectVector_proven :
 theorem MultidimcovArrayV2SetdiffVector_proven :
     JuliaLean.Proofs.base.array.IntersectSetdiffSpec :=
   MultidimcovArrayV2IntersectVector_proven
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -977,7 +978,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 namespace JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean JuliaLean.base.array JuliaLean.Registry
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 def IntersectVectorRangeContents : Prop :=
   ∀ (K : Type) (ops : JuliaLean.base.set.DictRuntime K) (isT : K → Bool)
@@ -1020,6 +1021,126 @@ theorem JuliaLean.Proofs.base.array.Completion2.IntersectArgumentOrder_proven : 
   | rfl
   | (repeat' (apply And.intro)) <;> intros <;> (try simp_all [JuliaLean.base.array.Completion2.intersectRangeVector, JuliaLean.base.array.intersectRangeVector, JuliaLean.Proofs.base.array.Completion.call, JuliaLean.Proofs.base.array.Completion2.call, JuliaLean.Proofs.base.array.Completion3.call, ExceptT.run, ExceptT.mk, ExceptT.bind, ExceptT.bindCont, ExceptT.pure, ExceptT.lift, StateT.run, StateT.bind, StateT.pure, StateT.map, StateT.modifyGet, MonadStateOf.modifyGet, MonadState.modifyGet, MonadLiftT.monadLift, MonadLift.monadLift, MonadExceptOf.throw, Functor.map, throw, throwThe, modify, modifyGet, bind, pure, List.append_assoc]) <;> (try rfl)
 
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private def reasonableMemory {α : Type} (s : MutableMemory α) : Prop :=
+  reasonableNat s.memories.length ∧ reasonableNat s.arrays.length ∧
+  (∀ slots ∈ s.memories, reasonableNat slots.length) ∧
+  ∀ a ∈ s.arrays,
+    reasonableNat a.reference.1 ∧ ReasonableJInt a.reference.2 ∧ ReasonableJInt a.size
+
+def IntersectRangeVectorOrderReasonable : Prop :=
+  ∀ (range vector : List Int),
+    reasonableNat range.length → reasonableNat vector.length →
+    (∀ x ∈ range, ReasonableInt x) → (∀ x ∈ vector, ReasonableInt x) →
+    let promoteEltype := fun (_ _ : List Int) => ()
+    let contains := fun (range : List Int) (value : Int) => decide (value ∈ range)
+    let iteratorFilter := fun (test : Int → Bool) (values : List Int) => values.filter test
+    let makeSet := fun (_ : Unit) (common : List Int) =>
+      (do set common.eraseDups; pure () : StateT (List Int) (MutationM Int) Unit)
+    let shrink := shrinkFilter (m := StateT (List Int) (MutationM Int))
+      (fun (value : Int) (_ : Unit) => do return value ∈ (← get))
+      (fun (_ : Unit) (value : Int) => modify (fun values => values.erase value))
+    let vfilter := fun (t : Unit) (test : Int → StateT (List Int) (MutationM Int) Bool)
+        (values : List Int) =>
+      vectorfilter (literalFilterCollectOps (pure 0)
+        (typedLiteral (fun n => liftM (mutableAllocate (α := Int) (some ⟨8, false, false⟩) 0 n))
+          (fun a x i => liftM (mutableTypedSet (α := Int) a x i)) true)) t test values
+    let forward := ((intersectVectorRange promoteEltype contains iteratorFilter makeSet shrink
+      vfilter vector range).run []).run ⟨[], []⟩
+    let backward := ((intersectRangeVector promoteEltype contains iteratorFilter makeSet shrink
+      vfilter range vector).run []).run ⟨[], []⟩
+    forward.1.map (fun (handle, _) => forward.2.contents handle) =
+      .ok ((vector.filter (fun x => decide (x ∈ range))).eraseDups.map some) ∧
+    backward.1.map (fun (handle, _) => backward.2.contents handle) =
+      .ok ((range.filter (fun x => decide (x ∈ vector))).eraseDups.map some)
+
+theorem IntersectRangeVectorOrderReasonable_weaken : IntersectRangeVectorOrder → IntersectRangeVectorOrderReasonable := by
+  intro h range vector _ _ _ _
+  apply h range vector
+
+theorem IntersectRangeVectorOrderReasonable_refuted : ¬ IntersectRangeVectorOrderReasonable := by
+  intro h
+  have bad := (h [1, 2] [2, 1] (by decide) (by decide)
+    (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl <;> decide)
+    (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl <;> decide)).2
+  change (Except.ok [some (2 : Int), some 1] : Except Error (List (Option Int))) =
+    .ok [some 1, some 2] at bad
+  cases bad
+
+namespace VectorRangeIntersection
+open JuliaLean.Proofs.base.array.layer4
+
+def IntersectVectorRangeContentsReasonable : Prop :=
+  ∀ (K : Type) (ops : JuliaLean.base.set.DictRuntime K) (isT : K → Bool)
+    (convert : K → Except Error K) (layout : Option MemoryLayout)
+    (range vector : List K) (initial : MutableMemory K),
+    reasonableNat range.length → reasonableNat vector.length → reasonableMemory initial →
+    (∀ l, layout = some l → reasonableNat l.size) →
+    JuliaLean.Proofs.base.set.DictRuntimeLawful ops → ConvertsTo isT convert →
+    range.length < 2 ^ 62 → vector.length < 2 ^ 62 →
+    (∀ x ∈ range ++ vector, isT x = true) →
+    let key := convertingKey ops isT convert
+    let forward := setVecRun (intersectVectorRange
+      (fun (_ _ : List K) => ())
+      (fun range value => range.any (ops.equal value))
+      (fun test values => values.filter test)
+      (setFromValuesKey ops key)
+      (shrinkFilter (m := SetVecM K) (setHasG ops) (setRemoveG ops))
+      (setVecLiteralConv layout isT convert) vector range) initial
+    ∃ handle, forward.1 = .ok handle ∧ forward.2.contents handle =
+      ((firstOccurrences ops.equal vector).filter
+        (fun x => range.any (ops.equal x))).map some
+
+theorem IntersectVectorRangeContentsReasonable_weaken :
+    JuliaLean.Proofs.base.array.LegacyRetired.IntersectVectorRangeContents →
+      IntersectVectorRangeContentsReasonable := by
+  intro h K ops isT convert layout range vector initial _ _ _ _ ho hc hr hv ht
+  apply h K ops isT convert layout range vector initial ho hc hr hv ht
+
+private def signedZeroRuntime : JuliaLean.base.set.DictRuntime JuliaLean.ArrayCov.FloatKey where
+  hash _ := JInt.lit .u64 0
+  equal x y := decide (x = y)
+  tablesz := JuliaLean.Dicts.tableszNat
+  maxValues := 2 ^ 62
+  cld n := .ok (JInt.lit .i64 ((n.val + 1) / 2))
+  fillSlots := fun _ value _ _ => value
+  unsetKey := fun _ slots i j => if j = i then none else slots j
+  unsetValue := fun _ slots i j => if j = i then none else slots j
+  copySlots := fun _ slots => slots
+  copyKeys := fun _ slots => slots
+  copyValues := fun _ slots => slots
+
+private def runSignedZeroIntersection (layout : Option MemoryLayout)
+    (memberEq : JuliaLean.ArrayCov.FloatKey → JuliaLean.ArrayCov.FloatKey → Bool) :=
+  setVecRun (intersectVectorRange (fun _ _ => ())
+    (fun range value => range.any (memberEq value))
+    (fun test values => values.filter test)
+    (setFromValuesKey signedZeroRuntime (convertingKey signedZeroRuntime (fun _ => true) Except.ok))
+    (shrinkFilter (m := SetVecM _) (setHasG signedZeroRuntime) (setRemoveG signedZeroRuntime))
+    (setVecLiteralConv layout (fun _ => true) Except.ok) [.negZero] [.posZero]) ⟨[], []⟩
+
+/-- Native range membership and dictionary equality give different intersection results
+even with the same valid layout and dictionary operations. -/
+theorem signedZeroIntersection_contents :
+    let native := runSignedZeroIntersection (some ⟨8, false, false⟩) JuliaLean.ArrayCov.memberEq
+    let keyed := runSignedZeroIntersection (some ⟨8, false, false⟩) signedZeroRuntime.equal
+    native.1 = .ok 0 ∧ native.2.contents 0 = [.some .negZero] ∧
+      keyed.1 = .ok 0 ∧ keyed.2.contents 0 = [] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+end VectorRangeIntersection
+
+end JuliaLean.Proofs.base.array.Part2
+
 namespace JuliaLean.Proofs.base.array
 def entriesUnion1 : List JuliaLean.Registry.Entry := [
   { id := "array-union-bang-first-appearance", juliaFile := "base/array.jl",
@@ -1027,42 +1148,42 @@ def entriesUnion1 : List JuliaLean.Registry.Entry := [
       "_grow_filter!(seen)", "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`union!(v::AbstractVector{T}, itrs...)` (array.jl:3180; `union!` docstring in abstractset.jl: \"Construct the union of passed in sets and overwrite `s` with the result. Maintain order with arrays.\") through `_grow!` (array.jl:3172) with `_grow_filter!(sizehint!(Set{T}(), length(v)))` (array.jl:3169, 3159), for every `AbstractVector` (`EveryAbstractVector`) and every lawful `Set` runtime of the element type: `v` ends holding every distinct value (under `isequal`) of `v` and the `itrs`, each once, in order of first appearance; an unassigned slot of `v` raises `UndefRefError`.",
     source := "base/array.jl:3169, array.jl:3172, array.jl:3180", status := .proven,
-    prop := ``UnionBangSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayUnionBangFirstAppearance_proven,
+    prop := ``UnionBangSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayUnionBangFirstAppearance_proven,
     notes := "" },
   { id := "multidimcov-array-v2-symdiff-vector", juliaFile := "base/array.jl",
     juliaFns := ["symdiff!(v::AbstractVector{T}, itrs...) where {T}", "_grow!(pred!, v::AbstractVector, itrs)",
       "_shrink_filter!(keep)", "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`symdiff!(v::AbstractVector{T}, itrs...)` (array.jl:3183; `symdiff!` docstring in abstractset.jl: \"Construct the symmetric difference of the passed in sets, and overwrite `s` with the result. When `s` is an array, the order is maintained.\") through `_grow!` with `_shrink_filter!(symdiff!(Set{T}(), v, itrs...))` (abstractset.jl's `symdiff!`), for every `AbstractVector`: `v` ends holding the distinct values (under `isequal`) that lie in an odd number of `v, itrs...`, each once, in order of first appearance across `v, itrs...`; an unassigned slot of `v` raises `UndefRefError`.",
     source := "base/array.jl:3183", status := .proven,
-    prop := ``SymdiffBangSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2SymdiffVector_proven,
+    prop := ``SymdiffBangSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2SymdiffVector_proven,
     notes := "" },
   { id := "multidimcov-array-v2-intersect-bang-vector", juliaFile := "base/array.jl",
     juliaFns := ["intersect!(v::AbstractVector, itrs...)", "_shrink!(shrinker!::F, v::AbstractVector, itrs) where F",
       "_grow_filter!(seen)", "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`intersect!(v::AbstractVector, itrs...)` and `setdiff!(v::AbstractVector, itrs...)` (array.jl:3193-3194; docstrings in abstractset.jl: \"Intersect all passed in sets and overwrite `s` with the result. Maintain order with arrays.\"; \"Remove from set `s` (in-place) each element of each iterable from `itrs`. Maintain order with arrays.\") through `_shrink!` (array.jl:3186) with abstractset.jl's `intersect!`/`setdiff!` on the `Set`, for every `AbstractVector` and `itrs` of values of any types: `v` ends holding its distinct values (under `isequal`) that lie in every `itr` (respectively in none), in `v`'s order; an unassigned slot of `v` raises `UndefRefError`.",
     source := "base/array.jl:3186, array.jl:3193-3194", status := .proven,
-    prop := ``ShrinkBangSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2IntersectBangVector_proven,
+    prop := ``ShrinkBangSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2IntersectBangVector_proven,
     notes := "" },
   { id := "multidimcov-array-v2-setdiff-bang-vector", juliaFile := "base/array.jl",
     juliaFns := ["setdiff!(v::AbstractVector, itrs...)", "_shrink!(shrinker!::F, v::AbstractVector, itrs) where F",
       "_grow_filter!(seen)", "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`intersect!(v::AbstractVector, itrs...)` and `setdiff!(v::AbstractVector, itrs...)` (array.jl:3193-3194; docstrings in abstractset.jl: \"Intersect all passed in sets and overwrite `s` with the result. Maintain order with arrays.\"; \"Remove from set `s` (in-place) each element of each iterable from `itrs`. Maintain order with arrays.\") through `_shrink!` (array.jl:3186) with abstractset.jl's `intersect!`/`setdiff!` on the `Set`, for every `AbstractVector` and `itrs` of values of any types: `v` ends holding its distinct values (under `isequal`) that lie in every `itr` (respectively in none), in `v`'s order; an unassigned slot of `v` raises `UndefRefError`.",
     source := "base/array.jl:3186, array.jl:3193-3194", status := .proven,
-    prop := ``ShrinkBangSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2SetdiffBangVector_proven,
+    prop := ``ShrinkBangSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2SetdiffBangVector_proven,
     notes := "" },
   { id := "multidimcov-array-v2-intersect-vector", juliaFile := "base/array.jl",
     juliaFns := ["intersect(itr, itrs...)", "vectorfilter(T::Type, f, v)", "_shrink_filter!(keep)",
       "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`intersect(itr, itrs...)` (array.jl:3198; docstring in abstractset.jl: \"Construct the set containing those elements which appear in all of the arguments. The first argument controls what kind of container is returned. If this is an array, it maintains the order in which elements first appear.\") for arguments holding values of any types: with `T = promote_eltype(itr, itrs...)` (`isT`), `Set{T}(itr)` (set.jl, keys converted by dict.jl), abstractset.jl's `intersect!`, `_shrink_filter!` and the typed literal, when every conversion `convert(T, x)` of a value of `itr` succeeds the result is a fresh valid vector of the distinct values of `itr` (under `isequal`) that appear in every other argument, in order of first appearance, converted to `T`; when a conversion fails, an error is raised.",
     source := "base/array.jl:3198", status := .proven,
-    prop := ``IntersectSetdiffSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2IntersectVector_proven,
-    notes := "expected refuted: the file states ¬ IntersectSpec (theorem intersectSpec_refuted); repro/multidimcov-array-v2-intersect-vector.jl" },
+    prop := ``IntersectSetdiffSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2IntersectVector_proven,
+    notes := "" },
   { id := "multidimcov-array-v2-setdiff-vector", juliaFile := "base/array.jl",
     juliaFns := ["setdiff(itr, itrs...)", "vectorfilter(T::Type, f, v)", "_shrink_filter!(keep)",
       "_unique_filter!(pred::P, update!::U, state) where {P,U}"],
     statement := "`setdiff(itr, itrs...)` (array.jl:3204; docstring in abstractset.jl: \"Construct the set of elements in `s` but not in any of the iterables in `itrs`. Maintain order with arrays.\") for arguments holding values of any types: with `T = eltype(itr)` (`isT`, which every value of `itr` satisfies), `Set{T}(itr)`, abstractset.jl's `setdiff!`, `_shrink_filter!` and the typed literal, the result is a fresh valid vector of the distinct values of `itr` (under `isequal`) lying in no other argument, in order of first appearance.",
     source := "base/array.jl:3204", status := .proven,
-    prop := ``IntersectSetdiffSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2SetdiffVector_proven,
+    prop := ``IntersectSetdiffSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2SetdiffVector_proven,
     notes := "" }
 ]
 def entriesUnion2 : List JuliaLean.Registry.Entry := [
@@ -1071,7 +1192,11 @@ def entriesUnion2 : List JuliaLean.Registry.Entry := [
     statement := "`intersect(v::AbstractVector, r::AbstractRange)` and `intersect(r::AbstractRange, v::AbstractVector)` (array.jl:3210, 3216; `intersect` docstring in abstractset.jl: \"Construct the set containing those elements which appear in all of the arguments. ... If this is an array, it maintains the order in which elements first appear.\") for a range iterating `range` and a vector `vector` whose values may be of different `Real` types: `in(x, r)` with `==` (`eq`, the values' own, user-extensible), `T = promote_eltype(v, r)` (`isT`, `convert(T, x)` typed parameters), `Iterators.filter(in(r), v)`, `Set{T}(common)` and the typed literal: the result holds the distinct values (under `isequal`, the `Set` equality) of the first argument lying in the second, in order of first appearance in the first argument.",
     source := "base/array.jl:3210", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64265, #41769; see bugs/multidimcov-intersect-range-vector.yaml",
-    prop := ``IntersectRangeVectorOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovIntersectRangeVector_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.IntersectRangeVectorOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.IntersectRangeVectorOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.IntersectRangeVectorOrderReasonable_refuted,
+    prop := ``IntersectRangeVectorOrder, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovIntersectRangeVector_refuted,
     notes := "expected refuted: the file states ¬ IntersectRangeVectorOrder (theorem intersectRangeVectorOrder_refuted); repro/multidimcov-intersect-range-vector.jl" }
 ]
 def entriesUnion3 : List JuliaLean.Registry.Entry := [
@@ -1096,13 +1221,24 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 namespace JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean.Registry
+
+/-- Native range membership and dictionary equality disagree on signed zero. -/
+theorem intersectSignedZero_membershipMismatch :
+    let vector : List JuliaLean.ArrayCov.FloatKey := [.negZero]
+    let range : List JuliaLean.ArrayCov.FloatKey := [.posZero]
+    vector.filter (fun x => range.any (JuliaLean.ArrayCov.memberEq x)) = [.negZero] ∧
+    vector.filter (fun x => range.any (JuliaLean.ArrayCov.keyEqual x)) = [] := by
+  constructor <;> rfl
+
 def entriesUnion4 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-intersect-vector-range", juliaFile := "base/array.jl",
     juliaFns := ["intersect(v::AbstractVector, r::AbstractRange)", "vectorfilter(T::Type, f, v)",
       "_shrink_filter!(keep)"],
     statement := "intersect(v, r) for a vector v and a range r returns the distinct elements of v that lie in r, in v's order.",
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.VectorRangeIntersection.IntersectVectorRangeContentsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.VectorRangeIntersection.IntersectVectorRangeContentsReasonable_weaken,
     source := "intersect docstring base/abstractset.jl:114-154", status := .todo, prop := ``IntersectVectorRangeContents,
-    notes := "The source range membership, Dict/Set uniqueness and vectorfilter allocation pipeline need a value-order certificate; the old stableUnique replacement proof cannot establish the installed execution." }
+    notes := "The contract uses dictionary equality in both the implementation and its expected result. The native range overload accepts -0.0 in a range containing +0.0; signedZeroIntersection_contents shows the difference. The allocation contract also needs runtime-valid metadata and propagation of allocation errors." }
 ]
 end JuliaLean.Proofs.base.array.LegacyRetired
 

@@ -78,4 +78,4 @@ duplicates:
     - partition IdentityUnitRange
 lean:
   property: JuliaLean.Proofs.base.iterators.PartitionRangeChunks
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsPartitionRangeOverflow_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsPartitionRangeOverflow_refuted

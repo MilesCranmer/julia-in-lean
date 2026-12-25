@@ -12,9 +12,9 @@ import JuliaLean.base.range
 import JuliaLean.base.tuple
 
 /-!
-Proposal only. Definitions in this namespace instantiate the installed source mirrors;
+Definitions in this namespace instantiate the installed source mirrors;
 none reimplements an abstractarraymath.jl method. Foreign models that still require
-callees are explicit parameters, recorded in the accompanying dependency inventory.
+callees are explicit parameters.
 There are no correctness hypotheses or new runtime primitives.
 -/
 namespace JuliaLean.Bindings.base.abstractarraymath
@@ -267,7 +267,7 @@ def conjComplexFloats {t : JuliaLean.base.float.FTy} {Arr BC Out : Type}
     (JuliaLean.base.complex.conj_Complex JuliaLean.base.float.neg_IEEEFloat) a
 
 /-- Source-owned repeat helpers are all bound here. Remaining arguments belong to
-foreign array/tuple/iterator models and are listed individually in the proposal. -/
+foreign array/tuple/iterator models. -/
 def repeatBound {α Arr E Count Iter Ix Selector : Type}
     (ops : JuliaLean.base.abstractarraymath.RepeatArrayOps α Arr E Count Ix Selector)
     (rank : Arr → Nat) (size : Arr → MutationM α (List Count))

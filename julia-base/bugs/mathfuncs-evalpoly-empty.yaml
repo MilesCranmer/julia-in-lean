@@ -45,4 +45,7 @@ duplicates:
   queries: ["evalpoly empty", "evalpoly empty tuple", "evalpoly"]
 lean:
   property: JuliaLean.Proofs.base.math.EvalpolyEmptyZero
-  theorem: JuliaLean.ChatGPT.Batch4.Group9.MathfuncsEvalpolyEmpty_refuted
+  theorem: JuliaLean.Derived.Topic4.Group9.MathfuncsEvalpolyEmpty_refuted
+  notes: |
+    JuliaLean.Proofs.base.math.EvalpolyEmptyZeroReasonable_refuted
+    (`JuliaLean/Proofs/base/math.lean`) compiles with the same witness.

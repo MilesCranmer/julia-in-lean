@@ -119,4 +119,4 @@ duplicates:
     - "gh search issues partition Nothing --repo JuliaLang/julia --limit 100 --json number,title,state,url"
 lean:
   property: JuliaLean.Proofs.base.iterators.PartitionMethodSemantics
-  theorem: JuliaLean.ChatGPT.Batch5.Group5.IteratorscovPartitionMethods_refuted
+  theorem: JuliaLean.Derived.Topic5.Group5.IteratorscovPartitionMethods_refuted

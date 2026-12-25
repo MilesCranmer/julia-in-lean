@@ -1,0 +1,72 @@
+id: markdown-latex-nonnumeric-footnote
+title: "Markdown.latex emits named footnote IDs where LaTeX requires a number"
+priority: P2
+kind: wrong-result
+area: Markdown
+files: [stdlib/Markdown/src/Common/block.jl, stdlib/Markdown/src/Common/inline.jl, stdlib/Markdown/src/render/latex.jl]
+functions: ["Markdown.footnote", "Markdown.footnote_link", "Markdown.latex(::IO, ::Markdown.Footnote)", "Markdown.latexinline(::IO, ::Markdown.Footnote)"]
+summary: |
+  Markdown accepts word-valued footnote IDs such as `[^note]`, then `Markdown.latex` writes the ID
+  into `\footnotemark[note]` and `\footnotetext[note]{...}`. Standard LaTeX defines these optional
+  arguments as footnote numbers, so `note` causes a missing-number error. Numeric IDs work only by
+  coincidence.
+likelihood: |
+  Named footnotes are common Markdown and are easier to maintain than manually numbered labels.
+  Every alphabetic ID accepted by Julia's parser produces invalid LaTeX output.
+maybe_intended: ""
+reproducer: |
+  using Markdown
+
+  source = "text[^note]\n\n[^note]: explanation\n"
+  control_source = "text[^1]\n\n[^1]: explanation\n"
+  rendered = Markdown.latex(Markdown.parse(source))
+  control = Markdown.latex(Markdown.parse(control_source))
+
+  println("source = ", repr(source))
+  println("rendered = ", repr(rendered))
+  println("numeric control = ", repr(control))
+  if occursin("\\footnotemark[note]", rendered) && occursin("\\footnotetext[note]", rendered) &&
+          occursin("\\footnotemark[1]", control)
+      println("REPRODUCED markdown-latex-nonnumeric-footnote")
+  end
+output:
+  release: |
+    source = "text[^note]\n\n[^note]: explanation\n"
+    rendered = "text\\footnotemark[note]\n\n\\footnotetext[note]{explanation\n\n}\n"
+    numeric control = "text\\footnotemark[1]\n\n\\footnotetext[1]{explanation\n\n}\n"
+    REPRODUCED markdown-latex-nonnumeric-footnote
+  nightly: |
+    source = "text[^note]\n\n[^note]: explanation\n"
+    rendered = "text\\footnotemark[note]\n\n\\footnotetext[note]{explanation\n\n}\n"
+    numeric control = "text\\footnotemark[1]\n\n\\footnotetext[1]{explanation\n\n}\n"
+    REPRODUCED markdown-latex-nonnumeric-footnote
+reproduced: {release: true, nightly: true}
+expected: |
+  The renderer should map `note` to a numeric footnote marker, such as
+  `\footnotemark[1]` and `\footnotetext[1]{explanation}`, while preserving repeated references to
+  the same Markdown ID.
+promised_by: |
+  The footnote parsers explicitly accept `\w+` IDs
+  (stdlib/Markdown/src/Common/block.jl:185-205 and Common/inline.jl:139-148), so alphabetic IDs are
+  supported input. `Markdown.latex` promises LaTeX output (render/latex.jl:185-199), but LaTeX's
+  optional arguments to `\footnotemark` and `\footnotetext` are numbers, not arbitrary labels.
+cause: |
+  stdlib/Markdown/src/render/latex.jl:67-70 and line 160 interpolate `f.id` directly into the numeric
+  optional argument without assigning a LaTeX footnote number.
+possible_fix: |
+  Assign stable sequential numbers to Markdown footnote IDs while rendering the document, and use
+  those numbers for both marks and definitions. Repeated references must reuse the same number.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown latex footnotemark nonnumeric"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown latex footnote label number"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "Markdown latex footnote label number"'
+  notes: |
+    Searches found no exact issue or pull request. The unrelated documentation PRs returned by the
+    broad footnote query do not discuss Markdown footnote rendering.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

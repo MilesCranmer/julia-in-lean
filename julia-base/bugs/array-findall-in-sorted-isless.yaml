@@ -86,4 +86,7 @@ duplicates:
     PR is known.
 lean:
   property: JuliaLean.Proofs.base.array.SortedMembershipAgreement
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.ArrayFindallInSortedIsless_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.ArrayFindallInSortedIsless_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.SortedMembershipAgreementReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

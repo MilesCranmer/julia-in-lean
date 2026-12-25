@@ -1,0 +1,88 @@
+id: namedtuple-merge-zip-unequal-duplicate
+title: "merge(::NamedTuple, ::Iterators.Zip) crashes on duplicate keys or unequal-length zipped iterators"
+priority: P1
+kind: crash
+area: NamedTuple
+files: [base/namedtuple.jl]
+functions:
+  - "Base.merge(::NamedTuple, ::Iterators.Zip{<:Tuple{Any,Any}})"
+  - "Base.merge(::NamedTuple, itr)"
+summary: |
+  The specialization `merge(a::NamedTuple, b::Iterators.Zip{<:Tuple{Any,Any}})`
+  (`base/namedtuple.jl:348`) is implemented as `merge(a, NamedTuple{Tuple(b.is[1])}(b.is[2]))`.
+  This bypasses `merge(a::NamedTuple, itr)` (`base/namedtuple.jl:364-380`) and assumes both
+  iterators inside `zip` have identical finite length and contain no duplicate keys. Consequently,
+  valid key-value `zip` iterators crash where `merge(a, collect(b))` succeeds:
+  1. Duplicate keys: `merge((a=1,), zip([:b, :b], [2, 3]))` throws
+     `ErrorException: duplicate field name in NamedTuple: "b" is not unique`, whereas
+     `merge((a=1,), collect(zip([:b, :b], [2, 3])))` returns `(a = 1, b = 3)`.
+  2. Unequal-length iterators: `merge((a=1,), zip([:b, :c], [2]))` and
+     `merge((a=1,), zip([:b], [2, 3]))` throw
+     `ErrorException: NamedTuple names and field types must have matching lengths`, whereas
+     `merge((a=1,), collect(zip(...)))` returns `(a = 1, b = 2)` (since `zip` terminates at the
+     shorter iterator).
+likelihood: |
+  High whenever `merge(nt, zip(keys, vals))` is used on dynamic key/value collections (e.g.
+  overriding fields with duplicate keys, zipping keys against a longer/shorter or default value
+  stream). Simply materializing the `zip` with `collect` changes a crash into a valid result.
+maybe_intended: ""
+reproducer: |
+  merge((a=1,), collect(zip([:b, :b], [2, 3]))) # (a = 1, b = 3)
+  merge((a=1,), zip([:b, :b], [2, 3]))          # ErrorException: duplicate field name in NamedTuple
+  merge((a=1,), collect(zip([:b, :c], [2])))    # (a = 1, b = 2)
+  merge((a=1,), zip([:b, :c], [2]))             # ErrorException: NamedTuple names and field types must have matching lengths
+  merge((a=1,), zip([:b], [2, 3]))              # ErrorException: NamedTuple names and field types must have matching lengths
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    merge((a=1,), collect(zip([:b, :b], [2, 3]))) => (a = 1, b = 3)
+    merge((a=1,), zip([:b, :b], [2, 3])) => ErrorException: duplicate field name in NamedTuple: "b" is not unique
+    merge((a=1,), collect(zip([:b, :c], [2]))) => (a = 1, b = 2)
+    merge((a=1,), zip([:b, :c], [2])) => ErrorException: NamedTuple names and field types must have matching lengths
+    merge((a=1,), collect(zip([:b], [2, 3]))) => (a = 1, b = 2)
+    merge((a=1,), zip([:b], [2, 3])) => ErrorException: NamedTuple names and field types must have matching lengths
+    REPRODUCED namedtuple-merge-zip-unequal-duplicate
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    merge((a=1,), collect(zip([:b, :b], [2, 3]))) => (a = 1, b = 3)
+    merge((a=1,), zip([:b, :b], [2, 3])) => ErrorException: duplicate field name in NamedTuple: "b" is not unique
+    merge((a=1,), collect(zip([:b, :c], [2]))) => (a = 1, b = 2)
+    merge((a=1,), zip([:b, :c], [2])) => ErrorException: NamedTuple names and field types must have matching lengths
+    merge((a=1,), collect(zip([:b], [2, 3]))) => (a = 1, b = 2)
+    merge((a=1,), zip([:b], [2, 3])) => ErrorException: NamedTuple names and field types must have matching lengths
+    REPRODUCED namedtuple-merge-zip-unequal-duplicate
+reproduced: {release: true, nightly: true}
+expected: |
+  `merge(a::NamedTuple, zip(ks, vs))` produces the same result as `merge(a, collect(zip(ks, vs)))`:
+  `(a = 1, b = 3)` for duplicate keys and `(a = 1, b = 2)` for unequal-length iterators.
+promised_by: |
+  `merge(a::NamedTuple, iterable)` docstring (`base/namedtuple.jl:355-363`):
+  "Interpret an iterable of key-value pairs as a named tuple, and perform a merge."
+  A method specialization for `Iterators.Zip` must preserve the observable semantics of iterating
+  over `zip(ks, vs)`.
+cause: |
+  `base/namedtuple.jl:348` defines
+  `merge(a::NamedTuple, b::Iterators.Zip{<:Tuple{Any,Any}}) = merge(a, NamedTuple{Tuple(b.is[1])}(b.is[2]))`,
+  converting each component iterator independently to a tuple and constructing `NamedTuple{names}(vals)`
+  directly, which rejects duplicate keys and mismatched lengths (and fails on infinite value iterators
+  like `Iterators.repeated(0)`) instead of matching `merge(a::NamedTuple, itr)`.
+possible_fix: |
+  Remove the unsound `Iterators.Zip` shortcut at `base/namedtuple.jl:348` so `zip` falls through to
+  `merge(a::NamedTuple, itr)`, or only use the fast path when both iterators have equal known length
+  and unique keys.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia merge NamedTuple zip OR "merge(a::NamedTuple, b::Iterators.Zip)"'
+    - "JuliaLang/julia prs: merge NamedTuple zip"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.NamedTupleMergeZip.MergeZipAgreesWithMergeItr
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.NamedTupleMergeZip.MergeZipAgreesWithMergeItr_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.NamedTupleMergeZip.MergeZipAgreesWithMergeItr_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.NamedTupleMergeZip.MergeZipAgreesWithMergeItrReasonable_refuted
+    Also proved concrete witnesses for both duplicate keys (`witness_duplicate_key_crash`) and
+    unequal lengths (`witness_unequal_length_crash`) in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

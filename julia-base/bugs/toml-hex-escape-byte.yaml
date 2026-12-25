@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.HexEscapeCodepoint
   theorem: JuliaLean.Toml.hexEscapeCodepoint_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.HexEscapeCodepointReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

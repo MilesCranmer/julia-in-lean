@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.MatchReflexive
   theorem: JuliaLean.Platforms.matchReflexive_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.MatchReflexiveReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

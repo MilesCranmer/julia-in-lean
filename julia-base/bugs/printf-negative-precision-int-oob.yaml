@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.IntDigitsInBounds
   theorem: JuliaLean.Printf.intDigitsInBounds_refuted
+  notes: |
+    JuliaLean.Printf.IntDigitsInBoundsReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

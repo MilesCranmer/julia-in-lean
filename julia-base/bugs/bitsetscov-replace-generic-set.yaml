@@ -68,11 +68,11 @@ duplicates:
     - {number: 64235, state: open, relation: duplicate}
   queries: ["replace BitSet", "replace IdSet", "replace AbstractSet", "replace Set function", "replace iterating pop push"]
 lean:
-  property: JuliaLean.BitSetsCov.ReplaceGenericSetSpec
-  theorem: JuliaLean.BitSetsCov.replaceGenericSetSpec_refuted
+  property: JuliaLean.Proofs.base.set.ReplaceGenericSetSpec
+  theorem: ''
   notes: |
-    The existing refutation covers the set manifestation. The IdDict
-    manifestation is a direct runtime observation from the public replace API,
+    The property for the source-level model of allocating replacement is still open in Lean.
+    The IdDict manifestation is a direct runtime observation from the public replace API,
     saved with exact runtime versions in repro/set-replace-iddict-key-swap.output.
     JuliaLean.Proofs.base.set.ReplacementKeySwap.nonmutating_key_swap_loses_first
     is a supporting source theorem conditional on ordinary pop! and push!

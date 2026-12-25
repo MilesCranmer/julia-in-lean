@@ -3,36 +3,33 @@ title: "isvalid(c) is true for Chars holding more bytes than their lead byte ann
 priority: P2
 kind: wrong-result
 area: MissingChar
-files: [base/char.jl, base/strings/unicode.jl]
-functions: ["ismalformed(::Char)", "isvalid(::Char)", "codepoint(::Char)"]
-covers: [stringscovb-unicode-isvalid]
+files: [base/char.jl, base/strings/basic.jl, base/strings/io.jl, base/strings/unicode.jl]
+functions: ["ismalformed(::Char)", "isvalid(::Char)", "codepoint(::Char)", "ncodeunits(::Char)", "UInt32(::Char)", "escape_string(::AbstractString)"]
+covers: [stringscovb-unicode-isvalid, showcov-strings-escape-helpers]
 summary: |
-  Base.ismalformed only checks that the bytes after the lead byte are
-  continuation bytes and that there are not too few of them; it accepts a Char
-  with more bytes than the lead byte announces. Such Chars count as valid:
-  reinterpret(Char, 0xe9a9a5bf) (a 3-byte lead followed by 3 continuation
-  bytes) has isvalid true and codepoint 0x26997f, beyond Unicode and beyond
-  what Char(::UInt32) accepts; reinterpret(Char, 0x00800000) (bytes 00 80) is
-  valid with codepoint 0 yet differs from '\0'. The same bytes as a String are
-  invalid.
+  Base.ismalformed checks that bytes after the lead are continuations and that
+  there are not too few, but accepts more bytes than the lead announces. For
+  c = reinterpret(Char, 0x41808080), an ASCII lead followed by three continuation
+  bytes, isvalid is true and UInt32(c) is 0x41 although c != 'A'. String([c])
+  contains invalid UTF-8 and escapes as "A\\x80\\x80\\x80", while a custom
+  AbstractString that yields c directly escapes it as "\\x41". Other accepted
+  overlength Chars decode beyond Unicode or compare unequal to the canonical
+  Char for the same codepoint.
+  The packed 0x00808080 representation likewise passes those predicates,
+  decodes as NUL, and escapes as "\\x00" even when fullhex=true requires
+  "\\u0000".
 likelihood: |
   Low: String iteration and read(io, Char) never build these Chars; they come
-  from reinterpret, unsafe_load or other bit-level construction of Chars from
-  untrusted data, exactly where isvalid is used as the check.
+  from reinterpret, unsafe_load, or other bit-level construction from untrusted
+  data, exactly where isvalid is used as the public validity check. Any generic
+  AbstractString implementation may yield such a Char directly.
 maybe_intended: ""
 reproducer: |
-  f(g) = try repr(g()) catch e; "THROWS " * first(split(sprint(showerror, e), '\n')) end
-  for u in (0xe9a9a5bf, 0xc2808080, 0x00800000, 0x41800000)
-      c = reinterpret(Char, u)
-      println(repr(u), ": ismalformed = ", Base.ismalformed(c), ", isoverlong = ", Base.isoverlong(c),
-              ", isvalid = ", isvalid(c), ", codepoint = ", f(() -> codepoint(c)),
-              ", Char(codepoint(c)) == c: ", f(() -> Char(codepoint(c)) == c))
-  end
-  println("isvalid(String(UInt8[0xe9, 0xa9, 0xa5, 0xbf])) = ", isvalid(String(UInt8[0xe9, 0xa9, 0xa5, 0xbf])))
-  c = reinterpret(Char, 0xe9a9a5bf)
-  d = reinterpret(Char, 0x00800000)
-  isvalid(c) && codepoint(c) > 0x10ffff && isvalid(d) && d != '\0' && codepoint(d) == 0 &&
-      println("REPRODUCED missingchar-isvalid-overlength")
+  See repro/missingchar-isvalid-overlength.jl. It checks several overlength
+  representations and compares escaping the 0x41808080 Char through an ordinary
+  String with escaping a custom AbstractString whose iterator yields that Char.
+  The same reproducer checks the compiled escape-helper witness
+  reinterpret(Char, 0x00808080).
 output:
   release: |
     0xe9a9a5bf: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x0026997f, Char(codepoint(c)) == c: THROWS Base.CodePointError{UInt32}(0x0026997f)
@@ -40,6 +37,16 @@ output:
     0x00800000: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x00000000, Char(codepoint(c)) == c: false
     0x41800000: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x00000041, Char(codepoint(c)) == c: false
     isvalid(String(UInt8[0xe9, 0xa9, 0xa5, 0xbf])) = false
+    isascii(c): false
+    isvalid(c): true
+    Base.isoverlong(c): false
+    Base.ismalformed(c): false
+    ncodeunits(c): 4
+    UInt32(c): 0x00000041
+    escape_string(String([c]), (); ascii=true, fullhex=true): "A\\x80\\x80\\x80"
+    escape_string(PackedASCII(c), (); ascii=true, fullhex=true): "\\x41"
+    escape_string("A"; ascii=true, fullhex=true): "A"
+    escape_string(PackedASCII(0x00808080), (); ascii=true, fullhex=true): "\\x00" (expected "\\u0000")
     REPRODUCED missingchar-isvalid-overlength
   nightly: |
     0xe9a9a5bf: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x0026997f, Char(codepoint(c)) == c: THROWS Base.CodePointError{UInt32}(0x0026997f)
@@ -47,12 +54,25 @@ output:
     0x00800000: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x00000000, Char(codepoint(c)) == c: false
     0x41800000: ismalformed = false, isoverlong = false, isvalid = true, codepoint = 0x00000041, Char(codepoint(c)) == c: false
     isvalid(String(UInt8[0xe9, 0xa9, 0xa5, 0xbf])) = false
+    isascii(c): false
+    isvalid(c): true
+    Base.isoverlong(c): false
+    Base.ismalformed(c): false
+    ncodeunits(c): 4
+    UInt32(c): 0x00000041
+    escape_string(String([c]), (); ascii=true, fullhex=true): "A\\x80\\x80\\x80"
+    escape_string(PackedASCII(c), (); ascii=true, fullhex=true): "\\x41"
+    escape_string("A"; ascii=true, fullhex=true): "A"
+    escape_string(PackedASCII(0x00808080), (); ascii=true, fullhex=true): "\\x00" (expected "\\u0000")
     REPRODUCED missingchar-isvalid-overlength
 reproduced: {release: true, nightly: true}
 expected: |
-  ismalformed(c) is true, so isvalid(c) is false, for every Char whose byte
-  count differs from the count its lead byte announces; every valid Char is the
-  UTF-8 encoding of its codepoint, Char(codepoint(c)) == c.
+  ismalformed(c) is true, so isvalid(c) is false, whenever stored bytes do not
+  encode exactly one character. Every valid Char must be the UTF-8 encoding of
+  its codepoint, and generic string operations must not depend on whether the
+  same Char is materialized through String storage or yielded by an iterator.
+  With fullhex=true, the packed NUL witness must use the four-digit "\\u0000"
+  form promised by the escape options.
 promised_by: |
   The isvalid docstring (base/strings/unicode.jl:14-29) and the Char docstring
   (base/char.jl:46-50): "The isvalid(c::Char) function can be used to query
@@ -61,23 +81,37 @@ promised_by: |
   characters are compared with < and ==", but 0x00800000 and '\0' are both
   valid with codepoint 0 and compare unequal.
 cause: |
-  base/char.jl:111-117: ismalformed tests l1 == 8 (lone continuation byte),
-  l1 + t0 > 32 (too few bytes for the lead) and the continuation-byte pattern of
-  the trailing bytes, but never that l1 + t0 == 32 for a multi-byte lead, nor
-  that an ASCII lead (l1 == 0) has no trailing bytes. isvalid
-  (base/strings/unicode.jl:58) then compares bit patterns with '\ud7ff', which
-  accepts any such pattern below 0xed9fbf00.
+  base/char.jl:111-117 computes the lead-one and trailing-zero counts and checks
+  continuation-byte patterns, but never requires the stored byte count to equal
+  the count announced by the lead. base/strings/unicode.jl:58 defines isvalid
+  solely from ismalformed, isoverlong, and Char range comparisons, whose
+  bit-pattern ordering accepts these overlength representations. The UInt32
+  ASCII fast path at base/char.jl:158-161 then returns only the lead byte without
+  checking the remaining storage. escape_string at base/strings/io.jl:459-484
+  treats the Char as well formed and emits its decoded 0x41, whereas
+  materializing String([c]) exposes the three extra invalid bytes.
 possible_fix: |
   In ismalformed, also require l1 + t0 == 32 when l1 > 0 and t0 == 24 when
   l1 == 0 (a single byte), i.e. the byte count must match the lead byte.
 duplicates:
-  issues: []
-  queries:
-    - "issues: ismalformed"
-    - "issues: isvalid Char reinterpret"
-    - "issues: isvalid char codepoint 0x10ffff"
-    - "issues: ismalformed continuation bytes"
-    - "prs: ismalformed"
+  issues:
+    - {number: 59800, state: open, relation: related}
+    - {number: 54343, state: closed, relation: related}
+  prs:
+    - {number: 61625, state: merged, relation: related}
+  queries: ["issues: ismalformed", "issues: isvalid Char reinterpret", "issues: isvalid char codepoint 0x10ffff", "issues: ismalformed continuation bytes", "issues: isvalid Char continuation", "issues: reinterpret Char invalid", "issues: Char ASCII continuation bytes", "issues: isvalid Char extra bytes", "prs: ismalformed"]
+  notes: |
+    No direct upstream report was found. Issue #59800 discusses raw Char values
+    containing multiple encoded characters but does not report isvalid accepting
+    them. Issue #54343 and PR #61625 concern predicate behavior on other invalid
+    or overlong representations.
+    Searches for `"packed Char" escape_string` and
+    `"escape_string" "\\x00"` found no direct issue or pull request.
 lean:
   property: JuliaLean.MissingChar.IsvalidCanonical
   theorem: JuliaLean.MissingChar.isvalidCanonical_refuted
+  notes: |
+    The packed-character escape witness compiles as
+    JuliaLean.Proofs.base.strings.io.EscapeOptions_refuted and
+    JuliaLean.Proofs.base.strings.io.EscapeOptionsReasonable_refuted in
+    JuliaLean/Proofs/base/strings/io.lean.

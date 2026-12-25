@@ -1,0 +1,122 @@
+id: asyncmap-asyncgenerator-batch-size-kwarg
+title: "Base.AsyncGenerator omits the documented `batch_size=nothing` keyword argument, throwing MethodError whenever `batch_size` is passed"
+priority: P1
+kind: crash
+area: Tasks
+files: [base/asyncmap.jl]
+functions:
+  - "Base.AsyncGenerator"
+summary: |
+  `Base.AsyncGenerator` documents the signature
+  `AsyncGenerator(f, c...; ntasks=0, batch_size=nothing) -> iterator` (`base/asyncmap.jl:294-300`),
+  explicitly promising that `Keyword args ntasks and batch_size have the same behavior as in asyncmap`
+  and explaining how `f` operates on batches when `batch_size` is specified.
+  However, the constructor at `base/asyncmap.jl:310-312` defines only
+  `AsyncGenerator(f, c...; ntasks=0)` and omits `batch_size=nothing` entirely (even though the
+  underlying `AsyncCollector` it constructs already accepts `batch_size=nothing` at line 226).
+  Passing `batch_size` (whether `batch_size=2` or even the documented default `batch_size=nothing`)
+  immediately crashes with `MethodError: got unsupported keyword argument "batch_size"`.
+likelihood: |
+  Occurs immediately whenever a caller uses `Base.AsyncGenerator` with the documented
+  `batch_size` option (e.g., forwarding `kwargs...` from a wrapper around `asyncmap` /
+  `AsyncGenerator` or batching asynchronous requests).
+maybe_intended: ""
+reproducer: |
+  Base.AsyncGenerator(batch -> [a[1] + 1 for a in batch], 1:4; batch_size=2)
+  # => MethodError: ... got unsupported keyword argument "batch_size"
+  Base.AsyncGenerator(identity, 1:4; batch_size=nothing)
+  # => MethodError: ... got unsupported keyword argument "batch_size"
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    AsyncGenerator(...; batch_size=2)       => MethodError: MethodError: no method matching Base.AsyncGenerator(::var"#6#7", ::UnitRange{Int64}; batch_size::Int64)
+    This method does not support all of the given keyword arguments (and may not support any).
+
+    Closest candidates are:
+      Base.AsyncGenerator(::Any, ::Any...; ntasks) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:310
+      Base.AsyncGenerator(::Any) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+      Base.AsyncGenerator(!Matched::Base.AsyncCollector) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+
+    AsyncGenerator(...; batch_size=nothing) => MethodError: MethodError: no method matching Base.AsyncGenerator(::typeof(identity), ::UnitRange{Int64}; batch_size::Nothing)
+    This method does not support all of the given keyword arguments (and may not support any).
+
+    Closest candidates are:
+      Base.AsyncGenerator(::Any, ::Any...; ntasks) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:310
+      Base.AsyncGenerator(::Any) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+      Base.AsyncGenerator(!Matched::Base.AsyncCollector) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+
+    control AsyncGenerator without batch_size => [2, 3, 4, 5]
+    control AsyncCollector with batch_size=2  => batch_size=2
+    REPRODUCED asyncmap-asyncgenerator-batch-size-kwarg
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    AsyncGenerator(...; batch_size=2)       => MethodError: MethodError: no method matching Base.AsyncGenerator(::var"#6#7", ::UnitRange{Int64}; batch_size::Int64)
+    This method does not support all of the given keyword arguments (and may not support any).
+
+    Closest candidates are:
+      Base.AsyncGenerator(::Any, ::Any...; ntasks) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:310
+      Base.AsyncGenerator(::Any) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+      Base.AsyncGenerator(!Matched::Base.AsyncCollector) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+
+    AsyncGenerator(...; batch_size=nothing) => MethodError: MethodError: no method matching Base.AsyncGenerator(::typeof(identity), ::UnitRange{Int64}; batch_size::Nothing)
+    This method does not support all of the given keyword arguments (and may not support any).
+
+    Closest candidates are:
+      Base.AsyncGenerator(::Any, ::Any...; ntasks) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:310
+      Base.AsyncGenerator(::Any) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+      Base.AsyncGenerator(!Matched::Base.AsyncCollector) got unsupported keyword argument "batch_size"
+       @ Base asyncmap.jl:307
+
+    control AsyncGenerator without batch_size => [2, 3, 4, 5]
+    control AsyncCollector with batch_size=2  => batch_size=2
+    REPRODUCED asyncmap-asyncgenerator-batch-size-kwarg
+reproduced: {release: true, nightly: true}
+expected: |
+  `Base.AsyncGenerator(f, c...; ntasks=0, batch_size=nothing)` should accept the `batch_size`
+  keyword argument and forward it to `AsyncCollector(f, Dict{Int,Any}(), c...; ntasks, batch_size)`.
+promised_by: |
+  `Base.AsyncGenerator` docstring (`base/asyncmap.jl:293-305`):
+  `AsyncGenerator(f, c...; ntasks=0, batch_size=nothing) -> iterator`:
+  "Keyword args `ntasks` and `batch_size` have the same behavior as in [`asyncmap`](@ref)."
+cause: |
+  In `base/asyncmap.jl:310-312`:
+  ```julia
+  function AsyncGenerator(f, c...; ntasks=0)
+      AsyncGenerator(AsyncCollector(f, Dict{Int,Any}(), c...; ntasks=ntasks))
+  end
+  ```
+  `batch_size=nothing` was omitted from the keyword parameter list and forwarding call.
+possible_fix: |
+  Accept and forward `batch_size=nothing` in `base/asyncmap.jl:310-312`:
+  ```julia
+  function AsyncGenerator(f, c...; ntasks=0, batch_size=nothing)
+      AsyncGenerator(AsyncCollector(f, Dict{Int,Any}(), c...; ntasks=ntasks, batch_size=batch_size))
+  end
+  ```
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia AsyncGenerator batch_size'
+    - 'JuliaLang/julia asyncmap'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.AsyncMapAsyncGeneratorBatchSizeKwarg.AsyncGeneratorAcceptsDocumentedBatchSize
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.AsyncMapAsyncGeneratorBatchSizeKwarg.AsyncGeneratorAcceptsDocumentedBatchSize_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.AsyncMapAsyncGeneratorBatchSizeKwarg.AsyncGeneratorAcceptsDocumentedBatchSize_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.AsyncMapAsyncGeneratorBatchSizeKwarg.AsyncGeneratorAcceptsDocumentedBatchSizeReasonable_refuted
+    Also proved `witness_batch_size_2_methoderror`, `witness_batch_size_nothing_methoderror`,
+    and `control_without_batch_size` in JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

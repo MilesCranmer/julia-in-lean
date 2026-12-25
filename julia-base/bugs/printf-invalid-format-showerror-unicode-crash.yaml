@@ -1,0 +1,81 @@
+id: printf-invalid-format-showerror-unicode-crash
+title: "Base.showerror(::IO, ::Printf.InvalidFormatStringError) crashes with StringIndexError when an invalid non-ASCII specifier is followed by any text"
+priority: P1
+kind: crash
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Base.showerror(::IO, ::Printf.InvalidFormatStringError)"
+  - "Printf.Format(::AbstractString)"
+summary: |
+  When `Printf.Format(f)` encounters a non-ASCII UTF-8 character where a type specifier is
+  expected (e.g. `Printf.Format("hello %π world")`, `Printf.Format("%é ")`, `Printf.Format("%😀!")`,
+  or `@sprintf("x=%α;", 1)`), `Format` inspects raw `codeunits(f)` byte-by-byte and throws
+  `InvalidFormatStringError` with `end_color = pos - 1` pointing to the leading byte of the
+  multi-byte UTF-8 character (`Printf.jl:241`).
+
+  `Base.showerror(io, err::InvalidFormatStringError)` (`Printf.jl:115-116`) then slices the
+  remainder of the string as `@view(err.format[err.end_color+1:end])` with the comment
+  `# +1 is okay, since all format characters are single bytes`. Whenever any character follows
+  the invalid non-ASCII character, `err.end_color + 1` lands on a UTF-8 continuation byte inside
+  that character and crashes `showerror` (and the Julia REPL error printer / stacktrace display)
+  with `StringIndexError`. (In addition, `'$(Char(b))'` decodes the raw leading UTF-8 byte as
+  Latin-1, e.g. `'Ï'` instead of `'π'`.)
+likelihood: |
+  High whenever a user accidentally leaves an unescaped `%` before a non-ASCII Unicode symbol
+  (e.g. `"50%π"`, `"%α"`, `"%°C"`, `"%€"`, `"%é"`) in a `@printf`/`@sprintf`/`Printf.Format`
+  format string: instead of displaying the `InvalidFormatStringError` diagnostic, error reporting
+  itself crashes with `StringIndexError`.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  err = try Printf.Format("hello %π world") catch e; e end
+  sprint(showerror, err)  # throws StringIndexError("hello %π world", 9)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    "hello %π world" => showerror threw StringIndexError: StringIndexError("hello %π world", 9)
+    "%é " => showerror threw StringIndexError: StringIndexError("%é ", 3)
+    "%😀!" => showerror threw StringIndexError: StringIndexError("%😀!", 3)
+    "x=%α;" => showerror threw StringIndexError: StringIndexError("x=%α;", 5)
+    REPRODUCED printf-invalid-format-showerror-unicode-crash
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    "hello %π world" => showerror threw StringIndexError: StringIndexError("hello %π world", 9)
+    "%é " => showerror threw StringIndexError: StringIndexError("%é ", 3)
+    "%😀!" => showerror threw StringIndexError: StringIndexError("%😀!", 3)
+    "x=%α;" => showerror threw StringIndexError: StringIndexError("x=%α;", 5)
+    REPRODUCED printf-invalid-format-showerror-unicode-crash
+reproduced: {release: true, nightly: true}
+expected: |
+  `showerror(io, err::InvalidFormatStringError)` formats the error message cleanly for every
+  valid UTF-8 format string without throwing `StringIndexError`, and reports the actual invalid
+  character (e.g. `'π'`) rather than its leading UTF-8 byte (`'Ï'`).
+promised_by: |
+  `Base.showerror` contract (`stdlib/Printf/src/Printf.jl:106-125`): `showerror` on any
+  `InvalidFormatStringError` thrown by `Printf.Format` must display the diagnostic cleanly rather
+  than failing with `StringIndexError`.
+cause: |
+  `Printf.Format` (`stdlib/Printf/src/Printf.jl:241`) passes `pos - 1` (the leading byte index of
+  a potentially multi-byte UTF-8 character) as `end_color`, and `Base.showerror` (`Printf.jl:116`)
+  computes `@view(err.format[err.end_color+1:end])` instead of `nextind(err.format, err.end_color)`.
+possible_fix: |
+  Replace `err.end_color+1` with `nextind(err.format, err.end_color)` at
+  `stdlib/Printf/src/Printf.jl:116`, and report `f[pos-1]` (the full `Char` at `pos - 1`, guarded
+  with `isvalid`) instead of `Char(b)` at `Printf.jl:241`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia InvalidFormatStringError"
+    - "JuliaLang/julia Printf %a underflow OR Printf p-1 OR Printf InvalidFormatStringError StringIndexError"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfInvalidFormatShowErrorCrash.ShowErrorNoStringIndexError
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfInvalidFormatShowErrorCrash.ShowErrorNoStringIndexError_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfInvalidFormatShowErrorCrash.ShowErrorNoStringIndexError_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfInvalidFormatShowErrorCrash.ShowErrorNoStringIndexErrorReasonable_refuted
+    Also proved the exact byte-9 witness (`witness_hello_pi_crashes_at_9`) in
+    JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

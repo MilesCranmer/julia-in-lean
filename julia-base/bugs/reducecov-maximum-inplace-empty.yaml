@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.ReduceCov.Dims.InplaceEmptyError
   theorem: JuliaLean.ReduceCov.Dims.inplaceEmptyError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ReduceCov.Dims.InplaceEmptyErrorReasonable_refuted (`JuliaLean/Proofs/base/reducedim.lean`)

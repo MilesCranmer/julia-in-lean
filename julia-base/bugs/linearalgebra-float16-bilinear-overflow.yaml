@@ -1,0 +1,82 @@
+id: linearalgebra-float16-bilinear-overflow
+title: "Float16 dot, matrix products, and cross overflow cancelling products to NaN"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/generic.jl, stdlib/LinearAlgebra/src/matmul.jl]
+functions: ["dot(::Vector{Float16}, ::Vector{Float16})", "*(::Matrix{Float16}, ::Matrix{Float16})", "mul!(::Matrix{Float16}, ::Matrix{Float16}, ::Matrix{Float16})", "cross(::Vector{Float16}, ::Vector{Float16})"]
+summary: |
+  dot(Float16[300,300], Float16[300,-300]), the equivalent 1x2 by 2x1
+  matrix product, and its mul! form all return NaN instead of zero. The cross
+  product of two equal Float16[300,300,300] vectors returns three NaNs instead
+  of the zero vector. The same exact inputs return zeros after conversion to
+  Float32.
+likelihood: |
+  Values of a few hundred are ordinary Float16 inputs. Dot products, matrix
+  multiplication, and cross products commonly combine large terms that cancel,
+  including orthogonality tests and centered data.
+maybe_intended: |
+  Individual Float16 products overflow because 300*300 exceeds floatmax(Float16),
+  but every completed result is exactly zero and representable. Linear algebra
+  kernels may use a wider accumulator without changing the public result type.
+reproducer: |
+  using LinearAlgebra
+  x = Float16[300, 300]
+  y = Float16[300, -300]
+  dot(x, y)
+  reshape(x, 1, 2) * reshape(y, 2, 1)
+  C = zeros(Float16, 1, 1); mul!(C, reshape(x, 1, 2), reshape(y, 2, 1))
+  cross(Float16[300,300,300], Float16[300,300,300])
+  # The full reproducer is repro/linearalgebra-float16-bilinear-overflow.jl.
+output:
+  release: |
+    VERSION 1.13.2
+    dot = NaN; Float32 control = 0.0
+    A*B = Float16[NaN;;]; Float32 control = Float32[0.0;;]
+    mul! = Float16[NaN;;]
+    cross = Float16[NaN, NaN, NaN]; Float32 control = Float32[0.0, 0.0, 0.0]
+    REPRODUCED linearalgebra-float16-bilinear-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    dot = NaN; Float32 control = 0.0
+    A*B = Float16[NaN;;]; Float32 control = Float32[0.0;;]
+    mul! = Float16[NaN;;]
+    cross = Float16[NaN, NaN, NaN]; Float32 control = Float32[0.0, 0.0, 0.0]
+    REPRODUCED linearalgebra-float16-bilinear-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  All four operations return Float16 zero results: dot returns 0.0, each matrix
+  product contains 0.0, and cross returns Float16[0.0,0.0,0.0].
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5. The dot,
+  matrix multiplication, and cross docstrings define the corresponding
+  mathematical products. The exact sums and differences are zero.
+cause: |
+  generic.jl:1005-1021 forms each scalar dot product in Float16 and accumulates
+  into a Float16 zero. generic.jl:426-432 directly subtracts Float16 products
+  in each cross component. matmul.jl:1217-1257 uses Float16 muladd operations
+  for the generic matrix kernel. In each path the terms first become Inf and
+  -Inf, whose cancellation produces NaN.
+possible_fix: |
+  For Float16 inputs, evaluate products and accumulations in Float32 and convert
+  each completed output to Float16. Apply the same widening to the direct cross
+  product component formulas.
+duplicates:
+  issues:
+    - {number: 1053, state: closed, relation: related}
+    - {number: 50580, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl dot Float16 NaN overflow cancellation'
+    - 'repo:JuliaLang/LinearAlgebra.jl cross Float16 overflow NaN'
+    - 'repo:JuliaLang/julia Float16 matrix multiplication NaN'
+    - 'repo:JuliaLang/julia mul! Float16 overflow'
+  notes: |
+    No exact duplicate was identified. LinearAlgebra issue 1053 concerns integer
+    dot-product wraparound with an unrepresentable final Int8 result. Julia issue
+    50580 concerns Float16 matrix-vector multiplication only when the number of
+    columns exceeds 2048; this reproducer has two columns and an exactly
+    representable result.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

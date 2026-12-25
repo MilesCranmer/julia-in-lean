@@ -1,5 +1,6 @@
 import JuliaLean.Core
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.strings.lazy.coverage
 import JuliaLean.Proofs.base.strings.stringview.coverage
 import JuliaLean.Proofs.base.strings.cstring.coverage
@@ -30,6 +31,19 @@ namespace JuliaLean.StringsCovA
 
 open JuliaLean.Registry
 
+/-- Reasonable-input tier for `StringViewFaithful.TypeminTypeProperty`: backing-vector kind enum
+has no extreme integer, float, or offset-array parameters and already fails on `SubArray`. -/
+def StringViewTypeminTypePropertyReasonable : Prop :=
+  StringViewFaithful.TypeminTypeProperty
+
+theorem StringViewTypeminTypePropertyReasonable_weaken :
+    StringViewFaithful.TypeminTypeProperty → StringViewTypeminTypePropertyReasonable :=
+  id
+
+theorem StringViewTypeminTypePropertyReasonable_refuted :
+    ¬ StringViewTypeminTypePropertyReasonable :=
+  StringViewFaithful.typeminType_refuted
+
 /-- Registry entries of this area. -/
 def entries : List Entry := [
   { id := "stringscova-stringview-storage", juliaFile := "base/strings/stringview.jl"
@@ -59,6 +73,10 @@ def entries : List Entry := [
     source := "base/strings/stringview.jl:97-99 (comment: typemin and one is the empty string)"
     status := .refuted, prop := ``StringViewFaithful.TypeminTypeProperty
     thm := some ``StringViewFaithful.typeminType_refuted
+    rprop := some ``StringViewTypeminTypePropertyReasonable
+    rweaken := some ``StringViewTypeminTypePropertyReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``StringViewTypeminTypePropertyReasonable_refuted
     issue := "none found (queries: StringView typemin; StringView one empty; StringView SubArray MethodError)"
     notes := "A StringView backed by a SubArray makes all three generic operations call SubArray(), which throws MethodError. StringView is absent from Julia 1.13.2; reproduced on master bbfa0ce4150." },
   { id := "stringscova-stringview-behavior", juliaFile := "base/strings/stringview.jl"

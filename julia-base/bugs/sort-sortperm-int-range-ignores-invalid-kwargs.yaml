@@ -1,0 +1,90 @@
+id: sort-sortperm-int-range-ignores-invalid-kwargs
+title: "sortperm silently ignores invalid dims and arbitrary unknown keyword arguments on narrow-range integer vectors"
+priority: P1
+kind: missing-error
+area: sort
+files: [base/sort.jl]
+functions: ["sortperm(A::AbstractArray; ...)", "Base.Sort._sortperm(A::AbstractArray; alg, order, scratch, dims...)"]
+summary: |
+  In `base/sort.jl:1966-1994`, `sortperm` accepts trailing keyword arguments via `dims...`
+  and forwards them to `_sortperm`. When `order === Forward`, `isa(A, Vector)`,
+  `eltype(A) <: Integer`, and `max - min + 1 < div(length(A), 2)`, `_sortperm` returns
+  `sortperm_int_range(A, rangelen, min)` early without checking `isempty(dims)` or reaching
+  `sort!(ix; ..., dims...)`. As a result, `sortperm([1, 2, 1, 2, 1, 2]; dims=99)` and even
+  `sortperm([1, 2, 1, 2, 1, 2]; totally_bogus=42)` silently succeed and return
+  `[1, 3, 5, 2, 4, 6]`, whereas `sortperm([1, 2, 3]; dims=99)` and
+  `sortperm([1, 2, 3]; totally_bogus=42)` throw `MethodError`.
+likelihood: |
+  Typos in keyword arguments (e.g. `reverse=true` instead of `rev=true`, or invalid `dims`)
+  go completely undetected whenever the input integer vector happens to have a narrow value
+  range, silently returning a forward-sorted permutation instead of throwing `MethodError`.
+maybe_intended: ""
+reproducer: |
+  sortperm([1, 2, 1, 2, 1, 2]; dims=99)           # silently returns [1, 3, 5, 2, 4, 6]
+  sortperm([1, 2, 1, 2, 1, 2]; totally_bogus=42)  # silently returns [1, 3, 5, 2, 4, 6]
+  sortperm([1, 2, 3]; dims=99)                    # MethodError
+  sortperm([1, 2, 3]; totally_bogus=42)           # MethodError
+output:
+  release: |
+    sortperm([1,2,1,2,1,2]; dims=99) = [1, 3, 5, 2, 4, 6]
+    sortperm([1,2,1,2,1,2]; totally_bogus=42) = [1, 3, 5, 2, 4, 6]
+    sortperm([1,2,3]; dims=99) = MethodError: MethodError: no method matching sort!(::Vector{Int64}; alg::Base.Sort.DefaultUnstable, order::Base.Order.Perm{Base.Order.ForwardOrdering, Vector{Int64}}, scratch::Nothing, dims::Int64)
+    sortperm([1,2,3]; totally_bogus=42) = MethodError: MethodError: no method matching sort!(::Vector{Int64}; alg::Base.Sort.DefaultUnstable, order::Base.Order.Perm{Base.Order.ForwardOrdering, Vector{Int64}}, scratch::Nothing, totally_bogus::Int64)
+    REPRODUCED sort-sortperm-int-range-ignores-invalid-kwargs
+  nightly: |
+    sortperm([1,2,1,2,1,2]; dims=99) = [1, 3, 5, 2, 4, 6]
+    sortperm([1,2,1,2,1,2]; totally_bogus=42) = [1, 3, 5, 2, 4, 6]
+    sortperm([1,2,3]; dims=99) = MethodError: MethodError: no method matching sort!(::Vector{Int64}; alg::Base.Sort.DefaultUnstable, order::Base.Order.Perm{Base.Order.ForwardOrdering, Vector{Int64}}, scratch::Nothing, dims::Int64)
+    sortperm([1,2,3]; totally_bogus=42) = MethodError: MethodError: no method matching sort!(::Vector{Int64}; alg::Base.Sort.DefaultUnstable, order::Base.Order.Perm{Base.Order.ForwardOrdering, Vector{Int64}}, scratch::Nothing, totally_bogus::Int64)
+    REPRODUCED sort-sortperm-int-range-ignores-invalid-kwargs
+reproduced: {release: true, nightly: true}
+expected: |
+  Passing an unknown keyword argument (such as `totally_bogus=42` or a misspelled `reverse=true`)
+  or an unsupported `dims` keyword on a 1D `Vector` to `sortperm` should always throw
+  `MethodError` (or `ArgumentError`), independent of the numerical range of the vector's elements.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `sortperm`'s docstring (`base/sort.jl:1920-1932`) only accepts `alg`, `lt`, `by`, `rev`,
+  `order`, `scratch`, and (for multidimensional arrays) `dims`. The `dims...` slurp at
+  `base/sort.jl:1973` is documented by the inline comment `#to optionally specify dims argument`
+  and relies on forwarding `dims...` to `sort!` to reject unknown keywords.
+cause: |
+  `base/sort.jl:1980-1994`:
+      function _sortperm(A::AbstractArray; alg, order, scratch, dims...)
+          if order === Forward && isa(A,Vector) && eltype(A)<:Integer
+              n = length(A)
+              if n > 1
+                  min, max = extrema(A)
+                  (diff, o1) = sub_with_overflow(max, min)
+                  (rangelen, o2) = add_with_overflow(diff, oneunit(diff))
+                  if !(o1 || o2)::Bool && rangelen < div(n,2)
+                      return sortperm_int_range(A, rangelen, min)
+                  end
+              end
+          end
+          ix = copymutable(LinearIndices(A))
+          sort!(ix; alg, order = Perm(order, vec(A)), scratch, dims...)
+      end
+  The counting-sort fast path at lines 1981-1991 does not check `isempty(dims)` before
+  returning, silently discarding any extra keyword arguments passed in `dims...`.
+possible_fix: |
+  Guard the fast path with `isempty(dims)` (i.e. `if isempty(dims) && order === Forward &&
+  isa(A, Vector) && eltype(A) <: Integer`), or replace `dims...` with an explicit keyword
+  method separation between `AbstractVector` and higher-dimensional `AbstractArray`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "sortperm_int_range OR sortperm dims vector" --limit 10'
+    - 'gh pr list -R JuliaLang/julia --state all --search "sortperm" --limit 10'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SortSortpermIntRangeIgnoresKwargs.SortpermRejectsUnknownKwargs
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SortSortpermIntRangeIgnoresKwargs.sortpermRejectsUnknownKwargs_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SortSortpermIntRangeIgnoresKwargs.sortpermRejectsUnknownKwargs_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.SortSortpermIntRangeIgnoresKwargs.sortpermRejectsUnknownKwargs_reasonable_refuted
+    Sanity & witness theorems: sortperm_wide_range_rejects_kwargs,
+    sortperm_int_range_ignores_kwargs in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

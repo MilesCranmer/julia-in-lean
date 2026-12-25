@@ -1,0 +1,75 @@
+id: styledstrings-html-link-attribute-injection
+title: "StyledStrings HTML output inserts link annotations as unescaped attributes"
+priority: P1
+kind: wrong-result
+area: StyledStrings
+files: [stdlib/StyledStrings/src/io.jl]
+functions:
+  - "Base.AnnotatedDisplay.show_annot(::IO, ::MIME\"text/html\", ::AnnotatedString)"
+  - "StyledStrings.show_html"
+summary: |
+  HTML rendering copies a :link annotation directly into a double-quoted href
+  attribute. A link containing a quote closes href and adds arbitrary attributes;
+  the reproducer's annotation produces a separate onclick attribute in the result.
+likelihood: |
+  Link annotations can come from package output, documentation, logs, or other text
+  rendered by notebook and rich-display frontends. Quotes and ampersands are ordinary
+  URL data, and untrusted annotations can inject active HTML into those frontends.
+maybe_intended: |
+  The renderer already escapes &, <, and > in visible text. Attribute values require
+  at least the same escaping plus quotes, so inserting the raw link is inconsistent
+  with the renderer's handling of text and with valid HTML construction.
+reproducer: |
+  using StyledStrings
+
+  link = "https://example.com/\" onclick=\"alert(1)&x=2"
+  styled = AnnotatedString("click", [(1:5, :link, link)])
+  html = sprint(show, MIME"text/html"(), styled)
+
+  println("link = ", repr(link))
+  println("html = ", repr(html))
+  println("injected onclick attribute = ", occursin(" onclick=\"alert(1)", html))
+
+  if occursin("<a href=\"https://example.com/\" onclick=\"alert(1)&x=2\">", html)
+      println("REPRODUCED styledstrings-html-link-attribute-injection")
+  end
+output:
+  release: |
+    link = "https://example.com/\" onclick=\"alert(1)&x=2"
+    html = "<a href=\"https://example.com/\" onclick=\"alert(1)&x=2\">click</a>"
+    injected onclick attribute = true
+    REPRODUCED styledstrings-html-link-attribute-injection
+  nightly: |
+    link = "https://example.com/\" onclick=\"alert(1)&x=2"
+    html = "<a href=\"https://example.com/\" onclick=\"alert(1)&x=2\">click</a>"
+    injected onclick attribute = true
+    REPRODUCED styledstrings-html-link-attribute-injection
+reproduced: {release: true, nightly: true}
+expected: |
+  The link remains one href value. At minimum, its quote is encoded as &quot; and
+  its ampersand as &amp;, so no annotation text becomes a second HTML attribute.
+promised_by: |
+  A show method for MIME text/html must emit valid HTML representing the annotated
+  string. stdlib/StyledStrings/src/io.jl:434 explicitly escapes HTML metacharacters
+  in visible text, establishing the renderer's escaping policy.
+cause: |
+  stdlib/StyledStrings/src/io.jl:430-458 defines htmlescape for visible text, but
+  line 444 prints the link between href=" and " without escaping &, <, >, or ".
+possible_fix: |
+  Escape the link for a double-quoted HTML attribute before printing it, including
+  & first and then ", <, and >. Keep visible-text escaping separate so attribute
+  quoting cannot be omitted accidentally.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/StyledStrings.jl --state all --search "href escape"'
+    - 'gh issue list --repo JuliaLang/StyledStrings.jl --state all --search "HTML injection link"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "StyledStrings HTML href escape"'
+    - 'gh pr list --repo JuliaLang/StyledStrings.jl --state all --search "show_html link"'
+  notes: |
+    Searches found no exact issue or pull request. StyledStrings PR #99 concerns
+    eager Face resolution and does not change HTML link escaping.
+lean:
+  property: ""
+  theorem: ""

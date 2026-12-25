@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.ArrayCov.WrapMemoryIntegerSpec
   theorem: JuliaLean.ArrayCov.wrapMemoryIntegerSpec_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.WrapMemoryIntegerSpecReasonable_refuted (`JuliaLean/Proofs/base/array/array.lean`)

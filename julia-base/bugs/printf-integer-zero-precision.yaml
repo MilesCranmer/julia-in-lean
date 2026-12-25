@@ -21,6 +21,9 @@ reproducer: |
       global failures += actual == "0"
   end
   failures == 6 && println("REPRODUCED printf-integer-zero-precision")
+  big_zero = @sprintf("%.0d", big(0))
+  println("%.0d big(0) = ", repr(big_zero), "; C99 expected ", repr(""))
+  big_zero == "0" && println("REPRODUCED search-printf-integer-zero-precision")
 output:
   release: |
     %.0d zero = "0"; C99 expected ""
@@ -30,6 +33,8 @@ output:
     %.0x zero = "0"; C99 expected ""
     %.0X zero = "0"; C99 expected ""
     REPRODUCED printf-integer-zero-precision
+    %.0d big(0) = "0"; C99 expected ""
+    REPRODUCED search-printf-integer-zero-precision
   nightly: |
     %.0d zero = "0"; C99 expected ""
     %.0i zero = "0"; C99 expected ""
@@ -38,6 +43,8 @@ output:
     %.0x zero = "0"; C99 expected ""
     %.0X zero = "0"; C99 expected ""
     REPRODUCED printf-integer-zero-precision
+    %.0d big(0) = "0"; C99 expected ""
+    REPRODUCED search-printf-integer-zero-precision
 reproduced: {release: true, nightly: true}
 expected: |
   The empty string for each of the six conversions.
@@ -55,3 +62,10 @@ duplicates:
 lean:
   property: JuliaLean.Printf.IntegerZeroPrecision
   theorem: JuliaLean.Printf.integerZeroPrecision_refuted
+  notes: |
+    JuliaLean.Proofs.Search.printf.IntegerZeroPrecisionReasonable_refuted
+    (`JuliaLean/Proofs/Search/printf/Integer.lean`) compiles with the same
+    zero-value, zero-precision witness for the BigInt path.
+    JuliaLean.Printf.IntegerZeroPrecisionReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.
+covers: [search-printf-integer-zero-precision]

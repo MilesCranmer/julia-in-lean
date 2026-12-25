@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.ShowCov.TruncateFitsWidth
   theorem: JuliaLean.ShowCov.truncateFitsWidth_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShowCov.TruncateFitsWidthReasonable_refuted (`JuliaLean/Proofs/base/show/coverage.lean`)

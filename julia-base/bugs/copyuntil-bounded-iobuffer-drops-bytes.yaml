@@ -1,0 +1,94 @@
+id: copyuntil-bounded-iobuffer-drops-bytes
+covers: [iobuffers-readuntil]
+title: "copyuntil consumes bytes that a bounded IOBuffer cannot accept"
+priority: P2
+kind: wrong-result
+area: IOBuffers
+files: [base/iobuffer.jl, base/io.jl]
+functions: ["copyuntil(::IO, ::GenericIOBuffer, ::UInt8)", "_copyuntil(::IO, ::IO, delim, ::Bool)"]
+summary: |
+  copyuntil writes the bytes before a delimiter to its output but ignores a
+  short write. With source IOBuffer("ab\nc") and an output IOBuffer whose
+  maxsize is 1, only "a" reaches the output while copyuntil advances the source
+  past "ab\n". The unwritten "b" is silently lost and copyuntil returns normally.
+likelihood: |
+  Any copyuntil call can encounter a short-writing output stream. A bounded
+  IOBuffer is a direct public example, and the copyuntil docstring specifically
+  recommends a pre-allocated IOBuffer. The failure occurs whenever the text
+  through the delimiter exceeds the output's remaining capacity.
+maybe_intended: |
+  Short writes to a bounded IOBuffer are intentional: the IOBuffer docstring
+  says maxsize caps growth, the write docstring returns the number of bytes
+  written, and test/iobuffer.jl:221-267 checks truncation and full source
+  consumption for direct writes. copyuntil has a stronger contract, however:
+  base/io.jl:637-648 says it copies through the delimiter to out and returns only
+  out, so its caller cannot inspect the ignored write count. Silent partial copy
+  is neither documented nor reported by the API.
+reproducer: |
+  src = IOBuffer("ab\nc")
+  dst = IOBuffer(maxsize=1)
+  copyuntil(dst, src, 0x0a)
+  println((String(take!(dst)), String(read(src))))
+output:
+  release: |
+    copyuntil(dst, src, 0x0a): nothing
+    (take!(dst), read(src)): ("a", "c")
+    write(dst2, "ab"): 1
+    REPRODUCED copyuntil-bounded-iobuffer-drops-bytes
+  nightly: |
+    copyuntil(dst, src, 0x0a): nothing
+    (take!(dst), read(src)): ("a", "c")
+    write(dst2, "ab"): 1
+    REPRODUCED copyuntil-bounded-iobuffer-drops-bytes
+reproduced: {release: true, nightly: true}
+expected: |
+  copyuntil must not silently discard bytes that out did not accept. It should
+  either leave the unwritten source suffix available or throw an error that
+  reports the incomplete copy.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/io.jl:637-648 says copyuntil copies the string through the delimiter to
+  out and recommends it for pre-allocated IOBuffer output. base/iobuffer.jl:180
+  documents maxsize only as a growth cap. base/io.jl:267-271 documents write's
+  byte count, but copyuntil returns out rather than that count.
+cause: |
+  base/iobuffer.jl:993-1007 finds the delimiter, calls write(out, source_view)
+  at lines 1001-1005, ignores its returned count, and advances io.ptr by the full
+  nread at line 1006. For the reproducer, unsafe_write at lines 902-920 limits
+  the two-byte request to one byte and returns 1, but copyuntil still advances
+  past both input bytes and the delimiter. The generic fallback at
+  base/io.jl:1134-1143 likewise ignores every output! return value.
+possible_fix: |
+  In the GenericIOBuffer source specialization, compare the returned write count
+  with nout. On a short write, advance the source only by the accepted count or
+  throw before advancing past the unwritten suffix; consume the delimiter only
+  after the complete payload is accepted. Make generic copyuntil detect short
+  writes and fail explicitly when its source cannot be rewound.
+duplicates:
+  issues:
+    - {number: 62417, state: open, relation: related}
+  prs:
+    - {number: 48273, state: merged, relation: introduced}
+    - {number: 63323, state: merged, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "copyuntil maxsize"'
+    - 'gh search prs --repo JuliaLang/julia "copyuntil maxsize"'
+    - 'gh search issues --repo JuliaLang/julia "copyuntil IOBuffer maxsize"'
+    - 'gh search prs --repo JuliaLang/julia "copyuntil IOBuffer maxsize"'
+    - 'gh search issues --repo JuliaLang/julia "IOBuffer maxsize silent truncation"'
+    - 'gh search prs --repo JuliaLang/julia "IOBuffer maxsize silent truncation"'
+    - 'gh search issues --repo JuliaLang/julia "copyuntil short write ignored"'
+    - 'gh search prs --repo JuliaLang/julia "copyuntil short write ignored"'
+    - 'gh search issues --repo JuliaLang/julia "readuntil IOBuffer maxsize"'
+    - 'gh search prs --repo JuliaLang/julia "readuntil IOBuffer maxsize"'
+    - 'gh search issues --repo JuliaLang/julia "copyuntil drops bytes"'
+    - 'gh search prs --repo JuliaLang/julia "copyuntil drops bytes"'
+  notes: |
+    No direct duplicate was found. Issue #62417 concerns the undocumented failure
+    contract of unsafe_read/unsafe_write. PR #48273 introduced copyuntil and
+    describes reading until the delimiter is read or written, without defining
+    partial-output behavior. PR #63323 discusses low-level short writes after
+    allocation failure, but not copyuntil or bounded IOBuffer output.
+lean:
+  property: JuliaLean.Proofs.base.iobuffer.ReadUntilSpec
+  theorem: JuliaLean.Proofs.base.iobuffer.readUntilSpec_refuted

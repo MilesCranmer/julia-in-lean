@@ -5,13 +5,13 @@ base/abstractdict.jl	21	27	in	in(p::Pair, a::AbstractDict, valcmp=(==))	modelled
 base/abstractdict.jl	29	33	in	in(p, a::AbstractDict)	modelled	abstractdict-membership	
 base/abstractdict.jl	35	43	summary	summary(io::IO, t::AbstractDict)	modelled	abstractdict-iterator-semantics	
 base/abstractdict.jl	53	56	summary	summary(io::IO, iter::T) where {T<:Union{KeySet,ValueIterator}}	modelled	abstractdict-iterator-semantics	
-base/abstractdict.jl	58	58	show	show(io::IO, iter::Union{KeySet,ValueIterator})	todo		trivial: directly forwards display to show_vector
+base/abstractdict.jl	58	58	show	show(io::IO, iter::Union{KeySet,ValueIterator})	modelled	abstractdict-iterator-semantics	ExtendedContracts.showIter_congr checks that only the selected keys or values affect display.
 base/abstractdict.jl	60	60	length	length(v::Union{KeySet,ValueIterator})	modelled	abstractdict-iterator-semantics	
 base/abstractdict.jl	61	61	isempty	isempty(v::Union{KeySet,ValueIterator})	modelled	abstractdict-iterator-semantics	
 base/abstractdict.jl	62	62	_tt2	_tt2(::Type{Pair{A,B}}) where {A,B}	modelled	abstractdict-type-queries	
 base/abstractdict.jl	63	63	eltype	eltype(::Type{ValueIterator{D}}) where {D}	modelled	abstractdict-type-queries	
 base/abstractdict.jl	65	69	iterate	iterate(v::Union{KeySet,ValueIterator}, state...)	modelled	abstractdict-iterator-semantics	
-base/abstractdict.jl	71	71	copy	copy(v::KeySet)	todo		trivial: directly forwards copying to copymutable
+base/abstractdict.jl	71	71	copy	copy(v::KeySet)	modelled	abstractdict-membership	ExtendedContracts.copyKeySet_membership checks membership after copying integer keys into a mutable set.
 base/abstractdict.jl	73	73	in	in(k, v::KeySet)	modelled	abstractdict-membership	
 base/abstractdict.jl	81	81	keys	keys	excluded		no-behaviour: generic function declaration has no observable method body.
 base/abstractdict.jl	107	107	keys	keys(a::AbstractDict)	modelled	abstractdict-iterator-semantics	
@@ -59,10 +59,10 @@ base/abstractdict.jl	584	584	_tablesz	_tablesz(x::T) where T <: Integer	modelled
 base/abstractdict.jl	589	589	_throw_dict_kv_error	_throw_dict_kv_error()	modelled	abstractdict-grow-to	
 base/abstractdict.jl	591	609	grow_to!	grow_to!(dest::AbstractDict, itr)	modelled	abstractdict-grow-to	
 base/abstractdict.jl	611	634	grow_to!	grow_to!(dest::AbstractDict{K,V}, itr, st) where {K, V}	modelled	abstractdict-grow-to	
-base/abstractdict.jl	637	637	dict_with_eltype	dict_with_eltype(DT_apply, kv, ::TP{K,V}) where {K,V}	todo		trivial: internal constructor dispatch; Dict construction owns the public promise
-base/abstractdict.jl	638	638	dict_with_eltype	dict_with_eltype(DT_apply, kv::Generator, ::TP{K,V}) where {K,V}	todo		trivial: internal generator constructor dispatch
-base/abstractdict.jl	639	639	dict_with_eltype	dict_with_eltype(DT_apply, ::Type{Pair{K,V}}) where {K,V}	todo		trivial: internal empty typed-pair constructor dispatch
-base/abstractdict.jl	640	640	dict_with_eltype	dict_with_eltype(DT_apply, ::Type)	todo		trivial: internal Any constructor dispatch
-base/abstractdict.jl	641	641	dict_with_eltype	dict_with_eltype(DT_apply::F, kv, t) where {F}	todo		trivial: internal eltype constructor dispatch
-base/abstractdict.jl	642	648	dict_with_eltype	dict_with_eltype(DT_apply::F, kv::Generator, t) where F	todo		trivial: internal generator eltype constructor dispatch
+base/abstractdict.jl	637	637	dict_with_eltype	dict_with_eltype(DT_apply, kv, ::TP{K,V}) where {K,V}	modelled	abstractdict-grow-to	ExtendedContracts.typedIterator_error checks constructor error propagation.
+base/abstractdict.jl	638	638	dict_with_eltype	dict_with_eltype(DT_apply, kv::Generator, ::TP{K,V}) where {K,V}	modelled	abstractdict-grow-to	ExtendedContracts.typedGenerator_error checks constructor error propagation.
+base/abstractdict.jl	639	639	dict_with_eltype	dict_with_eltype(DT_apply, ::Type{Pair{K,V}}) where {K,V}	modelled	abstractdict-grow-to	ExtendedContracts.emptyTypedPair_lookup checks the empty result from a lawful typed constructor.
+base/abstractdict.jl	640	640	dict_with_eltype	dict_with_eltype(DT_apply, ::Type)	modelled	abstractdict-grow-to	ExtendedContracts.emptyAny_lookup checks the empty result from the Any/Any constructor.
+base/abstractdict.jl	641	641	dict_with_eltype	dict_with_eltype(DT_apply::F, kv, t) where {F}	modelled	abstractdict-grow-to	ExtendedContracts.inferredIterator_invalidFirst checks rejection of a malformed first item.
+base/abstractdict.jl	642	648	dict_with_eltype	dict_with_eltype(DT_apply::F, kv::Generator, t) where F	modelled	abstractdict-grow-to	ExtendedContracts.inferredGenerator_ignoresEmpty checks that the specialized branch bypasses empty construction.
 base/abstractdict.jl	673	681	map!	map!(f, iter::ValueIterator)	modelled	dictscov-iddict-map-rehash	

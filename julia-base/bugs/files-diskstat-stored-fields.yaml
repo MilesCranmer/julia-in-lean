@@ -70,6 +70,6 @@ duplicates:
     - {number: 42959, state: closed, relation: related}
   queries: ["issues: DiskStat InexactError", "issues: diskstat overflow", "prs: DiskStat", "issues: DiskStat"]
 lean:
-  property: JuliaLean.Proofs.base.file.Round1.DiskStatStoredFieldsCorrect
-  theorem: JuliaLean.ChatGPT.Batch4.Group23.FilesDiskstatStoredFields_refuted
+  property: JuliaLean.Proofs.base.file.Layer1.DiskStatStoredFieldsCorrect
+  theorem: JuliaLean.Derived.Topic4.Group23.FilesDiskstatStoredFields_refuted
 covers: [files-diskstat-byte-accounting]

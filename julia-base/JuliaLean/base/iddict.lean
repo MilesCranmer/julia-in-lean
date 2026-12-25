@@ -57,7 +57,7 @@ def storeIntField (address : Word) (offset : Nat) (value : JInt .i64) : M Unit :
     raw := { world.raw with heap := world.raw.heap.writeBytes location.toNat bytes } }
 
 /-- These are Julia/Core callees, not C identity-table replacements. User
-methods may mutate this same heap or throw. The proposal lists each gap. -/
+methods may mutate this same heap or throw. -/
 structure Callees where
   gc : GC
   newObject : Word → Word → Memory → JInt .i64 → JInt .i64 → M Word

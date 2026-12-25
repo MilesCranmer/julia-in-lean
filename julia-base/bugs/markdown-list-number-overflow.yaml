@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.ListNoOverflow
   theorem: JuliaLean.Markdown.listNoOverflow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.ListNoOverflowReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

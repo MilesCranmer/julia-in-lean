@@ -54,4 +54,4 @@ duplicates:
     Issue 22738 discusses the same result-container design without this key-loss case. Merged PR 40893 improves mutating mergewith! performance and is related, not a fix for nonmutating merge.
 lean:
   property: JuliaLean.Proofs.base.abstractdict.MergeKeepsIdKeysSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group15.DictscovMergeIddict_refuted
+  theorem: JuliaLean.Derived.Topic4.Group15.DictscovMergeIddict_refuted

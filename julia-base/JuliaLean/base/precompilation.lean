@@ -5,7 +5,23 @@ import JuliaLean.base.pkgid
 import JuliaLean.base.util
 import JuliaLean.base.int
 import JuliaLean.base.show
+import JuliaLean.base.lock
+import JuliaLean.base.libc
+import JuliaLean.base.loading
+import JuliaLean.base.stat
 import JuliaLean.base.runtime_internals
+import JuliaLean.base.env
+import JuliaLean.base.parse
+import JuliaLean.base.condition
+import JuliaLean.base.floatfuncs
+import JuliaLean.base.regex
+import JuliaLean.base.asyncevent
+import JuliaLean.base.file
+import JuliaLean.base.channels
+import JuliaLean.base.Base_compiler
+import JuliaLean.base.version
+import JuliaLean.base.options
+import JuliaLean.base.stream
 
 /-!
 # Model of `base/precompilation.jl`
@@ -344,7 +360,7 @@ def jobserver_acquire_loop {m : Type → Type} [Monad m] [∀ α, Lean.Order.CCP
   if r.val == 1 then
     l.incNtokens
     return true
-  if r.val == -1 || (← cancel) then
+  if ← pure (r.val == -1) <||> cancel then
     return false
   -- `-%` is wrapping subtraction
   if (JInt.wrap .u64 ((← b.time_ns).val - start_ns.val)).val ≥ timeout_ns.val then
@@ -418,7 +434,8 @@ function _release_slot(w::WorkerLimiter)
 /- The `while w.active >= w.max || maximum(w.waiting) != key` loop. -/
 def acquire_slot_wait {m : Type → Type} [Monad m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
     {Cond : Type} (l : LimiterOps m Cond) (w : WorkerLimiter Cond) (key : Key) : m Unit := do
-  if (← l.getActive).val ≥ w.max.val || !l.keyEq (← l.maximum (← l.getWaiting)) key then
+  if ← (do return decide ((← l.getActive).val ≥ w.max.val)) <||>
+      (do return !l.keyEq (← l.maximum (← l.getWaiting)) key) then
     l.wait w.cond
     acquire_slot_wait l w key
   else pure ()
@@ -911,7 +928,7 @@ def is_locked (j : PrecompileJob Buf) : Bool := !j.lock_holder.isEmpty
 -- Source: base/precompilation.jl:195 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 def is_waiting (j : PrecompileJob Buf) : Bool := j.waiting_for_bg
 
-/--
+/-
 Julia source: base/precompilation.jl:197-211 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
 mark_started!(j::PrecompileJob, t::Float64=time()) = (j.status = JOB_STARTED; j.started_at = t)
@@ -932,8 +949,31 @@ end
 ```
 -/
 /- `mark_started!(j, t)`; the default `t` is `time()`. -/
+/--
+Julia source: base/precompilation.jl:197-197 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+mark_started!(j::PrecompileJob, t::Float64=time()) = (j.status = JOB_STARTED; j.started_at = t)
+```
+-/
+def mark_started_result {Buf : Type} (j : PrecompileJob Buf)
+    (t : JuliaLean.base.float.FV .f64) : JuliaLean.base.float.FV .f64 × PrecompileJob Buf :=
+  (t, { j with status := .JOB_STARTED, started_at := t })
+
+/--
+Julia source: base/precompilation.jl:197-197 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+mark_started!(j::PrecompileJob, t::Float64=time()) = (j.status = JOB_STARTED; j.started_at = t)
+```
+-/
+def mark_started_default {W IO Ptr CStr WStr WChar RefU64 Buf : Type}
+    (runtime : JuliaLean.base.libc.LibcOps W IO Ptr CStr WStr WChar RefU64)
+    (j : PrecompileJob Buf) : JuliaLean.base.io.M W (JuliaLean.base.float.FV .f64 × PrecompileJob Buf) := do
+  let timestamp ← JuliaLean.base.libc.time runtime
+  pure (mark_started_result j timestamp)
+
+
 def mark_started (j : PrecompileJob Buf) (t : JuliaLean.base.float.FV .f64) : PrecompileJob Buf :=
-  { j with status := .JOB_STARTED, started_at := t }
+  (mark_started_result j t).2
 -- Source: base/precompilation.jl:198 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 def mark_recompiled_result (j : PrecompileJob Buf) : JobStatus × PrecompileJob Buf :=
   (.JOB_RECOMPILED, { j with status := .JOB_RECOMPILED })
@@ -1063,7 +1103,8 @@ def can_fancyprint {V : Type} (getForceFancyprint : Io → m (Option V)) (unwrap
     (getENV : Bytes → m (Option Bytes)) (io : Io) : m (V ⊕ Bool) := do
   match ← getForceFancyprint io with
   | some v => return .inl v
-  | none => return .inr ((← unwrappedIsTTY io) && (← getENV (lit "CI")) != some (lit "true"))
+  | none => return .inr (← unwrappedIsTTY io <&&>
+      (do return (← getENV (lit "CI")) != some (lit "true")))
 
 /--
 Julia source: base/precompilation.jl:367-374 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1078,6 +1119,8 @@ unstable_iocontext(io::IO) = IOContext{IO}(io)
 
 ```
 -/
+def unstable_iocontext_exact {Context : Type} (io : Context) : Context := io
+
 /-
 `unstable_iocontext(io)`: an `IOContext{IO}` with the same stream and properties. All three methods
 return a context equal to their argument's (an `io::IO` that is not a context gets the empty one);
@@ -1103,12 +1146,28 @@ end
 -/
 /- `printpkgstyle(io, header, msg; color)`: `printstyled(io, header; color, bold=true)` then
 `println(io, " ", msg)` under `@lock io`. -/
+-- Source: base/precompilation.jl:375-380 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function printpkgstyle(io, header, msg; color=:green)
+--     return @lock io begin
+--         printstyled(io, header; color, bold=true)
+--         println(io, " ", msg)
+--     end
+-- end
+-- /Source
+def printpkgstyle_selected {Color Header Message Styled Result : Type}
+    (lockIO : {α : Type} → Io → m α → m α)
+    (printstyledBold : Io → Header → Color → m Styled)
+    (println : Io → Bytes → Message → m Result)
+    (io : Io) (header : Header) (msg : Message) (color : Color) : m Result :=
+  lockIO io do
+    discard (printstyledBold io header color)
+    println io (lit " ") msg
+
 def printpkgstyle {Color Header : Type} (lockIO : {α : Type} → Io → m α → m α)
     (printstyledBold : Io → Header → Color → m Unit) (print : Io → Bytes → m Unit)
     (io : Io) (header : Header) (msg : Bytes) (color : Color) : m Unit :=
-  lockIO io do
-    printstyledBold io header color
-    print io (lit " " ++ msg ++ lit "\n")
+  printpkgstyle_selected lockIO printstyledBold
+    (fun stream space message => print stream (space ++ message ++ lit "\n")) io header msg color
 
 end printing
 
@@ -1147,13 +1206,25 @@ end
 -/
 /- `_precompile_cache_bytes(cf_jl, cf_so)`; the `try ... catch end` discards every exception of
 `isfile`/`filesize` (here `PError`s), keeping the total so far. -/
-def _precompile_cache_bytes {m : Type → Type} [Monad m] [MonadExceptOf PError m]
-    (isfile : Bytes → m Bool) (filesize : Bytes → m (JInt .i64)) (cf_jl : Bytes) (cf_so : Option Bytes) :
-    m (JInt .i64) := do
+-- Source: base/precompilation.jl:446-454 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _precompile_cache_bytes(cf_jl::AbstractString, cf_so::Union{Nothing,AbstractString})
+--     total = 0
+--     try
+--         isfile(cf_jl) && (total += filesize(cf_jl))
+--         cf_so === nothing || (isfile(cf_so) && (total += filesize(cf_so)))
+--     catch
+--     end
+--     return total
+-- end
+-- /Source
+def _precompile_cache_bytes_selected {m : Type → Type} {Error : Type}
+    [Monad m] [MonadExceptOf Error m]
+    {Path : Type} (isfile : Path → m Bool) (filesize : Path → m (JInt .i64))
+    (cf_jl : Path) (cf_so : Option Path) : m (JInt .i64) := do
   let total := JInt.wrap .i64 0
   -- `isfile(cf_jl) && (total += filesize(cf_jl))`; an exception ends the `try` block
-  let first ← tryCatchThe PError (do
-    if ← isfile cf_jl then return some (JInt.wrap .i64 (total.val + (← filesize cf_jl).val))
+  let first ← tryCatchThe Error (do
+    if ← isfile cf_jl then return some (JuliaLean.base.int.add total (← filesize cf_jl))
     return some total) fun _ => pure none
   match first with
   | none => return total
@@ -1162,9 +1233,35 @@ def _precompile_cache_bytes {m : Type → Type} [Monad m] [MonadExceptOf PError 
     match cf_so with
     | none => return total
     | some so =>
-      tryCatchThe PError (do
-        if ← isfile so then return JInt.wrap .i64 (total.val + (← filesize so).val)
+      tryCatchThe Error (do
+        if ← isfile so then return JuliaLean.base.int.add total (← filesize so)
         return total) fun _ => pure total
+
+def _precompile_cache_bytes {m : Type → Type} [Monad m] [MonadExceptOf PError m]
+    (isfile : Bytes → m Bool) (filesize : Bytes → m (JInt .i64)) (cf_jl : Bytes) (cf_so : Option Bytes) :
+    m (JInt .i64) :=
+  _precompile_cache_bytes_selected (Error := PError) isfile filesize cf_jl cf_so
+
+-- Source: base/precompilation.jl:446-454 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _precompile_cache_bytes(cf_jl::AbstractString, cf_so::Union{Nothing,AbstractString})
+--     total = 0
+--     try
+--         isfile(cf_jl) && (total += filesize(cf_jl))
+--         cf_so === nothing || (isfile(cf_so) && (total += filesize(cf_so)))
+--     catch
+--     end
+--     return total
+-- end
+-- /Source
+def _precompile_cache_bytes_native {World Handle CString Memory IOBuf User Group PathVal : Type}
+    (ops : JuliaLean.base.stat.StatOps World Handle CString Memory IOBuf User Group PathVal)
+    (cf_jl : JuliaLean.base.stat.PathString PathVal)
+    (cf_so : Option (JuliaLean.base.stat.PathString PathVal)) :
+    JuliaLean.base.io.M World (JInt .i64) :=
+  _precompile_cache_bytes_selected (Error := JuliaLean.base.io.Error)
+    (fun path => do pure (JuliaLean.base.stat.isRegularFile (← JuliaLean.base.stat.statPath ops path)))
+    (fun path => do pure (JuliaLean.base.stat.fileSize (← JuliaLean.base.stat.statPath ops path)))
+    cf_jl cf_so
 
 /--
 Julia source: base/precompilation.jl:458-466 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1253,7 +1350,8 @@ start_progress(io::IO, _::MiniProgressBar) = print(io, ansi_disablecursor)
 
 ```
 -/
-def start_progress (print : Io → Bytes → m Unit) (io : Io) (_p : MiniProgressBar) : m Unit :=
+def start_progress {Result : Type} (print : Io → Bytes → m Result)
+    (io : Io) (_p : MiniProgressBar) : m Result :=
   print io ansi_disablecursor
 
 /--
@@ -1389,8 +1487,12 @@ print_progress_bottom(io::IO) = print(io, "\e[S", ansi_moveup(1), ansi_clearline
 
 ```
 -/
-def end_progress {P : Type} (print : Io → Bytes → m Unit) (io : Io) (_p : P) : m Unit :=
-  print io (ansi_enablecursor ++ ansi_clearline)
+def end_progress_selected {P Result : Type} (print : Io → Bytes → Bytes → m Result)
+    (io : Io) (_p : P) : m Result :=
+  print io ansi_enablecursor ansi_clearline
+
+def end_progress {P : Type} (print : Io → Bytes → m Unit) (io : Io) (p : P) : m Unit :=
+  end_progress_selected (fun stream cursor clear => print stream (cursor ++ clear)) io p
 
 /-- `print_progress_bottom(io)`; `ansi_moveup(1)` is `"\e[1A"`. -/
 def print_progress_bottom (print : Io → Bytes → m Unit) (io : Io) : m Unit :=
@@ -2059,7 +2161,8 @@ def ExplicitEnv_String [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m] 
     (D : DictOps Dict) (a : AnyOps Dict A) (e : EnvOps m Dict A SHA1) (envpath : Bytes) :
     m (ExplicitEnv Dict SHA1) := do
   -- Handle missing project file by creating an empty environment
-  if !(← e.isfile envpath) || (← e.project_file_manifest_path envpath).isNone then
+  if ← (do return !(← e.isfile envpath)) <||>
+      (do return (← e.project_file_manifest_path envpath).isNone) then
     let envpath ← e.abspath envpath
     return ExplicitEnv_Nothing D envpath
   let envpath ← e.abspath envpath
@@ -2744,7 +2847,7 @@ def build_dep_graph [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m] {SH
       let mut all_triggers_available := true
       for trigger_uuid in trigger_uuids do
         let trigger_name := mkPkgId trigger_uuid (← getindex D env.names trigger_uuid)
-        if setIn D pkg_uuids trigger_uuid || (← g.in_sysimage trigger_name) then
+        if ← pure (setIn D pkg_uuids trigger_uuid) <||> g.in_sysimage trigger_name then
           triggers := D.set triggers ext ((← getindex D triggers ext) ++ [trigger_name])
         else
           all_triggers_available := false
@@ -4149,11 +4252,26 @@ end
 
 ```
 -/
-def stop_monitoring_unless_waited_on (o : Ops m T) (counted : Bool) : m Bool :=
-  lock_BG o do
-    let others := (← o.bgget).foreground_monitors.val > (if counted then 1 else 0)
-    if !others then o.bgmodify fun bg => { bg with monitoring := false }
+-- Source: base/precompilation.jl:1852-1858 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function stop_monitoring_unless_waited_on(counted::Bool)
+--     @lock BG begin
+--         others = BG.foreground_monitors > (counted ? 1 : 0)
+--         others || (BG.monitoring = false)
+--         others
+--     end
+-- end
+-- /Source
+def stop_monitoring_selected (withLock : m Bool → m Bool)
+    (foregroundMonitors : m JInt64) (disableMonitoring : m Unit) (counted : Bool) : m Bool :=
+  withLock do
+    let others := (← foregroundMonitors).val > (if counted then 1 else 0)
+    if !others then disableMonitoring
     return others
+
+def stop_monitoring_unless_waited_on (o : Ops m T) (counted : Bool) : m Bool :=
+  stop_monitoring_selected (lock_BG o)
+    (do return (← o.bgget).foreground_monitors)
+    (o.bgmodify fun bg => { bg with monitoring := false }) counted
 
 /--
 Julia source: base/precompilation.jl:2065-2076 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -5076,7 +5194,7 @@ def queue_line [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.Mon
     return some ((← color_string (lit "  ✗ ") (← o.error_color) hascolor) ++ name ++
       (← color_string (lit " (skipped, " ++ job.error_msg ++ lit " failed to precompile)") (.symbol "light_black") hascolor))
   else if is_recompiled job then
-    if !loaded && (← o.sget s).interrupted_or_done then return none
+    if ← pure (!loaded) <&&> (do return (← o.sget s).interrupted_or_done) then return none
     if !loaded then
       let t ← o.spawn do
         o.baseline.sleep (fl 0x3FF0000000000000)
@@ -5085,7 +5203,7 @@ def queue_line [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.Mon
       o.errormonitor t
     let c ← if loaded then o.warn_color else pure (.symbol "green")
     return some ((← color_string (lit "  ✓ ") c hascolor) ++ name)
-  else if is_started job && (← o.sget s).interrupted_or_done then
+  else if ← pure (is_started job) <&&> (do return (← o.sget s).interrupted_or_done) then
     -- Cancel/interrupt: show a static marker for jobs that actually had
     -- a subprocess running, so the user sees what was in flight without
     -- it looking still-running. Skip jobs that hadn't reached subprocess
@@ -5333,7 +5451,7 @@ def monitor_std_step [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Ord
   let mut thistaskwaiting := thistaskwaiting
   if !thistaskwaiting && (findSub (lit "Waiting for background task / IO / timer") str).isSome then
     thistaskwaiting := true
-    if !liveprinting && !(← o.sget s).fancyprint then
+    if ← pure (!liveprinting) <&&> (do return !(← o.sget s).fancyprint) then
       if (← o.bgget).monitoring then
         o.withLock (← o.sget s).print_lock do
           let ss ← o.sget s
@@ -5341,7 +5459,7 @@ def monitor_std_step [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Ord
     modifyJob o s pkg_config fun j => { j with waiting_for_bg := true }
   else if !thistaskwaiting then
     -- XXX: don't just re-enable IO for random packages without printing the context for them first
-    if !liveprinting && !(← o.sget s).fancyprint then
+    if ← pure (!liveprinting) <&&> (do return !(← o.sget s).fancyprint) then
       if (← o.bgget).monitoring then
         o.withLock (← o.sget s).print_lock do
           o.print (o.ctx (← o.sget s).io) str
@@ -5647,6 +5765,11 @@ unverified_set(s::PrecompileSession, from_loading::Bool) = from_loading ? nothin
 
 ```
 -/
+def unverified_set_value {T : Rt} (s : PrecompileSession T) (from_loading : Bool) :
+    Option (T.Dict Bytes Unit) :=
+  if from_loading then none else some s.unverified
+
+
 def unverified_set [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m] (o : Ops m T) (s : T.Sess) (from_loading : Bool) : m (Option (T.Dict Bytes Unit)) := do
   if from_loading then return none else return some (← o.sget s).unverified
 
@@ -5952,7 +6075,8 @@ def run_worker [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.Mon
   -- the `try` block up to `pid_ch = Channel{Int32}(1)`; `none` is its `return`
   let stage1 : m (Option (Option (List PkgId) × T.Cmd)) := do
     o.withLock (← o.sget s).print_lock do
-      if !(← o.sget s).fancyprint && (← o.sget s).pkg_queue.isEmpty then
+      if ← (do return !(← o.sget s).fancyprint) <&&>
+          (do return (← o.sget s).pkg_queue.isEmpty) then
         if (← o.bgget).monitoring then print_header o s
       o.smodify s fun st => { st with pkg_queue := st.pkg_queue ++ [pc] }
     let t ← o.time
@@ -6128,7 +6252,8 @@ def precompile_task_body [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean
       if is_ext || !is_project_dep then return
       let name ← describe_pkg o s pkg is_project_dep is_serial_dep flags cacheflags
       o.withLock (← o.sget s).print_lock do
-        if !(← o.sget s).fancyprint && (← o.sget s).pkg_queue.isEmpty then
+        if ← (do return !(← o.sget s).fancyprint) <&&>
+            (do return (← o.sget s).pkg_queue.isEmpty) then
           if (← o.bgget).monitoring then print_header o s
         o.smodify s fun st => { st with pkg_queue := st.pkg_queue ++ [pc] }
         if !(← o.sget s).fancyprint then
@@ -6433,7 +6558,7 @@ def drain_request [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.
           | none => v)
         | none => d) st.reasons }
     -- a header already printed explained only the earlier requests
-    if request._from_loading && (← o.sget s).header_printed then
+    if ← pure request._from_loading <&&> (do return (← o.sget s).header_printed) then
       if (← o.bgget).monitoring then
         -- the cursor is at the top of the progress display, which is redrawn below
         if (← o.sget s).fancyprint then o.print (o.ctx (← o.sget s).logio) ansi_cleartoend
@@ -6903,7 +7028,8 @@ def report_precompile_results [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoB
   discard (should_stop o s)
   let st ← o.sget s
   let quick_exit ← do
-    let busy ← st.tasks.anyM fun t => do return !(← o.istaskdone t) || (← o.istaskfailed t)
+    let busy ← st.tasks.anyM fun t =>
+      (do return !(← o.istaskdone t)) <||> o.istaskfailed t
     pure (busy || st.interrupted || st.canceled)
   let seconds_elapsed ← do
     let t ← if st.time_start.val > 0 then do pure (uitofp .f64 ((← o.time_ns) - st.time_start)) else pure (fl 0)
@@ -7945,7 +8071,7 @@ def _monitor_background_precompile [MonadFinally m] [∀ α, Lean.Order.CCPO (m 
         (← o.info_color)
     return
   let some task := task | return
-  let key_controls := key_controls && (← o.stdinIsTTY)
+  let key_controls ← pure key_controls <&&> o.stdinIsTTY
   -- Enable output from do_precompile
   lock_BG o do
     o.bgmodify fun bg => { bg with monitoring := true }
@@ -8808,6 +8934,230 @@ end entry
 
 end JuliaLean.base.precompilation
 
+namespace JuliaLean.base.precompilation
+section nativeBackgroundLock
+variable {T : Rt} {E W Task Queue Spin Entry Slot Source Token LockState Value : Type}
+variable (runtime : JuliaLean.base.lock.Runtime E W T.Lock Task Queue Spin Entry Slot Source Token LockState Value)
+
+/--
+Julia source: base/precompilation.jl:336-336 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+Base.lock(f, bg::BackgroundPrecompileState) = lock(f, bg.lock)
+```
+-/
+def lock_BG_native_body {A : Type} (f : JuliaLean.base.locks_mt.M E W A)
+    (bg : BackgroundPrecompileState T) : JuliaLean.base.locks_mt.M E W A :=
+  JuliaLean.base.lock.lockReentrantBody runtime f bg.lock
+
+/--
+Julia source: base/precompilation.jl:337-337 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+Base.lock(bg::BackgroundPrecompileState) = lock(bg.lock)
+```
+-/
+def lock_BG_native (bg : BackgroundPrecompileState T) : JuliaLean.base.locks_mt.M E W Unit :=
+  JuliaLean.base.lock.lock runtime bg.lock
+
+/--
+Julia source: base/precompilation.jl:338-338 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+Base.unlock(bg::BackgroundPrecompileState) = unlock(bg.lock)
+```
+-/
+def unlock_BG_native (bg : BackgroundPrecompileState T) : JuliaLean.base.locks_mt.M E W Unit :=
+  JuliaLean.base.lock.unlock runtime bg.lock
+
+end nativeBackgroundLock
+
+/--
+Julia source: base/precompilation.jl:2658-2658 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+is_stdlib_source(spec::Base.PkgLoadSpec) = startswith(spec.path, Sys.STDLIB)
+```
+-/
+def is_stdlib_source_native (spec : JuliaLean.base.loading.PkgLoadSpec)
+    (stdlib : JuliaLean.base.path.Path) : Except JuliaLean.base.path.PathError Bool :=
+  JuliaLean.base.strings.util.startswithFast JuliaLean.base.path.PathBinding.denseOps id
+    ⟨spec.path⟩ stdlib
+
+
+/--
+Julia source: base/precompilation.jl:183-183 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+    PrecompileJob() = new(JOB_PENDING, 0.0, "", IOBuffer(), Int32(0), false, "", false, "", UInt64(0))
+```
+-/
+def PrecompileJob.native {m : Type → Type} [Monad m]
+    [MonadExceptOf JuliaLean.base.iobuffer.IOErr m] {StringRef Memory Ref : Type}
+    (access : JuliaLean.base.iobuffer.Access m Ref Memory)
+    (allocateString : JInt .u64 → m StringRef) (stringToMemory : StringRef → m Memory)
+    (memoryLength : Memory → m JInt64) : m (PrecompileJob Ref) := do
+  let output ← JuliaLean.base.iobuffer.iobufferEmpty access
+    (JuliaLean.base.iobuffer.bitsConversions .i64) (JuliaLean.base.iobuffer.bitsConversions .i64)
+    allocateString stringToMemory memoryLength pure
+    (some true) (some true) none (some true)
+    (JInt.lit .i64 9223372036854775807) (none : Option JInt64)
+  pure (PrecompileJob.new output)
+
+open scoped JuliaLean.base.iobuffer.IOHeap
+
+/--
+Julia source: base/precompilation.jl:183-183 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+    PrecompileJob() = new(JOB_PENDING, 0.0, "", IOBuffer(), Int32(0), false, "", false, "", UInt64(0))
+```
+-/
+def PrecompileJob.sharedHeap {StringRef Ref Other : Type}
+    (calls : JuliaLean.base.iobuffer.ObjectRuntime
+      (JuliaLean.base.io.M
+        (JuliaLean.base.iobuffer.BufferHeap Ref JuliaLean.base.iobuffer.ByteMemory Other))
+      Ref JuliaLean.base.iobuffer.ByteMemory)
+    (allocateString : JInt .u64 → JuliaLean.base.io.M
+      (JuliaLean.base.iobuffer.BufferHeap Ref JuliaLean.base.iobuffer.ByteMemory Other) StringRef)
+    (stringToMemory : StringRef → JuliaLean.base.io.M
+      (JuliaLean.base.iobuffer.BufferHeap Ref JuliaLean.base.iobuffer.ByteMemory Other)
+      JuliaLean.base.iobuffer.ByteMemory) :
+    JuliaLean.base.io.M
+      (JuliaLean.base.iobuffer.BufferHeap Ref JuliaLean.base.iobuffer.ByteMemory Other)
+      (PrecompileJob Ref) :=
+  PrecompileJob.native
+    (JuliaLean.base.iobuffer.bindHeapAccess JuliaLean.base.io.getWorld
+      JuliaLean.base.io.setWorld
+      (fun message => throwThe JuliaLean.base.io.Error (.foreignError "UB" message)) calls)
+    allocateString stringToMemory (fun memory => pure memory.length)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+/--
+Julia source: base/precompilation.jl:372-372 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+unstable_iocontext(io::IOContext) = IOContext{IO}(io.io, io.dict)
+```
+-/
+def unstable_iocontext_context {Io V : Type} (io : JuliaLean.base.show.IOContext Io V) :
+    JuliaLean.base.show.IOContext Io V :=
+  JuliaLean.base.show.IOContext_IO_dict io.io io.dict
+
+/--
+Julia source: base/precompilation.jl:373-373 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+unstable_iocontext(io::IO) = IOContext{IO}(io)
+```
+-/
+def unstable_iocontext_io {m : Type → Type} [Monad m]
+    [MonadExceptOf JuliaLean.base.show.ShowError m] {Io V Ty : Type}
+    (p : JuliaLean.base.show.IOPrims m Io V) (a : JuliaLean.base.show.AnyOps V Ty)
+    (io : JuliaLean.base.show.JIO Io V) : m (JuliaLean.base.show.IOContext Io V) :=
+  JuliaLean.base.show.IOContextT_IO p a io
+
+def terminalDigitCallees : JuliaLean.base.intfuncs.DigitCallees where
+  quotient := fun s t up down x y =>
+    let mode := if up then JuliaLean.base.float.RoundingMode.Up
+      else if down then .Down else .ToZero
+    if s = t then
+      (JuliaLean.base.div.divBitIntegerMode (JuliaLean.JInt.lit s x)
+        (JuliaLean.JInt.lit s y) mode).map Subtype.val
+    else
+      (JuliaLean.base.div.divBitIntegerMixedMode (JuliaLean.JInt.lit s x)
+        (JuliaLean.JInt.lit t y) mode).map Subtype.val
+
+/--
+Julia source: base/precompilation.jl:354-354 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+ansi_moveup(n::Int) = string("\e[", n, "A")
+```
+-/
+def ansi_moveup_native {E V Ty : Type}
+    (displaySize : JuliaLean.JInt64 × JuliaLean.JInt64)
+    (a : JuliaLean.base.show.AnyOps V Ty) (n : JuliaLean.JInt64) :
+    Except (JuliaLean.base.strings.io.Error E) JuliaLean.base.strings.io.JuliaString :=
+  JuliaLean.base.strings.io.printToString terminalDigitCallees displaySize a
+    [.string ⟨[0x1b, 0x5b], by decide⟩, .int64 n, .string ⟨[0x41], by decide⟩]
+
+/--
+Julia source: base/precompilation.jl:540-540 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+print_progress_bottom(io::IO) = print(io, "\e[S", ansi_moveup(1), ansi_clearline, ansi_movecol1)
+```
+-/
+def print_progress_bottom_native {E V Ty Io Result : Type}
+    (displaySize : JuliaLean.JInt64 × JuliaLean.JInt64)
+    (a : JuliaLean.base.show.AnyOps V Ty)
+    (print : Io → Bytes → Bytes → Bytes → Bytes → Except (JuliaLean.base.strings.io.Error E) Result)
+    (io : Io) : Except (JuliaLean.base.strings.io.Error E) Result := do
+  let moved ← ansi_moveup_native displaySize a (JuliaLean.JInt.lit .i64 1)
+  print io (lit "\x1b[S") moved.bytes ansi_clearline ansi_movecol1
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+abbrev JobBufferHeap (Ref Other : Type) :=
+  JuliaLean.base.iobuffer.BufferHeap Ref JuliaLean.base.iobuffer.ByteMemory
+    (PrecompileJob Ref × Other)
+
+open scoped JuliaLean.base.iobuffer.IOHeap
+
+-- Source: base/precompilation.jl:206-210 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function clear_failure!(j::PrecompileJob)
+--     j.status = JOB_PENDING
+--     j.error_msg = ""
+--     truncate(j.output, 0)
+-- end
+-- /Source
+def clear_failure_native {StringRef Ref Other : Type}
+    (calls : JuliaLean.base.iobuffer.ObjectRuntime
+      (JuliaLean.base.io.M (JobBufferHeap Ref Other)) Ref JuliaLean.base.iobuffer.ByteMemory)
+    (allocateString : JInt .u64 → JuliaLean.base.io.M (JobBufferHeap Ref Other) StringRef)
+    (stringToMemory : StringRef → JuliaLean.base.io.M (JobBufferHeap Ref Other)
+      JuliaLean.base.iobuffer.ByteMemory) : JuliaLean.base.io.M (JobBufferHeap Ref Other) Ref := do
+  let heap ← JuliaLean.base.io.getWorld
+  let pending := { heap.other.1 with status := .JOB_PENDING }
+  JuliaLean.base.io.setWorld { heap with other := (pending, heap.other.2) }
+  let heap ← JuliaLean.base.io.getWorld
+  let cleared := { heap.other.1 with error_msg := [] }
+  JuliaLean.base.io.setWorld { heap with other := (cleared, heap.other.2) }
+  let access := JuliaLean.base.iobuffer.bindHeapAccess JuliaLean.base.io.getWorld
+    JuliaLean.base.io.setWorld
+    (fun message => throwThe JuliaLean.base.io.Error (.foreignError "UB" message)) calls
+  let storage := JuliaLean.base.iobuffer.byteMemoryStorage access
+    (JuliaLean.base.iobuffer.bindHeapPointerHeap JuliaLean.base.io.getWorld JuliaLean.base.io.setWorld)
+    allocateString stringToMemory
+  JuliaLean.base.iobuffer.source_truncate access storage
+    (fun n : JInt64 => pure (JuliaLean.base.int.lt n (ji 0)))
+    (fun n maximum => pure (JuliaLean.base.int.lt maximum n)) pure
+    (fun n => toString n.val) cleared.output (ji 0)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+-- Source: base/precompilation.jl:1852-1858 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function stop_monitoring_unless_waited_on(counted::Bool)
+--     @lock BG begin
+--         others = BG.foreground_monitors > (counted ? 1 : 0)
+--         others || (BG.monitoring = false)
+--         others
+--     end
+-- end
+-- /Source
+def stop_monitoring_native {T : Rt}
+    {E Other Task Queue Spin Entry Slot Source Token LockState Value : Type}
+    (runtime : JuliaLean.base.lock.Runtime E (BackgroundPrecompileState T × Other)
+      T.Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (counted : Bool) :
+    JuliaLean.base.locks_mt.M E (BackgroundPrecompileState T × Other) Bool :=
+  fun before =>
+    stop_monitoring_selected
+      (fun body => JuliaLean.base.lock.lockReentrantBody runtime body before.1.lock)
+      (fun world => some (.ok (world.1.foreground_monitors, world)))
+      (fun world => some (.ok ((), ({ world.1 with monitoring := false }, world.2))))
+      counted before
+
+end JuliaLean.base.precompilation
+
 namespace JuliaLean.RuntimeCov.Precompilation
 
 open JuliaLean.RuntimeCov
@@ -9654,3 +10004,4154 @@ def doPrecompile (requested identified : List Node) (windows fromLoading interac
   ⟨tasks, fancy, brief, if requested.isEmpty then identified else requested⟩
 
 end JuliaLean.RuntimeCov.PrecompilationMore
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean
+
+/-- The task count from `do_precompile`, lines 3314–3316. The environment value is
+absent only when `get(ENV, key, default)` would use the rendered default. -/
+def precompile_task_count (windows : Bool) (cpu : JInt64) (requested : Option Bytes) :
+    Jl JInt64 := do
+  let platformDefault := if windows then ji (cpu.val.tdiv 2) + ji 1 else cpu + ji 1
+  let defaultCount := ji (min platformDefault.val 16)
+  let parsed ← ParsePrint.IntParse.tryparse .i64
+    ((requested.getD (istr defaultCount)).map fun b => JInt.lit .u8 b.toNat)
+  return ji (max 1 (parsed.getD (ji 1)).val)
+
+/-- The shared thread budget passed to `setup_precompile_jobserver!`, lines 3406–3408.
+`tryparse(Int, ...)` accepts values outside the range of `Cint`. -/
+def precompile_thread_budget (cpu : JInt64) (requested : Option Bytes) : Jl JInt64 := do
+  let defaultBudget := cpu + ji 1
+  let parsed ← ParsePrint.IntParse.tryparse .i64
+    ((requested.getD (istr defaultBudget)).map fun b => JInt.lit .u8 b.toNat)
+  return ji (max 1 (parsed.getD defaultBudget).val)
+
+section nativeJobserver
+
+open JuliaLean.base.env
+
+variable {World Cache WideKey WideBuffer Ptr : Type}
+
+/-- The named C boundaries used by the jobserver setup and teardown methods. -/
+structure JobserverCalls (World Ptr : Type) where
+  create : JInt .i32 → EnvAction World Ptr
+  copyCString : Ptr → EnvAction World String
+  active : EnvAction World (JInt .i32)
+  destroy : EnvAction World Unit
+
+/-- Source: `setup_precompile_jobserver!`, lines 20–28. The nonnull branch copies
+the C string and sets the environment before reporting ownership. -/
+def setup_precompile_jobserver_native
+    (windows : Bool) (win : WindowsEnvOps World Cache String WideKey WideBuffer)
+    (posix : PosixEnvOps World String Ptr) (j : JobserverCalls World Ptr)
+    (ntokens : JInt64) :
+    EnvAction World (Except PError JobserverSetup) := do
+  if ntokens.val < IntTy.min .i32 || ntokens.val > IntTy.max .i32 then
+    return .error .inexactError
+  let ptr ← j.create (JInt.wrap .i32 ntokens.val)
+  if !posix.isNull ptr then
+    let name ← j.copyCString ptr
+    setIndexEnv pure (fun k v overwrite => setEnvironment windows win posix k v overwrite)
+      name "JULIA_PRECOMPILE_JOBSERVER"
+    return .ok .created
+  return .ok (if (← j.active).val != 0 then .joined else .none)
+
+/-- Source: `teardown_precompile_jobserver!`, lines 30–34. Destruction happens
+before environment deletion; the return value of `delete!` is discarded. -/
+def teardown_precompile_jobserver_native
+    (windows : Bool) (win : WindowsEnvOps World Cache String WideKey WideBuffer)
+    (posix : PosixEnvOps World String Ptr) (j : JobserverCalls World Ptr) : EnvAction World Unit := do
+  j.destroy
+  let _ ← deleteEnv (unsetEnvironment windows win posix) "JULIA_PRECOMPILE_JOBSERVER"
+  return ()
+
+end nativeJobserver
+
+/-- Equality in the wait predicate and `findfirst(==(key), ...)`, lines 115 and 118. -/
+def worker_key_equal (a b : Key) : Bool :=
+  JuliaLean.base.float.eq_float a.1 b.1 && a.2.val == b.2.val
+
+/-- Tuple ordering for `maximum(w.waiting)`. The first fields use `isless`,
+including its ordering of NaN and signed zero. -/
+def worker_key_less (a b : Key) : Bool :=
+  if JuliaLean.base.float.isequal_IEEEFloat a.1 b.1 then a.2.val < b.2.val
+  else JuliaLean.base.float.isless_IEEEFloat a.1 b.1
+
+def worker_waiting_maximum : List Key → Except PError Key
+  | [] => .error .argumentError
+  | key :: rest => .ok (rest.foldl (fun a b => if worker_key_less b a then a else b) key)
+
+def worker_slot_waits (active limit : JInt64) (waiting : List Key) (key : Key) :
+    Except PError Bool := do
+  if active.val ≥ limit.val then return true
+  return !worker_key_equal (← worker_waiting_maximum waiting) key
+
+section nativeWorker
+
+open JuliaLean.base.locks_mt (M finallyDo)
+open JuliaLean.base.condition (GenericCondition WakeValue)
+
+structure WorkerFields where
+  active : JInt64 := ji 0
+  seq : JInt64 := ji 0
+  waiting : Array Key := #[]
+  ntokens : JInt64 := ji 0
+
+abbrev WorkerWorld (W : Type) := WorkerFields × W
+
+variable {W Queue Lock Task Entry Slot Source Token LockState Value : Type}
+
+/-- Source: `WorkerLimiter(max::Int, jobserver::Bool)`, lines 62–63. The world
+for a fresh limiter starts with an empty waiting vector and zero native fields. -/
+def new_worker_limiter_native
+    (r : JuliaLean.base.condition.Runtime PError W Queue Lock Task Entry Slot Source Token LockState Value)
+    (max : JInt64) (jobserver : Bool) :
+    M PError W (WorkerLimiter (GenericCondition Queue Lock) × WorkerFields) := do
+  let cond ← JuliaLean.base.condition.newGenericCondition r
+  return (WorkerLimiter.new cond max jobserver, {})
+
+private def workerRead (f : WorkerFields → α) : M PError (WorkerWorld W) α :=
+  fun w => some (.ok (f w.1, w))
+
+private def workerWrite (f : WorkerFields → WorkerFields) : M PError (WorkerWorld W) Unit :=
+  fun w => some (.ok ((), (f w.1, w.2)))
+
+/-- `LimiterOps` bound to native counters, a waiting vector, and the condition.
+An atomic update or compare-and-exchange is one transition of the shared world. -/
+def nativeLimiterOps
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value) :
+    LimiterOps (M PError (WorkerWorld W)) (GenericCondition Queue Lock) where
+  withLock := fun c f => do
+    JuliaLean.base.condition.lockCondition r c
+    finallyDo f (JuliaLean.base.condition.unlockCondition r c)
+  wait := fun c => discard (JuliaLean.base.condition.wait r c)
+  notify := fun c => discard (JuliaLean.base.condition.notifyKw r c)
+  getActive := workerRead WorkerFields.active
+  setActive := fun active => workerWrite ({ · with active })
+  getSeq := workerRead WorkerFields.seq
+  setSeq := fun seq => workerWrite ({ · with seq })
+  getWaiting := workerRead (·.waiting.toList)
+  setWaiting := fun waiting => workerWrite ({ · with waiting := waiting.toArray })
+  loadNtokens := workerRead WorkerFields.ntokens
+  incNtokens := workerWrite fun w => { w with ntokens := w.ntokens + ji 1 }
+  casNtokens := fun expected desired w =>
+    let success := w.1.ntokens.val == expected.val
+    let fields := if success then { w.1 with ntokens := desired } else w.1
+    some (.ok (success, (fields, w.2)))
+  maximum := fun waiting => match worker_waiting_maximum waiting with
+    | .ok key => pure key
+    | .error error => throw error
+  keyEq := worker_key_equal
+
+
+/-- Release retries on an unsuccessful compare-and-exchange. The C token is
+posted only by the transition that decrements the counter. -/
+def release_worker_baseline_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (post : M PError (WorkerWorld W) Unit) : M PError (WorkerWorld W) Bool :=
+  let ops := nativeLimiterOps r
+  JuliaLean.base.locks_mt.loop (fun (_ : Unit) => do
+    let old ← ops.loadNtokens
+    if old.val == 0 then return .inl false
+    if ← ops.casNtokens old (old - ji 1) then
+      post
+      return .inl true
+    return .inr ()) ()
+
+/-- A slot release updates the active counter before waking the wait queue. -/
+def release_worker_slot_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (w : WorkerLimiter (GenericCondition Queue Lock)) : M PError (WorkerWorld W) Unit :=
+  _release_slot (nativeLimiterOps r) w
+
+/-- Source: `_acquire_slot`, lines 110–122. Both the registration and the
+wait use the stored condition; the sequence also changes on a failed wait. -/
+def acquire_worker_slot_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (w : WorkerLimiter (GenericCondition Queue Lock)) (priority : F64) :
+    M PError (WorkerWorld W) Unit :=
+  let ops := nativeLimiterOps r
+  ops.withLock w.cond do
+    let seq := (← ops.getSeq) + ji 1
+    ops.setSeq seq
+    let key : Key := (priority, ji (-seq.val))
+    ops.setWaiting ((← ops.getWaiting) ++ [key])
+    JuliaLean.base.locks_mt.loop (fun (_ : Unit) => do
+      let active ← ops.getActive
+      let waiting ← if active.val ≥ w.max.val then pure true
+        else do pure (!worker_key_equal (← ops.maximum (← ops.getWaiting)) key)
+      if waiting then
+        ops.wait w.cond
+        return .inr ()
+      return .inl ()) ()
+    let waiting ← ops.getWaiting
+    match waiting.findIdx? (worker_key_equal · key) with
+    | none => throw .typeError
+    | some i => ops.setWaiting (waiting.eraseIdx i)
+    ops.setActive ((← ops.getActive) + ji 1)
+
+/-- Source: `_jobserver_acquire_baseline`, lines 75–96. `240.0 * 1e9` is
+exactly `240000000000.0`, and rounding it to UInt64 does not change it. -/
+def acquire_worker_baseline_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (acquireToken : M PError (WorkerWorld W) (JInt .i32))
+    (hrtime : M PError (WorkerWorld W) (JInt .u64))
+    (sleep : F64 → M PError (WorkerWorld W) Unit)
+    (debugTimeout : M PError (WorkerWorld W) Unit)
+    (cancel : M PError (WorkerWorld W) Bool) : M PError (WorkerWorld W) Bool := do
+  let ops := nativeLimiterOps r
+  let start ← hrtime
+  JuliaLean.base.locks_mt.loop (fun delay => do
+    let code ← acquireToken
+    if code.val == 1 then
+      ops.incNtokens
+      return .inl true
+    if code.val == -1 then return .inl false
+    if ← cancel then return .inl false
+    let now ← hrtime
+    if (now - start).val ≥ 240000000000 then
+      debugTimeout
+      return .inl false
+    sleep delay
+    return .inr (JuliaLean.MathCov.Bits.minFloat (T := .f64)
+      (JuliaLean.base.float.mul_float (fl 0x4000000000000000) delay)
+      (fl 0x3FB999999999999A))) (fl 0x3F747AE147AE147B)
+
+/-- Source: `Base.acquire(w; priority, cancel)`, lines 132–143. Callback errors
+that occur after taking a slot release the slot before they are rethrown. -/
+def acquire_worker_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (w : WorkerLimiter (GenericCondition Queue Lock)) (priority : F64)
+    (acquireToken : M PError (WorkerWorld W) (JInt .i32))
+    (hrtime : M PError (WorkerWorld W) (JInt .u64))
+    (sleep : F64 → M PError (WorkerWorld W) Unit)
+    (debugTimeout : M PError (WorkerWorld W) Unit)
+    (cancel : M PError (WorkerWorld W) Bool) : M PError (WorkerWorld W) Unit := do
+  acquire_worker_slot_native r w priority
+  if w.jobserver then
+    tryCatchThe PError
+      (discard (acquire_worker_baseline_native r acquireToken hrtime sleep debugTimeout cancel))
+      (fun e => do release_worker_slot_native r w; throw e)
+
+/-- Source: `Base.release(w)`, lines 145–149. -/
+def release_worker_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (w : WorkerLimiter (GenericCondition Queue Lock))
+    (post : M PError (WorkerWorld W) Unit) : M PError (WorkerWorld W) Unit := do
+  if w.jobserver then discard (release_worker_baseline_native r post)
+  release_worker_slot_native r w
+
+/-- Source: `Base.acquire(f, w; priority, cancel)`, lines 151–158. -/
+def with_worker_native
+    (r : JuliaLean.base.condition.Runtime PError (WorkerWorld W)
+      Queue Lock Task Entry Slot Source Token LockState Value)
+    (w : WorkerLimiter (GenericCondition Queue Lock)) (priority : F64)
+    (acquireToken : M PError (WorkerWorld W) (JInt .i32))
+    (hrtime : M PError (WorkerWorld W) (JInt .u64))
+    (sleep : F64 → M PError (WorkerWorld W) Unit)
+    (debugTimeout : M PError (WorkerWorld W) Unit)
+    (cancel : M PError (WorkerWorld W) Bool)
+    (post : M PError (WorkerWorld W) Unit) (body : M PError (WorkerWorld W) α) :
+    M PError (WorkerWorld W) α := do
+  acquire_worker_native r w priority acquireToken hrtime sleep debugTimeout cancel
+  finallyDo body (release_worker_native r w post)
+
+end nativeWorker
+
+section nativeDisplay
+
+open JuliaLean.base.env
+
+/-- Source: `can_fancyprint`, line 365. The force property may contain any value
+other than `nothing`; the `&&` does not consult ENV for a nonterminal stream. -/
+def can_fancyprint_native {World Io V Cache WideKey WideBuffer Ptr : Type}
+    (windows : Bool) (win : WindowsEnvOps World Cache String WideKey WideBuffer)
+    (posix : PosixEnvOps World String Ptr)
+    (getPlain : Io → Option V) (isNothing : V → Bool) (isTTY : Io → Bool)
+    (stream : JuliaLean.base.show.JIO Io V) : EnvAction World (V ⊕ Bool) := do
+  let forced := match stream with
+    | .plain io => getPlain io
+    | .context io =>
+      match JuliaLean.base.show.get_IOContext (· == ·) io "force_fancyprint" () with
+      | .inl value => some value
+      | .inr _ => none
+  if let some value := forced then
+    if !isNothing value then return .inl value
+  let raw := match stream with
+    | .plain _ => JuliaLean.base.show.unwrapcontext_IO stream
+    | .context io => JuliaLean.base.show.unwrapcontext_IOContext io
+  let tty := match raw with
+    | .plain io => isTTY io
+    | .context io => isTTY io.io
+  if !tty then return .inr false
+  match ← getEnvDefault (accessEnv windows win posix) "CI" () with
+  | .fromEnv ci => return .inr (ci != "true")
+  | .default _ => return .inr true
+
+open JuliaLean.base.path (Path PathError Platform FileSystemOps)
+
+/-- Source: `env_display_name`, lines 2325–2330. Depot paths are visited in
+order, using the platform's installed dirname, joinpath and normpath. -/
+def env_display_name_native (os : Platform) (ops : JuliaLean.base.path.StringOps) (fs : FileSystemOps)
+    (depots : List Path) (envdir : Path) : Except PathError Bytes := do
+  for depot in depots do
+    let dir ← JuliaLean.base.path.joinpathStrings os ops [depot, ⟨lit "environments"⟩]
+    if (JuliaLean.base.path.normpath os ops (JuliaLean.base.path.dirname os ops envdir)).bytes ==
+        (JuliaLean.base.path.normpath os ops dir).bytes then
+      return lit "@" ++ (JuliaLean.base.path.basename os ops envdir).bytes
+  return (← JuliaLean.base.path.contractuser os ops fs envdir).bytes
+
+open JuliaLean.base
+
+/-- Source: `color_string`, lines 458–466. Each default is looked up eagerly,
+including when the requested key exists in its table. -/
+def color_string_native
+    (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (cstr : Bytes) (col : util.Color) (hascolor : Bool) : dict.DictResult Bytes := do
+  if !hascolor then return cstr
+  let (textColors, disableTextStyle) ← tables ()
+  let eq : util.Color → util.Color → Bool := fun a b => decide (a = b)
+  let fallback ← dict.getindex hash eq textColors (.symbol "default")
+  let enable ← dict.get hash eq textColors col fallback
+  let fallback ← dict.getindex hash eq textColors (.symbol "default")
+  let disable ← dict.get hash eq disableTextStyle col fallback
+  let bytes := fun (s : Bytes ⊕ Bytes) => s.elim id id
+  return bytes enable ++ cstr ++ bytes disable
+
+/-- The local `dim` helper, line 417, using the live color tables. -/
+def formatVerboseTimingDim_native
+    (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (s : Bytes) (isz hascolor : Bool) : dict.DictResult Bytes :=
+  if isz then color_string_native hash tables s (.symbol "light_black") hascolor else pure s
+
+end nativeDisplay
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+
+/-- Source: `full_name`, lines 916–922. A plain package's `String` is returned
+directly. An extension uses its parent's short name, not its log name. -/
+def full_name_native
+    (hash : PkgId → JInt .u64) (extToParent : dict.DictState PkgId PkgId)
+    (pkg : PkgId) : dict.DictResult Bytes := do
+  if ← dict.haskey hash pkgid.eq extToParent pkg then
+    let parent ← dict.getindex hash pkgid.eq extToParent pkg
+    return parent.name ++ lit " → " ++ pkg.name
+  return pkg.name
+
+/-- Source: `available`, lines 1417–1418. Reached and loaded UUIDs bypass the
+name table and the sysimage query. -/
+def loading_available_native
+    (hash : UUID → JInt .u64) (reachable loaded : dict.DictState UUID Unit)
+    (names : dict.DictState UUID Bytes) (inSysimage : PkgId → dict.DictResult Bool)
+    (u : UUID) : dict.DictResult Bool := do
+  if ← dict.haskey hash (· == ·) reachable u then return true
+  if ← dict.haskey hash (· == ·) loaded u then return true
+  if !(← dict.haskey hash (· == ·) names u) then return false
+  inSysimage (pkgid.PkgId_UUID id u (← dict.getindex hash (· == ·) names u))
+
+/-- Source: `label`, line 1449. The parent branch uses the same plain-label
+renderer on the parent before adding the package extension's name. -/
+def loading_label_native {X Y E D CI CF V : Type}
+    (o : loading.LOps X Y E D CI CF V) (log : loading.PkgLogOps o)
+    (hash : PkgId → JInt .u64) (extParents : dict.DictState PkgId PkgId)
+    (liftDict : {A : Type} → dict.DictResult A → loading.LM o A)
+    (pkg : PkgId) : loading.LM o Bytes := do
+  if ← liftDict (dict.haskey hash pkgid.eq extParents pkg) then
+    let parent ← liftDict (dict.getindex hash pkgid.eq extParents pkg)
+    return loading.pkg_log_name_extension (← loading.pkg_log_name o log parent) pkg
+  loading.pkg_log_name o log pkg
+
+private def reasonsNonactionableLoop (reasons : dict.DictState Bytes JInt64) :
+    Nat → Nat → dict.DictResult Bool
+  | 0, _ => .ok true
+  | fuel + 1, index => do
+    match ← dict.iteratePart reasons .keys index with
+    | none => return true
+    | some (rawKey, next) =>
+      let key : Bytes := rawKey
+      if key != lit "flags_mismatch" && decide ((loading.reject_reason key).1 = .actionable) then
+        return false
+      reasonsNonactionableLoop reasons fuel next
+
+/-- Source: `only_flags_mismatch`, lines 2346–2349. Unknown reason symbols
+are actionable according to the installed `loading.reject_reason`. -/
+def only_flags_mismatch_native (hash : Bytes → JInt .u64)
+    (reasons : dict.DictState Bytes JInt64) : dict.DictResult Bool := do
+  if !(← dict.haskey hash (· == ·) reasons (lit "flags_mismatch")) then return false
+  reasonsNonactionableLoop reasons reasons.size reasons.idxfloor
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+inductive TimingDisplayError where
+  | number (error : JlError)
+  | string (error : Strings.SErr)
+  | color (error : dict.DictError)
+  deriving DecidableEq
+
+/-- The fixed positive-digit specializations of `round` in the timing display.
+The decimal inverse steps, 10 and 100, are both exactly representable. -/
+def roundTimingDigits (x : F64) (twoDigits : Bool) : F64 :=
+  if !x.isfinite then x
+  else JuliaLean.MathCov.FloatFuncs.roundInvstep (T := .f64) x
+    (if twoDigits then fl 0x4059000000000000 else fl 0x4024000000000000) .Nearest
+
+/-- Source: `col`, lines 418–427. The dot is a code-unit index while `length`
+counts characters. Ryu's rendering is ASCII, so the two units agree here. -/
+def formatVerboseTimingCol_native
+    (cw : UInt32 → Int) (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (x : F64) (hascolor : Bool) : Except TimingDisplayError Bytes := do
+  let rendered ← (ryu.Ryu.string64 (roundTimingDigits x true).toF64).mapError .number
+  let s ← (StringUtil.Pad.stringConcat [rendered.map Nat.toUInt8]).mapError .string
+  let dot ← (Strings.findnextChar 0x2e000000 s (ji 1)).mapError .string
+  let s ← match dot with
+    | none => (StringUtil.Pad.stringConcat [s.bytes, lit ".00"]).mapError .string
+    | some dot =>
+      if (Strings.length s - dot).val == 1 then
+        (StringUtil.Pad.stringConcat [s.bytes, lit "0"]).mapError .string
+      else pure s
+  let padded ← (StringUtil.Pad.lpadStr cw s (ji 6) ⟨[0x20], by decide⟩).mapError .string
+  let withUnit ← (StringUtil.Pad.stringConcat [padded.bytes, lit "s"]).mapError .string
+  (formatVerboseTimingDim_native hash tables withUnit.bytes
+    (float.lt_float x (fl 0x3F747AE147AE147B)) hascolor).mapError .color
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- One session's lock and two cache tables. The loader's checksum state lives
+in the same world as these session fields. -/
+structure SessionCache (Lock : Type) where
+  lock : Lock
+  paths : dict.DictState PkgId (List Strings.JStr)
+  unverified : JuliaLean.base.set.SetModel Bytes
+
+section nativeCache
+
+variable {W Lock Task Queue Spin Entry Slot Source Token LockState Value : Type}
+variable {X Y E D CI CF V Stream : Type} {reasonSlots : Nat}
+
+abbrev CacheWorld (Lock W : Type) := SessionCache Lock × W
+
+/-- Source: `checked_now!`, lines 1199–1204. Checking occurs outside the
+session lock; successful verification removes the path with the lock held. -/
+def checked_now_native
+    (r : lock.Runtime PError (CacheWorld Lock W) Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (setOps : JuliaLean.base.set.DictRuntime Bytes)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (CacheWorld Lock W) A)
+    (o : loading.LOps X Y (loading.Models1Group10.ChecksumExternalError E) D CI CF V)
+    (ops : loading.CacheIOOps o Stream) (log : loading.Models1Group10.ChecksumLogging o reasonSlots)
+    (candidates : loading.CacheCandidateOps o)
+    (carrier : JuliaLean.base.set.DictRuntime loading.Models1Group10.ChecksumKey)
+    (tupleCarrier : JuliaLean.base.tuple.Ops loading.Models1Group10.FileIdentity)
+    (layout : loading.Models1Group10.ChecksumKeyLayout)
+    (liftLoading : {A : Type} → loading.Models1Group10.ChecksumM o reasonSlots A →
+      M PError (CacheWorld Lock W) A)
+    (path : Strings.JStr) : M PError (CacheWorld Lock W) Bool := fun before =>
+  let withLock := fun {A : Type} (f : M PError (CacheWorld Lock W) A) =>
+    lock.lockReentrantBody r f before.1.lock
+  let action : M PError (CacheWorld Lock W) Bool := do
+    let pending ← withLock (fun w =>
+      liftSet (JuliaLean.base.set.setInMethod setOps path.bytes w.1.unverified) w)
+    if !pending then return true
+    let valid ← liftLoading (loading.Models1Group10.checksums_valid_now
+      o ops log candidates carrier tupleCarrier layout path)
+    if !valid then return false
+    withLock (fun w =>
+      (do
+        let remaining ← liftSet (JuliaLean.base.set.setDeleteMethod setOps path.bytes w.1.unverified)
+        fun w' => some (.ok ((), ({ w'.1 with unverified := remaining }, w'.2)))) w)
+    return true
+  action before
+
+
+private def collectCacheHeads (table : dict.DictState PkgId (List Strings.JStr)) :
+    Nat → Nat → dict.DictResult (List (PkgId × Strings.JStr))
+  | 0, _ => .ok []
+  | fuel + 1, index => do
+    match ← dict.iterateNext table index with
+    | none => return []
+    | some ((pkg, paths), next) =>
+      let rest ← collectCacheHeads table fuel next
+      match paths with
+      | [] => return rest
+      | path :: _ => return (pkg, path) :: rest
+
+/-- Source: `preresolved_snapshot`, lines 1193–1196. Capture one path per
+nonempty package row while locked, then filter the new result outside the lock. -/
+def preresolved_snapshot_native
+    (r : lock.Runtime PError (CacheWorld Lock W) Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (CacheWorld Lock W) A)
+    (check : Strings.JStr → M PError (CacheWorld Lock W) Bool) :
+    M PError (CacheWorld Lock W) (List (PkgId × Strings.JStr)) := fun before =>
+  let action : M PError (CacheWorld Lock W) (List (PkgId × Strings.JStr)) := do
+    let captured ← lock.lockReentrantBody r (fun w =>
+      liftDict (collectCacheHeads w.1.paths w.1.paths.size w.1.paths.idxfloor) w) before.1.lock
+    captured.filterM fun kv => check kv.2
+  action before
+
+/-- Bind the snapshot's post-lock check to the loader's native checksum path. -/
+def preresolved_snapshot_bound
+    (r : lock.Runtime PError (CacheWorld Lock W) Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (CacheWorld Lock W) A)
+    (setOps : JuliaLean.base.set.DictRuntime Bytes)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (CacheWorld Lock W) A)
+    (o : loading.LOps X Y (loading.Models1Group10.ChecksumExternalError E) D CI CF V)
+    (ops : loading.CacheIOOps o Stream) (log : loading.Models1Group10.ChecksumLogging o reasonSlots)
+    (candidates : loading.CacheCandidateOps o)
+    (carrier : JuliaLean.base.set.DictRuntime loading.Models1Group10.ChecksumKey)
+    (tupleCarrier : JuliaLean.base.tuple.Ops loading.Models1Group10.FileIdentity)
+    (layout : loading.Models1Group10.ChecksumKeyLayout)
+    (liftLoading : {A : Type} → loading.Models1Group10.ChecksumM o reasonSlots A →
+      M PError (CacheWorld Lock W) A) :
+    M PError (CacheWorld Lock W) (List (PkgId × Strings.JStr)) :=
+  preresolved_snapshot_native r liftDict
+    (checked_now_native r setOps liftSet o ops log candidates carrier tupleCarrier layout liftLoading)
+
+end nativeCache
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+section nativeBackground
+
+variable {T : Rt} {W Queue Spin Entry Slot Source Token LockState Value : Type}
+abbrev BackgroundWorld (T : Rt) (W : Type) := BackgroundPrecompileState T × W
+
+/-- Source: `is_precompiling_in_background`, lines 1459–1461. Task
+completion is read with the installed acquire load while the background lock is held. -/
+def is_precompiling_in_background_native
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Queue Spin Entry Slot Source Token LockState Value)
+    (tr : task.Runtime PError (BackgroundWorld T W) T.Tsk Queue T.Lock Entry Slot Source Token LockState Value) :
+    M PError (BackgroundWorld T W) Bool := fun before =>
+  lock_BG_native_body lr (fun w =>
+    (match w.1.task with
+    | none => pure false
+    | some t => (!·) <$> JuliaLean.base.task.istaskdone tr t) w) before.1 before
+
+/-- Source: `is_package_pending`, lines 1466–1472. The pending dictionary is
+read only when a background task exists and has yet to finish. -/
+def is_package_pending_native
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Queue Spin Entry Slot Source Token LockState Value)
+    (tr : task.Runtime PError (BackgroundWorld T W) T.Tsk Queue T.Lock Entry Slot Source Token LockState Value)
+    (hash : PkgId → JInt .u64)
+    (lookup : T.Dict PkgId JInt64 → dict.DictState PkgId JInt64)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (BackgroundWorld T W) A)
+    (pkg : PkgId) : M PError (BackgroundWorld T W) Bool := fun before =>
+  lock_BG_native_body lr (fun w =>
+    (do
+      let some t := w.1.task | return false
+      if ← JuliaLean.base.task.istaskdone tr t then return false
+      fun after =>
+        (do
+          let count ← liftDict (dict.get hash pkgid.eq (lookup after.1.pending_pkgids) pkg (ji 0))
+          return decide (0 < (count.elim id id).val)) after) w) before.1 before
+
+end nativeBackground
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.uuid (UUID)
+open JuliaLean.base.locks_mt (M)
+
+/-- A typed reference into the dictionary state held by an `ExplicitEnv`.
+Identities are distinguished even when two fields contain empty dictionaries. -/
+structure EnvDictRef (K V : Type) where
+  identity : Nat
+  initial : dict.DictState K V
+
+structure EmptyEnvAlloc where
+  next : Nat
+
+private def freshEnvDict (K V : Type) : StateM EmptyEnvAlloc (EnvDictRef K V) :=
+  fun state => (⟨state.next, dict.dictEmpty K V⟩, { state with next := state.next + 1 })
+
+/-- Source: `ExplicitEnv(::Nothing, envpath)`, lines 568–580. The ten
+empty tables have independent identities and the declared key/value types. -/
+def empty_explicit_env_native {SHA1 : Type} (envpath : Bytes := []) :
+    StateM EmptyEnvAlloc (ExplicitEnv EnvDictRef SHA1) := do
+  let direct ← freshEnvDict Bytes UUID
+  let weak ← freshEnvDict Bytes UUID
+  let extras ← freshEnvDict Bytes UUID
+  let projectExtensions ← freshEnvDict Bytes (List UUID)
+  let workspace ← freshEnvDict UUID Bytes
+  let deps ← freshEnvDict UUID (List UUID)
+  let weakDeps ← freshEnvDict UUID (List UUID)
+  let extensions ← freshEnvDict UUID (EnvDictRef Bytes (List UUID))
+  let names ← freshEnvDict UUID Bytes
+  let strategies ← freshEnvDict UUID (LookupStrategy SHA1)
+  return ⟨envpath, direct, weak, extras, projectExtensions, workspace, deps, weakDeps,
+    extensions, names, strategies⟩
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.StringsCovB.Rx (Lib PM RM RegexObj matchFirst getindexIdx liftR)
+
+private def timingWhitespace (s : Strings.JStr) : Strings.SJl (List Strings.JSub) :=
+  StringUtil.splitGen s (fun start =>
+    pure ((StringsCovA.Search.findnextPredicate
+      (fun c => ParsePrint.IntParse.isspaceChar c.toNat) s start).map
+        fun i => (ji i, ji i))) (ji 0) false
+
+private def timingCapture (matched : RM) (i : Int) : PM (Option Strings.JSub) :=
+  liftR (getindexIdx matched (ji i))
+
+/-- Source: the token loop in `format_verbose_timing`, lines 391–412. Regex
+matching uses the installed PCRE calls and preserves match-data allocation state. -/
+def scanVerboseTiming_native (lib : Lib) (nanoseconds methodsPattern : RegexObj)
+    (payload : Strings.JStr) :
+    PM (Option (JInt .u64 × JInt .u64 × JInt .u64 × JInt64)) := do
+  if payload.bytes.isEmpty then return none
+  let tokens ← liftR ((timingWhitespace payload).mapError .str)
+  let mut includeNs : JInt .u64 := JInt.lit .u64 0
+  let mut depsNs : JInt .u64 := JInt.lit .u64 0
+  let mut compilationNs : JInt .u64 := JInt.lit .u64 0
+  let mut methods := ji 0
+  let mut seen := false
+  for token in tokens do
+    let (_, m) ← matchFirst lib nanoseconds token.view
+    if let some m := m then
+      let some value ← timingCapture m 2
+        | throw (.str (.jl (.methodError "parse(UInt64, nothing)")))
+      let parsed ← liftR ((ParsePrint.IntParse.parse .u64
+        (value.view.bytes.map fun b => JInt.lit .u8 b.toNat)).mapError (fun e => .str (.jl e)))
+      let tag ← timingCapture m 1
+      if tag.map (·.view.bytes) == some (lit "include") then
+        includeNs := parsed
+        seen := true
+      else if tag.map (·.view.bytes) == some (lit "compilation") then
+        compilationNs := parsed
+      else depsNs := parsed
+    else
+      let (_, m) ← matchFirst lib methodsPattern token.view
+      if let some m := m then
+        let some value ← timingCapture m 1
+          | throw (.str (.jl (.methodError "parse(Int, nothing)")))
+        methods ← liftR ((ParsePrint.IntParse.parse .i64
+          (value.view.bytes.map fun b => JInt.lit .u8 b.toNat)).mapError (fun e => .str (.jl e)))
+  return if seen then some (includeNs, depsNs, compilationNs, methods) else none
+
+
+private def timingPad (cw : UInt32 → Int) (input : Bytes) (n : Int) :
+    Except TimingDisplayError Bytes := do
+  let s ← (StringUtil.Pad.stringConcat [input]).mapError .string
+  let s ← (StringUtil.Pad.lpadStr cw s (ji n) ⟨[0x20], by decide⟩).mapError .string
+  return s.bytes
+
+private def timingDecimal (x : F64) : Except TimingDisplayError Bytes := do
+  return (← (ryu.Ryu.string64 (roundTimingDigits x false).toF64).mapError .number).map Nat.toUInt8
+
+/-- Source: the rendering in `format_verbose_timing`, lines 413–437. The
+cache, peak and method fields are computed before the four inline columns. -/
+def renderVerboseTiming_native (cw : UInt32 → Int) (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (includeNs depsNs compilationNs : JInt .u64) (methods : JInt64)
+    (total : F64) (cacheBytes : JInt64) (peakBytes : JInt .u64) (color : Bool) :
+    Except TimingDisplayError Bytes := do
+  let seconds := fun (ns : JInt .u64) =>
+    float.div_float (float.uitofp .f64 ns) (fl 0x41CDCD6500000000)
+  let inc := seconds includeNs
+  let img := JuliaLean.MathCov.Bits.maxFloat (T := .f64) (float.sub_float total inc) (fl 0)
+  let mib := fl 0x4130000000000000
+  let dim := fun s zero => (formatVerboseTimingDim_native hash tables s zero color).mapError TimingDisplayError.color
+  let cache ← if cacheBytes.val ≤ 0 then
+      dim (← timingPad cw (lit "-") 8) true
+    else do
+      let rendered ← timingDecimal (float.div_float (float.floatOfInt .f64 cacheBytes) mib)
+      return (← timingPad cw rendered 6) ++ lit "MB"
+  let peak ← if peakBytes.val == 0 then
+      dim (← timingPad cw (lit "-") 7) true
+    else do
+      let mb := float.div_float (float.uitofp .f64 peakBytes) mib
+      let rounded := JuliaLean.MathCov.FloatFuncs.roundM (T := .f64) mb .Nearest
+      let n ← (float.round_ToZero .i64 (Tf := .f64) rounded).mapError .number
+      return (← timingPad cw (istr n) 5) ++ lit "MB"
+  let meth ← dim (← timingPad cw (istr methods) 7) (methods.val == 0)
+  let col := fun (x : F64) => formatVerboseTimingCol_native cw hash tables x color
+  let a ← col inc
+  let b ← col (seconds depsNs)
+  let c ← col (seconds compilationNs)
+  let d ← col img
+  return lit " │ " ++ a ++ lit "  " ++ b ++ lit "  " ++ c ++ lit " │ " ++
+    meth ++ lit "  " ++ d ++ lit "  " ++ cache ++ lit "  " ++ peak
+
+/-- Source: `format_verbose_timing`, lines 390–438. The two regex objects are
+the source's compiled constant patterns; their lazy compilation calls PCRE. -/
+def format_verbose_timing_native (lib : Lib) (nanoseconds methodsPattern : RegexObj)
+    (cw : UInt32 → Int) (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (input : Strings.JStr) (total : F64) (cacheBytes : JInt64) (peakBytes : JInt .u64) (color : Bool) :
+    EStateM (Sum JuliaLean.RegexUnicode.Core.RErr TimingDisplayError) JuliaLean.StringsCovB.Rx.World Bytes :=
+  fun world =>
+    match scanVerboseTiming_native lib nanoseconds methodsPattern input world with
+    | .error err w => .error (.inl err) w
+    | .ok none w => .ok [] w
+    | .ok (some (inc, dep, comp, methods)) w =>
+      match renderVerboseTiming_native cw hash tables inc dep comp methods total cacheBytes peakBytes color with
+      | .ok text => .ok text w
+      | .error err => .error (.inr err) w
+
+private def nanosTimingPattern : Strings.JStr :=
+  ⟨lit "^(include|compilation|deps)_ns=(\\d+)$", by decide +kernel⟩
+
+private def methodsTimingPattern : Strings.JStr :=
+  ⟨lit "^methods=(\\d+)$", by decide +kernel⟩
+
+/-- The pinned regex literals, with PCRE code objects supplied when already compiled. -/
+def format_verbose_timing_bound (lib : Lib)
+    (codes : Option JuliaLean.StringsCovB.Rx.Code × Option JuliaLean.StringsCovB.Rx.Code)
+    (cw : UInt32 → Int) (hash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (input : Strings.JStr) (total : F64) (cacheBytes : JInt64) (peakBytes : JInt .u64) (color : Bool) :
+    EStateM (Sum JuliaLean.RegexUnicode.Core.RErr TimingDisplayError) JuliaLean.StringsCovB.Rx.World Bytes :=
+  let co := JuliaLean.StringsCovB.Rx.DEFAULT_COMPILER_OPTS
+  let mo := JuliaLean.StringsCovB.Rx.DEFAULT_MATCH_OPTS
+  format_verbose_timing_native lib ⟨nanosTimingPattern, co, mo, codes.1⟩
+    ⟨methodsTimingPattern, co, mo, codes.2⟩ cw hash tables input total cacheBytes peakBytes color
+
+/-- When `split` yields strings using the AbstractString regex fallback,
+an empty payload or a whitespace-only payload has no timing columns.
+Otherwise the first regex call raises the installed dense-string error. -/
+def format_verbose_timing_nondense {S Token : Type}
+    (isempty : S → JuliaLean.StringsCovB.Rx.PM Bool)
+    (split : S → JuliaLean.StringsCovB.Rx.PM (List Token))
+    (firstindex : Token → JuliaLean.StringsCovB.Rx.PM JInt64)
+    (input : S) : JuliaLean.StringsCovB.Rx.PM Bytes := do
+  if ← isempty input then return []
+  if let tok :: _ ← split input then
+    let _ ← firstindex tok
+    JuliaLean.StringsCovB.Rx.liftR JuliaLean.StringsCovB.Rx.matchNonDense
+  return []
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+
+abbrev DependencySets (K : Type) := Nat → JuliaLean.base.set.SetModel K
+
+def dependencyMembership {K : Type} (ops : JuliaLean.base.set.DictRuntime K) (ref : Nat)
+    (key : K) : M JuliaLean.base.set.Error (DependencySets K) Bool := fun world =>
+  match JuliaLean.base.set.setInMethod ops key (world ref) with
+  | .ok present => some (.ok (present, world))
+  | .error error => some (.error (error, world))
+
+private def dependencyPush {K : Type} (ops : JuliaLean.base.set.DictRuntime K) (ref : Nat)
+    (key : K) : M JuliaLean.base.set.Error (DependencySets K) Unit := fun world =>
+  match JuliaLean.base.set.setPushMethod ops ⟨some, pure, ops.equal⟩ key (world ref) with
+  | .ok updated => some (.ok ((), fun i => if i = ref then updated else world i))
+  | .error error => some (.error (error, world))
+
+def dependencyLookup {K V : Type} (ops : JuliaLean.base.set.DictRuntime K)
+    (deps : dict.DictState K V) (key : K) :
+    M JuliaLean.base.set.Error (DependencySets K) V := fun world =>
+  match dict.getindex ops.hash ops.equal deps key with
+  | .ok value => some (.ok (value, world))
+  | .error error => some (.error (.dictionary error, world))
+
+private def dependencyChildren {K : Type} (ops : JuliaLean.base.set.DictRuntime K)
+    (deps : dict.DictState K (List K)) (key : K) :
+    M JuliaLean.base.set.Error (DependencySets K) (List K) := fun world =>
+  match dict.get ops.hash ops.equal deps key ([] : List K) with
+  | .ok value => some (.ok (value.elim id id, world))
+  | .error error => some (.error (.dictionary error, world))
+
+/-- Source: `_collect_reachable!`, lines 1965–1971. The frame stack records
+unvisited siblings while the current dependency is traversed. -/
+def collect_reachable_native (ops : JuliaLean.base.set.DictRuntime UUID)
+    (deps : dict.DictState UUID (List UUID)) (ref : Nat) (root : UUID) :
+    M JuliaLean.base.set.Error (DependencySets UUID) Unit :=
+  loop (fun frames : List (List UUID) => do
+    match frames with
+    | [] => return .inl ()
+    | [] :: rest => return .inr rest
+    | (uuid :: siblings) :: rest =>
+      if ← dependencyMembership ops ref uuid then return .inr (siblings :: rest)
+      dependencyPush ops ref uuid
+      let children ← dependencyChildren ops deps uuid
+      return .inr (children :: siblings :: rest)) [[root]]
+
+/-- Source: `collect_all_deps`, lines 995–1003. It returns the original
+set identity and inserts each dependency before looking up its children. -/
+def collect_all_deps_native (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (deps : dict.DictState PkgId (List PkgId)) (root : PkgId) (out : Nat) :
+    M JuliaLean.base.set.Error (DependencySets PkgId) Nat := do
+  let initial ← dependencyLookup ops deps root
+  loop (fun frames : List (List PkgId) => do
+    match frames with
+    | [] => return .inl out
+    | [] :: rest => return .inr rest
+    | (pkg :: siblings) :: rest =>
+      if ← dependencyMembership ops out pkg then return .inr (siblings :: rest)
+      dependencyPush ops out pkg
+      let children ← dependencyLookup ops deps pkg
+      return .inr (children :: siblings :: rest)) [initial]
+
+structure DependencySetHeap where
+  next : Nat
+  sets : DependencySets PkgId
+
+/-- The default argument allocates a new set before the root dictionary
+lookup. An explicit set reuses its identity and does not advance the allocator. -/
+def collect_all_deps_with_default_native (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (deps : dict.DictState PkgId (List PkgId)) (root : PkgId) (out : Option Nat := none) :
+    M JuliaLean.base.set.Error DependencySetHeap Nat := fun before =>
+  let ref := out.getD before.next
+  let next := if out.isNone then before.next + 1 else before.next
+  let sets := if out.isNone then
+    fun i => if i = ref then JuliaLean.base.set.emptySet else before.sets i
+  else before.sets
+  match collect_all_deps_native ops deps root ref sets with
+  | none => none
+  | some (.error (err, sets)) => some (.error (err, ⟨next, sets⟩))
+  | some (.ok (result, sets)) => some (.ok (result, ⟨next, sets⟩))
+
+/-- Source: `visit_indirect_deps!`, lines 1005–1018. A visit frame comes before
+its dependency frame, so aliases between `visited` and `all_deps` are visible. -/
+def visit_indirect_deps_native (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (deps : dict.DictState PkgId (List PkgId)) (visited out : Nat) (root : PkgId) :
+    M JuliaLean.base.set.Error (DependencySets PkgId) Unit :=
+  loop (fun frames : List (PkgId ⊕ List PkgId) => do
+    match frames with
+    | [] => return .inl ()
+    | .inl node :: rest =>
+      if ← dependencyMembership ops visited node then return .inr rest
+      dependencyPush ops visited node
+      return .inr (.inr (← dependencyChildren ops deps node) :: rest)
+    | .inr [] :: rest => return .inr rest
+    | .inr (dep :: siblings) :: rest =>
+      if ← dependencyMembership ops out dep then return .inr (.inr siblings :: rest)
+      dependencyPush ops out dep
+      return .inr (.inl dep :: .inr siblings :: rest)) [.inl root]
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- The helpers used by `failed_dependency` have two distinct return causes:
+the first worker failure that actually ran, or a previously recorded root cause. -/
+def failed_dependency_native {W Buf Cmd CacheFlags Lock Task Queue Spin Entry Slot Src Tok LockState Val : Type}
+    (lr : lock.Runtime PError W Lock Task Queue Spin Entry Slot Src Tok LockState Val)
+    (printLock : Lock)
+    (jobs : W → dict.DictState (PkgId × (Cmd × CacheFlags)) (PrecompileJob Buf))
+    (parents : W → dict.DictState PkgId PkgId)
+    (hashConfig : (PkgId × (Cmd × CacheFlags)) → JInt .u64)
+    (eqConfig : (PkgId × (Cmd × CacheFlags)) → (PkgId × (Cmd × CacheFlags)) → Bool)
+    (hashPkg : PkgId → JInt .u64)
+    (liftDict : {A : Type} → dict.DictResult A → M PError W A)
+    (deps : List PkgId) (config : Cmd × CacheFlags) : M PError W (Option Bytes) := do
+  for dep in deps do
+    let found ← lock.lockReentrantBody lr
+      (fun world => liftDict (dict.get hashConfig eqConfig (jobs world) (dep, config) ()) world)
+      printLock
+    match found with
+    | .inr _ => pure ()
+    | .inl job =>
+      if is_failed job && had_pid job then
+        return some (← fun w => liftDict (full_name_native hashPkg (parents w) dep) w)
+      if is_dep_failed job then return some job.error_msg
+  return none
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+
+structure PriorityTables (Lock Spec : Type) where
+  lock : Lock
+  dependents : dict.DictState PkgId (List PkgId)
+  sources : dict.DictState PkgId (Option Spec)
+  cost : dict.DictState PkgId F64
+  height : dict.DictState PkgId F64
+  visiting : JuliaLean.base.set.SetModel PkgId
+
+private def storePriority {A : Type} (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (table : dict.DictState PkgId A) (pkg : PkgId) (value : A) :
+    dict.DictResult (dict.DictState PkgId A) :=
+  dict.setindexTyped hash pkgid.eq tablesz ⟨some, pure⟩ table value pkg
+
+def reverseDependencyRows (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (direct : dict.DictState PkgId (List PkgId)) :
+    Nat → Nat → dict.DictState PkgId (List PkgId) → dict.DictResult (dict.DictState PkgId (List PkgId))
+  | 0, _, out => .ok out
+  | fuel + 1, index, out => do
+    match ← dict.iterateNext direct index with
+    | none => return out
+    | some ((pkg, deps), next) =>
+      let updated ← deps.foldlM (fun out dep => do
+        let previous ← dict.get hash pkgid.eq out dep ([] : List PkgId)
+        storePriority hash tablesz out dep (previous.elim id id ++ [pkg])) out
+      reverseDependencyRows hash tablesz direct fuel next updated
+
+/-- The constructor builds the reverse graph before allocating its lock and
+the initially empty cost, height and visiting tables. -/
+def new_schedule_priorities_native {W Lock Spec Task Queue Spin Entry Slot Source Token LockState Value : Type}
+    (r : lock.Runtime PError W Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (liftDict : {A : Type} → dict.DictResult A → M PError W A)
+    (direct : dict.DictState PkgId (List PkgId)) (sources : dict.DictState PkgId (Option Spec)) :
+    M PError W (PriorityTables Lock Spec) := do
+  let reverse ← liftDict (reverseDependencyRows hash tablesz direct direct.size direct.idxfloor
+    (dict.dictEmpty PkgId (List PkgId)))
+  let lock ← lock.newReentrantLock r
+  return ⟨lock, reverse, sources, dict.dictEmpty _ _, dict.dictEmpty _ _, JuliaLean.base.set.emptySet⟩
+
+inductive HeightFrame where
+  | enter (pkg : PkgId)
+  | children (pkg : PkgId) (rest : List PkgId) (best : F64)
+  | compare (pkg : PkgId) (rest : List PkgId) (best : F64)
+
+abbrev PriorityWorld (Lock Spec W : Type) := PriorityTables Lock Spec × W
+
+/-- The explicit continuation stack carries the running maximum for each
+Julia recursive frame. The visiting marker is deleted before computing cost. -/
+def schedule_height_native {Lock Spec W : Type}
+    (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (PriorityWorld Lock Spec W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (PriorityWorld Lock Spec W) A)
+    (estimate : Option Spec → M PError (PriorityWorld Lock Spec W) F64)
+    (root : PkgId) : M PError (PriorityWorld Lock Spec W) F64 :=
+  let readState : M PError (PriorityWorld Lock Spec W) (PriorityTables Lock Spec) :=
+    fun w => some (.ok (w.1, w))
+  let updateState : (PriorityTables Lock Spec → PriorityTables Lock Spec) → M PError (PriorityWorld Lock Spec W) Unit :=
+    fun f w => some (.ok ((), (f w.1, w.2)))
+  loop (S := List HeightFrame × F64) (fun (frames, height) => do
+    match frames with
+    | [] => return .inl height
+    | .enter pkg :: rest =>
+      let st ← readState
+      let cached ← liftDict (dict.get ops.hash pkgid.eq st.height pkg ())
+      if let .inl h := cached then return .inr (rest, h)
+      if ← liftSet (JuliaLean.base.set.setInMethod ops pkg st.visiting) then
+        return .inr (rest, fl 0)
+      let visiting ← liftSet (JuliaLean.base.set.setPushMethod ops ⟨some, pure, pkgid.eq⟩ pkg st.visiting)
+      updateState fun st => { st with visiting }
+      let deps ← liftDict (dict.get ops.hash pkgid.eq st.dependents pkg ([] : List PkgId))
+      return .inr (.children pkg (deps.elim id id) (fl 0) :: rest, height)
+    | .compare pkg deps best :: rest =>
+      let best := JuliaLean.MathCov.Bits.maxFloat (T := .f64) best height
+      return .inr (.children pkg deps best :: rest, height)
+    | .children pkg (dep :: deps) best :: rest =>
+      return .inr (.enter dep :: .compare pkg deps best :: rest, height)
+    | .children pkg [] best :: rest =>
+      let st ← readState
+      let visiting ← liftSet (JuliaLean.base.set.setDeleteMethod ops pkg st.visiting)
+      updateState fun st => { st with visiting }
+      let cached ← liftDict (dict.get ops.hash pkgid.eq st.cost pkg ())
+      let cost ← match cached with
+        | .inl cost => pure cost
+        | .inr _ => do
+          let spec ← liftDict (dict.get ops.hash pkgid.eq st.sources pkg (none : Option Spec))
+          let cost ← estimate (spec.elim id id)
+          let now ← readState
+          let table ← liftDict (storePriority ops.hash ops.tablesz now.cost pkg cost)
+          updateState fun st => { st with cost := table }
+          pure cost
+      let height := float.add_float cost best
+      let st ← readState
+      let table ← liftDict (storePriority ops.hash ops.tablesz st.height pkg height)
+      updateState fun st => { st with height := table }
+      return .inr (rest, height)) ([.enter root], fl 0)
+
+/-- Source: `schedule_priority`, line 2640. The priority lock encloses all
+cache lookups, recursive traversal and estimate writes. -/
+def schedule_priority_native {W Lock Spec Task Queue Spin Entry Slot Source Token LockState Value : Type}
+    (r : lock.Runtime PError (PriorityWorld Lock Spec W) Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (PriorityWorld Lock Spec W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (PriorityWorld Lock Spec W) A)
+    (estimate : Option Spec → M PError (PriorityWorld Lock Spec W) F64)
+    (pkg : PkgId) : M PError (PriorityWorld Lock Spec W) F64 := fun world =>
+  lock.lockReentrantBody r (schedule_height_native ops liftDict liftSet estimate pkg) world.1.lock .default world
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.pkgid (PkgId)
+
+section nativeVersions
+
+variable {X Y E D CI CF V Mod : Type}
+
+structure LoadedVersionRuntime (o : loading.LOps X Y E D CI CF V) (Mod : Type) where
+  lookup : PkgId → loading.LM o (Option Mod)
+  moduleroot : Mod → Mod
+  uuid : Mod → JInt .u64 × JInt .u64
+  name : Mod → Bytes
+  origins : loading.PkgOriginOps o V
+  fixupStdlibPath : Bytes → Bytes
+  equal : V → V → Bool
+
+private def packageVersion (o : loading.LOps X Y E D CI CF V)
+    (r : LoadedVersionRuntime o Mod) (mod : Mod) : loading.LM o (Option V) :=
+  loading.pkgversion o r.moduleroot r.uuid r.name r.origins r.fixupStdlibPath mod
+
+private def versionAtSource (o : loading.LOps X Y E D CI CF V)
+    (path : Bytes) : loading.LM o (Option V) := do
+  loading.get_pkgversion_from_path o (← loading.dirname o (← loading.dirname o path))
+
+/-- Source: `loaded_version_differs`, lines 2260–2268. A missing loaded
+module or source returns false before either package version is read. -/
+def loaded_version_differs_native (o : loading.LOps X Y E D CI CF V)
+    (r : LoadedVersionRuntime o Mod) (pkg : PkgId) : loading.LM o Bool := do
+  let some md ← loading.withLock o (r.lookup pkg) | return false
+  let some path ← loading.locate_package o pkg | return false
+  let loaded ← packageVersion o r md
+  let active ← versionAtSource o path
+  match loaded, active with
+  | some a, some b => return !r.equal a b
+  | _, _ => return false
+
+/-- Source: `resolved_version`, lines 2284–2289. Once a loaded module
+is found, even its missing version takes precedence over the environment. -/
+def resolved_version_native (o : loading.LOps X Y E D CI CF V)
+    (r : LoadedVersionRuntime o Mod) (pkg : PkgId) : loading.LM o (Option V) := do
+  match ← loading.withLock o (r.lookup pkg) with
+  | some md => packageVersion o r md
+  | none =>
+    let some path ← loading.locate_package o pkg | return none
+    versionAtSource o path
+
+def LoadedVersionRuntime.ofTables
+    {o : loading.LOps X Y E D CI CF version.VersionNumber}
+    (readModules : loading.LM o (dict.DictState PkgId Mod))
+    (hash : PkgId → JInt .u64) (liftDict : {A : Type} → dict.DictResult A → loading.LM o A)
+    (moduleroot : Mod → Mod) (uuid : Mod → JInt .u64 × JInt .u64) (name : Mod → Bytes)
+    (origins : loading.PkgOriginOps o version.VersionNumber) (fixup : Bytes → Bytes) :
+    LoadedVersionRuntime o Mod where
+  lookup pkg := do
+    let modules ← readModules
+    let found ← liftDict (dict.get hash pkgid.eq modules pkg ())
+    return found.elim some (fun _ => none)
+  moduleroot := moduleroot
+  uuid := uuid
+  name := name
+  origins := origins
+  fixupStdlibPath := fixup
+  equal := version.versionEqual
+
+end nativeVersions
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+
+structure CycleScan where
+  stack : List PkgId
+  marks : dict.DictState PkgId Bool
+  cycles : List (List PkgId)
+
+inductive ScanFrame where
+  | cached (pkg : PkgId)
+  | enter (pkg : PkgId)
+  | deps (pkg : PkgId) (current : Option (List PkgId)) (deps : List PkgId)
+  | child (pkg : PkgId) (current : Option (List PkgId)) (deps : List PkgId)
+
+private def finishCycleScan (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (pkg : PkgId) (cycle : Option (List PkgId)) (child : Bool) : M dict.DictError CycleScan Bool :=
+  fun before =>
+    let cyclic := child || cycle.isSome
+    let before := if child then before else { before with
+      stack := before.stack.dropLast
+      cycles := match cycle with
+        | none => before.cycles
+        | some reported => before.cycles ++ [reported] }
+    match storePriority hash tablesz before.marks pkg cyclic with
+    | .error err => some (.error (err, before))
+    | .ok marks =>
+      let after := { before with marks }
+      let after := if child then { after with stack := after.stack.dropLast } else after
+      some (.ok (cyclic, after))
+
+def cycleScanStep (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (dmap : dict.DictState PkgId (List PkgId))
+    (pending : List ScanFrame × Bool) :
+    M dict.DictError CycleScan (Bool ⊕ (List ScanFrame × Bool)) := fun state =>
+  let (frames, result) := pending
+  match frames with
+  | [] => some (.ok (.inl result, state))
+  | .cached pkg :: rest =>
+    match dict.haskey hash pkgid.eq state.marks pkg with
+    | .error err => some (.error (err, state))
+    | .ok false => some (.ok (.inr (.enter pkg :: rest, result), state))
+    | .ok true =>
+      match dict.getindex hash pkgid.eq state.marks pkg with
+      | .error err => some (.error (err, state))
+      | .ok marked => some (.ok (.inr (rest, marked), state))
+  | .enter pkg :: rest =>
+    let state := { state with stack := state.stack ++ [pkg] }
+    match dict.getindex hash pkgid.eq dmap pkg with
+    | .error err => some (.error (err, state))
+    | .ok deps => some (.ok (.inr (.deps pkg none deps :: rest, result), state))
+  | .deps pkg current [] :: rest =>
+    (do
+      let cyclic ← finishCycleScan hash tablesz pkg current false
+      pure (Sum.inr (rest, cyclic) : Bool ⊕ (List ScanFrame × Bool))) state
+  | .deps pkg current (dep :: deps) :: rest =>
+    match state.stack.reverse.findIdx? (pkgid.eq dep) with
+    | none => some (.ok (.inr (.cached dep :: .child pkg current deps :: rest, result), state))
+    | some i =>
+      let found := state.stack.drop (state.stack.length - 1 - i)
+      let shortest := match current with
+        | none => found
+        | some previous => if found.length < previous.length then found else previous
+      some (.ok (.inr (.deps pkg (some shortest) deps :: rest, result), state))
+  | .child pkg current deps :: rest =>
+    if result then
+      (do
+        let cyclic ← finishCycleScan hash tablesz pkg none true
+        pure (Sum.inr (rest, cyclic) : Bool ⊕ (List ScanFrame × Bool))) state
+    else some (.ok (.inr (.deps pkg current deps :: rest, result), state))
+
+/-- Source: `scan_pkg!`, lines 960–966. Memoized answers bypass traversal. -/
+def scan_pkg_native (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (dmap : dict.DictState PkgId (List PkgId)) (root : PkgId) : M dict.DictError CycleScan Bool :=
+  loop (cycleScanStep hash tablesz dmap) ([.cached root], false)
+
+/-- Source: `scan_deps!`, lines 967–992. A lookup failure keeps the already
+pushed stack entry; a successful scan either records a cycle or reuses a child's mark. -/
+def scan_deps_native (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (dmap : dict.DictState PkgId (List PkgId)) (root : PkgId) : M dict.DictError CycleScan Bool :=
+  loop (cycleScanStep hash tablesz dmap) ([.enter root], false)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Build the cycle diagnostic from a private copy of the skipped packages.
+Packages used in a displayed cycle are removed only from the latter section. -/
+def cycle_explanation_native
+    (pkgHash : PkgId → JInt .u64) (colorHash : util.Color → JInt .u64)
+    (colors : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (parents : dict.DictState PkgId PkgId) (skipped : List PkgId) (cycles : List (List PkgId))
+    (hascolor : Bool) : dict.DictResult Bytes := do
+  let mut remainder := skipped
+  let mut rows : Bytes := []
+  for cycle in cycles do
+    remainder := remainder.filter fun p => !cycle.any (pkgid.eq p)
+    for (pkg, i) in cycle.zipIdx do
+      let glyph := if cycle.length = 1 then lit " ─ "
+        else if i = 0 then lit " ┌ "
+        else if i + 1 < cycle.length then lit " │ " ++ List.replicate i 0x20
+        else lit " └" ++ (List.replicate i (lit "─")).flatten ++ lit " "
+      let painted ← color_string_native colorHash colors glyph (.symbol "light_black") hascolor
+      rows := rows ++ painted ++ (← full_name_native pkgHash parents pkg) ++ lit "\n"
+  let plural := cycles.length > 1
+  let heading := lit "Circular dependency detected.\nPrecompilation will be skipped for dependencies in " ++
+    lit (if plural then "these cycles:\n" else "this cycle:\n")
+  if remainder.isEmpty then return heading ++ rows
+  let names ← remainder.mapM fun pkg => do return lit "  " ++ (← full_name_native pkgHash parents pkg)
+  return heading ++ rows ++
+    lit "Precompilation will also be skipped for the following, which depend on the above " ++
+    lit (if plural then "cycles:\n" else "cycle:\n") ++ joinB (lit "\n") names
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+
+/-- `Base.sleep(delay)` in baseline polling, with the source's default
+cancellation argument. Timer allocation, waiting, and closing share the world. -/
+def sleep_worker_baseline_native {W Obj Cond Task Tok Val Queue Waitable Entry : Type}
+    (fields : asyncevent.Fields (WorkerWorld W) Obj Cond)
+    (cond : asyncevent.CondOps (WorkerWorld W) Cond Task Tok Val Queue)
+    (uv : asyncevent.UV (WorkerWorld W) Obj)
+    (tasks : asyncevent.Tasks (WorkerWorld W) Task Tok Waitable Entry)
+    (real : asyncevent.RealOps (WorkerWorld W) F64)
+    (liftIO : {A : Type} → io.M (WorkerWorld W) A → M PError (WorkerWorld W) A)
+    (delay : F64) : M PError (WorkerWorld W) Unit :=
+  liftIO (asyncevent.sleep fields cond uv tasks real real delay)
+
+/-- The worker entry points share the installed timer and `time_ns` bindings. -/
+structure WorkerClock (W : Type) where
+  Obj : Type
+  Cond : Type
+  Task : Type
+  Token : Type
+  Value : Type
+  Queue : Type
+  Waitable : Type
+  Entry : Type
+  fields : asyncevent.Fields (WorkerWorld W) Obj Cond
+  cond : asyncevent.CondOps (WorkerWorld W) Cond Task Token Value Queue
+  uv : asyncevent.UV (WorkerWorld W) Obj
+  tasks : asyncevent.Tasks (WorkerWorld W) Task Token Waitable Entry
+  real : asyncevent.RealOps (WorkerWorld W) F64
+  liftIO : {A : Type} → io.M (WorkerWorld W) A → M PError (WorkerWorld W) A
+  hrtime : M PError (WorkerWorld W) Nat
+
+def WorkerClock.timeNs {W : Type} (clock : WorkerClock W) : M PError (WorkerWorld W) (JInt .u64) :=
+  (fun t => JInt.lit .u64 (JuliaLean.RuntimeCov.BaseCompiler.timeNs t)) <$> clock.hrtime
+
+def WorkerClock.sleep {W : Type} (clock : WorkerClock W) (delay : F64) :
+    M PError (WorkerWorld W) Unit :=
+  sleep_worker_baseline_native clock.fields clock.cond clock.uv clock.tasks clock.real clock.liftIO delay
+
+def acquire_worker_baseline_bound {W Q L T E S C K I V : Type}
+    (r : condition.Runtime PError (WorkerWorld W) Q L T E S C K I V)
+    (clock : WorkerClock W) (token : M PError (WorkerWorld W) (JInt .i32))
+    (debugTimeout : M PError (WorkerWorld W) Unit) (cancel : M PError (WorkerWorld W) Bool) :
+    M PError (WorkerWorld W) Bool :=
+  acquire_worker_baseline_native r token clock.timeNs clock.sleep debugTimeout cancel
+
+def acquire_worker_bound {W Q L T E S C K I V : Type}
+    (r : condition.Runtime PError (WorkerWorld W) Q L T E S C K I V)
+    (w : WorkerLimiter (condition.GenericCondition Q L)) (priority : F64)
+    (clock : WorkerClock W) (token : M PError (WorkerWorld W) (JInt .i32))
+    (debugTimeout : M PError (WorkerWorld W) Unit) (cancel : M PError (WorkerWorld W) Bool) :
+    M PError (WorkerWorld W) Unit :=
+  acquire_worker_native r w priority token clock.timeNs clock.sleep debugTimeout cancel
+
+def with_worker_bound {W Q L T E S C K I V A : Type}
+    (r : condition.Runtime PError (WorkerWorld W) Q L T E S C K I V)
+    (w : WorkerLimiter (condition.GenericCondition Q L)) (priority : F64)
+    (clock : WorkerClock W) (token : M PError (WorkerWorld W) (JInt .i32))
+    (debugTimeout : M PError (WorkerWorld W) Unit) (cancel : M PError (WorkerWorld W) Bool)
+    (post : M PError (WorkerWorld W) Unit) (body : M PError (WorkerWorld W) A) :
+    M PError (WorkerWorld W) A :=
+  with_worker_native r w priority token clock.timeNs clock.sleep debugTimeout cancel post body
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Rendering inputs captured by `sprint` after the progress state was updated. -/
+structure ProgressText where
+  headers : List Strings.JSub
+  indent : Strings.JStr
+  filled : Strings.JStr
+  remainder : Option (Bool × Strings.JStr)
+  status : Bytes
+  color : util.Color
+
+private def progressRepeat (s : Bytes) (n : JInt64) : Strings.SJl Strings.JStr := do
+  Strings.repeatStr (← StringUtil.Pad.stringConcat [s]) n
+
+/-- The width and text calculations in `show_progress`, lines 509–515 and
+517–528. The typed `n_filled::Int64` assignment is a checked conversion. -/
+def progress_text_native (cw : UInt32 → Int) (bar : MiniProgressBar) (termwidth : JInt64)
+    (perc : F64) : Strings.SJl ProgressText := do
+  let status ← StringUtil.Pad.stringConcat [istr bar.current, lit "/", istr bar.max]
+  let header ← StringUtil.Pad.stringConcat [bar.header]
+  let avail := termwidth - ji (StringUtil.textwidth cw header) -
+    ji (StringUtil.textwidth cw status) - ji 10
+  let maxWidth := ji (max 0 (min avail.val bar.width.val))
+  let frac := float.div_float perc (fl 0x4059000000000000)
+  let clipped := if float.lt_float frac (fl 0) then fl 0
+    else if float.lt_float (fl 0x3ff0000000000000) frac then fl 0x3ff0000000000000 else frac
+  let filled := float.mul_float (float.floatOfInt .f64 maxWidth) clipped
+  let (fractional, whole) := JuliaLean.MathCov.Bits.modf (T := .f64) filled
+  let n ← (float.intOfFloat .i64 (Tf := .f64) whole).mapError .jl
+  let left := maxWidth - n
+  let headers ← Strings.split header 0x20000000
+  let indent ← progressRepeat (lit " ") bar.indent
+  let full ← progressRepeat (lit "━") n
+  let rest ← if left.val > 0 then do
+      let run ← progressRepeat (lit "━") (left - ji 1)
+      pure (some (float.lt_float (fl 0x3fe0000000000000) fractional, run))
+    else pure none
+  return ⟨headers, indent, full, rest, status.bytes,
+    .symbol (String.fromUTF8! (ByteArray.mk bar.color.toArray))⟩
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+private def parseProcessField (field : Strings.JSub) : Jl (JInt .u64) :=
+  ParsePrint.IntParse.parse .u64 (field.view.bytes.map fun b => JInt.lit .u8 b.toNat)
+
+/-- Source: Linux `process_stats`, lines 2081–2098. The installed string
+and number models consume the text after the last parenthesis, not the first. -/
+def linux_process_stats_native {World : Type} (read : Bytes → io.M World Strings.JStr)
+    (getpagesize : io.M World (JInt .i32)) (pid : JInt .i32) : io.M World ProcStats := do
+  tryCatch (do
+    let stat ← read (lit "/proc/" ++ istr pid ++ lit "/stat")
+    let some i := lastIdxOf 41 stat.bytes | return zeroStats
+    let suffix := stat.slice (i + 1) stat.bytes.length
+    let .ok fields := timingWhitespace suffix | return zeroStats
+    if fields.length < 22 then return zeroStats
+    let some user := fields[11]? | return zeroStats
+    let some system := fields[12]? | return zeroStats
+    let some resident := fields[21]? | return zeroStats
+    let u ← io.liftJl (parseProcessField user)
+    let s ← io.liftJl (parseProcessField system)
+    let rss ← io.liftJl (parseProcessField resident)
+    let size ← io.liftJl (JInt.convert "UInt64" .u64 (← getpagesize).val)
+    return ⟨(u + s) * JInt.lit .u64 10000000, rss * size⟩)
+    (fun _ => pure zeroStats)
+
+/-- Source: macOS `process_stats`, lines 2101–2116. Read the three
+fixed fields from the `proc_taskinfo` buffer before using the cached timebase. -/
+def apple_process_stats_native {World : Type}
+    (procPidInfo : JInt .i32 → JInt .i32 → JInt .u64 → JInt .i32 → io.M World (JInt .i32 × Bytes))
+    (timebase : io.M World (JInt .u64 × JInt .u64)) (pid : JInt .i32) : io.M World ProcStats := do
+  tryCatch (do
+    let (rc, bytes) ← procPidInfo pid (JInt.lit .i32 4) (JInt.lit .u64 0) (JInt.lit .i32 96)
+    if rc.val ≤ 0 then return zeroStats
+    let rss := loadU64LE bytes 8
+    let user := loadU64LE bytes 16
+    let sys := loadU64LE bytes 24
+    let (num, den) ← timebase
+    let cpu ← io.liftJl (JInt.div ((user + sys) * num) den)
+    return ⟨cpu, rss⟩) (fun _ => pure zeroStats)
+
+/-- The pinned source statically chooses a platform implementation. -/
+def process_stats_native {World : Type} (linux apple : Bool)
+    (read : Bytes → io.M World Strings.JStr) (getpagesize : io.M World (JInt .i32))
+    (procPidInfo : JInt .i32 → JInt .i32 → JInt .u64 → JInt .i32 → io.M World (JInt .i32 × Bytes))
+    (timebase : io.M World (JInt .u64 × JInt .u64)) (pid : JInt .i32) : io.M World ProcStats :=
+  if linux then linux_process_stats_native read getpagesize pid
+  else if apple then apple_process_stats_native procPidInfo timebase pid
+  else pure zeroStats
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- `filter_dep_graph!` operates on one shared dictionary. The return Boolean
+reports whether a filtered graph is empty; an empty request skips filtration. -/
+def filter_dep_graph_native
+    (pkgOps : JuliaLean.base.set.DictRuntime PkgId)
+    (unsetDeps : Nat → (Nat → Option (List PkgId)) → Nat → (Nat → Option (List PkgId)))
+    (parents : dict.DictState PkgId PkgId)
+    (names : List Bytes) (requested : List PkgId) :
+    M JuliaLean.base.set.Error (dict.DictState PkgId (List PkgId)) Bool := fun direct =>
+  let liftDict := fun {A : Type} (r : dict.DictResult A) => r.mapError JuliaLean.base.set.Error.dictionary
+  let collectKeys := fun {A : Type} (table : dict.DictState PkgId A) =>
+    JuliaLean.base.set.setKeyTraceLoop
+      (fun _ index => dict.iteratePart table .keys (index.getD table.idxfloor))
+      (JuliaLean.base.set.emptySet : JuliaLean.base.set.SetModel PkgId) table.size table.idxfloor
+  let result : JuliaLean.base.set.Result (JuliaLean.base.set.SetModel PkgId) := do
+    let mut sets : DependencySets PkgId := fun _ => JuliaLean.base.set.emptySet
+    for pkg in ← collectKeys direct do
+      if names.contains pkg.name then
+        let keep ← JuliaLean.base.set.setPushMethod pkgOps ⟨some, pure, pkgid.eq⟩ pkg (sets 0)
+        let initial : DependencySets PkgId := fun i => if i = 0 then keep else sets i
+        match collect_all_deps_native pkgOps direct pkg 0 initial with
+        | some (.ok (_, after)) => sets := after
+        | some (.error (err, _)) => throw err
+        | none => throw (.dictionary .diverges)
+    for pkg in requested do
+      if ← liftDict (dict.haskey pkgOps.hash pkgid.eq direct pkg) then
+        let keep ← JuliaLean.base.set.setPushMethod pkgOps ⟨some, pure, pkgid.eq⟩ pkg (sets 0)
+        let initial : DependencySets PkgId := fun i => if i = 0 then keep else sets i
+        match collect_all_deps_native pkgOps direct pkg 0 initial with
+        | some (.ok (_, after)) => sets := after
+        | some (.error (err, _)) => throw err
+        | none => throw (.dictionary .diverges)
+    for ext in ← collectKeys parents do
+      let reset : DependencySets PkgId := fun i =>
+        if i = 1 then JuliaLean.base.set.emptySet else sets i
+      match collect_all_deps_native pkgOps direct ext 1 reset with
+      | some (.ok (_, after)) =>
+        let needed ← JuliaLean.base.set.setKeyTrace
+          (fun s index => dict.iteratePart s.dict .keys (index.getD s.dict.idxfloor)) (after 1)
+        if ← needed.allM (fun pkg => JuliaLean.base.set.setInMethod pkgOps pkg (sets 0)) then
+          let keep ← JuliaLean.base.set.setPushMethod pkgOps ⟨some, pure, pkgid.eq⟩ ext (sets 0)
+          sets := fun i => if i = 0 then keep else after i
+      | some (.error (err, _)) => throw err
+      | none => throw (.dictionary .diverges)
+    return sets 0
+  if names.isEmpty then some (.ok (false, direct))
+  else match result with
+    | .error (.dictionary .diverges) => none
+    | .error err => some (.error (err, direct))
+    | .ok keep =>
+      match collectKeys direct with
+      | .error err => some (.error (err, direct))
+      | .ok keys =>
+        let action : M JuliaLean.base.set.Error (dict.DictState PkgId (List PkgId)) Bool := do
+          for pkg in keys do
+            if !(← fun table =>
+                match JuliaLean.base.set.setInMethod pkgOps pkg keep with
+                | .ok present => some (.ok (present, table))
+                | .error err => some (.error (err, table))) then
+              fun table =>
+                match dict.deleteKey pkgOps.hash pkgid.eq pkgOps.unsetKey unsetDeps table pkg with
+                | .ok updated => some (.ok ((), updated))
+                | .error err => some (.error (.dictionary err, table))
+          fun table => some (.ok (dict.isempty table, table))
+        action direct
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `monitor_background_precompile`, lines 1550–1553. Context
+construction may fail before the monitoring task is entered. -/
+def monitor_background_precompile_native {m : Type → Type} [Monad m]
+    [MonadExceptOf show.ShowError m] {Io V Ty Result : Type}
+    (p : show.IOPrims m Io V) (a : show.AnyOps V Ty)
+    (monitor : show.IOContext Io V → Bool → Option PkgId → Option Bool → m Result)
+    (stderr : show.JIO Io V) (io : Option (show.JIO Io V) := none) (detachable : Bool := true)
+    (waitForPkg : Option PkgId := none) (keyControls : Option Bool := none) : m Result := do
+  let input := io.getD stderr
+  let output ← match input with
+    | .context context => pure (unstable_iocontext_context context)
+    | .plain _ => unstable_iocontext_io p a input
+  monitor output detachable waitForPkg keyControls
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Source: the cache-lock fallback in `precompile_pkgs_maybe_cachefile_lock`,
+lines 2583–2594. The outer worker relinquishes its slot while the pidfile
+lock waits, then reacquires the slot even if the hook or callback throws. -/
+def wait_for_precompile_pidfile {m : Type → Type} [Monad m] [MonadFinally m]
+    {A : Type} (releaseSlot acquireSlot : m Unit)
+    (withSlot withPidfile : m A → m A) (clearHolder : m Unit) (body : m A) : m A := do
+  releaseSlot
+  tryFinally (withPidfile (do clearHolder; withSlot body)) acquireSlot
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.pkgid (PkgId)
+
+/-- The cycle diagnostic reads the installed IOContext property before
+rendering. A non-Boolean `:color` reaches the typed color helper as an error. -/
+def excluded_circular_deps_explanation_native {Io V Ty : Type}
+    (any : show.AnyOps V Ty) (io : show.IOContext Io V)
+    (pkgHash : PkgId → JInt .u64) (colorHash : util.Color → JInt .u64)
+    (tables : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (parents : dict.DictState PkgId PkgId) (skipped : List PkgId) (cycles : List (List PkgId)) :
+    Except (show.ShowError ⊕ dict.DictError) Bytes := do
+  let color ← (show.assertBool (m := Except show.ShowError) any
+    (show.get_IOContext show.symEq io "color" false)).mapError Sum.inl
+  (cycle_explanation_native pkgHash colorHash tables parents skipped cycles color).mapError Sum.inr
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+abbrev CostWalkRow := String × List String × List String
+
+private def addSourceFileSizes {W : Type} (readSize : String → io.M W JInt64)
+    (files : List String) (total : JInt64) : io.M W (Bool × JInt64) :=
+  match files with
+  | [] => pure (true, total)
+  | filename :: rest => do
+    if !(lit ".jl").isSuffixOf (lit filename) then
+      addSourceFileSizes readSize rest total
+    else
+      let size ← file.tryCatchM (some <$> readSize filename) (fun _ => pure none)
+      match size with
+      | none => pure (false, total)
+      | some n => addSourceFileSizes readSize rest (total + n)
+
+/-- Source: `precompile_cost_estimate`, lines 2601-2613. Read the walk
+incrementally, since it can throw after producing rows. On either iteration
+or stat failure, the sum retains the files already processed. -/
+def sourceCostFromWalk {W Chan : Type}
+    (openWalk : String → io.M W Chan) (nextRow : Chan → io.M W (Option CostWalkRow))
+    (readSize : String → String → io.M W JInt64) (path : Option String) : io.M W F64 := do
+  let one := fl 0x3FF0000000000000
+  let some path := path | return one
+  let channel ← file.tryCatchM (some <$> openWalk path) (fun _ => pure none)
+  let some channel := channel | return one
+  let total ← io.whileLoop (fun (total : JInt64) => do
+    let row ← file.tryCatchM (nextRow channel) (fun _ => pure none)
+    let some (root, _, files) := row | return .inl total
+    let (keepGoing, total) ← addSourceFileSizes (readSize root) files total
+    return if keepGoing then .inr total else .inl total) (ji 0)
+  return JuliaLean.MathCov.Bits.maxFloat (T := .f64) one (float.sitofp .f64 total)
+
+/-- Bind the directory producer, channel iteration and per-path `stat`.
+The producer and its consumer use the same world. -/
+def precompile_cost_estimate_native
+    {W Handle CString StatMemory IOBuf User Group Req StrBuf SizeRef Dirent Stream WString Chan
+      Cmd Pipe IterObj DirPtr DiskBuf DiskStatRaw PathVal E Cnd Lock Task Waiter Token : Type}
+    (fs : file.FileOps W Handle CString StatMemory IOBuf User Group Req StrBuf SizeRef Dirent Stream
+      WString Chan Cmd Pipe IterObj DirPtr DiskBuf DiskStatRaw PathVal)
+    (reader : channels.Runtime E W Chan Cnd Lock Task Waiter Token CostWalkRow)
+    (liftChannel : {A : Type} → channels.M E Task W A → io.M W A)
+    (path : Option String) : io.M W F64 :=
+  sourceCostFromWalk
+    (fun source => do file.walkdir fs (← fs.dirname source) true false throw)
+    (fun channel => do return (← liftChannel (channels.iterate reader channel)).map Prod.fst)
+    (fun root name => do
+      let path ← fs.joinpath [root, name]
+      return (← stat.statPath fs.stat (.string path)).size)
+    path
+
+/-- Use the real cost lookup in schedule-height traversal and in its locked entry point. -/
+def schedule_priority_with_files_native
+    {W Lock Spec Task Queue Spin Entry Slot Source Token LockState Value
+      Handle CString StatMemory IOBuf User Group Req StrBuf SizeRef Dirent Stream WString Chan
+      Cmd Pipe IterObj DirPtr DiskBuf DiskStatRaw PathVal E Cnd WalkLock WalkTask Waiter WalkToken : Type}
+    (r : lock.Runtime PError (PriorityWorld Lock Spec W) Lock Task Queue Spin Entry Slot Source Token LockState Value)
+    (sets : JuliaLean.base.set.DictRuntime pkgid.PkgId)
+    (liftDict : {A : Type} → dict.DictResult A → locks_mt.M PError (PriorityWorld Lock Spec W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → locks_mt.M PError (PriorityWorld Lock Spec W) A)
+    (liftIO : {A : Type} → io.M (PriorityWorld Lock Spec W) A → locks_mt.M PError (PriorityWorld Lock Spec W) A)
+    (fs : file.FileOps (PriorityWorld Lock Spec W) Handle CString StatMemory IOBuf User Group Req StrBuf
+      SizeRef Dirent Stream WString Chan Cmd Pipe IterObj DirPtr DiskBuf DiskStatRaw PathVal)
+    (reader : channels.Runtime E (PriorityWorld Lock Spec W) Chan Cnd WalkLock WalkTask Waiter WalkToken CostWalkRow)
+    (liftChannel : {A : Type} → channels.M E WalkTask (PriorityWorld Lock Spec W) A →
+      io.M (PriorityWorld Lock Spec W) A)
+    (specPath : Spec → String) (pkg : pkgid.PkgId) :
+    locks_mt.M PError (PriorityWorld Lock Spec W) F64 :=
+  schedule_priority_native r sets liftDict liftSet
+    (fun spec => liftIO (precompile_cost_estimate_native fs reader liftChannel (spec.map specPath))) pkg
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Signal-channel operations use their installed runtime. An invalid channel
+state is the only error ignored by the broadcast loop. -/
+def broadcast_signal_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val
+    E Cnd ChanLock ChanTask Waiter ChanTok : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (r : channels.Runtime E (BackgroundWorld T W) T.SigChan Cnd ChanLock ChanTask Waiter ChanTok (JInt .i32))
+    (raise : channels.Error E ChanTask → PError) (sig : JInt .i32) :
+    M PError (BackgroundWorld T W) Unit := fun before =>
+  lock_BG_native_body lr (fun world =>
+    let sendAll : M PError (BackgroundWorld T W) Unit := do
+      for ch in world.1.signal_channels do
+        let sendOne : M PError (BackgroundWorld T W) Unit := fun state =>
+          let send : channels.M E ChanTask (BackgroundWorld T W) Unit := do
+            if ← channels.isopen r ch then
+              discard (channels.put r pure ch sig)
+          match send.run state with
+          | none => none
+          | some (.ok result) => some (.ok result)
+          | some (.error (.invalidState _ _, next)) => some (.ok ((), next))
+          | some (.error (err, next)) => some (.error (raise err, next))
+        sendOne
+    sendAll world) before.1 before
+
+/-- Convert before entering the locked signal operation. -/
+def broadcast_signal_integer_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val
+    E Cnd ChanLock ChanTask Waiter ChanTok : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (r : channels.Runtime E (BackgroundWorld T W) T.SigChan Cnd ChanLock ChanTask Waiter ChanTok (JInt .i32))
+    (raise : channels.Error E ChanTask → PError) (sig : Int) :
+    M PError (BackgroundWorld T W) Unit :=
+  match JInt.convert "Int32" .i32 sig with
+  | .error _ => throw .inexactError
+  | .ok signal => broadcast_signal_native lr r raise signal
+
+def lift_background_signal_channel {E Task W A : Type}
+    (raise : channels.Error E Task → PError) (action : channels.M E Task W A) :
+    M PError W A := fun world =>
+  match action.run world with
+  | none => none
+  | some (.ok result) => some (.ok result)
+  | some (.error (err, next)) => some (.error (raise err, next))
+
+/-- Allocate `Channel{Int32}(32)` before registering it in the background state. -/
+def make_signal_channel_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val
+    E Cnd ChanLock ChanTask Waiter ChanTok : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (r : channels.Runtime E (BackgroundWorld T W) T.SigChan Cnd ChanLock ChanTask Waiter ChanTok (JInt .i32))
+    (raise : channels.Error E ChanTask → PError) :
+    M PError (BackgroundWorld T W) T.SigChan := do
+  let ch ← lift_background_signal_channel raise (channels.construct r (ji 32))
+  fun before =>
+    let action : M PError (BackgroundWorld T W) T.SigChan := do
+      lock_BG_native_body lr (fun world =>
+        some (.ok ((), ({ world.1 with signal_channels := world.1.signal_channels ++ [ch] }, world.2)))) before.1
+      return ch
+    action before
+
+/-- Request a graceful interruption or cancellation under the background
+lock, then close the request channel. A send error precedes the close. -/
+def stop_background_precompile_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val
+    E Cnd ChanLock ChanTask Waiter ChanTok ReqE ReqCnd ReqLock ReqTask ReqWaiter ReqTok Request : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (tr : task.Runtime PError (BackgroundWorld T W) T.Tsk Q T.Lock Entry Slot Src Tok LS Val)
+    (sig : channels.Runtime E (BackgroundWorld T W) T.SigChan Cnd ChanLock ChanTask Waiter ChanTok (JInt .i32))
+    (raise : channels.Error E ChanTask → PError)
+    (req : channels.Runtime ReqE (BackgroundWorld T W) T.ReqChan ReqCnd ReqLock ReqTask ReqWaiter ReqTok Request)
+    (graceful : Bool := true) : M PError (BackgroundWorld T W) Bool := fun before =>
+  lock_BG_native_body lr (fun world =>
+    let action : M PError (BackgroundWorld T W) Bool := do
+      let some t := world.1.task | return false
+      if ← task.istaskdone tr t then return false
+      let update : M PError (BackgroundWorld T W) Unit := fun current =>
+        let state := if graceful then { current.1 with interrupt_requested := true }
+          else { current.1 with cancel_requested := true }
+        some (.ok ((), (state, current.2)))
+      update
+      if !graceful then broadcast_signal_native lr sig raise (JInt.lit .i32 9)
+      fun current =>
+        match (channels.closeDefault req current.1.work_channel).run current with
+        | none => none
+        | some (.ok (_, next)) | some (.error (_, next)) => some (.ok (true, next))
+    action world) before.1 before
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `detect_circular_deps!`, lines 1145–1164. Each circular
+package notifies its matching events before the next package is scanned. -/
+def detect_circular_deps_native {W Cmd Flags Event Q L Tok Wake Io V Ty : Type}
+    (hash : PkgId → JInt .u64) (tablesz : Nat → Nat)
+    (liftDict : {A : Type} → dict.DictResult A → M PError W A)
+    (events : lock.EventOps PError W Event Q L Tok Wake)
+    (direct : dict.DictState PkgId (List PkgId)) (serial : List PkgId)
+    (processed : dict.DictState (PkgId × (Cmd × Flags)) Event)
+    (ctx : show.IOContext Io V) (any : show.AnyOps V Ty)
+    (parents : dict.DictState PkgId PkgId) (colorHash : util.Color → JInt .u64)
+    (colors : Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes))
+    (liftText : {A : Type} → Except (show.ShowError ⊕ dict.DictError) A → M PError W A)
+    (lockIO : {A : Type} → show.IOContext Io V → M PError W A → M PError W A)
+    (styled : show.IOContext Io V → Bytes → util.Color → M PError W Unit)
+    (print : show.IOContext Io V → Bytes → M PError W Unit) (warningColor : M PError W util.Color) :
+    M PError W (List PkgId) := do
+  let (circular, cycles) ← loop
+    (S := Nat × CycleScan × List PkgId) (fun (cursor, scan, circular) => do
+      match ← liftDict (dict.iteratePart direct .keys cursor) with
+      | none => return .inl (circular.reverse, scan.cycles)
+      | some (pkg, next) =>
+        if !scan.stack.isEmpty then throw .assertionError
+        if serial.any (pkgid.eq pkg) then return .inr (next, scan, circular)
+        let (cyclic, updated) ← (show M PError W (Bool × CycleScan) from fun world =>
+          match scan_pkg_native hash tablesz direct pkg scan with
+          | none => none
+          | some (.error (err, _)) => liftDict (.error err) world
+          | some (.ok result) => some (.ok (result, world)))
+        if !cyclic then return .inr (next, updated, circular)
+        loop (fun idx => do
+          match ← liftDict (dict.iterateNext processed idx) with
+          | none => return .inl ()
+          | some ((config, evt), next) =>
+            if pkgid.eq config.1 pkg then lock.notifyEvent events evt
+            return .inr next) processed.idxfloor
+        return .inr (next, updated, pkg :: circular))
+    (direct.idxfloor, ⟨[], dict.dictEmpty _ _, []⟩, [])
+  if !circular.isEmpty then
+    let text ← liftText (excluded_circular_deps_explanation_native any ctx hash colorHash colors parents circular cycles)
+    printpkgstyle lockIO styled print ctx (lit "Warning") text (← warningColor)
+  return circular
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Source: `keyboard_tip`, lines 1535–1548. On the confirmation branch
+the wall clock is read before the ceiling conversion and color lookup. -/
+def keyboard_tip_native {W Io Ptr CStr WStr WChar RefU64 : Type} {T : Rt}
+    (lib : libc.LibcOps W Io Ptr CStr WStr WChar RefU64)
+    (infoColor : io.M W util.Color) (s : BackgroundPrecompileState T) :
+    io.M W (Bytes × util.Color) := do
+  if !s.monitoring || !s.key_listening then return ([], .symbol "default")
+  if s.confirming != lit "none" then
+    let delta := float.sub_float s.confirm_deadline (← libc.time lib)
+    let rounded := JuliaLean.MathCov.FloatFuncs.roundM (T := .f64) delta .Up
+    let seconds ← io.liftJl (float.round_ToZero .i64 (Tf := .f64) rounded)
+    let msg := (_confirm_messages s.confirming).getD s.confirming
+    return (lit "Press Enter to " ++ msg ++ lit " (ignoring in " ++ istr (ji (max 0 seconds.val)) ++ lit "s)",
+      ← infoColor)
+  if s.detachable then
+    return (lit "Press `?` for help, `c` to cancel, `d` to detach.", .symbol "default")
+  return (lit "Press `?` for help, `c` to cancel.", .symbol "default")
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo)
+
+/-- Insert the package under both locks before waking the package watchers. -/
+def mark_completed_pkgid_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val CQ CL CT CI CS CR CK CX CV : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (r : condition.Runtime PError (BackgroundWorld T W) CQ CL CT CI CS CR CK CX CV)
+    (asCondition : T.Cond → condition.GenericCondition CQ CL)
+    (sets : JuliaLean.base.set.DictRuntime pkgid.PkgId)
+    (readSet : T.Dict pkgid.PkgId Unit → JuliaLean.base.set.SetModel pkgid.PkgId)
+    (writeSet : T.Dict pkgid.PkgId Unit → JuliaLean.base.set.SetModel pkgid.PkgId → T.Dict pkgid.PkgId Unit)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (BackgroundWorld T W) A)
+    (pkg : pkgid.PkgId) : M PError (BackgroundWorld T W) Unit := fun before =>
+  lock_BG_native_body lr (fun world =>
+    let c := asCondition world.1.pkg_done
+    let action : M PError (BackgroundWorld T W) Unit := do
+      condition.lockCondition r c
+      finallyDo (do
+        let insert : M PError (BackgroundWorld T W) Unit := fun current =>
+          let old := current.1.completed_pkgids
+          let change : M PError (BackgroundWorld T W) Unit := do
+            let updated ← liftSet (JuliaLean.base.set.setPushMethod sets ⟨some, pure, pkgid.eq⟩ pkg (readSet old))
+            fun next => some (.ok ((), ({ next.1 with completed_pkgids := writeSet old updated }, next.2)))
+          change current
+        insert
+        discard (condition.notifyKw r c)) (condition.unlockCondition r c)
+    action world) before.1 before
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+inductive ConflictMessageError where
+  | format (err : PError)
+  | path (err : path.PathError)
+  | color (err : dict.DictError)
+
+abbrev ConflictColors :=
+  Unit → dict.DictResult (dict.DictState util.Color Bytes × dict.DictState util.Color Bytes)
+
+def conflictNames (names : List Bytes) : Except ConflictMessageError Bytes :=
+  (format_names_list (m := Except PError) names).mapError .format
+
+/-- Source: `stacked_conflicts_message`, lines 2332–2342. -/
+def stacked_conflicts_message_native
+    (os : path.Platform) (ops : path.StringOps) (fs : path.FileSystemOps)
+    (depots : List path.Path) (colorHash : util.Color → JInt .u64) (colors : ConflictColors)
+    (warnColor : util.Color) (dependents deps : List Bytes) (envdir : path.Path) (hascolor : Bool) :
+    Except ConflictMessageError Bytes := do
+  let oneDependent := dependents.length == 1
+  let one := deps.length == 1
+  let dependentsText ← conflictNames dependents
+  let env ← (env_display_name_native os ops fs depots envdir).mapError .path
+  let depText ← conflictNames deps
+  let mismatch ← (color_string_native colorHash colors
+    (lit (if one then "has a different version" else "have different versions")) warnColor hascolor).mapError .color
+  return lit "  " ++ dependentsText ++ lit (if oneDependent then " is from " else " are from ") ++ env ++
+    lit ", where " ++ depText ++ lit " " ++ mismatch ++
+    lit " than in the active environment,\n  so " ++ lit (if oneDependent then "it is" else "they are") ++
+    lit " being precompiled against the active environment's version" ++ lit (if one then "" else "s") ++
+    lit ".\n  Mixing versions may violate compat requirements and cause unexpected errors.\n  To avoid this, give " ++
+    depText ++ lit " the same version in both environments."
+
+/-- Source: `loaded_conflicts_message`, lines 2353–2364, after keyword defaults. -/
+def loaded_conflicts_message_text
+    (colorHash : util.Color → JInt .u64) (colors : ConflictColors) (warnColor : util.Color)
+    (names : List Bytes) (hascolor ongoing cancelable defaultEnv : Bool) :
+    Except ConflictMessageError Bytes := do
+  let one := names.length == 1
+  let namesText ← conflictNames names
+  let mismatch ← (color_string_native colorHash colors
+    (lit (if one then "is loaded at a different version" else "are loaded at different versions"))
+    warnColor hascolor).mapError .color
+  return lit "  " ++ namesText ++ lit " " ++ mismatch ++ lit " than in the manifest, so " ++
+    lit (if one then "its" else "their") ++ lit " dependents " ++ lit (if ongoing then "are being" else "were") ++
+    lit " precompiled.\n  Mixing versions may violate compat requirements and cause unexpected errors.\n" ++
+    lit "  To use the manifest version" ++ lit (if one then "" else "s") ++ lit " instead, " ++
+    lit (if cancelable && ongoing then "press `c` to cancel then " else "") ++
+    lit (if defaultEnv then "restart julia." else "restart julia with `--project` set.")
+
+def loaded_conflicts_message_native {W Path Vector Callback : Type} [BEq Path]
+    (paths : initdefs.PathOps W Path) (vec : initdefs.VectorOps W Vector Path)
+    (proj : initdefs.ProjectOps W Path Vector Callback)
+    (colorHash : util.Color → JInt .u64) (colors : ConflictColors) (warnColor : util.Color)
+    (liftText : Except ConflictMessageError Bytes → io.M W Bytes)
+    (names : List Bytes) (hascolor ongoing cancelable : Bool) (defaultEnv : Option Bool := none) :
+    io.M W Bytes := do
+  let defaultEnv ← (show io.M W Bool from match defaultEnv with
+    | some value => pure value
+    | none => do
+      let active ← initdefs.activeProject paths vec proj
+      let default ← initdefs.loadPathExpand paths vec proj (paths.literal "@v#.#")
+      return active == default)
+  liftText (loaded_conflicts_message_text colorHash colors warnColor names hascolor ongoing cancelable defaultEnv)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.uuid (UUID)
+
+structure WorkspaceTables where
+  deps : dict.DictState UUID Bytes
+  seen : JuliaLean.base.set.SetModel Bytes
+
+section nativeWorkspace
+
+variable {X Y E D CI CF V : Type}
+
+abbrev WorkspaceWorld (X D CI CF : Type) := WorkspaceTables × loading.World X D CI CF
+abbrev WorkspaceM (X D CI CF E : Type) :=
+  M (loading.LErr E ⊕ JuliaLean.base.set.Error) (WorkspaceWorld X D CI CF)
+
+def workspaceLoading {o : loading.LOps X Y E D CI CF V} {A : Type}
+    (action : loading.LM o A) : WorkspaceM X D CI CF E A := fun (tables, before) =>
+  match action.run.run before with
+  | none => none
+  | some (.error err, next) => some (.error (.inl err, (tables, next)))
+  | some (.ok value, next) => some (.ok (value, (tables, next)))
+
+private def workspaceInsert {o : loading.LOps X Y E D CI CF V} (tablesz : Nat → Nat)
+    (uuid : Bytes) (name : Bytes) : WorkspaceM X D CI CF E Unit := do
+  let id ← workspaceLoading (o := o) (loading.liftL o (o.UUID_String uuid))
+  fun (tables, state) =>
+    match dict.setindexTyped o.hash_UUID (· == ·) tablesz ⟨some, pure⟩ tables.deps name id with
+    | .ok deps => some (.ok ((), ({ tables with deps }, state)))
+    | .error err => some (.error (.inr (.dictionary err), (tables, state)))
+
+private def workspaceSeen (ops : JuliaLean.base.set.DictRuntime Bytes) (p : Bytes) :
+    WorkspaceM X D CI CF E Bool := fun (tables, state) =>
+  match JuliaLean.base.set.setInMethod ops p tables.seen with
+  | .error err => some (.error (.inr err, (tables, state)))
+  | .ok true => some (.ok (true, (tables, state)))
+  | .ok false =>
+    match JuliaLean.base.set.setPushMethod ops ⟨some, pure, ops.equal⟩ p tables.seen with
+    | .error err => some (.error (.inr err, (tables, state)))
+    | .ok seen => some (.ok (false, ({ tables with seen }, state)))
+
+inductive WorkspaceFrame where
+  | project (path : Bytes)
+  | member (projectPath member : Bytes)
+
+/-- Walk workspace members depth first, preserving both changed collections
+if path lookup, parsing, or UUID conversion fails. -/
+def collect_workspace_deps_bang_native (o : loading.LOps X Y E D CI CF V)
+    (seenOps : JuliaLean.base.set.DictRuntime Bytes) (tablesz : Nat → Nat) (projectFile : Bytes) :
+    WorkspaceM X D CI CF E Unit :=
+  loop (fun (frames : List WorkspaceFrame) => do
+    match frames with
+    | [] => return .inl ()
+    | .member project member :: rest =>
+      let result ← workspaceLoading (o := o) (do
+        loading.env_project_file o (← loading.joinpath o [← loading.dirname o project, member]))
+      return .inr (match result with
+        | .inl _ => rest
+        | .inr path => .project path :: rest)
+    | .project input :: rest =>
+      let projectFile ← workspaceLoading (o := o) (loading.abspath o input)
+      if ← workspaceSeen seenOps projectFile then return .inr rest
+      let project ← workspaceLoading (o := o) (loading.parsed_toml o projectFile)
+      let deps ← workspaceLoading (o := o) (do
+        let some entry ← loading.tget o project (lit "deps") | return []
+        let table ← loading.tableOf o (← loading.asDict o entry)
+        return o.toml.dict.pairs table)
+      for (name, raw) in deps do
+        let uuid ← workspaceLoading (o := o) (loading.asString o raw)
+        workspaceInsert (o := o) tablesz uuid name
+      let name ← workspaceLoading (o := o) (do loading.asStringOpt o (← loading.tget o project (lit "name")))
+      let uuid ← workspaceLoading (o := o) (do loading.asStringOpt o (← loading.tget o project (lit "uuid")))
+      if let (some name, some uuid) := (name, uuid) then
+        workspaceInsert (o := o) tablesz uuid name
+      let projects ← workspaceLoading (o := o) (do
+        let some ws ← loading.asDictOpt o (← loading.tget o project (lit "workspace")) | return []
+        match ← loading.tget o ws (lit "projects") with
+        | none | some (.str _) => pure []
+        | some (.vector v) =>
+          let members ← loading.vectorString? o (.vector v)
+          match members with
+          | some paths => pure paths
+          | none => loading.throwL o .typeError
+        | some _ => loading.throwL o .typeError)
+      return .inr (projects.map (.member projectFile) ++ rest)) [.project projectFile]
+
+/-- Follow the base projects before allocating the two workspace tables. -/
+def collect_workspace_deps_native (o : loading.LOps X Y E D CI CF V)
+    (seenOps : JuliaLean.base.set.DictRuntime Bytes) (tablesz : Nat → Nat) (projectFile : Bytes) :
+    M (loading.LErr E ⊕ JuliaLean.base.set.Error) (loading.World X D CI CF) (dict.DictState UUID Bytes) := do
+  let root ← loop (fun path => fun world =>
+    match (loading.base_project o path).run.run world with
+    | none => none
+    | some (.error err, next) => some (.error (.inl err, next))
+    | some (.ok none, next) => some (.ok (.inl path, next))
+    | some (.ok (some base), next) => some (.ok (.inr base, next))) projectFile
+  fun world =>
+    match collect_workspace_deps_bang_native o seenOps tablesz root
+      (⟨dict.dictEmpty _ _, JuliaLean.base.set.emptySet⟩, world) with
+    | none => none
+    | some (.error (err, (_, next))) => some (.error (err, next))
+    | some (.ok (_, (tables, next))) => some (.ok (tables.deps, next))
+
+end nativeWorkspace
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+
+abbrev ProgressWorld (W : Type) := MiniProgressBar × W
+
+def progressPercentage (count limit : JInt64) : F64 :=
+  if limit.val = 0 then fl 0
+  else float.mul_float (float.div_float (float.sitofp .f64 count) (float.sitofp .f64 limit))
+    (fl 0x4059000000000000)
+
+private def drawProgressBuffer {E V Buffer : Type}
+    (size : JInt64 × JInt64)
+    (styleOps : util.ColorOutputOps (JuliaLean.base.strings.io.BufferShowM E) Unit V Buffer)
+    (boundsError : E) (carriageReturn : Bool) (stream : show.JIO Unit V)
+    (text : ProgressText) : JuliaLean.base.strings.io.BufferShowM E Unit := do
+  let put := show.printBytes (JuliaLean.base.strings.io.bufferPrims size) stream
+  let styled := fun chunks color bold =>
+    util.printstyledIO (E := show.ShowError) styleOps
+      (fun io chunks => chunks.forM (show.printBytes (JuliaLean.base.strings.io.bufferPrims size) io))
+      stream chunks (bold := bold) (color := color)
+  put text.indent.bytes
+  let heading :: rest := text.headers | JuliaLean.base.strings.io.throwCallback boundsError
+  styled [heading.view.bytes, lit " "] (.symbol "green") true
+  styled [joinB (lit " ") (rest.map (·.view.bytes))] (.symbol "normal") false
+  put (lit " ")
+  styled [text.filled.bytes] text.color false
+  if let some (more, run) := text.remainder then
+    styled [lit (if more then "╸" else "╺")] (if more then text.color else .symbol "light_black") false
+    styled [run.bytes] (.symbol "light_black") false
+  styled [lit " "] (.symbol "light_black") false
+  put text.status
+  if carriageReturn then put (lit "\r")
+
+/-- Source: `show_progress`, lines 488–536. The bar's mutation precedes
+display-size lookup, formatting and the single outer write. -/
+def show_progress_native {W Io V Ty E Buffer CI Ptr CStr WStr WChar RefU64 : Type}
+    (lib : libc.LibcOps (ProgressWorld W) CI Ptr CStr WStr WChar RefU64)
+    (liftClock : {A : Type} → io.M (ProgressWorld W) A → M PError (ProgressWorld W) A)
+    (p : show.IOPrims (M PError (ProgressWorld W)) Io V)
+    (liftDisplay : {A : Type} → Except show.ShowError A → M PError (ProgressWorld W) A)
+    (display : show.IOPrims (Except show.ShowError) Io V)
+    (parent : show.IOPrims (JuliaLean.base.strings.io.BufferShowM E) Io V)
+    (any : show.AnyOps V Ty) (stream : show.JIO Io V)
+    (size : JInt64 × JInt64)
+    (styles : util.ColorOutputOps (JuliaLean.base.strings.io.BufferShowM E) Unit V Buffer)
+    (boundsError : E) (liftText : {A : Type} → Strings.SJl A → M PError (ProgressWorld W) A)
+    (liftBuffer : {A : Type} → Except (JuliaLean.base.strings.io.Error E) A →
+      M PError (ProgressWorld W) A)
+    (timeGran : M PError (ProgressWorld W) F64) (pctGran : M PError (ProgressWorld W) F64)
+    (cw : UInt32 → Int) (termwidth : Option JInt64 := none) (carriageReturn : Bool := true) :
+    M PError (ProgressWorld W) Unit := fun before =>
+  let bar := before.1
+  let action : M PError (ProgressWorld W) Unit := do
+    let perc := progressPercentage bar.current bar.max
+    let prev := progressPercentage bar.prev bar.max
+    if !bar.always_reprint && bar.has_shown then
+      let gran ← pctGran
+      if !(float.lt_float gran (float.sub_float perc prev)) then return ()
+    let now ← liftClock (libc.time lib)
+    if !bar.always_reprint && bar.has_shown then
+      let gran ← timeGran
+      if float.lt_float (float.sub_float now bar.time_shown) gran then return ()
+    let update : M PError (ProgressWorld W) Unit := fun w =>
+      some (.ok ((), ({ w.1 with time_shown := now, prev := bar.current, has_shown := true }, w.2)))
+    update
+    let width ← (show M PError (ProgressWorld W) JInt64 from match termwidth with
+      | some width => pure width
+      | none => Prod.snd <$> liftDisplay (show.displaysize display any stream))
+    let text ← liftText (progress_text_native cw bar width perc)
+    let captured ← liftBuffer (JuliaLean.base.strings.io.sprintIOBuffer
+      (JuliaLean.base.iobuffer.bitsConversions .i64) size any (.io parent stream) (ji 0)
+      (drawProgressBuffer size styles boundsError carriageReturn) text)
+    show.printBytes p stream captured.bytes
+  action before
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+
+structure ProcessJobTable (Key Buffer : Type) where
+  rows : dict.DictState Key Nat
+  jobs : Nat → PrecompileJob Buffer
+
+structure ProcessSamples (Key Buffer : Type) where
+  cpu : dict.DictState (JInt .i32) F64
+  counts : Nat → dict.DictState (JInt .i32) (JInt .u64)
+  jobTable : ProcessJobTable Key Buffer
+
+structure ProcessReader (W : Type) where
+  read : Bytes → io.M W Strings.JStr
+  pageSize : io.M W (JInt .i32)
+  pidInfo : JInt .i32 → JInt .i32 → JInt .u64 → JInt .i32 → io.M W (JInt .i32 × Bytes)
+  timebase : io.M W (JInt .u64 × JInt .u64)
+
+private def sampleProcess {W : Type} (linux apple : Bool) (r : ProcessReader W) (pid : JInt .i32)
+    (onError : io.Error → PError) : M PError W ProcStats := fun world =>
+  match process_stats_native linux apple r.read r.pageSize r.pidInfo r.timebase pid world with
+  | none => none
+  | some (.ok result) => some (.ok result)
+  | some (.error (err, next)) => some (.error (onError err, next))
+
+private def recordPeak {K B : Type} (t : ProcessJobTable K B) (ref : Nat)
+    (rss : JInt .u64) : ProcessJobTable K B :=
+  let job := t.jobs ref
+  if job.peak_rss_bytes.val < rss.val then
+    { t with jobs := fun i => if i = ref then { job with peak_rss_bytes := rss } else t.jobs i }
+  else t
+
+private def forProcessJobs {W K : Type} (read : W → dict.DictState K Nat)
+    (liftDict : {A : Type} → dict.DictResult A → M PError W A)
+    (f : Nat → M PError W Unit) : M PError W Unit := fun before =>
+  loop (fun cursor =>
+    let step : M PError W (Unit ⊕ Nat) := do
+      let row ← fun w => liftDict (dict.iterateNext (read w) cursor) w
+      let some ((_, ref), next) := row | return .inl ()
+      f ref
+      return .inr next
+    step) (read before).idxfloor before
+
+private def getProcessState {S W : Type} : M PError (S × W) S :=
+  fun before => some (.ok (before.1, before))
+
+private def updateProcessState {S W : Type} (f : S → S) : M PError (S × W) Unit :=
+  fun before => some (.ok ((), (f before.1, before.2)))
+
+/-- Source: `sample_peak_rss!`, lines 2159–2175. A shared job reference
+retains its updated peak. Each distinct active PID is sampled once. -/
+def sample_peak_rss_native {K B W : Type} (linux apple : Bool)
+    (r : ProcessReader (ProcessJobTable K B × W))
+    (onError : io.Error → PError) (pidOps : JuliaLean.base.set.DictRuntime (JInt .i32))
+    (liftDict : {A : Type} → dict.DictResult A → M PError (ProcessJobTable K B × W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (ProcessJobTable K B × W) A) :
+    M PError (ProcessJobTable K B × W) Unit := fun before =>
+  let action : M PError (ProcessJobTable K B × W) Unit := do
+    if !(linux || apple) then return ()
+    let empty : JuliaLean.base.set.SetModel (JInt .i32) := JuliaLean.base.set.emptySet
+    discard (loop (fun (cursor, seen) => do
+      let row ← liftDict (dict.iterateNext (← getProcessState).rows cursor)
+      let some ((_, ref), next) := row | return .inl seen
+      let job := (← getProcessState).jobs ref
+      if !has_pid job then return .inr (next, seen)
+      if ← liftSet (JuliaLean.base.set.setInMethod pidOps job.pid seen) then return .inr (next, seen)
+      let seen ← liftSet (JuliaLean.base.set.setPushMethod pidOps ⟨some, pure, pidOps.equal⟩ job.pid seen)
+      let stats ← sampleProcess linux apple r job.pid onError
+      updateProcessState (fun t => recordPeak t ref stats.rss_bytes)
+      return .inr (next, seen)) (before.1.rows.idxfloor, empty))
+  action before
+
+private def putProcessSample {A : Type} (pidOps : JuliaLean.base.set.DictRuntime (JInt .i32))
+    (table : dict.DictState (JInt .i32) A) (pid : JInt .i32) (value : A) :
+    dict.DictResult (dict.DictState (JInt .i32) A) :=
+  dict.setindexTyped pidOps.hash pidOps.equal pidOps.tablesz ⟨some, pure⟩ table value pid
+
+private def changeSampleCounts {K B : Type} (state : ProcessSamples K B)
+    (ref : Nat) (data : dict.DictState (JInt .i32) (JInt .u64)) : ProcessSamples K B :=
+  { state with counts := fun i => if i = ref then data else state.counts i }
+
+def clearProcessSamples {K B : Type} (pidOps : JuliaLean.base.set.DictRuntime (JInt .i32))
+    (rss : Nat) (s : ProcessSamples K B) : ProcessSamples K B :=
+  let clear := fun {A : Type} (t : dict.DictState (JInt .i32) A) =>
+    dict.emptyBang pidOps.fillSlots pidOps.unsetKey (fun _ f i j => if i = j then none else f j) t
+  changeSampleCounts { s with cpu := clear s.cpu } rss (clear (s.counts rss))
+
+/-- Source: `poll_process_stats!`, lines 2126–2154. Current RSS and CPU
+history refer to the same heap, so passing the same dictionary is visible. -/
+def poll_process_stats_native {K B W : Type} (linux apple : Bool)
+    (r : ProcessReader (ProcessSamples K B × W)) (onError : io.Error → PError)
+    (pidOps : JuliaLean.base.set.DictRuntime (JInt .i32))
+    (liftDict : {A : Type} → dict.DictResult A → M PError (ProcessSamples K B × W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (ProcessSamples K B × W) A)
+    (rss history : Nat) (dt : F64) : M PError (ProcessSamples K B × W) Unit := do
+  updateProcessState (clearProcessSamples pidOps rss)
+  if !(linux || apple) then return ()
+  forProcessJobs (·.1.jobTable.rows) liftDict (fun ref => do
+    let job := (← getProcessState).jobTable.jobs ref
+    if !has_pid job then return ()
+    let pid := job.pid
+    if ← liftDict (dict.haskey pidOps.hash pidOps.equal (← getProcessState).cpu pid) then return ()
+    let stats ← sampleProcess linux apple r pid onError
+    if stats.cpu_ns.val = 0 then return ()
+    let previous ← liftDict (dict.get pidOps.hash pidOps.equal ((← getProcessState).counts history) pid stats.cpu_ns)
+    let previous := previous.elim id id
+    let delta := if stats.cpu_ns.val ≥ previous.val then stats.cpu_ns - previous else JInt.lit .u64 0
+    let times ← liftDict (putProcessSample pidOps ((← getProcessState).counts history) pid stats.cpu_ns)
+    updateProcessState (fun s => changeSampleCounts s history times)
+    let pct := if float.lt_float (fl 0) dt then
+      float.mul_float (float.div_float (float.div_float (float.uitofp .f64 delta) (fl 0x41CDCD6500000000))
+        dt) (fl 0x4059000000000000)
+      else fl 0
+    let capped := JuliaLean.MathCov.Bits.minFloat (T := .f64) pct (fl 0x408F3F3333333333)
+    let cpu ← liftDict (putProcessSample pidOps (← getProcessState).cpu pid capped)
+    updateProcessState (fun s => { s with cpu })
+    if stats.rss_bytes.val > 0 then
+      let memory ← liftDict (putProcessSample pidOps ((← getProcessState).counts rss) pid stats.rss_bytes)
+      updateProcessState (fun s => changeSampleCounts { s with jobTable := recordPeak s.jobTable ref stats.rss_bytes }
+        rss memory))
+  let jobs := (← getProcessState).jobTable
+  let live ← loop (fun (cursor, live) => do
+    let row ← liftDict (dict.iterateNext jobs.rows cursor)
+    let some ((_, ref), next) := row | return .inl live
+    let job := jobs.jobs ref
+    if !has_pid job then return .inr (next, live)
+    return .inr (next, ← liftSet (JuliaLean.base.set.setPushMethod pidOps ⟨some, pure, pidOps.equal⟩ job.pid live)))
+    (jobs.rows.idxfloor, JuliaLean.base.set.emptySet)
+  loop (fun cursor => do
+    let table := (← getProcessState).counts history
+    let entry ← liftDict (dict.iteratePart table .keys cursor)
+    let some (pid, next) := entry | return .inl ()
+    if !(← liftSet (JuliaLean.base.set.setInMethod pidOps pid live)) then
+      let updated ← liftDict (dict.deleteKey pidOps.hash pidOps.equal pidOps.unsetKey
+        (fun _ f i j => if i = j then none else f j) table pid)
+      updateProcessState (fun s => changeSampleCounts s history updated)
+    return .inr next) ((← getProcessState).counts history).idxfloor
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+
+structure StopState (T : Rt) (W : Type) where
+  background : BackgroundPrecompileState T
+  session : PrecompileSession T
+  world : W
+
+/-- Source: `should_stop`, lines 2177–2194. Snapshot both flags under the
+background lock, release it, then publish a stop and wake the events once. -/
+def should_stop_native {T : Rt} {W Q Spin Entry Slot Src Tok LS Val EQ EL ET EV : Type}
+    (lr : lock.Runtime PError (StopState T W) T.Lock T.Tsk Q Spin Entry Slot Src Tok LS Val)
+    (events : lock.EventOps PError (StopState T W) T.Ev EQ EL ET EV)
+    (readEvents : T.Dict (PkgConfig T) T.Ev → dict.DictState (PkgConfig T) T.Ev)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (StopState T W) A) :
+    M PError (StopState T W) Bool := fun before =>
+  let action : M PError (StopState T W) Bool := do
+    let (interrupted, canceled) ← lock_BG_native_body lr
+      (fun w => some (.ok ((w.background.interrupt_requested, w.background.cancel_requested), w)))
+      before.background
+    if !(interrupted || canceled) then
+      (fun w => some (.ok (w.session.interrupted_or_done, w)) : M PError (StopState T W) Bool)
+    else
+      let publish : M PError (StopState T W) Unit := do
+        let update : M PError (StopState T W) Bool := fun w =>
+          let old := w.session
+          let session := { old with
+            interrupted := old.interrupted || interrupted
+            canceled := old.canceled || canceled
+            interrupted_or_done := true }
+          some (.ok (!old.interrupted_or_done, { w with session }))
+        if ← update then
+          let read : M PError (StopState T W) (dict.DictState (PkgConfig T) T.Ev) :=
+            fun w => some (.ok (readEvents w.session.was_processed, w))
+          let table ← read
+          loop (fun cursor => do
+            let row ← liftDict (dict.iteratePart table .vals cursor)
+            let some (event, next) := row | return .inl ()
+            lock.notifyEvent events event
+            return .inr next) table.idxfloor
+          let first : M PError (StopState T W) T.Ev := fun w => some (.ok (w.session.first_started, w))
+          lock.notifyEvent events (← first)
+      let acquirePrint : M PError (StopState T W) Unit :=
+        fun w => lock.lockReentrantBody lr publish w.session.print_lock .default w
+      acquirePrint
+      return true
+  action before
+
+/-- Source: `describe_pkg`, lines 2202–2217. Cache flag translation is
+only evaluated for sessions with multiple configurations. -/
+def describe_pkg_native {X Y E D CI CF V : Type}
+    (o : loading.LOps X Y E D CI CF V) (liftDict : {A : Type} → dict.DictResult A → loading.LM o A)
+    (hash : pkgid.PkgId → JInt .u64) (colorHash : util.Color → JInt .u64) (colors : ConflictColors)
+    (parents : dict.DictState pkgid.PkgId pkgid.PkgId)
+    (pkg : pkgid.PkgId) (project serial hascolor : Bool) (nconfigs : Nat)
+    (flags : List Bytes) (cacheFlags defaultFlags : loading.CacheFlags) : loading.LM o Bytes := do
+  let dim := fun text => liftDict (color_string_native colorHash colors text (.symbol "light_black") hascolor)
+  let short ← liftDict (full_name_native hash parents pkg)
+  let mut result ← (if project then pure short else dim short)
+  if serial then result := result ++ (← dim (lit " (serial)"))
+  if nconfigs > 1 then
+    if !flags.isEmpty then
+      result := result ++ (← dim (lit " `" ++ joinB (lit " ") flags ++ lit "`"))
+    let translated ← loading.translate_cache_flags o ⟨istr⟩ cacheFlags defaultFlags
+    result := result ++ (← dim (lit " " ++ joinB (lit " ") translated))
+  return result
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+
+def graphRows {K V : Type} (d : dict.DictState K V) :
+    Nat → Nat → dict.DictResult (List (K × V))
+  | 0, _ => .ok []
+  | fuel + 1, cursor => do
+    let some (row, next) ← dict.iterateNext d cursor | return []
+    return row :: (← graphRows d fuel next)
+
+structure GraphDictionaryOps (W : Type) where
+  uuids : JuliaLean.base.set.DictRuntime UUID
+  pkgs : JuliaLean.base.set.DictRuntime PkgId
+  dictResult : {A : Type} → dict.DictResult A → M PError W A
+  setError : JuliaLean.base.set.Error → PError
+
+section nativeBuildGraph
+
+variable {W : Type} (g : GraphDictionaryOps W)
+
+private def graphGet {A : Type} (table : dict.DictState PkgId A) (pkg : PkgId) : M PError W A :=
+  g.dictResult (dict.getindex g.pkgs.hash pkgid.eq table pkg)
+
+private def graphPut {A : Type} (table : dict.DictState PkgId A) (pkg : PkgId) (value : A) :
+    M PError W (dict.DictState PkgId A) :=
+  g.dictResult (dict.setindexTyped g.pkgs.hash pkgid.eq g.pkgs.tablesz ⟨some, pure⟩ table value pkg)
+
+def graphAllRows {K V : Type} (table : dict.DictState K V) : M PError W (List (K × V)) :=
+  g.dictResult (graphRows table table.size table.idxfloor)
+
+private def graphReachable (deps : dict.DictState UUID (List UUID)) (root : UUID)
+    (seen : JuliaLean.base.set.SetModel UUID) : M PError W (JuliaLean.base.set.SetModel UUID) :=
+  fun w => match collect_reachable_native g.uuids deps 0 root (fun _ => seen) with
+    | none => none
+    | some (.error (err, _)) => some (.error (g.setError err, w))
+    | some (.ok (_, updated)) => some (.ok (updated 0, w))
+
+private def graphIndirect (deps : dict.DictState PkgId (List PkgId)) (root : PkgId) :
+    M PError W (JuliaLean.base.set.SetModel PkgId) :=
+  fun w => match visit_indirect_deps_native g.pkgs deps 0 1 root (fun _ => JuliaLean.base.set.emptySet) with
+    | none => none
+    | some (.error (err, _)) => some (.error (g.setError err, w))
+    | some (.ok (_, updated)) => some (.ok (updated 1, w))
+
+private def graphSetContains {A : Type} (ops : JuliaLean.base.set.DictRuntime A)
+    (set : JuliaLean.base.set.SetModel A) (key : A) : M PError W Bool :=
+  match JuliaLean.base.set.setInMethod ops key set with
+  | .ok yes => pure yes
+  | .error err => throw (g.setError err)
+
+private def nativeExtensionPass (exts : List PkgId) (deps : dict.DictState PkgId (List PkgId)) :
+    M PError W (dict.DictState PkgId (List PkgId) × Bool) := do
+  let rows ← graphAllRows g deps
+  let mut indirect := dict.dictEmpty PkgId (JuliaLean.base.set.SetModel PkgId)
+  for (pkg, _) in rows do
+    indirect ← graphPut g indirect pkg (← graphIndirect g deps pkg)
+  let mut direct := deps
+  let mut changed := false
+  for ext in exts do
+    let mut loadable := dict.dictEmpty PkgId Bool
+    let triggers ← graphGet g direct ext
+    for (pkg, _) in ← graphAllRows g direct do
+      let reach ← graphGet g indirect pkg
+      let hasTriggers ← triggers.allM (graphSetContains g g.pkgs reach)
+      loadable ← graphPut g loadable pkg (!(exts.any (pkgid.eq pkg)) &&
+        hasTriggers && !(triggers.any (pkgid.eq pkg)))
+    for (pkg, canLoad) in ← graphAllRows g loadable do
+      if canLoad then
+        let row ← graphGet g direct pkg
+        if !(← row.anyM (graphGet g loadable)) && !(row.any (pkgid.eq ext)) then
+          direct ← graphPut g direct pkg (row ++ [ext])
+          changed := true
+  return (direct, changed)
+
+/-- Source: `build_dep_graph`, lines 1022–1141. Use native table iteration
+throughout, including extension scans where order affects a later comparison. -/
+def build_dep_graph_native {X Y E D CI CF V SHA1 : Type} (o : loading.LOps X Y E D CI CF V)
+    (sysimage : PkgId → M PError W Bool) (debugOutside : PkgId → M PError W Unit)
+    (env : ExplicitEnv dict.DictState SHA1) (manifest fromLoading : Bool) (requested : List PkgId) :
+    M PError W (DepGraph dict.DictState) := do
+  let mut reachable : JuliaLean.base.set.SetModel UUID := JuliaLean.base.set.emptySet
+  let rootIds ← (show M PError W (List UUID) from
+    if manifest then return (← graphAllRows g env.workspace_deps).map Prod.fst
+    else return (← graphAllRows g env.project_deps).map Prod.snd)
+  for root in rootIds do
+    reachable ← graphReachable g env.deps root reachable
+  let uuidHash := g.uuids.hash
+  let uuidEq := g.uuids.equal
+  let nameOf := fun uuid => g.dictResult (dict.getindex uuidHash uuidEq env.names uuid)
+  let notInImage := fun pkg => (!·) <$> sysimage pkg
+  let mut direct := dict.dictEmpty PkgId (List PkgId)
+  let mut parents := dict.dictEmpty PkgId PkgId
+  let mut children := dict.dictEmpty PkgId (List PkgId)
+  let mut triggers := dict.dictEmpty PkgId (List PkgId)
+  for (uuid, _) in ← graphAllRows g reachable.dict do
+    if !(← g.dictResult (dict.haskey uuidHash uuidEq env.deps uuid)) then continue
+    let pkg := mkPkgId uuid (← nameOf uuid)
+    if ← sysimage pkg then continue
+    let deps ← g.dictResult (dict.getindex uuidHash uuidEq env.deps uuid)
+    let deps ← deps.mapM (fun u => mkPkgId u <$> nameOf u)
+    direct ← graphPut g direct pkg (← deps.filterM notInImage)
+    let exts ← g.dictResult (dict.get uuidHash uuidEq env.extensions uuid (dict.dictEmpty _ _))
+    for (name, dependencies) in ← graphAllRows g (exts.elim id id) do
+      let some ns := pkg.uuid | throw .methodError
+      let ext : PkgId := ⟨some (loading.uuid5 o ns name), name⟩
+      triggers ← graphPut g triggers ext [pkg]
+      let mut available := true
+      for dep in dependencies do
+        let trigger := mkPkgId dep (← nameOf dep)
+        let relevant ← graphSetContains g g.uuids reachable dep
+        if !relevant then
+          if !(← sysimage trigger) then
+            available := false
+            break
+        triggers ← graphPut g triggers ext ((← graphGet g triggers ext) ++ [trigger])
+      if !available then continue
+      parents ← graphPut g parents ext pkg
+      direct ← graphPut g direct ext (← (← graphGet g triggers ext).filterM notInImage)
+      let old ← g.dictResult (dict.get g.pkgs.hash pkgid.eq children pkg ([] : List PkgId))
+      children ← graphPut g children pkg (old.elim id id ++ [ext])
+  let roots ← (show M PError W (List PkgId) from
+    if manifest then return (← graphAllRows g env.workspace_deps).map (fun (uuid, name) => mkPkgId uuid name)
+    else return (← graphAllRows g env.project_deps).map (fun (name, uuid) => mkPkgId uuid name))
+  let mut project ← roots.filterM notInImage
+  let extRows ← graphAllRows g parents
+  let included := extRows.filter (fun (_, parent) => project.any (pkgid.eq parent))
+  let mut projectExtensions := dict.dictEmpty PkgId PkgId
+  for (ext, parent) in included do
+    projectExtensions ← graphPut g projectExtensions ext parent
+  project := project ++ (← graphAllRows g projectExtensions).map Prod.fst
+  let exts := extRows.map Prod.fst
+  for a in exts do
+    for b in exts do
+      let ta ← graphGet g triggers a
+      let tb ← graphGet g triggers b
+      if supsetStrict ta tb then
+        triggers ← graphPut g triggers a (ta ++ [b])
+        direct ← graphPut g direct a ((← graphGet g direct a) ++ [b])
+  direct ← loop (fun table => do
+    let (next, changed) ← nativeExtensionPass g exts table
+    return if changed then .inr next else .inl next) direct
+  let mut serial := []
+  if fromLoading then
+    for pkg in requested do
+      if !(← g.dictResult (dict.haskey g.pkgs.hash pkgid.eq direct pkg)) then
+        debugOutside pkg
+        direct ← graphPut g direct pkg []
+        project := project ++ [pkg]
+        serial := serial ++ [pkg]
+  return ⟨direct, parents, children, triggers, project, serial⟩
+
+end nativeBuildGraph
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.uuid (UUID)
+
+structure EnvNativeOps (S X Y E D CI CF V : Type) (o : loading.LOps X Y E D CI CF V) where
+  names : JuliaLean.base.set.DictRuntime Bytes
+  uuids : JuliaLean.base.set.DictRuntime UUID
+  dictResult : {A : Type} → dict.DictResult A → M PError (S × loading.World X D CI CF) A
+  loadingError : loading.LErr E → PError
+  setError : JuliaLean.base.set.Error → PError
+
+section nativeStdlib
+
+variable {S X Y E D CI CF V : Type} {o : loading.LOps X Y E D CI CF V}
+variable (ops : EnvNativeOps S X Y E D CI CF V o)
+
+def runEnvLoading {A : Type} (a : loading.LM o A) : M PError (S × loading.World X D CI CF) A :=
+  fun (state, world) => match a.run.run world with
+  | none => none
+  | some (.ok value, next) => some (.ok (value, (state, next)))
+  | some (.error err, next) => some (.error (ops.loadingError err, (state, next)))
+
+private def envStore {K V : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (table : dict.DictState K V) (key : K) (value : V) : M PError (S × loading.World X D CI CF) (dict.DictState K V) :=
+  ops.dictResult (dict.setindexTyped runtime.hash runtime.equal runtime.tablesz ⟨some, pure⟩ table value key)
+
+def envRows {K V : Type} (table : dict.DictState K V) : M PError (S × loading.World X D CI CF) (List (K × V)) :=
+  ops.dictResult (graphRows table table.size table.idxfloor)
+
+private def envGet {K V : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (table : dict.DictState K V) (key : K) : M PError (S × loading.World X D CI CF) V :=
+  ops.dictResult (dict.getindex runtime.hash runtime.equal table key)
+
+private def envHas {K V : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (table : dict.DictState K V) (key : K) : M PError (S × loading.World X D CI CF) Bool :=
+  ops.dictResult (dict.haskey runtime.hash runtime.equal table key)
+
+private def envGetOr {K V : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (table : dict.DictState K V) (key : K) (defaultValue : V) :
+    M PError (S × loading.World X D CI CF) (V ⊕ V) :=
+  ops.dictResult (dict.get runtime.hash runtime.equal table key defaultValue)
+
+private def envPush {K : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (set : JuliaLean.base.set.SetModel K) (key : K) :
+    M PError (S × loading.World X D CI CF) (JuliaLean.base.set.SetModel K) :=
+  match JuliaLean.base.set.setPushMethod runtime ⟨some, pure, runtime.equal⟩ key set with
+  | .ok updated => pure updated
+  | .error err => throw (ops.setError err)
+
+private def envContains {K : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (set : JuliaLean.base.set.SetModel K) (key : K) : M PError (S × loading.World X D CI CF) Bool :=
+  match JuliaLean.base.set.setInMethod runtime key set with
+  | .ok found => pure found
+  | .error err => throw (ops.setError err)
+
+private def envDictValue (o : loading.LOps X Y E D CI CF V) (table : Nat) (key : Bytes) :=
+  loading.tgetOrNew o table key >>= loading.asDict o
+
+private def envUuid (text : Bytes) : M PError (S × loading.World X D CI CF) UUID :=
+  runEnvLoading ops (loading.liftL o (o.UUID_String text))
+
+private def envTriggers (value : JuliaLean.base.toml.parser.Val X) : loading.LM o (List Bytes) := do
+  match value with
+  | .str name => return [name]
+  | value =>
+    let some names ← loading.vectorString? o value | loading.throwL o .typeError
+    return names
+
+/-- Source: `fixup_stdlib_deps!`, lines 859–911. Tables in the supplied
+environment are mutated in source order, including before an exception. -/
+def fixup_stdlib_deps_native {SHA1 : Type}
+    (runtime : EnvNativeOps (ExplicitEnv dict.DictState SHA1) X Y E D CI CF V o) :
+    M PError (ExplicitEnv dict.DictState SHA1 × loading.World X D CI CF) (dict.DictState UUID (List UUID)) := do
+  let entries ← runEnvLoading runtime (loading.liftL o (o.fs.readdir o.STDLIB))
+  let mut stdlibs : JuliaLean.base.set.SetModel Bytes := JuliaLean.base.set.emptySet
+  for name in entries do stdlibs ← envPush runtime runtime.names stdlibs name
+  let stack := (← envRows runtime (← getProcessState).lookup_strategy).map Prod.fst |>.reverse
+  loop (fun (stack : List UUID) => do
+    let mut env ← getProcessState
+    let uuid :: rest := stack | return .inl env.deps
+    let name ← envGet runtime runtime.uuids env.names uuid
+    if !(← envContains runtime runtime.names stdlibs name) then return .inr rest
+    let located ← runEnvLoading runtime (do loading.locate_project_file o (← loading.joinpath o [o.STDLIB, name]))
+    let .inr path := located | return .inr rest
+    let project ← runEnvLoading runtime (loading.parsed_toml o path)
+    let some raw ← runEnvLoading runtime (do loading.asStringOpt o (← loading.tget o project (lit "uuid")))
+      | return .inr rest
+    if (← envUuid runtime raw) != uuid then return .inr rest
+    let depTable ← runEnvLoading runtime (envDictValue o project (lit "deps"))
+    let weakTable ← runEnvLoading runtime (envDictValue o project (lit "weakdeps"))
+    let extTable ← runEnvLoading runtime (envDictValue o project (lit "extensions"))
+    let mut rest := rest
+    for isWeak in [false, true] do
+      let rows ← runEnvLoading runtime (loading.tableOf o (if isWeak then weakTable else depTable))
+      let current := if isWeak then env.weakdeps else env.deps
+      let mut values := (← envGetOr runtime runtime.uuids current uuid ([] : List UUID)).elim id id
+      if !(← envHas runtime runtime.uuids current uuid) then
+        let new ← envStore runtime runtime.uuids current uuid values
+        env := if isWeak then { env with weakdeps := new } else { env with deps := new }
+        updateProcessState (fun _ => env)
+      for (depName, raw) in o.toml.dict.pairs rows do
+        let dep ← envUuid runtime (← runEnvLoading runtime (loading.asString o raw))
+        if values.contains dep then continue
+        values := values ++ [dep]
+        let new ← envStore runtime runtime.uuids (if isWeak then env.weakdeps else env.deps) uuid values
+        env := if isWeak then { env with weakdeps := new } else { env with deps := new }
+        updateProcessState (fun _ => env)
+        if isWeak then
+          if !(← envHas runtime runtime.uuids env.names dep) then
+            env := { env with names := ← envStore runtime runtime.uuids env.names dep depName }
+            updateProcessState (fun _ => env)
+        else if !(← envHas runtime runtime.uuids env.lookup_strategy dep) then
+          env := { env with names := ← envStore runtime runtime.uuids env.names dep depName }
+          updateProcessState (fun _ => env)
+          env := { env with lookup_strategy := ← envStore runtime runtime.uuids env.lookup_strategy dep .stdlib }
+          updateProcessState (fun _ => env)
+          rest := dep :: rest
+    let mut exts := (← envGetOr runtime runtime.uuids env.extensions uuid (dict.dictEmpty _ _)).elim id id
+    if !(← envHas runtime runtime.uuids env.extensions uuid) then
+      env := { env with extensions := ← envStore runtime runtime.uuids env.extensions uuid exts }
+      updateProcessState (fun _ => env)
+    let rows ← runEnvLoading runtime (loading.tableOf o extTable)
+    for (ext, raw) in o.toml.dict.pairs rows do
+      if ← envHas runtime runtime.names exts ext then continue
+      let triggers ← runEnvLoading runtime (envTriggers raw)
+      let mut resolved := []
+      for trigger in triggers do
+        let value ← runEnvLoading runtime (do
+          let dep ← loading.tget o depTable trigger
+          let weak ← loading.tget o weakTable trigger
+          loading.asStringOpt o (weak.or dep))
+        let some value := value | break
+        resolved := resolved ++ [← envUuid runtime value]
+      if resolved.length = triggers.length then
+        exts ← envStore runtime runtime.names exts ext resolved
+        env := { env with extensions := ← envStore runtime runtime.uuids env.extensions uuid exts }
+        updateProcessState (fun _ => env)
+    return .inr rest) stack
+
+abbrev NativeExplicitEnv := ExplicitEnv dict.DictState (loading.SHA 20)
+
+def emptyExplicitTables (path : Bytes) : NativeExplicitEnv :=
+  ⟨path, dict.dictEmpty _ _, dict.dictEmpty _ _, dict.dictEmpty _ _, dict.dictEmpty _ _,
+    dict.dictEmpty _ _, dict.dictEmpty _ _, dict.dictEmpty _ _, dict.dictEmpty _ _,
+    dict.dictEmpty _ _, dict.dictEmpty _ _⟩
+
+private def envSizeHint {K A : Type} (runtime : JuliaLean.base.set.DictRuntime K)
+    (n : Nat) : M PError (S × loading.World X D CI CF) (dict.DictState K A) :=
+  ops.dictResult (dict.sizehint runtime.hash runtime.tablesz runtime.maxValues runtime.cld
+    (dict.dictEmpty K A) (ji n))
+
+/-- Source: `ExplicitEnv(envpath::String)`, lines 581–810. Parse the direct
+project and each manifest stanza before expanding dependency names. -/
+def explicit_env_string_native
+    (runtime : EnvNativeOps NativeExplicitEnv X Y E D CI CF V o)
+    (input : Bytes) : M PError (NativeExplicitEnv × loading.World X D CI CF) NativeExplicitEnv := do
+  let file ← runEnvLoading runtime (loading.isfile o input)
+  if !file then return emptyExplicitTables (← runEnvLoading runtime (loading.abspath o input))
+  let manifest ← runEnvLoading runtime (loading.project_file_manifest_path o input)
+  let envpath ← runEnvLoading runtime (loading.abspath o input)
+  if manifest.isNone then return emptyExplicitTables envpath
+  let project ← runEnvLoading runtime (loading.parsed_toml o envpath)
+  let ns := runtime.names
+  let us := runtime.uuids
+  let mut env := emptyExplicitTables envpath
+  let mut projectNames := dict.dictEmpty Bytes UUID
+  for (sectionName, i) in [lit "deps", lit "weakdeps", lit "extras"].zipIdx do
+    let d ← runEnvLoading runtime (do loading.tableOf o (← envDictValue o project sectionName))
+    for (name, raw) in o.toml.dict.pairs d do
+      let uuid ← envUuid runtime (← runEnvLoading runtime (loading.asString o raw))
+      if i = 0 then
+        env := { env with project_deps := ← envStore runtime ns env.project_deps name uuid }
+      else if i = 1 then
+        env := { env with project_weakdeps := ← envStore runtime ns env.project_weakdeps name uuid }
+      else
+        env := { env with project_extras := ← envStore runtime ns env.project_extras name uuid }
+      env := { env with names := ← envStore runtime us env.names uuid name }
+      projectNames ← envStore runtime ns projectNames name uuid
+  for (name, _) in ← envRows runtime env.project_weakdeps do
+    let deleted ← runtime.dictResult (dict.deleteKey ns.hash ns.equal ns.unsetKey
+      (fun _ f i j => if i = j then none else f j) env.project_deps name)
+    env := { env with project_deps := deleted }
+  let getString := fun table key => runEnvLoading runtime (do loading.asStringOpt o (← loading.tget o table key))
+  let projectName ← getString project (lit "name")
+  let projectUuid ← (← getString project (lit "uuid")).mapM (envUuid runtime)
+  if let (some name, some uuid) := (projectName, projectUuid) then
+    env := { env with project_deps := ← envStore runtime ns env.project_deps name uuid }
+    env := { env with names := ← envStore runtime us env.names uuid name }
+  let projectExts ← runEnvLoading runtime (do loading.tableOf o (← envDictValue o project (lit "extensions")))
+  for (ext, raw) in o.toml.dict.pairs projectExts do
+    let triggers ← runEnvLoading runtime (envTriggers raw)
+    let mut resolved := []
+    for trigger in triggers do
+      match ← runtime.dictResult (dict.get ns.hash ns.equal projectNames trigger ()) with
+      | .inl uuid => resolved := resolved ++ [uuid]
+      | .inr _ => throw (.errorException
+          (lit "Trigger " ++ trigger ++ lit " for extension " ++ ext ++ lit " not found in project"))
+    env := { env with project_extensions := ← envStore runtime ns env.project_extensions ext resolved }
+  let manifest ← runEnvLoading runtime (do
+    match ← loading.project_file_manifest_path o envpath with
+    | some path => loading.parsed_toml o path
+    | none => loading.tnew o)
+  let manifestSize := (o.toml.dict.pairs (← runEnvLoading runtime (loading.tableOf o manifest))).length
+  let mut deps : dict.DictState UUID DepList ← envSizeHint runtime us manifestSize
+  let mut weak : dict.DictState UUID DepList ← envSizeHint runtime us manifestSize
+  let mut exts : dict.DictState UUID (dict.DictState Bytes (List Bytes)) ← envSizeHint runtime us manifestSize
+  let mut names : dict.DictState Bytes UUID ← envSizeHint runtime ns manifestSize
+  let strategies ← envSizeHint runtime us manifestSize
+  env := { env with lookup_strategy := strategies }
+  let manifestDeps ← runEnvLoading runtime (do loading.tableOf o (← loading.get_deps o manifest))
+  for (name, pkgInfos) in o.toml.dict.pairs manifestDeps do
+    for info in ← runEnvLoading runtime (loading.asVectorAny o pkgInfos) do
+      let table ← runEnvLoading runtime (loading.asDict o info)
+      let uuid ← envUuid runtime (← runEnvLoading runtime (do loading.asString o (← loading.tgetindex o table (lit "uuid"))))
+      env := { env with names := ← envStore runtime us env.names uuid name }
+      names ← envStore runtime ns names name uuid
+      for isWeak in [false, true] do
+        let raw ← runEnvLoading runtime (loading.tget o table (lit (if isWeak then "weakdeps" else "deps")))
+        let mut parsed : DepList := .names []
+        if let some raw := raw then
+          if let some values ← runEnvLoading runtime (loading.vectorString? o raw) then
+            parsed := .names values
+          else
+            let expanded ← runEnvLoading runtime (do loading.tableOf o (← loading.asDict o raw))
+            let mut values := []
+            for (name, raw) in o.toml.dict.pairs expanded do
+              let dep ← envUuid runtime (← runEnvLoading runtime (loading.asString o raw))
+              values := values ++ [dep]
+              env := { env with names := ← envStore runtime us env.names dep name }
+            parsed := .uuids values
+        if isWeak then weak ← envStore runtime us weak uuid parsed
+        else deps ← envStore runtime us deps uuid parsed
+      let mut pkgExts := dict.dictEmpty Bytes (List Bytes)
+      let rawExts ← runEnvLoading runtime (do loading.tableOf o (← envDictValue o table (lit "extensions")))
+      for (name, raw) in o.toml.dict.pairs rawExts do
+        pkgExts ← envStore runtime ns pkgExts name (← runEnvLoading runtime (envTriggers raw))
+      exts ← envStore runtime us exts uuid pkgExts
+      let strategy ← (show M PError (NativeExplicitEnv × loading.World X D CI CF) (LookupStrategy (loading.SHA 20)) from do
+        if let some path ← getString table (lit "path") then return .path path
+        if let some sha ← getString table (lit "git-tree-sha1") then
+          return .sha1 (← runEnvLoading runtime (loading.liftL o (loading.SHA_String o 20 sha)))
+        return .stdlib)
+      env := { env with lookup_strategy := ← envStore runtime us env.lookup_strategy uuid strategy }
+  env := { env with
+    deps := ← envSizeHint runtime us deps.count
+    weakdeps := ← envSizeHint runtime us weak.count
+    extensions := ← envSizeHint runtime us deps.count }
+  if let (some _, some uuid) := (projectName, projectUuid) then
+    let values := (← envRows runtime env.project_deps).map Prod.snd
+    env := { env with deps := ← envStore runtime us env.deps uuid (values.filter (· != uuid)) }
+    env := { env with extensions := ← envStore runtime us env.extensions uuid env.project_extensions }
+    let entry ← (show M PError (NativeExplicitEnv × loading.World X D CI CF) Bytes from do
+      if let some path ← getString project (lit "path") then return path
+      runEnvLoading runtime (loading.dirname o envpath))
+    env := { env with lookup_strategy := ← envStore runtime us env.lookup_strategy uuid (.path entry) }
+  for isWeak in [false, true] do
+    for (pkg, entry) in ← envRows runtime (if isWeak then weak else deps) do
+      let values ← (show M PError (NativeExplicitEnv × loading.World X D CI CF) (List UUID) from
+        match entry with
+        | .names values => values.mapM (envGet runtime ns names)
+        | .uuids values => pure values)
+      if isWeak then env := { env with weakdeps := ← envStore runtime us env.weakdeps pkg values }
+      else env := { env with deps := ← envStore runtime us env.deps pkg values }
+      if let .uuids values := entry then
+        for dep in values do names ← envStore runtime ns names (← envGet runtime us env.names dep) dep
+  let mut sharedExtensions := projectName.isSome && projectUuid.isSome
+  for (pkg, table) in ← envRows runtime exts do
+    if projectUuid == some pkg then sharedExtensions := false
+    let mut expanded := dict.dictEmpty Bytes (List UUID)
+    for (ext, triggers) in ← envRows runtime table do
+      expanded ← envStore runtime ns expanded ext (← triggers.mapM (envGet runtime ns names))
+    env := { env with extensions := ← envStore runtime us env.extensions pkg expanded }
+  updateProcessState (fun _ => env)
+  discard (fixup_stdlib_deps_native runtime)
+  env ← getProcessState
+  if sharedExtensions then
+    if let some uuid := projectUuid then
+      env := { env with project_extensions := ← envGet runtime us env.extensions uuid }
+  for (_, uuid) in ← envRows runtime env.project_deps do
+    if !(← envHas runtime us env.lookup_strategy uuid) then
+      env := { env with lookup_strategy := ← envStore runtime us env.lookup_strategy uuid .missing }
+  let workspaces : M PError (NativeExplicitEnv × loading.World X D CI CF) (dict.DictState UUID Bytes) :=
+    fun (state, world) =>
+      match collect_workspace_deps_native o ns us.tablesz envpath world with
+      | none => none
+      | some (.ok (deps, after)) => some (.ok (deps, (state, after)))
+      | some (.error (.inl err, after)) => some (.error (runtime.loadingError err, (state, after)))
+      | some (.error (.inr err, after)) => some (.error (runtime.setError err, (state, after)))
+  return { env with workspace_deps := ← workspaces }
+
+/-- Source: `ExplicitEnv()`, line 567. Bind the active-project result to
+the empty or String environment constructor. -/
+def explicit_env_active_native {PathVector Callback : Type}
+    (runtime : EnvNativeOps NativeExplicitEnv X Y E D CI CF V o)
+    (paths : initdefs.PathOps (NativeExplicitEnv × loading.World X D CI CF) Bytes)
+    (vec : initdefs.VectorOps (NativeExplicitEnv × loading.World X D CI CF) PathVector Bytes)
+    (proj : initdefs.ProjectOps (NativeExplicitEnv × loading.World X D CI CF) Bytes PathVector Callback)
+    (liftIO : {A : Type} → io.M (NativeExplicitEnv × loading.World X D CI CF) A →
+      M PError (NativeExplicitEnv × loading.World X D CI CF) A) :
+    M PError (NativeExplicitEnv × loading.World X D CI CF) NativeExplicitEnv := do
+  let active ← liftIO (initdefs.activeProject paths vec proj)
+  match active with
+  | none => return emptyExplicitTables []
+  | some path => explicit_env_string_native runtime path
+
+end nativeStdlib
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+
+private def sortConflictNames (names : List Bytes) : List Bytes :=
+  names.mergeSort (fun a b => !b.lex a)
+
+@[simp] theorem sortConflictNames_empty : sortConflictNames [] = [] := List.mergeSort_nil
+
+/-- Source: `loaded_version_conflicts`, lines 2273–2280. The fresh
+dependency set is shared by all requested roots. -/
+def loaded_version_conflicts_native {X Y E D CI CF V W Mod : Type}
+    (o : loading.LOps X Y E D CI CF V) (ver : LoadedVersionRuntime o Mod)
+    (liftLoading : {A : Type} → loading.LM o A → M PError W A)
+    (g : GraphDictionaryOps W) (direct : dict.DictState PkgId (List PkgId))
+    (parents : dict.DictState PkgId PkgId)
+    (loaded : JuliaLean.base.set.SetModel PkgId) (requested : List PkgId) : M PError W (List Bytes) := do
+  let mut reachable : DependencySets PkgId := fun _ => JuliaLean.base.set.emptySet
+  for pkg in requested do
+    if ← g.dictResult (dict.haskey g.pkgs.hash pkgid.eq direct pkg) then
+      let collect : M PError W (DependencySets PkgId) := fun world =>
+        match collect_all_deps_native g.pkgs direct pkg 0 reachable with
+        | none => none
+        | some (.ok (_, tables)) => some (.ok (tables, world))
+        | some (.error (err, _)) => some (.error (g.setError err, world))
+      reachable ← collect
+  let candidates ← graphAllRows g (reachable 0).dict
+  let mut conflicts := []
+  for (pkg, _) in candidates do
+    if ← graphSetContains g g.pkgs loaded pkg then
+      if ← liftLoading (loaded_version_differs_native o ver pkg) then
+        conflicts := pkg :: conflicts
+  let names ← conflicts.reverse.mapM (fun pkg => g.dictResult (full_name_native g.pkgs.hash parents pkg))
+  return sortConflictNames names
+
+/-- Source: `stacked_version_conflicts`, lines 2295–2322. Lookup and
+version comparison follow the installed loader; the two sets are per environment. -/
+def stacked_version_conflicts_native {X Y E D CI CF Mod : Type}
+    {o : loading.LOps X Y E D CI CF version.VersionNumber}
+    (runtime : EnvNativeOps NativeExplicitEnv X Y E D CI CF version.VersionNumber o)
+    (ver : LoadedVersionRuntime o Mod)
+    (inSysimage : PkgId → M PError (NativeExplicitEnv × loading.World X D CI CF) Bool)
+    (serial requested : List PkgId) :
+    M PError (NativeExplicitEnv × loading.World X D CI CF) (List (List Bytes × List Bytes × Bytes)) := do
+  let ns := runtime.names
+  let us := runtime.uuids
+  let mut found := dict.dictEmpty Bytes (JuliaLean.base.set.SetModel Bytes × JuliaLean.base.set.SetModel Bytes)
+  for pkg in requested do
+    if !(serial.any (pkgid.eq pkg)) then continue
+    let some root := pkg.uuid | continue
+    let some (_, env) ← runEnvLoading runtime (loading.withLock o (loading.locate_package_env o pkg)) | continue
+    let .inr project ← runEnvLoading runtime (loading.env_project_file o env) | continue
+    let penv ← explicit_env_string_native runtime project
+    let readReachable : M PError (NativeExplicitEnv × loading.World X D CI CF)
+        (JuliaLean.base.set.SetModel UUID) := fun world =>
+      match collect_reachable_native us penv.deps 0 root (fun _ => JuliaLean.base.set.emptySet) with
+      | none => none
+      | some (.error (err, _)) => some (.error (runtime.setError err, world))
+      | some (.ok (_, sets)) => some (.ok (sets 0, world))
+    let reachable ← readReachable
+    for (uuid, _) in ← envRows runtime reachable.dict do
+      if uuid == root then continue
+      let name := (← envGetOr runtime us penv.names uuid ([] : Bytes)).elim id id
+      let dep := mkPkgId uuid name
+      if ← inSysimage dep then continue
+      let .spec spec ← runEnvLoading runtime (loading.manifest_uuid_load_spec o env dep) | continue
+      let target ← runEnvLoading runtime (versionAtSource o spec.path)
+      let actual ← runEnvLoading runtime (resolved_version_native o ver dep)
+      let (some target, some actual) := (target, actual) | continue
+      if version.versionEqual actual target then continue
+      let dir ← runEnvLoading runtime (loading.dirname o project)
+      let empty := (JuliaLean.base.set.emptySet, JuliaLean.base.set.emptySet)
+      let (dependents, deps) := (← envGetOr runtime ns found dir empty).elim id id
+      let dependents ← envPush runtime ns dependents pkg.name
+      let deps ← envPush runtime ns deps name
+      found ← envStore runtime ns found dir (dependents, deps)
+  let rows ← envRows runtime found
+  rows.mapM fun (dir, dependents, deps) => do
+    let dependents := (← envRows runtime dependents.dict).map Prod.fst
+    let deps := (← envRows runtime deps.dict).map Prod.fst
+    return (sortConflictNames dependents, sortConflictNames deps, dir)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `wait_for_pending_package`, lines 1476–1481. The pending
+query releases the background lock before any output or monitoring. -/
+def wait_for_pending_package_native
+    {T : Rt} {W Queue Spin Entry Slot Source Token LockState Value Stream Styled Printed Result : Type}
+    (lr : lock.Runtime PError (BackgroundWorld T W) T.Lock T.Tsk Queue Spin Entry Slot Source Token LockState Value)
+    (tr : task.Runtime PError (BackgroundWorld T W) T.Tsk Queue T.Lock Entry Slot Source Token LockState Value)
+    (hash : PkgId → JInt .u64) (lookup : T.Dict PkgId JInt64 → dict.DictState PkgId JInt64)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (BackgroundWorld T W) A)
+    (lockIO : {A : Type} → Stream → M PError (BackgroundWorld T W) A → M PError (BackgroundWorld T W) A)
+    (styled : Stream → Bytes → util.Color → M PError (BackgroundWorld T W) Styled)
+    (line : Stream → Bytes → Bytes → M PError (BackgroundWorld T W) Printed)
+    (monitor : Stream → Bool → PkgId → M PError (BackgroundWorld T W) Result)
+    (stderr : Stream) (infoColor : M PError (BackgroundWorld T W) util.Color)
+    (pkg : PkgId) : M PError (BackgroundWorld T W) Bool := do
+  if !(← is_package_pending_native lr tr hash lookup liftDict pkg) then return false
+  let color ← infoColor
+  discard (printpkgstyle_selected lockIO styled line stderr (lit "Info")
+    (pkg.name ++ lit " is currently being precompiled in the background. Waiting for it to finish...") color)
+  discard (monitor stderr false pkg)
+  return true
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+abbrev ExplanationWorld (T : Rt) (W : Type) :=
+  PrecompileSession T × BackgroundPrecompileState T × W
+
+/-- Source: `explain_reasons!`, lines 2239–2257. Publish each set update
+before the operation that observes it, even if a later operation fails. -/
+def explain_reasons_native {T : Rt} {W : Type}
+    (sets : JuliaLean.base.set.DictRuntime PkgId) (reasonHash : Bytes → JInt .u64)
+    (readSet : T.Dict PkgId Unit → JuliaLean.base.set.SetModel PkgId)
+    (writeSet : T.Dict PkgId Unit → JuliaLean.base.set.SetModel PkgId → T.Dict PkgId Unit)
+    (readReasons : T.Dict Bytes JInt64 → dict.DictState Bytes JInt64)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (ExplanationWorld T W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (ExplanationWorld T W) A)
+    (loaded : List PkgId → M PError (ExplanationWorld T W) (List Bytes))
+    (stacked : List PkgId → M PError (ExplanationWorld T W) (List (List Bytes × List Bytes × Bytes)))
+    (loadedMessage : List Bytes → Bool → Bool → Bool → M PError (ExplanationWorld T W) Bytes)
+    (stackedMessage : List Bytes → List Bytes → Bytes → Bool → M PError (ExplanationWorld T W) Bytes)
+    (optionWarning : Bool → M PError (ExplanationWorld T W) Bytes)
+    (println : T.IOC → List Bytes → M PError (ExplanationWorld T W) Unit)
+    (reasons : Option (T.Dict Bytes JInt64) := none) : M PError (ExplanationWorld T W) Unit := do
+  let get : M PError (ExplanationWorld T W) (PrecompileSession T) := fun w => some (.ok (w.1, w))
+  let bg : M PError (ExplanationWorld T W) (BackgroundPrecompileState T) := fun w => some (.ok (w.2.1, w))
+  let start ← get
+  let reasons := reasons.getD start.reasons
+  if !start._from_loading then return
+  let mut pkgs := []
+  for pkg in start.requested_pkgids do
+    if !(← liftSet (JuliaLean.base.set.setInMethod sets pkg (readSet start.explained_pkgids))) &&
+        !(pkgs.any (pkgid.eq pkg)) then
+      pkgs := pkg :: pkgs
+  pkgs := pkgs.reverse
+  for pkg in pkgs do
+    let old := (← get).explained_pkgids
+    let updated ← liftSet (JuliaLean.base.set.setPushMethod sets ⟨some, pure, pkgid.eq⟩ pkg (readSet old))
+    updateProcessState fun s => { s with explained_pkgids := writeSet old updated }
+  let conflicts ← loaded pkgs
+  let old ← get
+  let conflicts := vsetdiff conflicts old.explained_conflicts.contains
+  if !conflicts.isEmpty then
+    let msg ← loadedMessage conflicts old.hascolor true (← bg).key_controls
+    println old.logio [msg]
+    updateProcessState fun s => { s with explained_conflicts := s.explained_conflicts ++ conflicts }
+  for (dependents, deps, dir) in ← stacked pkgs do
+    let s ← get
+    let msg ← stackedMessage dependents deps dir s.hascolor
+    println s.logio [msg]
+  if !(← get).flags_explained then
+    if ← liftDict (only_flags_mismatch_native reasonHash (readReasons reasons)) then
+      updateProcessState fun s => { s with flags_explained := true }
+      let s ← get
+      let msg ← optionWarning s.hascolor
+      println s.logio [lit "  The existing caches were built with ", msg,
+        lit " (such as `--check-bounds` or `-O`), so packages are being precompiled for this session's options."]
+
+/-- Source: `print_header`, lines 2227–2232. A failed heading write
+does not set `header_printed`; a failed explanation keeps that field set. -/
+def print_header_native {T : Rt} {W Styled Printed : Type}
+    (lockIO : {A : Type} → T.IOC → M PError (ExplanationWorld T W) A → M PError (ExplanationWorld T W) A)
+    (styled : T.IOC → Bytes → util.Color → M PError (ExplanationWorld T W) Styled)
+    (line : T.IOC → Bytes → Bytes → M PError (ExplanationWorld T W) Printed)
+    (println : T.IOC → Bytes → M PError (ExplanationWorld T W) Unit)
+    (explain : M PError (ExplanationWorld T W) Unit) : M PError (ExplanationWorld T W) Unit := fun before =>
+  let action : M PError (ExplanationWorld T W) Unit := do
+    let _ ← printpkgstyle_selected lockIO styled line before.1.logio (lit "Precompiling")
+      before.1.target (.symbol "green")
+    updateProcessState fun s => { s with header_printed := true }
+    explain
+    fun after =>
+      if after.2.1.verbose then println after.1.logio format_verbose_timing_header after
+      else some (.ok ((), after))
+  action before
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Bind precompile loading guards to the installed `JLOptions` and
+`generating_output` bodies. The native options load and output query
+are primitive runtime calls. -/
+def precompile_for_loading_bound {m : Type → Type} [Monad m] [MonadExceptOf PError m]
+    [MonadFinally m] [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    {T : Rt} {W Ptr PtrPtr : Type} (o : Ops m T)
+    (loadOptions : m (options.JLOptions Ptr PtrPtr))
+    (liftIO : {A : Type} → io.M W A → m A) (jlGeneratingOutput : io.M W (JInt .i32))
+    (into : T.Mod) (names : List Bytes) : m Unit :=
+  precompile_for_loading
+    { o with use_compiled_modules := (·.use_compiled_modules) <$> options.JLOptions_new loadOptions
+             generating_output := liftIO (runtime_internals.generatingOutput jlGeneratingOutput (pure false)) }
+    into names
+
+/-- Bind cache-path construction and process identity to the installed
+loader and libc methods. The pidfile hooks remain Julia call boundaries. -/
+def precompile_pidfile_ops {m : Type → Type} [Monad m] {T : Rt}
+    {X Y E D CI CF V W Io Ptr CStr WStr WChar RefU64 : Type}
+    (o : Ops m T) (loader : loading.LOps X Y E D CI CF V)
+    (paths : loading.CachePathOps loader) (coverage : loading.CoverageOps loader)
+    (flags : T.CF → loading.CacheFlags)
+    (liftLoading : {A : Type} → loading.LM loader A → m A)
+    (lib : libc.LibcOps W Io Ptr CStr WStr WChar RefU64) (liftIO : {A : Type} → io.M W A → m A) :
+    Ops m T :=
+  { o with compilecache_pidfile_path := fun pkg cf =>
+      liftLoading (loading.compilecache_pidfile_path loader paths coverage pkg (some (flags cf)))
+           getpid := liftIO (libc.getpid lib)
+           gethostname := lit <$> liftIO (libc.gethostname lib) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+
+/-- The driver and work drainer use the same two installed Channel
+specializations. Their queues survive errors and are shared by all tasks. -/
+def precompile_channel_ops {m : Type → Type} [Monad m] {T : Rt}
+    {E W Q C L S K : Type} (o : Ops m T)
+    (req : channels.Runtime E W T.ReqChan Q L C S K (PrecompileRequest T))
+    (res : channels.Runtime E W T.ResChan Q L C S K RequestResult)
+    (liftChannel : {A : Type} → channels.M E C W A → m A) : Ops m T :=
+  { o with
+    newReqChannel := liftChannel (channels.constructFloat64 req float.Inf64)
+    reqIsopen := fun ch => liftChannel (channels.isopen req ch)
+    reqPut := fun ch x => do
+      let _ ← liftChannel (channels.put req pure ch x)
+      pure ()
+    reqTake := fun ch => liftChannel (channels.take req ch)
+    reqIsready := fun ch => liftChannel (channels.isready req ch)
+    reqClose := fun ch => liftChannel (channels.closeDefault req ch)
+    newResChannel := liftChannel (channels.construct res (ji 1))
+    resPut := fun ch x => do
+      let _ ← liftChannel (channels.put res pure ch x)
+      pure ()
+    resTake := fun ch => liftChannel (channels.take res ch)
+    resIsready := fun ch => liftChannel (channels.isready res ch) }
+
+/-- The session lock, event and task queries use their installed models.
+Spawning a task remains a scheduling primitive. -/
+def precompile_sync_ops {T : Rt}
+    {W Q Spin Entry Slot Source Token LockState Value EQ EL ET EV : Type}
+    (o : Ops (M PError W) T)
+    (r : lock.Runtime PError W T.Lock T.Tsk Q Spin Entry Slot Source Token LockState Value)
+    (events : lock.EventOps PError W T.Ev EQ EL ET EV)
+    (tasks : task.Runtime PError W T.Tsk Q T.Lock Entry Slot Source Token LockState Value) :
+    Ops (M PError W) T :=
+  { o with
+    withLock := fun l body => lock.lockReentrantBody r body l
+    lock := fun l => lock.lock r l .default
+    unlock := lock.unlock r
+    trylock := lock.trylock r
+    newLock := lock.newReentrantLock r
+    waitEv := fun ev => lock.waitEvent events ev
+    notifyEv := lock.notifyEvent events
+    istaskdone := task.istaskdone tasks
+    istaskfailed := task.istaskfailed tasks
+    waitTask := fun t => task.wait tasks t
+    waitTaskNoThrow := fun t => task.wait tasks t false }
+
+/-- Bind package identification and the loaded-module check to loading.jl. -/
+def precompile_package_ops {m : Type → Type} {T : Rt} {X Y E D CI CF V : Type}
+    (o : Ops m T) (loader : loading.LOps X Y E D CI CF V)
+    (registry : loading.ModuleRegistryOps loader T.Mod)
+    (modUUID : T.Mod → JInt .u64 × JInt .u64) (nameOfRoot : T.Mod → Bytes)
+    (liftLoading : {A : Type} → loading.LM loader A → m A) : Ops m T :=
+  { o with
+    identify_package := fun name => liftLoading (loading.identify_package_String loader name)
+    identify_package_in := fun into name =>
+      liftLoading (loading.identify_package_Module loader modUUID nameOfRoot into name)
+    root_module_exists := fun pkg => liftLoading (loading.root_module_exists loader registry pkg) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- `eof(pipe)` and `readline(pipe; keep=true)` use the native pipe
+endpoint, with each call obtaining the current reader separately. -/
+def precompile_pipe_ops {m : Type → Type} [Monad m] {T : Rt}
+    {W Endpoint Buffer Cond Lock Token LineBuffer : Type} (o : Ops m T)
+    (liftIO : {A : Type} → io.M W A → m A)
+    (pipes : stream.Access W T.Pipe (stream.Pipe Endpoint))
+    (fields : stream.Access W Endpoint (stream.UVFields Buffer Cond Lock))
+    (cancel : io.Cancellation W Token) (available : Endpoint → io.M W JInt64)
+    (waitRead : Endpoint → JInt64 → Option Token → io.M W Unit) (readable : Endpoint → io.M W Bool)
+    (newLine : JInt64 → io.M W LineBuffer)
+    (copyline : LineBuffer → Endpoint → Bool → io.M W LineBuffer)
+    (copylineWithToken : LineBuffer → Endpoint → Bool → Option Token → io.M W LineBuffer)
+    (takeLine : LineBuffer → io.M W Bytes) : Ops m T :=
+  { o with
+    eofPipe := fun p => liftIO (do
+      stream.eof fields cancel.check cancel.resolve available waitRead readable
+        (← stream.pipeReader pipes p) .default)
+    readlineKeep := fun p => liftIO (do
+      io.readline newLine copyline copylineWithToken takeLine (← stream.pipeReader pipes p) true .default) }
+
+/-- Bind the environment reads in the driver to the platform EnvDict. -/
+def precompile_environment_ops {m : Type → Type} [Monad m] {T : Rt}
+    {W Cache WideString WideBuffer Ptr : Type} (o : Ops m T)
+    (windows : env.WindowsEnvOps W Cache Bytes WideString WideBuffer)
+    (posix : env.PosixEnvOps W Bytes Ptr)
+    (liftIO : {A : Type} → io.M W A → m A) : Ops m T :=
+  { o with getENV := fun key =>
+      liftIO (env.accessEnv o.iswindows windows posix (fun s => some (lit s)) (fun _ => pure none) key) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: package resolution before `do_precompile` starts its clock.
+The `none` result is the loading caller's early return. -/
+def resolve_precompile_request_native {X Y E D CI CF V W : Type}
+    (loader : loading.LOps X Y E D CI CF V)
+    (liftLoading : {A : Type} → loading.LM loader A → M PError W A)
+    (pkgs : Pkgs) (fromLoading : Bool) : M PError W (Option (List PkgId)) := do
+  match pkgs with
+  | .ids ps => return some ps
+  | .names names =>
+    let mut ids := []
+    for name in names do
+      match ← liftLoading (loading.identify_package_String loader name) with
+      | none =>
+        if fromLoading then return none
+        throw (.pkgPrecompileError (lit "Unknown package: " ++ name))
+      | some pkg => ids := pkg :: ids
+    return some ids.reverse
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Bind the monitor's foreground test to `foreground_task()` and the
+runtime's task identity, with `roottask` as the absent-value default. -/
+def precompile_foreground_ops {m : Type → Type} [Monad m] {T : Rt} {W Ref : Type}
+    (o : Ops m T) (liftIO : {A : Type} → io.M W A → m A)
+    (foreground : Ref) (readForeground : Ref → io.M W (Option T.Tsk))
+    (rootTask : T.Tsk) (sameTask : T.Tsk → T.Tsk → Bool) : Ops m T :=
+  { o with isForegroundTask := do
+      let current ← o.current_task
+      let fg ← liftIO (initdefs.foregroundTask foreground readForeground)
+      pure (sameTask current (fg.getD rootTask)) }
+
+/-- The progress loop uses the installed Timer constructor, wait and close. -/
+def precompile_timer_ops {m : Type → Type} {T : Rt} {W Cond Task Tok Value Queue Waitable Entry : Type}
+    (o : Ops m T) (liftIO : {A : Type} → io.M W A → m A)
+    (fields : asyncevent.Fields W T.Tmr Cond) (cond : asyncevent.CondOps W Cond Task Tok Value Queue)
+    (uv : asyncevent.UV W T.Tmr) (tasks : asyncevent.Tasks W Task Tok Waitable Entry)
+    (real : asyncevent.RealOps W F64) : Ops m T :=
+  { o with
+    newTimer := fun delay interval => liftIO (asyncevent.timerNew fields cond uv real real delay interval)
+    waitTimer := fun t => liftIO (asyncevent.waitDefault fields cond uv tasks t)
+    closeTimer := fun t => liftIO (asyncevent.close fields cond uv t) }
+
+/-- Bind the scheduler's source and cache-path searches to loading.jl. -/
+def precompile_source_ops {m : Type → Type} [Monad m] {T : Rt} {X Y E D CI CF V : Type}
+    (o : Ops m T) (loader : loading.LOps X Y E D CI CF V) (candidates : loading.CacheCandidateOps loader)
+    (liftLoading : {A : Type} → loading.LM loader A → m A) (spec : loading.PkgLoadSpec → T.Spec) : Ops m T :=
+  { o with
+    locate_package_load_spec := fun pkg => Option.map spec <$> liftLoading (loading.locate_package_load_spec loader pkg)
+    find_all_in_cache_path := fun pkg => liftLoading (loading.find_all_in_cache_path loader candidates pkg)
+    newLoadingCache := liftLoading (do
+      let cache ← loading.LoadingCache_new loader
+      loading.modifyW loader fun w => { w with loading_cache := some cache })
+    clearLoadingCache := liftLoading (loading.modifyW loader fun w => { w with loading_cache := none }) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo)
+
+/-- The background wait paths share the installed condition queue and lock. -/
+def precompile_condition_ops {T : Rt}
+    {W Q Task Entry Slot Src Tok LS Value : Type} (o : Ops (M PError W) T)
+    (r : condition.Runtime PError W Q T.Lock Task Entry Slot Src Tok LS Value)
+    (conditionOf : T.Cond → condition.GenericCondition Q T.Lock)
+    (conditionRef : condition.GenericCondition Q T.Lock → T.Cond) : Ops (M PError W) T :=
+  { o with
+    newCondition := conditionRef <$> condition.newGenericCondition r
+    condLock := fun ref body => do
+      let c := conditionOf ref
+      condition.lockCondition r c
+      finallyDo body (condition.unlockCondition r c)
+    condWait := fun ref => do
+      let _ ← condition.wait r (conditionOf ref)
+      pure ()
+    condNotify := fun ref => do
+      let _ ← condition.notifyKw r (conditionOf ref)
+      pure () }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+
+/-- Session handles index a shared heap. Every task observes updates through
+the same handle, and `snew` creates a fresh slot. -/
+structure PrecompileHeap (T : Rt) (W : Type) where
+  background : BackgroundPrecompileState T
+  sessions : Nat → Option (PrecompileSession T)
+  nextSession : Nat
+  world : W
+
+def precompile_state_ops {T : Rt} {W : Type}
+    (o : Ops (M PError (PrecompileHeap T W)) T)
+    (index : T.Sess → Nat) (handle : Nat → T.Sess) :
+    Ops (M PError (PrecompileHeap T W)) T :=
+  { o with
+    bgget := fun h => some (.ok (h.background, h))
+    bgmodify := fun f h => some (.ok ((), { h with background := f h.background }))
+    sget := fun ref h =>
+      match h.sessions (index ref) with
+      | none => some (.error (.keyError, h))
+      | some s => some (.ok (s, h))
+    smodify := fun ref f h =>
+      let id := index ref
+      match h.sessions id with
+      | none => some (.error (.keyError, h))
+      | some s => some (.ok ((), { h with sessions := fun i => if i = id then some (f s) else h.sessions i }))
+    snew := fun s h =>
+      some (.ok (handle h.nextSession, { h with
+        nextSession := h.nextSession + 1
+        sessions := fun i => if i = h.nextSession then some s else h.sessions i })) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `precompilepkgs`, lines 1337–1368. Keyword defaults are
+resolved before normalizing the flags and constructing the output context. -/
+def precompilepkgs_native {m : Type → Type} [Monad m] [MonadExceptOf PError m]
+    [MonadExceptOf show.ShowError m] [MonadFinally m]
+    [∀ A, Lean.Order.CCPO (m A)] [Lean.Order.MonoBind m]
+    {T : Rt} {Io Val Ty X Y E D CI CF V W Cache WK WB Ptr : Type}
+    (o : Ops m T) (loader : loading.LOps X Y E D CI CF V)
+    (cacheFlags : loading.CacheFlagsRuntimeOps loader) (coverage : loading.CoverageOps loader)
+    (liftLoading : {A : Type} → loading.LM loader A → m A) (ofFlags : loading.CacheFlags → T.CF)
+    (p : show.IOPrims m Io Val) (a : show.AnyOps Val Ty) (ofContext : show.IOContext Io Val → T.IOC)
+    (win : env.WindowsEnvOps W Cache String WK WB) (posix : env.PosixEnvOps W String Ptr)
+    (liftIO : {A : Type} → io.M W A → m A)
+    (isNothing : Val → Bool) (isTTY : Io → Bool) (stderr : show.JIO Io Val)
+    (pkgs : Pkgs := .names []) (internal strict : Bool := false) (warn : Bool := true)
+    (timing verbose fromLoading : Bool := false) (reasons : Option (T.Dict Bytes JInt64) := none)
+    (configs : Option (Config T ⊕ List (Config T)) := none)
+    (stream : Option (show.JIO Io Val) := none) (fancyprint : Option Bool := none)
+    (manifest : Bool := false) (ignoreLoaded : Bool := true) (detachable : Bool := false)
+    (skipDependents : Bool := true) (force forceStdlibs : Bool := false) : m (Option (List Bytes)) := do
+  let configs ← match configs with
+    | some cfg => pure cfg
+    | none => do
+      let cf ← liftLoading (loading.CacheFlags_withOptions loader cacheFlags coverage)
+      pure (.inl (o.emptyCmd, ofFlags cf))
+  let stream := stream.getD stderr
+  let fancy ← match fancyprint with
+    | some b => pure b
+    | none => do
+      let selected ← liftIO (can_fancyprint_native o.iswindows win posix
+        (fun io => p.get io "force_fancyprint") isNothing isTTY stream)
+      let b ← show.assertBool a selected
+      pure (b && !timing && !verbose)
+  let timing := timing || verbose
+  let force := force || forceStdlibs
+  o.debugCalled pkgs [(lit "internal_call", internal), (lit "strict", strict), (lit "warn_loaded", warn),
+    (lit "timing", timing), (lit "verbose", verbose), (lit "_from_loading", fromLoading)] configs
+    [(lit "fancyprint", fancy), (lit "manifest", manifest), (lit "ignore_loaded", ignoreLoaded),
+    (lit "detachable", detachable), (lit "skip_dependents", skipDependents), (lit "force", force),
+    (lit "force_stdlibs", forceStdlibs)]
+  let ctx ← match stream with
+    | .context context => pure (unstable_iocontext_context context)
+    | .plain _ => unstable_iocontext_io p a stream
+  let configs := configs.elim (fun config => [config]) id
+  _precompilepkgs o pkgs internal strict warn timing verbose fromLoading (reasons.getD o.D.empty)
+    configs (ofContext ctx) fancy manifest ignoreLoaded detachable skipDependents force forceStdlibs
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+open JuliaLean.base.pkgid (PkgId)
+
+structure StdMonitorState (T : Rt) (W : Type) where
+  session : PrecompileSession T
+  bg : BackgroundPrecompileState T
+  job : PrecompileJob iobuffer.BufferState
+  world : W
+
+/-- Source: `precompilepkgs_monitor_std`, lines 2515–2552. The job is
+the object supplied by the caller and is independent of later dictionary lookups. -/
+def precompilepkgs_monitor_std_native {T : Rt} {W Q P E I R K S A : Type}
+    (locks : lock.Runtime PError (StdMonitorState T W) T.Lock T.Tsk Q P E I R K S A)
+    (eof : M PError (StdMonitorState T W) Bool) (readLine : M PError (StdMonitorState T W) Strings.JStr)
+    (onBufferError : iobuffer.IOErr → PError) (onStringError : Strings.SErr → PError)
+    (parents : T.Dict PkgId PkgId → dict.DictState PkgId PkgId) (hash : PkgId → JInt .u64)
+    (onDictError : dict.DictError → PError) (colorHash : util.Color → JInt .u64) (colors : ConflictColors)
+    (warningColor : M PError (StdMonitorState T W) util.Color)
+    (print : T.IOC → List Bytes → M PError (StdMonitorState T W) Unit)
+    (pkg : PkgId) (singleRequested : Bool) : M PError (StdMonitorState T W) Unit :=
+  let read : M PError (StdMonitorState T W) (StdMonitorState T W) := fun w => some (.ok (w, w))
+  let update : (StdMonitorState T W → StdMonitorState T W) → M PError (StdMonitorState T W) Unit :=
+    fun f w => some (.ok ((), f w))
+  let underPrintLock : M PError (StdMonitorState T W) Unit → M PError (StdMonitorState T W) Unit :=
+    fun body w => lock.lockReentrantBody locks body w.session.print_lock .default w
+  loop (fun (state : Bool × Bool) => do
+    if ← eof then return .inl ()
+    let (wasLive, wasWaiting) := state
+    let input ← readLine
+    let mut text := input.bytes
+    if let some i := findSub PRECOMPILE_VERBOSE_TIMING_MARKER text then
+      let suffix := input.slice i input.bytes.length
+      let timing ← match JuliaLean.StringUtil.Strip.strip
+          (fun c => ParsePrint.IntParse.isspaceChar c.toNat) suffix with
+        | .ok result => pure result.view.bytes
+        | .error err => throw (onStringError err)
+      update fun w => { w with job := { w.job with verbose_timing := timing } }
+      text := text.take i
+      if text.isEmpty then return .inr state
+    let activeText := text
+    let mut live := wasLive
+    let monState ← read
+    if singleRequested && (wasLive || !activeText.isEmpty) && monState.bg.monitoring then
+      underPrintLock do
+        if !wasLive then update fun w => { w with session := { w.session with pkg_liveprinted := some pkg } }
+        let s := (← read).session
+        print s.io [if s.fancyprint then ansi_cleartoendofline else [], activeText]
+      live := true
+    let store : M PError (StdMonitorState T W) Unit := fun w =>
+      match (iobuffer.unsafeWrite activeText).run w.job.output with
+      | .ok _ output => some (.ok ((), { w with job := { w.job with output } }))
+      | .error err output => some (.error (onBufferError err, { w with job := { w.job with output } }))
+    store
+    let nowWaiting := !wasWaiting && (findSub (lit "Waiting for background task / IO / timer") activeText).isSome
+    let waitState ← read
+    if !wasWaiting && !live && !waitState.session.fancyprint && waitState.bg.monitoring then
+      underPrintLock do
+        let s := (← read).session
+        if nowWaiting then
+          let name ← match full_name_native hash (parents s.ext_to_parent) pkg with
+            | .ok name => pure name
+            | .error err => throw (onDictError err)
+          let color ← warningColor
+          let tinted ← match color_string_native colorHash colors activeText color s.hascolor with
+            | .ok text => pure text
+            | .error err => throw (onDictError err)
+          print s.io [name, tinted, lit "\n"]
+        else print s.io [activeText]
+    if nowWaiting then update fun w => { w with job := { w.job with waiting_for_bg := true } }
+    return .inr (live, wasWaiting || nowWaiting)) (false, false)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `_precompilepkgs`, lines 1973–2063. The launch lock serializes
+the decision to enqueue or start a run. Result-channel operations occur after
+releasing both launch and background locks. -/
+def dispatch_precompile_native {T : Rt} {W Q P E I R K S A CE CQ CL CT CW CK : Type}
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P E I R K S A)
+    (tasks : task.Runtime PError (PrecompileHeap T W) T.Tsk Q T.Lock E I R K S A)
+    (requests : channels.Runtime CE (PrecompileHeap T W) T.ReqChan CQ CL CT CW CK (PrecompileRequest T))
+    (results : channels.Runtime CE (PrecompileHeap T W) T.ResChan CQ CL CT CW CK RequestResult)
+    (raiseChannel : channels.Error CE CT → PError) (launchLock : T.Lock)
+    (launch : M PError (PrecompileHeap T W) Unit)
+    (identify : Bytes → M PError (PrecompileHeap T W) (Option PkgId))
+    (canFancy : T.IOC → M PError (PrecompileHeap T W) Bool)
+    (announce : T.IOC → M PError (PrecompileHeap T W) Unit)
+    (monitor : T.IOC → Bool → Option PkgId → M PError (PrecompileHeap T W) Unit)
+    (config : T.ResChan → PrecompileRequest T) (io : T.IOC) (detachable verbose : Bool) :
+    M PError (PrecompileHeap T W) (Option (List Bytes)) := do
+  let read : M PError (PrecompileHeap T W) (BackgroundPrecompileState T) := fun w => some (.ok (w.background, w))
+  let withBG : {B : Type} → M PError (PrecompileHeap T W) B → M PError (PrecompileHeap T W) B :=
+    fun body world => lock.lockReentrantBody locks body world.background.lock .default world
+  let queued ← lock.lockReentrantBody locks (do
+    let queued : Option (PrecompileRequest T × Bool) ← withBG (do
+      let bg ← read
+      let some t := bg.task | return none
+      if ← task.istaskdone tasks t then return none
+      if !(← lift_background_signal_channel raiseChannel (channels.isopen requests bg.work_channel)) then return none
+      let result ← lift_background_signal_channel raiseChannel (channels.construct results (ji 1))
+      let req := config result
+      tryCatch (do
+        if verbose then
+          fun w => some (.ok ((), { w with background := { w.background with verbose := true } }))
+        let live ← read
+        let _ ← lift_background_signal_channel raiseChannel (channels.put requests pure live.work_channel req)
+        let bg ← read
+        return some (req, bg.monitoring && !bg.verbose))
+        (fun _ => pure none))
+    if queued.isNone then launch
+    return queued) launchLock
+  match queued with
+  | none =>
+    monitor io detachable none
+    let (paths, err) ← withBG (do
+      let bg ← read
+      pure (bg.return_value, bg.exception))
+    if let some err := err then throw err else return paths
+  | some (req, live) =>
+    if !((← canFancy io) && live) then announce io
+    let waitFor ← match req._from_loading, req.pkgs with
+      | true, .ids [pkg] => pure (some pkg)
+      | true, .names [name] => identify name
+      | _, _ => pure none
+    monitor io detachable waitFor
+    if !req._from_loading then
+      if !(← lift_background_signal_channel raiseChannel (channels.isready results req.result)) then return none
+    match ← lift_background_signal_channel raiseChannel (channels.take results req.result) with
+    | .exc err => throw err
+    | .paths paths => return some paths
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo loop)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: `launch_background_precompile`, lines 1860–1963. Cleanup
+drains queued requests before clearing the task and notifying the monitors. -/
+def launch_background_precompile_native {T : Rt} {W Q P E I R K S A CE CQ CL CT CW CK : Type}
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P E I R K S A)
+    (tasks : task.Runtime PError (PrecompileHeap T W) T.Tsk Q T.Lock E I R K S A)
+    (requests : channels.Runtime CE (PrecompileHeap T W) T.ReqChan CQ CL CT CW CK (PrecompileRequest T))
+    (results : channels.Runtime CE (PrecompileHeap T W) T.ResChan CQ CL CT CW CK RequestResult)
+    (signals : channels.Runtime CE (PrecompileHeap T W) T.SigChan CQ CL CT CW CK (JInt .i32))
+    (raiseChannel : channels.Error CE CT → PError)
+    (underCondition : T.Cond → M PError (PrecompileHeap T W) Unit → M PError (PrecompileHeap T W) Unit)
+    (notify : T.Cond → M PError (PrecompileHeap T W) Unit)
+    (clearPending : T.Dict PkgId JInt64 → M PError (PrecompileHeap T W) Unit)
+    (clearCompleted : T.Dict PkgId Unit → M PError (PrecompileHeap T W) Unit)
+    (register : M PError (PrecompileHeap T W) Unit)
+    (spawn : M PError (PrecompileHeap T W) Unit → M PError (PrecompileHeap T W) T.Tsk)
+    (time : M PError (PrecompileHeap T W) F64)
+    (showError : PError → M PError (PrecompileHeap T W) Bytes)
+    (driver : T.ReqChan → M PError (PrecompileHeap T W) (Option (List Bytes)))
+    (verbose fromLoading : Bool) : M PError (PrecompileHeap T W) Unit := do
+  let read : M PError (PrecompileHeap T W) (BackgroundPrecompileState T) := fun w => some (.ok (w.background, w))
+  let change := fun (f : BackgroundPrecompileState T → BackgroundPrecompileState T) =>
+    fun (w : PrecompileHeap T W) => some (Except.ok ((), { w with background := f w.background }))
+  let withBG : {B : Type} → M PError (PrecompileHeap T W) B → M PError (PrecompileHeap T W) B :=
+    fun body world => lock.lockReentrantBody locks body world.background.lock .default world
+  let wake := fun c => underCondition c (notify c)
+  withBG do
+    if let some t := (← read).task then
+      if !(← task.istaskdone tasks t) then
+        change fun b => { b with interrupt_requested := true }
+        wake (← read).task_done
+  let old ← withBG (do return (← read).task)
+  if let some t := old then task.wait tasks t
+  withBG do
+    change fun b => { b with
+      interrupt_requested := false, cancel_requested := false, info_requested := false
+      verbose := verbose, signal_channels := [], monitoring := true, key_controls := false
+      completed_at := none, result := none, return_value := none, exception := none }
+    clearPending (← read).pending_pkgids
+    clearCompleted (← read).completed_pkgids
+    let wc ← lift_background_signal_channel raiseChannel (channels.constructFloat64 requests float.Inf64)
+    change fun b => { b with work_channel := wc }
+  register
+  withBG do
+    let wc := (← read).work_channel
+    let run : M PError (PrecompileHeap T W) Unit := tryCatch (do
+      let result ← driver wc
+      withBG (change fun b => { b with return_value := result })) (fun err =>
+      withBG do
+        let bg ← read
+        if bg.interrupt_requested || bg.cancel_requested then
+          change fun b => { b with result := some (lit "Background precompilation was interrupted") }
+          if fromLoading then change fun b => { b with exception := some err }
+        else
+          change fun b => { b with exception := some err }
+          let message ← showError err
+          change fun b => { b with result := some (lit "Background precompilation failed: " ++ message) })
+    let cleanup : M PError (PrecompileHeap T W) Unit := do
+      lift_background_signal_channel raiseChannel (channels.closeDefault requests wc)
+      loop (fun (_ : Unit) => do
+        if !(← lift_background_signal_channel raiseChannel (channels.isready requests wc)) then return .inl ()
+        let req ← tryCatch
+          (do return some (← lift_background_signal_channel raiseChannel (channels.take requests wc)))
+          (fun _ => pure none)
+        let some req := req | return .inl ()
+        tryCatch (do
+          let _ ← lift_background_signal_channel raiseChannel
+            (channels.put results pure req.result (.exc .interruptException))
+          pure ()) (fun _ => pure ())
+        return .inr ()) ()
+      withBG do
+        change fun b => { b with task := none, interrupt_requested := false, cancel_requested := false, info_requested := false }
+        for ch in (← read).signal_channels do
+          lift_background_signal_channel raiseChannel (channels.closeDefault signals ch)
+        change fun b => { b with signal_channels := [] }
+        let done := (← read).pkg_done
+        underCondition done do
+          clearPending (← read).pending_pkgids
+          notify done
+        change fun b => { b with monitoring := false }
+        let completed ← time
+        change fun b => { b with completed_at := some completed }
+        wake (← read).task_done
+    let t ← spawn (finallyDo run cleanup)
+    change fun b => { b with task := some t }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo)
+
+abbrev PidfileWorld (T : Rt) (W : Type) := WorkerWorld (StdMonitorState T W)
+
+/-- Source: cachefile locking, lines 2560–2597. The hooks remain dynamically
+dispatched; process lookup and slot release and reacquisition use installed models. -/
+def precompile_cachefile_lock_native {T : Rt} {W Q L Task Entry Slot Src Tok LS Val : Type}
+    (limiter : condition.Runtime PError (PidfileWorld T W) Q L Task Entry Slot Src Tok LS Val)
+    (worker : WorkerLimiter (condition.GenericCondition Q L)) (clock : WorkerClock (StdMonitorState T W))
+    (token : M PError (PidfileWorld T W) (JInt .i32)) (post timeout : M PError (PidfileWorld T W) Unit)
+    (cancel : M PError (PidfileWorld T W) Bool)
+    (hooksAvailable : M PError (PidfileWorld T W) Bool) (pidfilePath : M PError (PidfileWorld T W) Bytes)
+    (tryLock : M PError (PidfileWorld T W) CompileResult → Bytes → JInt64 →
+      M PError (PidfileWorld T W) (Option CompileResult))
+    (lockFile : M PError (PidfileWorld T W) CompileResult → Bytes → JInt64 →
+      M PError (PidfileWorld T W) CompileResult)
+    (parsePidfile : Bytes → M PError (PidfileWorld T W) (JInt64 × Bytes))
+    (getpid : M PError (PidfileWorld T W) (JInt .i32)) (gethostname : M PError (PidfileWorld T W) Bytes)
+    (printLocked : Bytes → Bytes → M PError (PidfileWorld T W) Unit)
+    (fullname : Bytes) (body : M PError (PidfileWorld T W) CompileResult) :
+    M PError (PidfileWorld T W) CompileResult := do
+  if !(← hooksAvailable) then return ← body
+  let pidfile ← pidfilePath
+  let age := ji 10
+  if let some value ← tryLock body pidfile age then return value
+  let (pid, hostname) ← parsePidfile pidfile
+  let localHost ← if hostname.isEmpty then pure true else do pure (hostname == (← gethostname))
+  let holder ← if localHost then do
+      if pid.val == (← getpid).val then
+        pure (lit "an async task in this process (pidfile: " ++ pidfile ++ lit ")")
+      else pure (lit "another process (pid: " ++ istr pid ++ lit ", pidfile: " ++ pidfile ++ lit ")")
+    else pure (lit "another machine (hostname: " ++ hostname ++ lit ", pid: " ++ istr pid ++
+      lit ", pidfile: " ++ pidfile ++ lit ")")
+  let setHolder := fun text =>
+    fun (w : PidfileWorld T W) => some (Except.ok ((), (w.1, { w.2 with job := { w.2.job with lock_holder := text } })))
+  setHolder holder
+  let display : M PError (PidfileWorld T W) Bool :=
+    fun w => some (.ok (!w.2.session.fancyprint && w.2.bg.monitoring, w))
+  if ← display then printLocked fullname holder
+  release_worker_native limiter worker post
+  finallyDo (lockFile (do
+    setHolder []
+    with_worker_bound limiter worker float.Inf64 clock token timeout cancel post body) pidfile age)
+    (acquire_worker_bound limiter worker float.Inf64 clock token timeout cancel)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+open JuliaLean.base.uuid (UUID)
+
+/-- Source: `_precompile_for_loading`, lines 1397–1455. The loading probe
+shares its memo tables and reason dictionary across candidate packages. -/
+def precompile_lookahead_native {X Y E D CI CF V Mod Stream Reason Pref : Type}
+    {o : loading.LOps X Y E D CI CF V} (runtime : EnvNativeOps NativeExplicitEnv X Y E D CI CF V o)
+    (g : GraphDictionaryOps (NativeExplicitEnv × loading.World X D CI CF))
+    (registry : loading.ModuleRegistryOps o Mod)
+    (modUUID : Mod → JInt .u64 × JInt .u64) (nameOfRoot : Mod → Bytes)
+    (moduleKeys : loading.LM o (List PkgId))
+    (inSysimage : PkgId → M PError (NativeExplicitEnv × loading.World X D CI CF) Bool)
+    (environment : M PError (NativeExplicitEnv × loading.World X D CI CF) NativeExplicitEnv)
+    (freshest : loading.CacheFreshestOps o Stream Mod Reason Pref)
+    (newProbes : M PError (NativeExplicitEnv × loading.World X D CI CF) Unit)
+    (reasons : loading.LM o (loading.AMap Bytes JInt64))
+    (debug : List PkgId → dict.DictState PkgId PkgId → M PError (NativeExplicitEnv × loading.World X D CI CF) Unit)
+    (precompile : List PkgId → loading.AMap Bytes JInt64 → M PError (NativeExplicitEnv × loading.World X D CI CF) Unit)
+    (into : Mod) (names : List Bytes) : M PError (NativeExplicitEnv × loading.World X D CI CF) Unit := do
+  let mut pkgs : List PkgId := []
+  let loaded := fun pkg => runEnvLoading runtime (loading.root_module_exists o registry pkg)
+  for name in names do
+    let some pkg ← runEnvLoading runtime (loading.identify_package_Module o modUUID nameOfRoot into name) | continue
+    if !(← loaded pkg) && !(pkgs.any (pkgid.eq pkg)) then pkgs := pkg :: pkgs
+  if pkgs.isEmpty then return
+  pkgs := pkgs.reverse
+  let env ← environment
+  let us := runtime.uuids
+  let mut reach : JuliaLean.base.set.SetModel UUID := JuliaLean.base.set.emptySet
+  for pkg in pkgs do
+    if let some uuid := pkg.uuid then reach ← graphReachable g env.deps uuid reach
+  let mut present : JuliaLean.base.set.SetModel UUID := JuliaLean.base.set.emptySet
+  for pkg in ← runEnvLoading runtime (loading.withLock o moduleKeys) do
+    if let some uuid := pkg.uuid then present ← envPush runtime us present uuid
+  let available := fun reach present uuid => do
+    if ← envContains runtime us reach uuid then return true
+    if ← envContains runtime us present uuid then return true
+    if !(← envHas runtime us env.names uuid) then return false
+    inSysimage (mkPkgId uuid (← envGet runtime us env.names uuid))
+  let mut parents := dict.dictEmpty PkgId PkgId
+  for (uuid, _) in (← envRows runtime reach.dict) ++ (← envRows runtime present.dict) do
+    let exts := (← envGetOr runtime us env.extensions uuid (dict.dictEmpty Bytes (List UUID))).elim id id
+    for (name, triggers) in ← envRows runtime exts do
+      if !(← triggers.allM (available reach present)) then continue
+      let touchesReach ← if ← envContains runtime us reach uuid then pure true
+        else triggers.anyM (envContains runtime us reach)
+      if !touchesReach then continue
+      let ext := mkPkgId (loading.uuid5 o uuid name) name
+      if ← loaded ext then continue
+      if ← runtime.dictResult (dict.haskey g.pkgs.hash pkgid.eq parents ext) then continue
+      pkgs := pkgs ++ [ext]
+      parents ← graphPut g parents ext (mkPkgId uuid (← envGet runtime us env.names uuid))
+  if pkgs.length ≤ 1 then return
+  newProbes
+  let mut stale := []
+  for pkg in pkgs do
+    let fresh ← tryCatch (runEnvLoading runtime do
+      let why ← reasons
+      return (← loading.compilecache_freshest_path o freshest pkg
+        (ignoreLoaded := false) (verifyChecksums := false) (reasons := some why)).isSome)
+      (fun _ => pure true)
+    if !fresh then stale := pkg :: stale
+  if stale.isEmpty then return
+  debug stale.reverse parents
+  precompile pkgs (← runEnvLoading runtime reasons)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M loop)
+
+/-- The request worker in `drain_work_channel!`, lines 2927–3048.
+A successful merge installs a waiter; only requests with no waiter receive
+the empty fallback result. All channel operations use the caller's queues. -/
+def drain_work_channel_native {T : Rt} {W CE C L Task Waiter Tok : Type}
+    (requests : channels.Runtime CE W T.ReqChan C L Task Waiter Tok (PrecompileRequest T))
+    (results : channels.Runtime CE W T.ResChan C L Task Waiter Tok RequestResult)
+    (raiseChannel : channels.Error CE Task → PError)
+    (spawn : M PError W Unit → M PError W T.Tsk)
+    (stop : M PError W Bool) (merge : PrecompileRequest T → M PError W Bool)
+    (work : T.ReqChan) : M PError W T.Tsk :=
+  spawn (loop (fun (_ : Unit) => do
+    if !(← lift_background_signal_channel raiseChannel (channels.isopen requests work)) then return .inl ()
+    if ← stop then return .inl ()
+    let request ← tryCatch (do
+      return some (← lift_background_signal_channel raiseChannel (channels.take requests work)))
+      (fun _ => pure none)
+    let some req := request | return .inl ()
+    let putResult := fun result => tryCatch (do
+      let _ ← lift_background_signal_channel raiseChannel (channels.put results pure req.result result)
+      pure ()) (fun _ => pure ())
+    let waiter ← tryCatch (merge req) (fun err => do putResult (.exc err); pure false)
+    if !waiter then
+      if !(← lift_background_signal_channel raiseChannel (channels.isready results req.result)) then
+        putResult (.paths [])
+    return .inr ()) ())
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+
+/-- Interpret stream printing and terminal size through the installed IOContext methods. -/
+def precompile_stream_ops {m : Type → Type} [Monad m] [MonadExceptOf show.ShowError m]
+    {T : Rt} {Io Val Ty : Type} (o : Ops m T)
+    (p : show.IOPrims m Io Val) (a : show.AnyOps Val Ty)
+    (stream : T.Stream → show.JIO Io Val) (context : T.IOC → show.IOContext Io Val)
+    (isNothing : Val → Bool) (isTTY : Io → Bool) : Ops m T :=
+  { o with
+    print := fun io text => show.printBytes p (stream io) text
+    displaysize := fun io => show.displaysize_IOContext p a (context io)
+    getColor := fun io => pure ((show.get_IOContext show.symEq (context io) "color" false).elim a.asBool some)
+    forceFancyprint := fun io =>
+      pure ((show.getIO p (stream io) "force_fancyprint" ()).elim
+        (fun v => if isNothing v then none else some (a.asBool v)) (fun _ => none))
+    unwrappedIsTTY := fun io =>
+      pure (isTTY (match stream io with
+        | .plain raw => raw
+        | .context wrapped => wrapped.io)) }
+
+/-- Bind the wall and monotonic clocks, and the checked nearest-integer
+conversion shared by terminal output and the final report. -/
+def precompile_clock_ops {m : Type → Type} [Monad m] {T : Rt}
+    {W Io Ptr CStr WStr WChar Ref : Type} (o : Ops m T)
+    (lib : libc.LibcOps W Io Ptr CStr WStr WChar Ref)
+    (liftIO : {A : Type} → io.M W A → m A) (liftJl : {A : Type} → Jl A → m A)
+    (hrtime : m Nat) : Ops m T :=
+  { o with
+    time := liftIO (libc.time lib)
+    time_ns := (fun t => JInt.lit .u64 (JuliaLean.RuntimeCov.BaseCompiler.timeNs t)) <$> hrtime
+    roundInt := fun n => liftJl (float.round_ToZero .i64 (Tf := .f64)
+      (JuliaLean.MathCov.FloatFuncs.roundM (T := .f64) n .Nearest)) }
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Schedule the package/configuration pairs in the installed dictionary's
+iteration order. The worker closure is created only for packages with a source. -/
+def spawn_precompile_tasks_native {T : Rt} {W X Y E D CI CF V Prio : Type}
+    (o : loading.LOps X Y E D CI CF V) (candidates : loading.CacheCandidateOps o)
+    (liftLoading : {A : Type} → loading.LM o A → M PError W A)
+    (g : GraphDictionaryOps W) (direct : dict.DictState PkgId (List PkgId))
+    (initPriorities : dict.DictState PkgId (List PkgId) →
+      dict.DictState PkgId (Option loading.PkgLoadSpec) → M PError W Prio)
+    (resetCachePaths : PkgId → M PError W Unit)
+    (findJob : PkgConfig T → M PError W Unit)
+    (missingSource : PkgConfig T → M PError W Unit)
+    (spawnWorker : Prio → PkgConfig T → List PkgId → loading.PkgLoadSpec → List Bytes → Bool →
+      M PError W (Option T.Tsk))
+    (configs : List (Config T)) (requested : List PkgId)
+    (names : List Bytes) (request : Pkgs) : M PError W (List T.Tsk) := do
+  let mut sources := dict.dictEmpty PkgId (Option loading.PkgLoadSpec)
+  for (pkg, _) in ← graphAllRows g direct do
+    let spec ← liftLoading (loading.locate_package_load_spec o pkg)
+    sources ← graphPut g sources pkg spec
+  let priorities ← initPriorities direct sources
+  let mut tasks := []
+  for (pkg, deps) in ← graphAllRows g direct do
+    let cachepaths ← liftLoading (loading.find_all_in_cache_path o candidates pkg)
+    resetCachePaths pkg
+    let spec ← graphGet g sources pkg
+    let single := request.length == 1 && (requested.any (pkgid.eq pkg) || names.contains pkg.name)
+    for config in configs do
+      let key := (pkg, config)
+      findJob key
+      if let some spec := spec then
+        if let some task ← spawnWorker priorities key deps spec cachepaths single then
+          tasks := task :: tasks
+      else missingSource key
+  return tasks.reverse
+
+/-- `do_precompile` reads its worker count before constructing the graph. -/
+def precompile_worker_count_native {W : Type} (windows : Bool)
+    (cpu : M PError W JInt64) (getenv : Bytes → M PError W (Option Bytes))
+    (liftJl : {A : Type} → Jl A → M PError W A) : M PError W JInt64 := do
+  let count ← cpu
+  let requested ← getenv (lit "JULIA_NUM_PRECOMPILE_TASKS")
+  liftJl (precompile_task_count windows count requested)
+
+/-- Jobserver setup happens only after the graph and print lock are ready. -/
+def precompile_driver_jobserver_native {W : Type} (workers : JInt64)
+    (cpu : M PError W JInt64) (getenv : Bytes → M PError W (Option Bytes))
+    (liftJl : {A : Type} → Jl A → M PError W A) (beginJobserver : JInt64 → M PError W JobserverSetup) :
+    M PError W JobserverSetup := do
+  if workers.val ≤ 1 then return .none
+  let requested ← getenv (lit "JULIA_PRECOMPILE_THREADS")
+  let enabled ← if requested.isSome then pure true
+    else Option.isNone <$> getenv (lit "JULIA_IMAGE_THREADS")
+  if !enabled then return .none
+  let cpu ← cpu
+  let budget ← getenv (lit "JULIA_PRECOMPILE_THREADS")
+  beginJobserver (← liftJl (precompile_thread_budget cpu budget))
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo)
+
+/-- Once `do_precompile` has allocated the session, the initial workers
+and request drainer finish before the report. Cleanup runs on either exit. -/
+def run_precompile_driver_native {T : Rt} {W Q P E I R K S A EQ EL ET EV CE CQ CL CT CW CK : Type}
+    (o : Ops (M PError (PrecompileHeap T W)) T) (session : T.Sess)
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P E I R K S A)
+    (tasks : task.Runtime PError (PrecompileHeap T W) T.Tsk Q T.Lock E I R K S A)
+    (events : lock.EventOps PError (PrecompileHeap T W) T.Ev EQ EL ET EV)
+    (req : channels.Runtime CE (PrecompileHeap T W) T.ReqChan CQ CL CT CW CK (PrecompileRequest T))
+    (raiseChannel : channels.Error CE CT → PError) (work : T.ReqChan)
+    (setup : JobserverSetup) (teardown : M PError (PrecompileHeap T W) Unit)
+    (startPrint : M PError (PrecompileHeap T W) T.Tsk)
+    (startSampler : M PError (PrecompileHeap T W) T.Tmr)
+    (startInitial : M PError (PrecompileHeap T W) (List T.Tsk))
+    (startDrainer : M PError (PrecompileHeap T W) T.Tsk)
+    (prepareCache debug : M PError (PrecompileHeap T W) Unit)
+    (report : M PError (PrecompileHeap T W) (List Bytes)) :
+    M PError (PrecompileHeap T W) (Option (List Bytes)) := do
+  let st ← o.sget session
+  let printTask ← startPrint
+  let sampler ← if st.fancyprint then pure none else some <$> startSampler
+  let finish : M PError (PrecompileHeap T W) Unit := do
+    o.smodify session fun st => { st with interrupted_or_done := true }
+    lock.notifyEvent events (← o.sget session).first_started
+  let waitBatch := fun (batch : List T.Tsk) => do
+    let cancel ← tasks.condition.checkCancelArg .default
+    let _ ← task.waitMultiple tasks batch false true false cancel
+    pure ()
+  finallyDo (do
+    if !st._from_loading then lock.lockReentrantBody locks prepareCache o.require_lock
+    debug
+    let initial ← startInitial
+    o.smodify session fun st => { st with tasks := st.tasks ++ initial }
+    let drainer ← startDrainer
+    waitBatch initial
+    lock.lockReentrantBody locks (lift_background_signal_channel raiseChannel (channels.closeDefault req work))
+      (← o.bgget).lock
+    task.wait tasks drainer
+    o.smodify session fun st => { st with tasks := st.tasks ++ st.injected_tasks }
+    waitBatch (← o.sget session).injected_tasks
+    waitBatch (← o.sget session).result_waiters
+    finish
+    if st.fancyprint then task.wait tasks printTask
+    some <$> report)
+    (do
+      finish
+      if let some timer := sampler then o.closeTimer timer
+      if setup == .created then teardown)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+structure PrecompileReportState (T : Rt) (W : Type) where
+  session : PrecompileSession T
+  bg : BackgroundPrecompileState T
+  jobs : ProcessJobTable (PkgConfig T) iobuffer.BufferState
+  paths : dict.DictState PkgId (List Bytes)
+  parents : dict.DictState PkgId PkgId
+  world : W
+
+/-- Source: `report_precompile_results!`, lines 3050–3273. Final output is
+rendered from the same jobs whose failures and buffers the report updates. -/
+def report_precompile_results_native {T : Rt} {W Q P E I R K S A EQ EL ET EV : Type}
+    (locks : lock.Runtime PError (PrecompileReportState T W) T.Lock T.Tsk Q P E I R K S A)
+    (tasks : task.Runtime PError (PrecompileReportState T W) T.Tsk Q T.Lock E I R K S A)
+    (events : lock.EventOps PError (PrecompileReportState T W) T.Ev EQ EL ET EV)
+    (hash : PkgId → JInt .u64)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (PrecompileReportState T W) A)
+    (onBufferError : iobuffer.IOErr → PError)
+    (requireLock : T.Lock) (clearCache : M PError (PrecompileReportState T W) Unit)
+    (stop : M PError (PrecompileReportState T W) Bool)
+    (timeNs : M PError (PrecompileReportState T W) (JInt .u64))
+    (liftJl : {A : Type} → Jl A → M PError (PrecompileReportState T W) A)
+    (summary : JInt64 → JInt64 → JInt64 → M PError (PrecompileReportState T W) Bytes)
+    (interruptedSummary : JInt64 → JInt64 → JInt64 → M PError (PrecompileReportState T W) Bytes)
+    (captureOutputs : M PError (PrecompileReportState T W) Bytes)
+    (args : T.Cmd → List Bytes) (print : T.IOC → Bytes → M PError (PrecompileReportState T W) Unit) :
+    M PError (PrecompileReportState T W) (List Bytes) := do
+  let get : M PError (PrecompileReportState T W) (PrecompileReportState T W) := fun w => some (.ok (w, w))
+  let update := fun (f : PrecompileReportState T W → PrecompileReportState T W) =>
+    fun w => some (Except.ok ((), f w))
+  let rows := fun {A B : Type} (table : dict.DictState A B) =>
+    liftDict (graphRows table table.size table.idxfloor)
+  let changeJob := fun ref f => update fun w => { w with jobs :=
+    { w.jobs with jobs := fun i => if i = ref then f (w.jobs.jobs ref) else w.jobs.jobs i } }
+  let truncate := fun ref (w : PrecompileReportState T W) =>
+    let put := fun output => { w with jobs := { w.jobs with jobs := fun i =>
+      if i = ref then { w.jobs.jobs ref with output } else w.jobs.jobs i } }
+    match (iobuffer.truncate (ji 0)).run (w.jobs.jobs ref).output with
+    | .ok _ output => some (.ok ((), put output))
+    | .error err output => some (.error (onBufferError err, put output))
+  let start ← get
+  if !start.session._from_loading then lock.lockReentrantBody locks clearCache requireLock
+  lock.notifyEvent events (← get).session.first_started
+  let _ ← stop
+  let start ← get
+  let s := start.session
+  let busy ← s.tasks.anyM fun t => do
+    if !(← task.istaskdone tasks t) then return true
+    task.istaskfailed tasks t
+  let elapsed ← if s.time_start.val > 0 then
+    (fun now => float.uitofp .f64 (now - s.time_start)) <$> timeNs else pure (fl 0)
+  let seconds ← liftJl (float.round_ToZero .i64 (Tf := .f64)
+    (JuliaLean.MathCov.FloatFuncs.roundM (T := .f64) (float.div_float elapsed (fl 0x41CDCD6500000000)) .Nearest))
+  let jobs ← rows start.jobs.rows
+  let nDone := ji (jobs.countP (fun (_, ref) => is_recompiled (start.jobs.jobs ref)))
+  let bad := fun j : PrecompileJob iobuffer.BufferState => is_failed j || is_dep_failed j
+  let requestedError := jobs.any (fun (cfg, ref) => bad (start.jobs.jobs ref) &&
+    s.requested_pkgids.any (pkgid.eq cfg.1))
+  if !s.strict && !requestedError && !s.interrupted && !s.canceled then
+    for (_, ref) in jobs do
+      if bad ((← get).jobs.jobs ref) then
+        changeJob ref fun j => { j with status := .JOB_PENDING, error_msg := [] }
+        truncate ref
+  if s.canceled then
+    let info ← lock.lockReentrantBody locks (do pure (← get).bg.info_requested) (← get).bg.lock
+    if !info then
+      for (_, ref) in jobs do
+        let job := (← get).jobs.jobs ref
+        if !is_failed job && !is_soft_error job && job.output.size.val > 0 then truncate ref
+  let now ← get
+  let failed := jobs.filter (fun (_, ref) => is_failed (now.jobs.jobs ref))
+  let mut skipped := []
+  for (cfg, ref) in jobs do
+    if is_dep_failed (now.jobs.jobs ref) then
+      if !(← liftDict (dict.haskey hash pkgid.eq now.parents cfg.1)) then skipped := cfg.1 :: skipped
+  let nFailed := ji failed.length
+  let nSkipped := ji skipped.length
+  let showReport := fun text => do
+    lock.lockReentrantBody locks (update fun w => { w with bg := { w.bg with result := some text } }) (← get).bg.lock
+    if (← get).bg.monitoring then
+      lock.lockReentrantBody locks (do print (← get).session.logio (text ++ lit "\n")) (← get).session.print_lock
+  if nDone.val > 0 || nFailed.val > 0 then
+    if !(busy || s.interrupted || s.canceled) then
+      let report ← summary nDone nSkipped seconds
+      showReport report
+    else if s.interrupted || s.canceled then
+      let report ← interruptedSummary nDone nFailed seconds
+      showReport report
+  if jobs.any (fun (_, ref) => (now.jobs.jobs ref).output.size.val > 0) then
+    let output ← captureOutputs
+    let outState ← get
+    if !output.isEmpty && outState.bg.monitoring then
+      lock.lockReentrantBody locks (do print (← get).session.io (output ++ lit "\n")) (← get).session.print_lock
+  if !failed.isEmpty then
+    let mut message := lit "The following " ++ istr nFailed ++ lit " package" ++
+      lit (if failed.length == 1 then "" else "s") ++ lit " failed to precompile:"
+    for (cfg, ref) in failed do
+      let name ← liftDict (full_name_native hash (← get).parents cfg.1)
+      let cause := (← get).jobs.jobs ref |>.error_msg
+      message := message ++ lit "\n\n" ++ name ++ lit " " ++ joinB (lit " ") (args cfg.2.1) ++ lit "\n" ++ cause
+    if !skipped.isEmpty then
+      let names := sortConflictNames ((skipped.filter (fun pkg => s.project_deps.any (pkgid.eq pkg))).map (·.name))
+      message := message ++ lit "\n\n" ++ istr nSkipped ++
+        lit (if skipped.length == 1 then " package was" else " packages were") ++
+        lit " skipped because a dependency failed to precompile"
+      if names.length = skipped.length then message := message ++ lit ": " ++ joinB (lit ", ") names
+      else if !names.isEmpty then message := message ++ lit ", including " ++ joinB (lit ", ") names
+      message := message ++ lit "\nTo attempt them anyway, pass `skip_dependents=false` (`pkg> precompile --noskip`)."
+    message := message ++ lit "\n"
+    if s.internal_call then print s.io message else throw (.pkgPrecompileError message)
+  let final ← get
+  if final.session.interrupted then throw .interruptException
+  if final.session.canceled && final.session._from_loading then
+    throw (.pkgPrecompileError (lit "Precompilation was canceled, so the package was not loaded."))
+  lock.lockReentrantBody locks (do
+    let w ← get
+    let paths ← rows w.paths
+    return paths.flatMap (fun (pkg, paths) =>
+      if w.session.requested_pkgids.any (pkgid.eq pkg) then paths else [])) final.session.cache_lock
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+
+/-- Source: print-task startup and cleanup, lines 2366–2513. The loop's
+rendering result carries the cursor flag even when output raises an error. -/
+def spawn_print_loop_native {T : Rt} {W Q P E I R K S A EQ EL ET EV : Type}
+    (o : Ops (M PError (PrecompileHeap T W)) T) (session : T.Sess)
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P E I R K S A)
+    (events : lock.EventOps PError (PrecompileHeap T W) T.Ev EQ EL ET EV)
+    (header : M PError (PrecompileHeap T W) Unit)
+    (loopBody : T.Tmr → PrintLoopState T → M PError (PrecompileHeap T W) (Option PError × Bool)) :
+    M PError (PrecompileHeap T W) T.Tsk :=
+  o.spawn do
+    lock.waitEvent events (← o.sget session).first_started
+    let st ← o.sget session
+    if st.pkg_queue.isEmpty || st.interrupted_or_done then return
+    lock.lockReentrantBody locks (do
+      if (← o.bgget).monitoring then header) st.print_lock
+    let timer ← o.newTimer (fl 0) (float.div_float (fl 0x3FF0000000000000) (fl 0x4024000000000000))
+    let result ← tryCatch (do
+      let s ← o.sget session
+      let progress : MiniProgressBar :=
+        { indent := ji 0, header := lit "Precompiling packages ", color := lit "green", percentage := false,
+          always_reprint := true, max := s.n_total - s.n_already_precomp }
+      let start ← o.time
+      loopBody timer ⟨false, ji 1, progress, false, start, o.D.empty, o.D.empty⟩)
+      (fun err => pure (some err, false))
+    o.closeTimer timer
+    if result.2 then o.print (o.ctx (← o.sget session).logio) ansi_enablecursor
+    if let some err := result.1 then throw err
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo loop)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- The monitor waits for an injected package to appear before waiting
+for its pending count to fall to zero. The completed set covers a package
+that was added and removed before the watcher ran. -/
+def wait_for_monitored_package_native {T : Rt} {W Q Task Entry Slot Src Tok LS Value : Type}
+    (r : condition.Runtime PError (PrecompileHeap T W) Q T.Lock Task Entry Slot Src Tok LS Value)
+    (asCondition : T.Cond → condition.GenericCondition Q T.Lock)
+    (pending : T.Dict PkgId JInt64 → dict.DictState PkgId JInt64)
+    (completed : T.Dict PkgId Unit → JuliaLean.base.set.SetModel PkgId)
+    (ops : JuliaLean.base.set.DictRuntime PkgId)
+    (liftDict : {A : Type} → dict.DictResult A → M PError (PrecompileHeap T W) A)
+    (liftSet : {A : Type} → JuliaLean.base.set.Result A → M PError (PrecompileHeap T W) A)
+    (exitRequested : M PError (PrecompileHeap T W) Unit) (pkg : PkgId) :
+    M PError (PrecompileHeap T W) Unit := do
+  let get : M PError (PrecompileHeap T W) (BackgroundPrecompileState T) := fun w => some (.ok (w.background, w))
+  let withCondition := fun c (act : M PError (PrecompileHeap T W) Unit) => do
+    condition.lockCondition r c
+    finallyDo act (condition.unlockCondition r c)
+  let count := fun bg => do
+    let n ← liftDict (dict.get ops.hash pkgid.eq (pending bg.pending_pkgids) pkg (ji 0))
+    pure (n.elim id id)
+  let pkgDone := asCondition (← get).pkg_done
+  withCondition pkgDone do
+    loop (fun (_ : Unit) => do
+      let bg ← get
+      if (← count bg).val != 0 then return .inl ()
+      if ← liftSet (JuliaLean.base.set.setInMethod ops pkg (completed bg.completed_pkgids)) then return .inl ()
+      if bg.completed_at.isSome then return .inl ()
+      let _ ← condition.wait r pkgDone
+      return .inr ()) ()
+    loop (fun (_ : Unit) => do
+      if (← count (← get)).val ≤ 0 then return .inl ()
+      let _ ← condition.wait r pkgDone
+      return .inr ()) ()
+  exitRequested
+  let taskDone := asCondition (← get).task_done
+  withCondition taskDone do
+    let _ ← condition.notifyKw r taskDone
+    pure ()
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M finallyDo)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Monitor attachment in lines 1555–1847. The keyboard, package watcher,
+and main wait are separate task bodies sharing these request flags. -/
+def monitor_background_native {T : Rt} {W Q P E I R K S A : Type}
+    (o : Ops (M PError (PrecompileHeap T W)) T)
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P E I R K S A)
+    (tasks : task.Runtime PError (PrecompileHeap T W) T.Tsk Q T.Lock E I R K S A)
+    (keyListener : T.IOC → Bool → T.BRef → T.BRef → T.BRef → M PError (PrecompileHeap T W) Unit)
+    (watch : PkgId → M PError (PrecompileHeap T W) Unit → M PError (PrecompileHeap T W) Unit)
+    (mainWait : T.IOC → Option PkgId → T.Tsk → Option T.Tsk → Bytes → Bytes → Bool →
+      T.BRef → T.BRef → T.BRef → M PError (PrecompileHeap T W) Unit)
+    (wakeKey : Option T.Tsk → M PError (PrecompileHeap T W) Unit)
+    (io : T.IOC) (detachable : Bool) (waitFor : Option PkgId) (controls : Option Bool) :
+    M PError (PrecompileHeap T W) Unit := do
+  let read : M PError (PrecompileHeap T W) (BackgroundPrecompileState T) := fun w => some (.ok (w.background, w))
+  let change := fun (f : BackgroundPrecompileState T → BackgroundPrecompileState T) =>
+    fun (w : PrecompileHeap T W) => some (Except.ok ((), { w with background := f w.background }))
+  let withBG : {B : Type} → M PError (PrecompileHeap T W) B → M PError (PrecompileHeap T W) B :=
+    fun body world => lock.lockReentrantBody locks body world.background.lock .default world
+  let fg ← o.isForegroundTask
+  let (stamp, task) ← withBG ((fun b => (b.completed_at, b.task)) <$> read)
+  let done ← task.elim (pure true) (JuliaLean.base.task.istaskdone tasks)
+  if done then
+    if let some stamp := stamp then
+      let elapsed := float.sub_float (← o.time) stamp
+      let (value, unit) :=
+        if float.lt_float elapsed (fl 0x404E000000000000) then (elapsed, " seconds ago")
+        else if float.lt_float elapsed (fl 0x40AC200000000000) then
+          (float.div_float elapsed (fl 0x404E000000000000), " minutes ago")
+        else if float.lt_float elapsed (fl 0x40F5180000000000) then
+          (float.div_float elapsed (fl 0x40AC200000000000), " hours ago")
+        else (float.div_float elapsed (fl 0x40F5180000000000), " days ago")
+      let elapsed := istr (← o.roundInt value) ++ lit unit
+      pps o (o.ctx io) "Info" (lit "Background precompilation completed " ++ elapsed) (← o.info_color)
+      if let some msg ← withBG (BackgroundPrecompileState.result <$> read) then
+        if !msg.isEmpty then println o (o.ctx io) (lit "  " ++ msg)
+    else
+      pps o (o.ctx io) "Info" (lit "No background precompilation is running or has been run in this session")
+        (← o.info_color)
+    return
+  let some task := task | return
+  let keys ← if controls.getD fg then o.stdinIsTTY else pure false
+  withBG (change fun b => { b with monitoring := true, key_controls := keys })
+  let clear := if ← can_fancyprint_bool o (o.ctx io) then ansi_cleartoend else []
+  let restore := if clear.isEmpty then [] else ansi_enablecursor ++ clear
+  let exit ← o.newBRef false
+  let cancel ← o.newBRef false
+  let interrupt ← o.newBRef false
+  let keyTask ← if keys then some <$> o.spawn (keyListener io detachable exit cancel interrupt) else pure none
+  if let some pkg := waitFor then
+    let _ ← o.spawn (watch pkg (o.bset exit true))
+  let finishError := fun counted err => do
+    withBG do
+      if (← read).foreground_monitors.val ≤ (if counted then 1 else 0) then
+        change fun b => { b with monitoring := false }
+    if let some kt := keyTask then
+      o.bset exit true
+      wakeKey keyTask
+      tryCatch (JuliaLean.base.task.wait tasks kt) (fun _ => pure ())
+    throw err
+  let started ← tryCatch (do
+    if fg then withBG (change fun b => { b with foreground_monitors := b.foreground_monitors + ji 1 })
+    pure (Except.ok fg)) (fun err => pure (.error err))
+  match started with
+  | .error err => finishError false err
+  | .ok counted =>
+    finallyDo
+      (tryCatch (mainWait io waitFor task keyTask clear restore counted exit cancel interrupt) (finishError counted))
+      (if counted then withBG (change fun b => { b with foreground_monitors := b.foreground_monitors - ji 1 })
+       else pure ())
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean JuliaLean.base
+open JuliaLean.base.locks_mt (M)
+open JuliaLean.base.pkgid (PkgId)
+
+/-- Source: session preparation in `do_precompile`, lines 3276–3415.
+Initialize jobs before cycle detection, and start the jobserver only after
+the filtered graph and print lock are ready. -/
+def prepare_precompile_driver_native {T : Rt}
+    {W X Y E D CI CF V Q P Entry Slot Src Tok LS Val EQ EL ET EV : Type}
+    (o : Ops (M PError (PrecompileHeap T W)) T) (loader : loading.LOps X Y E D CI CF V)
+    (liftLoading : {A : Type} → loading.LM loader A → M PError (PrecompileHeap T W) A)
+    (liftJl : {A : Type} → Jl A → M PError (PrecompileHeap T W) A)
+    (g : GraphDictionaryOps (PrecompileHeap T W))
+    (locks : lock.Runtime PError (PrecompileHeap T W) T.Lock T.Tsk Q P Entry Slot Src Tok LS Val)
+    (events : lock.EventOps PError (PrecompileHeap T W) T.Ev EQ EL ET EV)
+    (environment : M PError (PrecompileHeap T W) NativeExplicitEnv)
+    (beginJobserver : JInt64 → M PError (PrecompileHeap T W) JobserverSetup)
+    (newLimiter : JInt64 → Bool → M PError (PrecompileHeap T W) (WorkerLimiter T.Cond))
+    (initJobs : List (Config T) → dict.DictState PkgId (List PkgId) →
+      M PError (PrecompileHeap T W) (T.Dict (PkgConfig T) (PrecompileJob T.Buf) × T.Dict (PkgConfig T) T.Ev))
+    (detect : DepGraph dict.DictState → T.Dict (PkgConfig T) T.Ev → T.IOC →
+      M PError (PrecompileHeap T W) (List PkgId))
+    (filter : dict.DictState PkgId (List PkgId) → List Bytes → dict.DictState PkgId PkgId → List PkgId →
+      M PError (PrecompileHeap T W) (dict.DictState PkgId (List PkgId) × Bool))
+    (liftTable : {A : Type} → dict.DictState PkgId A → T.Dict PkgId A)
+    (pkgs : Pkgs) (io : T.IOC) (configs : List (Config T)) (reasons : T.Dict Bytes JInt64)
+    (internal strict warnLoaded fromLoading fancy manifest ignoreLoaded skipDependents force forceStdlibs : Bool) :
+    M PError (PrecompileHeap T W) (Option (T.Sess × JobserverSetup)) := do
+  let some requested ← resolve_precompile_request_native loader liftLoading pkgs fromLoading | return none
+  let names := match pkgs with | .names ns => ns | .ids ids => ids.map (·.name)
+  let start ← o.time_ns
+  let env ← environment
+  let count ← precompile_worker_count_native o.iswindows o.EFFECTIVE_CPU_THREADS o.getENV liftJl
+  let (logio, logcalls, fancy, brief) ← (show M PError (PrecompileHeap T W) (T.IOC × Option T.LogLevel × Bool × Bool) from do
+    if !fromLoading then return (io, none, fancy, false)
+    if ← o.isinteractive then return (io, some o.logInfo, fancy, false)
+    if (← o.jlQuiet).val != 0 then return (o.wrapIO o.devnull, some o.logDebug, false, false)
+    return (io, some o.logInfo, false, true))
+  let hascolor ← ioHascolor o logio
+  let graph ← build_dep_graph_native g loader o.graph.in_sysimage o.graph.debugOutside env manifest fromLoading requested
+  if dict.isempty graph.direct_deps then
+    if pkgs.isEmpty then return none
+    if ← requested.allM o.graph.in_sysimage then return none
+    throw (.errorException (lit "No direct dependencies outside of the sysimage found matching " ++ o.showPkgs pkgs))
+  let (jobs, processed) ← initJobs configs graph.direct_deps
+  let cycles ← detect graph processed io
+  let (direct, empty) ← filter graph.direct_deps names graph.ext_to_parent requested
+  if empty then
+    let bg ← o.bgget
+    lock.lockReentrantBody locks (o.bgmodify fun b => { b with result := some [] }) bg.lock
+    return none
+  let requestedAll := requested.isEmpty
+  let requested := if requestedAll then graph.project_deps else requested
+  let target := match configs with
+    | [(flags, _)] =>
+      if !(o.cmdArgs flags).isEmpty then lit "for configuration " ++ joinB (lit " ") (o.cmdArgs flags)
+      else if requestedAll then lit "project..."
+      else if brief then joinLast (lit ", ") (lit " and ") (requested.map (·.name)) ++ lit "..."
+      else lit "packages..."
+    | _ => lit "for " ++ istr (ji configs.length) ++ lit " compilation configurations"
+  let printLock ← match ← o.streamLock io with
+    | some l => pure l
+    | none => lock.newReentrantLock locks
+  let server ← precompile_driver_jobserver_native count o.EFFECTIVE_CPU_THREADS o.getENV liftJl beginJobserver
+  let limit ← newLimiter count (server != .none)
+  let modules := (← o.loadedModuleKeys).foldl (setPush o.D) o.D.empty
+  let first ← lock.newEvent events
+  let cacheLock ← lock.newReentrantLock locks
+  let s ← o.snew {
+    configs, io, logio, logcalls, fancyprint := fancy, brief, hascolor
+    warn_loaded := warnLoaded, ignore_loaded := ignoreLoaded, internal_call := internal, strict
+    _from_loading := fromLoading, skip_dependents := skipDependents, force, force_stdlibs := forceStdlibs, reasons
+    header_printed := false, explained_pkgids := o.D.empty, explained_conflicts := [], flags_explained := false
+    time_start := start, print_lock := printLock, parallel_limiter := limit, num_tasks := count
+    start_loaded_modules := modules, requested_pkgids := requested, requested_all := requestedAll
+    direct_deps := liftTable direct, ext_to_parent := liftTable graph.ext_to_parent
+    parent_to_exts := liftTable graph.parent_to_exts, triggers := liftTable graph.triggers
+    project_deps := graph.project_deps, serial_deps := graph.serial_deps, circular_deps := cycles
+    n_done := ji 0, n_already_precomp := ji 0, n_loaded := ji 0, loaded_pkgs := []
+    n_total := ji (direct.count * configs.length), n_batches := ji 1, interrupted := false, canceled := false
+    interrupted_or_done := false, printloop_should_exit := !fancy, target, pkg_liveprinted := none
+    jobs, was_processed := processed, stale_cache := o.D.empty, cachepath_cache := o.D.empty, unverified := o.D.empty
+    pkg_queue := [], prev_cpu_times := o.D.empty, first_started := first, cache_lock := cacheLock
+    tasks := [], injected_tasks := [], result_waiters := [] }
+  return some (s, server)
+
+end JuliaLean.base.precompilation
+
+namespace JuliaLean.base.precompilation
+
+open JuliaLean
+open JuliaLean.base.locks_mt (M)
+
+def do_precompile_native {T : Rt} {W : Type}
+    (prepare : M PError (PrecompileHeap T W) (Option (T.Sess × JobserverSetup)))
+    (run : T.Sess → JobserverSetup → M PError (PrecompileHeap T W) (Option (List Bytes))) :
+    M PError (PrecompileHeap T W) (Option (List Bytes)) := do
+  let some (session, jobserver) ← prepare | return none
+  run session jobserver
+
+end JuliaLean.base.precompilation

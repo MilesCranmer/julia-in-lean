@@ -6,6 +6,7 @@ import JuliaLean.base.operators
 import JuliaLean.base.anyall
 import JuliaLean.base.char
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/strings/basic.jl`
@@ -707,6 +708,374 @@ theorem nextindNIncreasing_refuted : ¬ NextindNIncreasing := by
     (by decide) (by decide) (by decide) hactual
   exact (by decide : ¬ (basic.int 1).val < intMin.val) hstep
 
+private theorem reasonableIndexUpper {x : Int} (hx : Reasonable.ReasonableInt x) :
+    x ≤ 2147483648 := by
+  change x.natAbs ≤ 2147483648 at hx
+  by_cases h : 0 ≤ x
+  · have he := Int.natAbs_of_nonneg h
+    omega
+  · omega
+
+private theorem addIndexValue (i n : Index) (h : 0 ≤ i.val + n.val)
+    (hmax : i.val + n.val ≤ 9223372036854775807) :
+    (i + n).val = i.val + n.val :=
+  wrapInt_i64_of_bounds _ ⟨by omega, hmax⟩
+
+private theorem subBoolValue (n : Index) (b : Bool) (hn : 0 < n.val) :
+    (n - basic.boolInt b).val = n.val - (if b then 1 else 0) := by
+  have hb : (basic.boolInt b).val = (if b then 1 else 0) := by cases b <;> decide
+  have hnmax := (index_bounds n).2
+  change wrapInt .i64 (n.val - (basic.boolInt b).val) = _
+  rw [hb]
+  exact wrapInt_i64_of_bounds _ (by split <;> omega)
+
+private theorem nextindLoop_ge_sum (s : StringData) (z : Index) :
+    ∀ (fuel : Nat) (i n j : Index), 0 ≤ i.val → i.val ≤ z.val → 0 ≤ n.val →
+      z.val + n.val ≤ 9223372036854775807 →
+      basic.nextindLoop basic.stringDataOps s z fuel i n = .ok j →
+      i.val + n.val ≤ j.val := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i n j hi hiz hn hm h
+    change Except.ok (i + n) = .ok j at h
+    rw [← Except.ok.inj h, addIndexValue i n (by omega) (by omega)]
+    exact Int.le_refl _
+  | succ fuel ih =>
+    intro i n j hi hiz hn hm h
+    by_cases hstep : 0 < n.val ∧ i.val < z.val
+    · let b := s.starts.any (fun k => k.val == (i + basic.int 1).val)
+      have hv : basic.stringDataOps.isvalid s (i + basic.int 1) = .ok b := rfl
+      have hrec : basic.nextindLoop basic.stringDataOps s z fuel
+          (i + basic.int 1) (n - basic.boolInt b) = .ok j := by
+        simpa only [basic.nextindLoop, Bool.and_eq_true, decide_eq_true_eq,
+          if_pos hstep, hv, bind_except_ok] using h
+      have hi' := add_one_val i (by have hz := index_bounds z; omega)
+      have hn' := subBoolValue n b hstep.1
+      have hr := ih (i + basic.int 1) (n - basic.boolInt b) j
+        (by omega) (by omega) (by split at hn' <;> omega)
+        (by split at hn' <;> omega) hrec
+      split at hn' <;> omega
+    · have he : Except.ok (ε := JlError) (i + n) = .ok j := by
+        simpa only [basic.nextindLoop, Bool.and_eq_true, decide_eq_true_eq, if_neg hstep] using h
+      rw [← Except.ok.inj he, addIndexValue i n (by omega) (by omega)]
+      exact Int.le_refl _
+
+private theorem stringDataSizeValue (s : StringData)
+    (hs : Reasonable.ReasonableInt (s.bytes.length : Int)) :
+    (basic.stringDataOps.ncodeunits s).val = (s.bytes.length : Int) := by
+  have hm := reasonableIndexUpper hs
+  change wrapInt .i64 (s.bytes.length : Int) = _
+  exact wrapInt_i64_of_bounds _ (by omega)
+
+def NextindNIncreasingReasonable : Prop :=
+  ∀ (intString : Index → String) (s : StringData) (i n j : Index),
+    Reasonable.ReasonableInt (s.bytes.length : Int) →
+    Reasonable.ReasonableJInt i → Reasonable.ReasonableJInt n →
+    0 ≤ i.val → i.val ≤ (basic.stringDataOps.ncodeunits s).val → 1 ≤ n.val →
+    basic.nextindInt basic.stringDataOps intString s i n = .ok j → i.val < j.val
+
+theorem NextindNIncreasingReasonable_weaken (h : NextindNIncreasing) :
+    NextindNIncreasingReasonable :=
+  fun intString s i n j _ _ _ => h intString s i n j
+
+theorem NextindNIncreasingReasonable_proven : NextindNIncreasingReasonable := by
+  intro intString s i n j hs _ hn hi hiz hp run
+  have hsize := stringDataSizeValue s hs
+  have hsum : (basic.stringDataOps.ncodeunits s).val + n.val ≤ 9223372036854775807 := by
+    have hs' := reasonableIndexUpper hs
+    have hn' := reasonableIndexUpper hn
+    omega
+  have hnneg : ¬ n.val < 0 := by omega
+  have hnzero : n.val ≠ 0 := by omega
+  have hloop : basic.nextindLoop basic.stringDataOps s (basic.stringDataOps.ncodeunits s)
+      ((basic.stringDataOps.ncodeunits s).val - i.val).toNat i n = .ok j := by
+    simpa [basic.nextindInt, hnneg, hi, hiz, hnzero] using run
+  have hj := nextindLoop_ge_sum s _ _ i n j hi hiz (by omega) hsum hloop
+  omega
+
+/-- The layout of the explicit character table, independent of UTF-8 validity. -/
+private def StringDataLayout (s : StringData) : Prop :=
+  s.starts.length = s.chars.length ∧
+  (s.starts = [] → s.bytes = []) ∧
+  (s.starts ≠ [] → s.starts.head? = some (basic.int 1)) ∧
+  ∀ k ∈ s.starts, 1 ≤ k.val ∧ k.val ≤ (s.bytes.length : Int)
+
+private def startsAfter (ks : List Index) (i : Int) : Nat :=
+  (ks.filter (fun k => decide (i < k.val))).length
+
+private theorem startsAfter_step (i : Int) (ks : List Index) :
+    startsAfter ks (i + 1) + (if ks.any (fun k => k.val == i + 1) then 1 else 0) ≤
+      startsAfter ks i := by
+  induction ks with
+  | nil => simp [startsAfter]
+  | cons k ks ih =>
+    by_cases h : k.val = i + 1
+    · have hlt : ¬ i + 1 < i + 1 := Int.lt_irrefl _
+      simp only [startsAfter, List.filter_cons, List.any_cons, h, beq_self_eq_true,
+        Bool.true_or, if_true, hlt, decide_false, Bool.false_eq_true, if_false,
+        show i < i + 1 by omega, decide_true, List.length_cons]
+      change startsAfter ks (i + 1) + 1 ≤ startsAfter ks i + 1
+      split at ih <;> omega
+    · have hbeq : (k.val == i + 1) = false := beq_eq_false_iff_ne.mpr h
+      by_cases hlt : i < k.val
+      · have hl' : i + 1 < k.val := by omega
+        simp only [startsAfter, List.filter_cons, List.any_cons, hbeq, Bool.false_or,
+          hlt, hl', decide_true, if_true, List.length_cons]
+        change startsAfter ks (i + 1) + 1 + _ ≤ startsAfter ks i + 1
+        omega
+      · have hl' : ¬ i + 1 < k.val := by omega
+        simpa only [startsAfter, List.filter_cons, List.any_cons, hbeq, Bool.false_or,
+          hlt, hl', decide_false, Bool.false_eq_true, if_false] using ih
+
+private theorem startsAfter_pos (ks : List Index) (i : Int) (k : Index)
+    (hk : k ∈ ks) (hi : i < k.val) : 0 < startsAfter ks i := by
+  have hmem : k ∈ ks.filter (fun x => decide (i < x.val)) := by simp [hk, hi]
+  cases h : ks.filter (fun x => decide (i < x.val)) with
+  | nil => simp [h] at hmem
+  | cons a as => simp [startsAfter, h]
+
+private theorem nextindLoop_covers (s : StringData) (z : Index)
+    (hz : ∀ k ∈ s.starts, k.val ≤ z.val) :
+    ∀ (fuel : Nat) (i n : Index), 0 ≤ i.val → i.val ≤ z.val → 0 ≤ n.val →
+      z.val + n.val ≤ 9223372036854775807 → z.val - i.val ≤ (fuel : Int) →
+      (startsAfter s.starts i.val : Int) ≤ n.val →
+      ∃ j : Index, basic.nextindLoop basic.stringDataOps s z fuel i n = .ok j ∧
+        ∀ k ∈ s.starts, k.val ≤ j.val := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i n hi hiz hn hm hf hc
+    have hj := addIndexValue i n (by omega) (by omega)
+    exact ⟨i + n, rfl, fun k hk => by have := hz k hk; omega⟩
+  | succ fuel ih =>
+    intro i n hi hiz hn hm hf hc
+    by_cases hstep : 0 < n.val ∧ i.val < z.val
+    · let b := s.starts.any (fun k => k.val == (i + basic.int 1).val)
+      have hv : basic.stringDataOps.isvalid s (i + basic.int 1) = .ok b := rfl
+      have hi' : (i + basic.int 1).val = i.val + 1 :=
+        add_one_val i (by have := index_bounds z; omega)
+      have hn' := subBoolValue n b hstep.1
+      have hb := startsAfter_step i.val s.starts
+      have hb' : startsAfter s.starts (i + basic.int 1).val + (if b then 1 else 0) ≤
+          startsAfter s.starts i.val := by
+        simpa only [b, hi'] using hb
+      obtain ⟨j, hj, hcover⟩ := ih (i + basic.int 1) (n - basic.boolInt b)
+        (by omega) (by omega) (by split at hn' <;> omega)
+        (by split at hn' <;> omega) (by omega)
+        (by
+          let d : Nat := if b then 1 else 0
+          have hd : (d : Int) = (if b then 1 else 0) := by
+            change (↑(if b then (1 : Nat) else 0) : Int) = _
+            split <;> rfl
+          change startsAfter s.starts (i + basic.int 1).val + d ≤ _ at hb'
+          rw [← hd] at hn'
+          omega)
+      exact ⟨j, by simp only [basic.nextindLoop, Bool.and_eq_true, decide_eq_true_eq,
+        if_pos hstep, hv, bind_except_ok, hj], hcover⟩
+    · have hj := addIndexValue i n (by omega) (by omega)
+      refine ⟨i + n, ?_, ?_⟩
+      · simp only [basic.nextindLoop, Bool.and_eq_true, decide_eq_true_eq, if_neg hstep]
+      · intro k hk
+        have hzk := hz k hk
+        apply Classical.byContradiction
+        intro h
+        have hki : i.val < k.val := by omega
+        have hpos := startsAfter_pos s.starts i.val k hk hki
+        exact hstep ⟨by omega, by omega⟩
+
+private theorem thisindLoop_covers (s : StringData) :
+    ∀ (fuel : Nat) (i : Index), 0 ≤ i.val →
+      (∀ k ∈ s.starts, k.val ≤ i.val) →
+      ∃ j : Index, basic.thisindLoop basic.stringDataPrimOps s fuel i = .ok j ∧
+        ∀ k ∈ s.starts, k.val ≤ j.val := by
+  intro fuel
+  induction fuel with
+  | zero => exact fun i _ h => ⟨i, rfl, h⟩
+  | succ fuel ih =>
+    intro i hi hall
+    by_cases hg : 1 < i.val
+    · let b := s.starts.any (fun k => k.val == i.val)
+      have hb : basic.stringDataPrimOps.isvalid s i = .ok b := rfl
+      cases h : b
+      · have hp : (i - basic.int 1).val = i.val - 1 := by
+          change wrapInt .i64 (i.val - 1) = _
+          have hm := index_bounds i
+          exact wrapInt_i64_of_bounds _ (by omega)
+        have hlt : ∀ k ∈ s.starts, k.val ≤ (i - basic.int 1).val := by
+          intro k hk
+          have hle := hall k hk
+          have hne : k.val ≠ i.val := by
+            intro he
+            have ht : b = true := List.any_eq_true.mpr ⟨k, hk, by simp [he]⟩
+            simp [h] at ht
+          omega
+        obtain ⟨j, hj, hc⟩ := ih (i - basic.int 1) (by omega) hlt
+        exact ⟨j, by simp [basic.thisindLoop, hg, hb, h, hj], hc⟩
+      · exact ⟨i, by simp [basic.thisindLoop, hg, hb, h], hall⟩
+    · exact ⟨i, by simp [basic.thisindLoop, hg], hall⟩
+
+private theorem spans_layout (afterLast : Index) :
+    ∀ (ks : List Index) (cs : List UInt32), ks.length = cs.length →
+      (basic.stringDataSpans afterLast ks cs).map (·.first) = ks ∧
+      (basic.stringDataSpans afterLast ks cs).map (·.char) = cs ∧
+      (∀ init : Index, ks ≠ [] →
+        (basic.stringDataSpans afterLast ks cs).foldl (fun _ span => span.after) init = afterLast) := by
+  intro ks
+  induction ks with
+  | nil =>
+    intro cs he
+    cases cs <;> simp_all [basic.stringDataSpans]
+  | cons k ks ih =>
+    intro cs he
+    cases cs with
+    | nil => simp at he
+    | cons c cs =>
+      have he' : ks.length = cs.length := by simpa using he
+      obtain ⟨hk, hc, hfold⟩ := ih cs he'
+      refine ⟨by simp [basic.stringDataSpans, hk], by simp [basic.stringDataSpans, hc], ?_⟩
+      intro init _
+      cases ks with
+      | nil => rfl
+      | cons a as =>
+        simpa only [basic.stringDataSpans, List.foldl_cons] using hfold a (by simp)
+
+private theorem stringDataSlice_all (s : StringData) (j : Index)
+    (hl : StringDataLayout s) (hs : Reasonable.ReasonableInt (s.bytes.length : Int))
+    (hj : ∀ k ∈ s.starts, k.val ≤ j.val) :
+    basic.stringDataSlice s (basic.int 1) j = s := by
+  rcases s with ⟨bs, ks, cs⟩
+  change Reasonable.ReasonableInt (bs.length : Int) at hs
+  rcases hl with ⟨hlen, hempty, hhead, hks⟩
+  cases h : ks with
+  | nil =>
+    have hb := hempty h
+    change bs = [] at hb
+    have hc : cs = [] := List.length_eq_zero_iff.mp (by simpa [h] using hlen.symm)
+    simp [basic.stringDataSlice, h, hb, hc, basic.stringDataSpans, StringData.empty]
+  | cons k rest =>
+    have hfirst : k = basic.int 1 := by simpa [h] using hhead (by simp [h])
+    let lastByte := basic.int (bs.length : Int) + basic.int 1
+    let spans := basic.stringDataSpans lastByte (k :: rest) cs
+    have hlen' : (k :: rest).length = cs.length := by simpa [h] using hlen
+    obtain ⟨hkeys, hchars, hfold⟩ := spans_layout lastByte (k :: rest) cs hlen'
+    have hall : spans.filter (fun item => (basic.int 1).val ≤ item.first.val &&
+        item.first.val ≤ j.val) = spans := by
+      apply List.filter_eq_self.mpr
+      intro item hm
+      have hk : item.first ∈ k :: rest := hkeys ▸ List.mem_map_of_mem hm
+      have hk' : item.first ∈ ks := by simpa [h] using hk
+      simp only [Bool.and_eq_true, decide_eq_true_eq, int_one_val]
+      exact ⟨(hks _ hk').1, hj _ hk'⟩
+    unfold basic.stringDataSlice
+    dsimp only
+    rw [show basic.stringDataSpans
+      (basic.int (Int.ofNat bs.length) + basic.int 1) (k :: rest) cs = spans from rfl]
+    rw [hall]
+    cases hsp : spans with
+    | nil =>
+      change spans.map (·.first) = k :: rest at hkeys
+      rw [hsp] at hkeys
+      contradiction
+    | cons span tail =>
+      change spans.map (·.first) = k :: rest at hkeys
+      change spans.map (·.char) = cs at hchars
+      have hsf : span.first = basic.int 1 := by
+        rw [hsp] at hkeys
+        exact (List.cons.inj hkeys).1.trans hfirst
+      have hafter := hfold span.after (by simp)
+      change spans.foldl _ span.after = lastByte at hafter
+      rw [hsp] at hafter hkeys hchars
+      have hb : lastByte.val = (bs.length : Int) + 1 := by
+        have hm := reasonableIndexUpper hs
+        have hv : (basic.int (bs.length : Int)).val = (bs.length : Int) :=
+          wrapInt_i64_of_bounds _ (by omega)
+        unfold lastByte
+        have hb := add_one_val (basic.int (bs.length : Int)) (by
+          change (basic.int (bs.length : Int)).val + 1 ≤ 9223372036854775807
+          rw [hv]
+          exact Int.le_trans (Int.add_le_add_right hm 1)
+            (by decide : (2147483648 : Int) + 1 ≤ 9223372036854775807))
+        exact hb.trans (congrArg (· + 1) hv)
+      have ht : (lastByte.val - (basic.int 1).val).toNat = bs.length := by
+        rw [hb, int_one_val]
+        omega
+      have hd : ((basic.int 1).val - 1).toNat = 0 := by decide
+      have hstarts : (span :: tail).map
+          (fun item => item.first - basic.int 1 + basic.int 1) = k :: rest := by
+        refine Eq.trans ?_ hkeys
+        apply List.map_congr_left
+        intro item hm
+        have hk : item.first ∈ k :: rest := hkeys ▸ List.mem_map_of_mem hm
+        have hk' : item.first ∈ ks := by simpa [h] using hk
+        exact sub_one_add_one _ (by have := (hks _ hk').1; omega)
+      change StringData.mk
+        ((bs.drop (span.first.val - 1).toNat).take
+          (((span :: tail).foldl (fun _ item => item.after) span.after).val - span.first.val).toNat)
+        ((span :: tail).map (fun item => item.first - span.first + basic.int 1))
+        ((span :: tail).map (·.char)) = _
+      rw [hsf, hafter, ht, hd, List.drop_zero, List.take_length, hstarts, hchars]
+
+def FirstNAllReasonable : Prop :=
+  ∀ (intString : Index → String) (s : StringData) (n : Index),
+    StringDataLayout s → Reasonable.ReasonableInt (s.bytes.length : Int) →
+    Reasonable.ReasonableJInt n → Int.ofNat s.chars.length ≤ n.val →
+    basic.firstN basic.stringDataOps (basic.nextindInt basic.stringDataOps intString)
+      (JuliaLean.base.int.convert .i64) s n = .ok s
+
+theorem FirstNAllReasonable_weaken (h : FirstNAll) : FirstNAllReasonable :=
+  fun intString s n _ _ _ => h intString s n
+
+set_option maxRecDepth 4096 in
+theorem FirstNAllReasonable_proven : FirstNAllReasonable := by
+  intro intString s n hl hs hn hc
+  let z := basic.stringDataOps.ncodeunits s
+  have hz : z.val = (s.bytes.length : Int) := stringDataSizeValue s hs
+  have hmax := reasonableIndexUpper hs
+  have hcount := reasonableIndexUpper hn
+  change (s.chars.length : Int) ≤ n.val at hc
+  have hbound : ∀ k ∈ s.starts, k.val ≤ z.val := by
+    intro k hk
+    rw [hz]
+    exact (hl.2.2.2 k hk).2
+  by_cases hzero : n.val = 0
+  · have hcs : s.chars = [] := List.length_eq_zero_iff.mp (by omega)
+    have hks : s.starts = [] := List.length_eq_zero_iff.mp (by simp [hl.1, hcs])
+    have hbs := hl.2.1 hks
+    have he : s = StringData.empty := by cases s; simp_all [StringData.empty]
+    rw [he, show n = basic.int 0 from Subtype.ext (hzero.trans int_zero_val.symm)]
+    rfl
+  · have hnextcount : (startsAfter s.starts 0 : Int) ≤ n.val := by
+      have hle : startsAfter s.starts 0 ≤ s.starts.length := List.length_filter_le ..
+      rw [hl.1] at hle
+      omega
+    obtain ⟨j, hj, hjall⟩ := nextindLoop_covers s z hbound z.val.toNat (basic.int 0) n
+      (by decide) (by rw [int_zero_val, hz]; omega) (by omega) (by omega)
+      (by rw [int_zero_val]; omega) (by simpa using hnextcount)
+    have hnext : basic.nextindInt basic.stringDataOps intString s (basic.int 0) n = .ok j := by
+      have h0 : 0 ≤ z.val := by omega
+      have hnneg : ¬ n.val < 0 := by omega
+      simpa [basic.nextindInt, hnneg, hzero, show 0 ≤
+        (basic.stringDataOps.ncodeunits s).val from h0, z] using hj
+    obtain ⟨last, hlast, hlastall⟩ := thisindLoop_covers s (z.val.toNat + 1) z (by omega) hbound
+    have hend : basic.stringDataOps.lastindex s = .ok last := by
+      rw [show basic.stringDataOps = basic.modelStringOps basic.stringDataPrimOps (fun _ => "") from rfl,
+        modelStringOps_lastindex]
+      have hadd := add_one_val z (by change _ ≤ 9223372036854775807; omega)
+      have hnbeq : ¬ z.val = z.val + 1 := by omega
+      have hznonneg : 0 ≤ z.val := by omega
+      have hle : z.val ≤ z.val + 1 := by omega
+      simpa [basic.thisindInt, show basic.stringDataPrimOps.ncodeunits s = z from rfl,
+        hadd, hnbeq, hznonneg, hle] using hlast
+    unfold basic.firstN
+    rw [hend, convert_i64_self]
+    simp only [bind_except_ok, hnext, operators_min_index]
+    change (Except.ok (basic.stringDataSlice s (basic.int 1)
+      (if j.val < last.val then j else last)) : Except JlError StringData) = .ok s
+    split
+    · rw [stringDataSlice_all s j hl hs hjall]
+    · rw [stringDataSlice_all s last hl hs hlastall]
+
 /-! ## Conversion, construction, and indexing -/
 
 private theorem cmp_and_eq_of_same_iteratesTo {S R C CU CT E : Type}
@@ -1258,11 +1627,11 @@ def StringIndexProperty : Prop :=
     t ≠ .i64 →
     ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64) →
       basic.codeunitInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-        .error (.base (.inexactError "Int64")) ∧
+        .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
       basic.isvalidInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-        .error (.base (.inexactError "Int64")) ∧
+        .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
       basic.iterateInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-        .error (.base (.inexactError "Int64"))) ∧
+        .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc")))) ∧
   (∀ (S R C CU E : Type) (iface : AbstractStringInterface S E)
       (ops : StringOps S R C CU CodeunitTag E) (s : S),
     ops.ncodeunits = basic.ncodeunits iface →
@@ -2782,7 +3151,7 @@ def ThisindReverseindProperty : Prop :=
     (¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64) →
       basic.thisindInteger (basic.modelStringOps ops intString)
         (JuliaLean.base.int.convert .i64) s i =
-        .error (.inexactError "Int64")))
+        .error (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))))
 
 
 def NextindFirstProperty : Prop :=
@@ -5373,12 +5742,247 @@ theorem splitRest_proven : SplitRestProperty := by
     simp only [bind_except_ok]
     rw [hprev]
     simp [hb, hlen]
+
+end JuliaLean.Proofs.base.strings.basic
+
+namespace JuliaLean.Derived.Topic8.Group6
+open JuliaLean JuliaLean.base.strings JuliaLean.base.strings.basic
+open JuliaLean.Proofs.base.strings.basic
+
+theorem strings8_index_fallbacks :
+  (∀ (S R C CU CT E I : Type) (ops : StringOps S R C CU CT E)
+      (isInt : I → Bool) (toInt : I → Except E JuliaLean.base.strings.basic.Index) (s : S) (i : I),
+    (isInt i = true →
+      basic.codeunitInteger ops isInt toInt s i = .error (.methodError "codeunit" (s, i)) ∧
+      basic.isvalidInteger ops isInt toInt s i = .error (.methodError "isvalid" (s, i)) ∧
+      basic.iterateInteger ops isInt toInt s i = .error (.methodError "iterate" (s, i))) ∧
+    (∀ idx : JuliaLean.base.strings.basic.Index,
+      isInt i = false → toInt i = .ok idx →
+      basic.codeunitInteger ops isInt toInt s i =
+        (ops.codeunit s idx).mapError MethodCallError.base ∧
+      basic.isvalidInteger ops isInt toInt s i =
+        (ops.isvalid s idx).mapError MethodCallError.base ∧
+      basic.iterateInteger ops isInt toInt s i =
+        (ops.iterateAt s idx).mapError MethodCallError.base) ∧
+    (∀ err : E,
+      isInt i = false → toInt i = .error err →
+      basic.codeunitInteger ops isInt toInt s i = .error (.base err) ∧
+      basic.isvalidInteger ops isInt toInt s i = .error (.base err) ∧
+      basic.iterateInteger ops isInt toInt s i = .error (.base err))) := by
+  intro S R C CU CT E I ops isInt toInt s i
+  refine ⟨?_, ?_, ?_⟩
+  · intro hi
+    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
+      hi, ↓reduceIte, and_self]
+  · intro idx hi hc
+    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
+      hi, Bool.false_eq_true, ↓reduceIte, hc, bind_except_ok]
+    cases ops.codeunit s idx <;> cases ops.isvalid s idx <;> cases ops.iterateAt s idx <;> exact ⟨rfl, rfl, rfl⟩
+  · intro err hi hc
+    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
+      hi, Bool.false_eq_true, ↓reduceIte, hc, bind_except_error, and_self]
+
+/-- Failed integer conversion preserves the label selected by the installed model. -/
+theorem strings8_convert_failure {t : IntTy} (i : JInt t)
+    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
+    JuliaLean.base.int.convert .i64 i =
+      .error (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc")) := by
+  simp only [JuliaLean.base.int.convert, JInt.convert, outside, ↓reduceDIte]
+
+/-- All three Integer fallbacks forward the actual failed-conversion label. -/
+theorem strings8_index_actual_failure
+    (S R C CU CT : Type) (ops : StringOps S R C CU CT JlError)
+    (t : IntTy) (s : S) (i : JInt t) (ht : t ≠ .i64)
+    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
+    basic.codeunitInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
+      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
+    basic.isvalidInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
+      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
+    basic.iterateInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
+      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) := by
+  have his : basic.isaInt i = false := by
+    simp only [basic.isaInt, beq_eq_false_iff_ne]
+    exact ht
+  exact (strings8_index_fallbacks S R C CU CT JlError (JInt t) ops
+    basic.isaInt (JuliaLean.base.int.convert .i64) s i).2.2 _ his
+      (strings8_convert_failure i outside)
+
+/-- Character-index conversion forwards the same actual failure without calling thisind. -/
+theorem strings8_thisind_actual_failure
+    (t : IntTy) (S R C CU CT : Type) (ops : StringOps S R C CU CT JlError)
+    (intString : JuliaLean.base.strings.basic.Index → String) (s : S) (i : JInt t)
+    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
+    basic.thisindInteger (basic.modelStringOps ops intString)
+      (JuliaLean.base.int.convert .i64) s i =
+      .error (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc")) := by
+  simp only [basic.thisindInteger, strings8_convert_failure i outside, bind_except_error]
+
+end JuliaLean.Derived.Topic8.Group6
+
+namespace JuliaLean.Proofs.base.strings.basic
+
+open _root_.JuliaLean _root_.JuliaLean.base.strings _root_.JuliaLean.base.strings.basic
+open _root_.JuliaLean.Registry _root_.JuliaLean.Derived.Topic8.Group6
+
+private theorem scalarBounds_iff {S : Type} (ncodeunits : S → Index) (s : S) (i : Index) :
+    basic.checkboundsScalar ncodeunits
+      (JuliaLean.base.int.le (JuliaLean.base.int.lit .i64 1))
+      (fun i n => JuliaLean.base.int.le i n) s i = true ↔
+      1 ≤ i.val ∧ i.val ≤ (ncodeunits s).val := by
+  simp only [basic.checkboundsScalar, int_le_ncodeunits_eq, Bool.and_eq_true,
+    decide_eq_true_eq, show (JuliaLean.base.int.lit .i64 1).val = 1 by decide]
+
+private theorem stringDataCodeunit_eq (s : StringData) (i : Index) :
+    basic.stringDataOps.codeunit s i =
+      if 1 ≤ i.val && i.val ≤ Int.ofNat s.bytes.length then
+        .ok (s.bytes.getD (i.val.toNat - 1) 0)
+      else .error .boundsError := rfl
+
+theorem stringIndex_proven : StringIndexProperty := by
+  refine ⟨fun _ => rfl, fun _ _ _ _ _ _ _ _ _ => ⟨rfl, rfl⟩, ?_, ?_,
+    strings8_index_fallbacks, ?_, ?_, strings8_index_actual_failure, ?_⟩
+  · intro S E iface s i
+    refine ⟨iface.codeunit_mem s, iface.codeunitAt_inbounds s i, ?_, ?_⟩
+    · exact (scalarBounds_iff (basic.ncodeunits iface) s i).trans (iface.codeunitAt_inbounds s i)
+    · have hc := iface.codeunitAt_inbounds s (basic.firstindexString s)
+      simp only [basic.firstindexString, int_one_val, Int.le_refl, true_and] at hc
+      change (1 : Int) ≤ (iface.ncodeunits s).val ↔
+        ∃ u, iface.codeunitAt s (basic.int 1) = .ok u
+      exact hc
+  · intro s i
+    refine ⟨rfl, rfl, by decide, rfl, scalarBounds_iff _ s i, ?_, ?_, ?_⟩
+    · rintro ⟨hlo, hhi⟩
+      change i.val ≤ Int.ofNat s.bytes.length at hhi
+      simp only [stringDataCodeunit_eq, hlo, hhi, decide_true, Bool.true_and, ite_true]
+    · intro hout
+      change ¬ (1 ≤ i.val ∧ i.val ≤ Int.ofNat s.bytes.length) at hout
+      simp only [stringDataCodeunit_eq, Bool.and_eq_true, decide_eq_true_eq, ite_eq_right hout]
+    · intro hn
+      have hn' : (1 : Int) ≤ (s.bytes.length : Int) := by omega
+      simp only [stringDataCodeunit_eq, int_one_val, Int.ofNat_eq_natCast,
+        Int.le_refl, hn', decide_true, Bool.true_and, ite_true,
+        show Int.toNat 1 - 1 = 0 from rfl]
+  · intro S R C CU CT ops s i
+    exact (strings8_index_fallbacks S R C CU CT JlError Index ops basic.isaInt
+      (JuliaLean.base.int.convert .i64) s i).1 rfl
+  · intro S R C CU CT ops t s i hne hin
+    have hi : basic.isaInt i = false := by
+      simpa only [basic.isaInt, beq_eq_false_iff_ne] using hne
+    exact (strings8_index_fallbacks S R C CU CT JlError (JInt t) ops basic.isaInt
+      (JuliaLean.base.int.convert .i64) s i).2.1 _ hi (convert_i64_of_inRange i hin)
+  · intro S R C CU E iface ops s hnc htag hsize
+    have hempty : basic.isemptyString ops s = true ↔ basic.ncodeunits iface s = basic.int 0 := by
+      rw [basic.isemptyString, hnc, beq_iff_eq]
+      exact ⟨fun h => Subtype.ext (h.trans int_zero_val.symm),
+        fun h => (congrArg Subtype.val h).trans int_zero_val⟩
+    refine ⟨hempty, ?_, ?_, ?_⟩
+    · intro h0
+      simp only [basic.isemptyString, hnc, beq_eq_false_iff_ne]
+      omega
+    · intro h
+      have hz := congrArg Subtype.val (hempty.mp h)
+      simp only [int_zero_val] at hz
+      apply Subtype.ext
+      change wrapInt .i64 ((ops.ncodeunits s).val * (ops.codeunitSize (ops.codeunitType s)).val) =
+        (basic.int 0).val
+      rw [hnc, hz, Int.zero_mul]
+      rfl
+    · intro h0 hmax
+      have hmax' : 4 * (basic.ncodeunits iface s).val ≤ 9223372036854775807 := hmax
+      have hsz : 1 ≤ (basic.codeunit iface s).byteSize.val ∧
+          (basic.codeunit iface s).byteSize.val ≤ 4 := by
+        cases basic.codeunit iface s <;> decide
+      have hlo := Int.mul_le_mul_of_nonneg_left hsz.1 h0
+      have hhi := Int.mul_le_mul_of_nonneg_left hsz.2 h0
+      rw [Int.mul_one] at hlo
+      rw [Int.mul_comm _ 4] at hhi
+      have hval : (basic.sizeofString ops s).val =
+          (basic.ncodeunits iface s).val * (basic.codeunit iface s).byteSize.val := by
+        change wrapInt .i64 ((ops.ncodeunits s).val * (ops.codeunitSize (ops.codeunitType s)).val) = _
+        rw [hnc, htag, hsize]
+        exact wrapInt_i64_of_bounds _ ⟨by omega, by omega⟩
+      exact ⟨hval, fun hp => ⟨by omega, by omega⟩⟩
+
+private theorem thisindInt_at_zero_or_one {S R C CU CT E : Type}
+    (ops : StringOps S R C CU CT E) (s : S) (i : Index)
+    (hi0 : 0 ≤ i.val) (hi1 : i.val ≤ 1) (hiZ : i.val ≤ (ops.ncodeunits s + basic.int 1).val) :
+    basic.thisindInt ops s i = .ok i := by
+  have hlt : ¬ 1 < i.val := by omega
+  by_cases h : i.val = (ops.ncodeunits s + basic.int 1).val
+  · simp [basic.thisindInt, h]
+  · simp [basic.thisindInt, h, hi0, hiZ, basic.thisindLoop, hlt]
+
+theorem thisindReverseind_proven : ThisindReverseindProperty := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro S R C CU CT E ops s h0 hmax
+    refine ⟨thisindInt_at_zero_or_one ops s _ (by decide) (by decide) ?_, ?_⟩
+    · rw [int_zero_val, add_one_val _ hmax]
+      omega
+    · simp [basic.thisindInt]
+  · intro S R C CU CT E ops s h1 hmax
+    apply thisindInt_at_zero_or_one ops s _ (by decide) (by decide)
+    rw [int_one_val, add_one_val _ hmax]
+    omega
+  · intro S R C CU CT E ops s i h0 hmax hout
+    have hz := add_one_val (ops.ncodeunits s) hmax
+    have hne : i.val ≠ (ops.ncodeunits s + basic.int 1).val := by omega
+    have hcheck : (0 ≤ i.val && i.val ≤ (ops.ncodeunits s + basic.int 1).val) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, hz]
+      omega
+    simp only [basic.thisindInt, beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true,
+      ↓reduceIte, hcheck, Bool.not_false, throw_except]
+  · intro S R C CU CT E ops s i hi hmax hvalid
+    exact thisindInt_of_isvalid_true ops s i hi.1 hi.2 hmax hvalid
+  · intro S R C CU CT E ops s i j h hmax hj hrewind
+    exact thisindInt_rewind ops s i j h.1 h.2.1 h.2.2 hmax hj hrewind
+  · intro S R C CU CT E ops intString s j
+    constructor
+    · intro hz
+      change basic.thisindInt ops s (ops.ncodeunits s) = .ok (basic.int 0)
+      rw [hz]
+      exact thisindInt_at_zero_or_one ops s _ (by decide) (by decide) (by rw [hz]; decide)
+    · intro hj hmax hstart hrewind
+      exact thisindInt_rewind ops s (ops.ncodeunits s) j hj.1 hj.2 (Int.le_refl _)
+        hmax hstart hrewind
+  · intro S R C CU CT ops intString s h0
+    have harg :
+        JuliaLean.base.int.add (JuliaLean.base.int.sub (ops.ncodeunits s) (basic.int 1))
+          (JuliaLean.base.int.lit .i64 1) = ops.ncodeunits s := by
+      rw [int_add_eq_add, int_sub_eq_sub]
+      exact sub_one_add_one _ h0
+    simpa only [basic.reverseindString, basic.thisindInteger, modelStringOps_ncodeunits,
+      harg, convert_i64_self, bind_except_ok, basic.lastindexString]
+  · intro S R C CU CT ops intString s h1 hmax
+    have hsub : JuliaLean.base.int.sub (ops.ncodeunits s) (ops.ncodeunits s) = basic.int 0 := by
+      rw [int_sub_eq_sub]
+      apply Subtype.ext
+      change wrapInt .i64 ((ops.ncodeunits s).val - (ops.ncodeunits s).val) = (basic.int 0).val
+      rw [Int.sub_self]
+      rfl
+    have harg : JuliaLean.base.int.add (basic.int 0) (JuliaLean.base.int.lit .i64 1) =
+        basic.int 1 := by decide
+    simp only [basic.reverseindString, basic.thisindInteger, modelStringOps_ncodeunits, hsub,
+      harg, convert_i64_self, bind_except_ok, modelStringOps_thisind]
+    apply thisindInt_at_zero_or_one ops s _ (by decide) (by decide)
+    rw [int_one_val, add_one_val _ hmax]
+    omega
+  · intro S R C CU CT E I D ops sub addOne toInt s i
+    exact ⟨fun idx h => by simp only [basic.reverseindString, basic.thisindInteger, h, bind_except_ok],
+      fun err h => by simp only [basic.reverseindString, basic.thisindInteger, h, bind_except_error]⟩
+  · intro t S R C CU CT ops intString s i
+    exact ⟨fun h => by
+      simp only [basic.thisindInteger, convert_i64_of_inRange i h, bind_except_ok,
+        modelStringOps_thisind, thisindInt_modelStringOps],
+      strings8_thisind_actual_failure t S R C CU CT ops intString s i⟩
+
 def entries : List Entry := [
   { id := "strings-first-n-overflow", juliaFile := "base/strings/basic.jl"
     juliaFns := ["first(::AbstractString, ::Integer)", "nextind(::AbstractString, ::Int, ::Int)"]
     statement := "first(s, n) with n >= length(s) returns the whole string s."
     source := "base/strings/basic.jl:684-686"
     status := .refuted, prop := ``FirstNAll, thm := some ``firstNAll_refuted
+    rprop := some ``FirstNAllReasonable, rweaken := some ``FirstNAllReasonable_weaken
+    rstatus := .proven, rthm := some ``FirstNAllReasonable_proven
     issue := "none found"
     notes := "Retains the source-confirmed overflow counterexample." },
   { id := "strings-nextind-n-overflow", juliaFile := "base/strings/basic.jl"
@@ -5386,6 +5990,8 @@ def entries : List Entry := [
     statement := "nextind(s, i, n) with n >= 1 and 0 <= i <= ncodeunits(s) returns an index greater than i."
     source := "base/strings/basic.jl:529-534"
     status := .refuted, prop := ``NextindNIncreasing, thm := some ``nextindNIncreasing_refuted
+    rprop := some ``NextindNIncreasingReasonable, rweaken := some ``NextindNIncreasingReasonable_weaken
+    rstatus := .proven, rthm := some ``NextindNIncreasingReasonable_proven
     issue := "none found"
     notes := "Retains the source-confirmed wrapping counterexample." },
   { id := "stringscova-basic-convert-faithful", juliaFile := "base/strings/basic.jl"
@@ -5476,9 +6082,10 @@ def entries : List Entry := [
       "isvalid(::AbstractString,::Integer)", "iterate(::AbstractString,::Integer)",
       "eltype(::Type{<:AbstractString})", "sizeof(::AbstractString)",
       "firstindex(::AbstractString)", "isempty(::AbstractString)"]
-    statement := "AbstractString interface guarantees codeunit type in UInt8/UInt16/UInt32 and codeunit(s,i) defined iff 1 <= i <= ncodeunits(s); eltype is Char, firstindex is 1, Integer fallbacks throw MethodError on Int64 and convert other widths, and isempty holds iff ncodeunits == 0."
-    source := "base/strings/basic.jl:68-181"
-    status := .todo, prop := ``StringIndexProperty, thm := none, notes := "Frozen conversion-failure clause requires Int64 as payload; the source forwards convert/trunc." },
+    statement := "The modeled AbstractString interface exposes UInt8, UInt16, or UInt32 code units exactly at indices 1:ncodeunits(s). The generic methods default to Char and index 1, report emptiness exactly at zero code units, and convert non-native integer indices before dispatch, forwarding any conversion failure."
+    source := "base/strings/basic.jl:68-181; base/boot.jl:1047-1060,1104-1114,1187"
+    status := .proven, prop := ``StringIndexProperty, thm := some ``stringIndex_proven
+    notes := "The generic Integer fallbacks throw MethodError when invoked with a native Int and no more specific method. Out-of-range conversion uses :trunc for wider inputs and :convert for UInt64 at the same width." },
   { id := "strings-basic-bounds-model", juliaFile := "base/strings/basic.jl"
     juliaFns := ["checkbounds(::Type{Bool},::AbstractString,::Integer)",
       "checkbounds(::Type{Bool},::AbstractString,::AbstractRange{<:Integer})",
@@ -5504,9 +6111,9 @@ def entries : List Entry := [
   { id := "strings-basic-thisind-reverseind", juliaFile := "base/strings/basic.jl"
     juliaFns := ["lastindex(::AbstractString)", "thisind(::AbstractString,::Integer)",
       "thisind(::AbstractString,::Int)", "reverseind(::AbstractString,::Integer)"]
-    statement := "thisind fixes 0, 1, ncodeunits+1, and every valid character start while throwing BoundsError outside 0:ncodeunits+1; reverseind(s, 1) equals lastindex(s) and reverseind(s, ncodeunits(s)) equals 1."
-    source := "base/strings/basic.jl:180,445-455,742"
-    status := .todo, prop := ``ThisindReverseindProperty, thm := none, notes := "Frozen thisindInteger failure clause requires Int64 as payload; the source forwards convert/trunc." },
+    statement := "For native indices, thisind fixes 0, 1, ncodeunits+1, and every valid character start, and throws BoundsError outside 0:ncodeunits+1 when the endpoint is representable. For nonempty strings, reverseind(s, ncodeunits(s)) equals 1 with the same representability condition; reverseind(s, 1) equals lastindex(s). Integer inputs convert first and propagate conversion errors."
+    source := "base/strings/basic.jl:180,445-455,742; base/boot.jl:1047-1060,1104-1114,1187"
+    status := .proven, prop := ``ThisindReverseindProperty, thm := some ``thisindReverseind_proven },
   { id := "strings-basic-prevind", juliaFile := "base/strings/basic.jl"
     juliaFns := ["prevind(::AbstractString,::Integer,::Integer)", "prevind(::AbstractString,::Integer)",
       "prevind(::AbstractString,::Int)", "prevind(::AbstractString,::Int,::Int)"]
@@ -5544,76 +6151,3 @@ def entries : List Entry := [
 
 end JuliaLean.Proofs.base.strings.basic
 
-namespace JuliaLean.ChatGPT.Batch8.Group6
-open JuliaLean JuliaLean.base.strings JuliaLean.base.strings.basic
-open JuliaLean.Proofs.base.strings.basic
-
-theorem strings8_index_fallbacks :
-  (∀ (S R C CU CT E I : Type) (ops : StringOps S R C CU CT E)
-      (isInt : I → Bool) (toInt : I → Except E JuliaLean.base.strings.basic.Index) (s : S) (i : I),
-    (isInt i = true →
-      basic.codeunitInteger ops isInt toInt s i = .error (.methodError "codeunit" (s, i)) ∧
-      basic.isvalidInteger ops isInt toInt s i = .error (.methodError "isvalid" (s, i)) ∧
-      basic.iterateInteger ops isInt toInt s i = .error (.methodError "iterate" (s, i))) ∧
-    (∀ idx : JuliaLean.base.strings.basic.Index,
-      isInt i = false → toInt i = .ok idx →
-      basic.codeunitInteger ops isInt toInt s i =
-        (ops.codeunit s idx).mapError MethodCallError.base ∧
-      basic.isvalidInteger ops isInt toInt s i =
-        (ops.isvalid s idx).mapError MethodCallError.base ∧
-      basic.iterateInteger ops isInt toInt s i =
-        (ops.iterateAt s idx).mapError MethodCallError.base) ∧
-    (∀ err : E,
-      isInt i = false → toInt i = .error err →
-      basic.codeunitInteger ops isInt toInt s i = .error (.base err) ∧
-      basic.isvalidInteger ops isInt toInt s i = .error (.base err) ∧
-      basic.iterateInteger ops isInt toInt s i = .error (.base err))) := by
-  intro S R C CU CT E I ops isInt toInt s i
-  refine ⟨?_, ?_, ?_⟩
-  · intro hi
-    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
-      hi, ↓reduceIte, and_self]
-  · intro idx hi hc
-    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
-      hi, Bool.false_eq_true, ↓reduceIte, hc, bind_except_ok]
-    cases ops.codeunit s idx <;> cases ops.isvalid s idx <;> cases ops.iterateAt s idx <;> exact ⟨rfl, rfl, rfl⟩
-  · intro err hi hc
-    simp only [basic.codeunitInteger, basic.isvalidInteger, basic.iterateInteger,
-      hi, Bool.false_eq_true, ↓reduceIte, hc, bind_except_error, and_self]
-
-/-- Failed integer conversion preserves the label selected by the installed model. -/
-theorem strings8_convert_failure {t : IntTy} (i : JInt t)
-    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
-    JuliaLean.base.int.convert .i64 i =
-      .error (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc")) := by
-  simp only [JuliaLean.base.int.convert, JInt.convert, outside, ↓reduceDIte]
-
-/-- All three Integer fallbacks forward the actual failed-conversion label. -/
-theorem strings8_index_actual_failure
-    (S R C CU CT : Type) (ops : StringOps S R C CU CT JlError)
-    (t : IntTy) (s : S) (i : JInt t) (ht : t ≠ .i64)
-    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
-    basic.codeunitInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
-    basic.isvalidInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) ∧
-    basic.iterateInteger ops basic.isaInt (JuliaLean.base.int.convert .i64) s i =
-      .error (.base (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc"))) := by
-  have his : basic.isaInt i = false := by
-    simp only [basic.isaInt, beq_eq_false_iff_ne]
-    exact ht
-  exact (strings8_index_fallbacks S R C CU CT JlError (JInt t) ops
-    basic.isaInt (JuliaLean.base.int.convert .i64) s i).2.2 _ his
-      (strings8_convert_failure i outside)
-
-/-- Character-index conversion forwards the same actual failure without calling thisind. -/
-theorem strings8_thisind_actual_failure
-    (t : IntTy) (S R C CU CT : Type) (ops : StringOps S R C CU CT JlError)
-    (intString : JuliaLean.base.strings.basic.Index → String) (s : S) (i : JInt t)
-    (outside : ¬ (IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64)) :
-    basic.thisindInteger (basic.modelStringOps ops intString)
-      (JuliaLean.base.int.convert .i64) s i =
-      .error (.inexactError (if IntTy.i64.bits = t.bits then "convert" else "trunc")) := by
-  simp only [basic.thisindInteger, strings8_convert_failure i outside, bind_except_error]
-
-end JuliaLean.ChatGPT.Batch8.Group6

@@ -57,5 +57,8 @@ duplicates:
     - "issues: unsigned remainder negative"
     - "prs: unsigned remainder negative"
 lean:
-  property: JuliaLean.Proofs.base.div.Round1.SameTypeDivremReconstruction
-  theorem: JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerDivremReconstruction_refuted
+  property: JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstruction
+  theorem: JuliaLean.Derived.Topic4.Group17.DivBitintegerDivremReconstruction_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstructionReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

@@ -4,7 +4,7 @@ import JuliaLean.base.strings.annotated_io
 import JuliaLean.base.iobuffer
 import JuliaLean.Registry.Types
 
-namespace JuliaLean.Proofs.base.strings.annotated_io.Round1
+namespace JuliaLean.Proofs.base.strings.annotated_io.Layer1
 
 /-
 Public plumbing with no independent statement (review check 2).
@@ -133,7 +133,7 @@ def SeekEndExhaustsAndFrames : Prop :=
         ((if buffer.readable then io.Error.eofError
           else io.Error.jl (.argumentError "read failed, IOBuffer is not readable")), after))
 
-end JuliaLean.Proofs.base.strings.annotated_io.Round1
+end JuliaLean.Proofs.base.strings.annotated_io.Layer1
 
 namespace JuliaLean.Proofs.base.strings.annotated_io
 
@@ -141,9 +141,9 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.strings.annotated_io
 
-namespace JuliaLean.ChatGPT.Batch4.Group18
+namespace JuliaLean.Derived.Topic4.Group18
 open JuliaLean JuliaLean.base
-open JuliaLean.Proofs.base.strings.annotated_io.Round1
+open JuliaLean.Proofs.base.strings.annotated_io.Layer1
 
 theorem aio_i_val_one : (iobuffer.i 1).val = 1 := by decide
 theorem aio_i_val_zero : (iobuffer.i 0).val = 0 := by decide
@@ -303,7 +303,7 @@ theorem aio_lift_error {Metadata A : Type} (before : CursorWorld Metadata) (hand
 
 /-- Seeking the wrapped buffer to its physical end preserves every framed field. -/
 theorem AnnotatedIoSeekendReadEof_proven :
-    JuliaLean.Proofs.base.strings.annotated_io.Round1.SeekEndExhaustsAndFrames := by
+    JuliaLean.Proofs.base.strings.annotated_io.Layer1.SeekEndExhaustsAndFrames := by
   intro Metadata Ref before wrapped buffer newBuffer copy hget hext
   dsimp only
   let atEnd := { buffer with ptr := buffer.size + iobuffer.i 1 }
@@ -339,7 +339,7 @@ theorem AnnotatedIoSeekendReadEof_proven :
       simp only [Bool.false_eq_true, ↓reduceIte, iobuffer.genericIOError,
         after, List.set_set]
 
-end JuliaLean.ChatGPT.Batch4.Group18
+end JuliaLean.Derived.Topic4.Group18
 
 namespace JuliaLean.Proofs.base.strings.annotated_io
 
@@ -351,8 +351,8 @@ def entries : List Entry := [
     statement := "seekend on an AnnotatedIOBuffer returns the same wrapper and leaves the wrapped IOBuffer exhausted: eof is true, bytesavailable is zero, position is size minus offset, the next byte read raises EOFError (or the unreadable-buffer ArgumentError), and bytes, annotations, mode fields and all other buffers are unchanged.",
     source := "base/strings/annotated_io.jl:26; base/iobuffer.jl:438-448,467,470-473,526-529,691",
     status := .proven,
-    prop := ``Round1.SeekEndExhaustsAndFrames,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group18.AnnotatedIoSeekendReadEof_proven }
+    prop := ``Layer1.SeekEndExhaustsAndFrames,
+    thm := some ``JuliaLean.Derived.Topic4.Group18.AnnotatedIoSeekendReadEof_proven }
 ]
 
 end JuliaLean.Proofs.base.strings.annotated_io

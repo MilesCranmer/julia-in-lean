@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -14,35 +15,39 @@ import JuliaLean.base.indices
 import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.shift
+import JuliaLean.Proofs.base.bitarray.Refutations
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
+import JuliaLean.Proofs.base.bitarray.PushProofHelpersReverse
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Empty vectors return before the reversal loop or any memory access. -/
 theorem reverseEmptyRun (B : BitVector) (s : State) (hn : B.len = int 0) :
     (bitVectorReverseInPlace JuliaLean.base.int.bitreverse
-      Round5.Round2.isOddIntegerModel B).run s = (.ok B, s) := by
+      Layer5.Layer2.isOddIntegerModel B).run s = (.ok B, s) := by
   simp only [bitVectorReverseInPlace, hn, beq_self_eq_true, ite_true]
   rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
@@ -93,28 +98,28 @@ theorem reverseSinglePackedWord (xs : List Bool)
       rw [List.length_reverse]
       omega), Option.getD_none]
 
-/-- The entire frozen reversal contract holds for the empty input. -/
-theorem reverseEmptyFrozen : Round5.Round2.ReverseAgrees [] := by
+/-- The entire reversal contract holds for the empty input. -/
+theorem reverseEmptyFrozen : Layer5.Layer2.ReverseAgrees [] := by
   have hr : (bitVectorReverseInPlace JuliaLean.base.int.bitreverse
-      Round5.Round2.isOddIntegerModel (vectorBits [])).run (initWords (encodeBits [])) =
+      Layer5.Layer2.isOddIntegerModel (vectorBits [])).run (initWords (encodeBits [])) =
         (.ok (vectorBits []), initWords (encodeBits [])) := by
     simp only [bitVectorReverseInPlace, vectorBits, List.length_nil,
       beq_self_eq_true, ite_true]
     rfl
-  unfold Round5.Round2.ReverseAgrees
+  unfold Layer5.Layer2.ReverseAgrees
   dsimp only
   rw [hr]
   exact ⟨scalar_bits_initial (N := 1) [] [int 0] (by decide),
     scalar_initial_invariant (N := 1) [] [int 0] (by decide)⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Shifting a zero word leaves it zero, for every machine shift count. -/
 theorem reverseShiftZero (k : I64) : shl_int (u64 0) k = u64 0 := by
@@ -463,17 +468,17 @@ theorem reverseOutputWordsEncode (xs : List Bool) (hp : 0 < xs.length) :
     rw [List.getElem_eq_getD (fallback := u64 0), reverseOutputGet _ _ _ d
       (by rw [packedEncoded_length]; exact hdc), reverseOutputWordEncode xs d hp hdc]
     simp only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -502,7 +507,7 @@ def reverseHighPhase (chunks : Nat) (rev : U64 → U64) (i j k : I64) (u : U64) 
   mutableSet chunks (or_int oldJ (shl_int u k)) j
   pure v
 
-/-- One reversal iteration, with exactly the register order of the frozen loop. -/
+/-- One reversal iteration, with exactly the register order of the loop. -/
 def reverseLoopStep (chunks : Nat) (rev : U64 → U64) (h k : I64)
     (r : ReverseRegisters) : BitMutationM (ForInStep ReverseRegisters) := do
   let i := r.1 + int 1
@@ -532,7 +537,7 @@ def reverseFinish (B : BitArray 1) (isOdd : I64 → Bool) (h k : I64)
     mutableSet B.chunks (or_int last (shl_int r.2.2.1 k)) r.1
   return B
 
-/-- Factoring the frozen reversal into preparation, loop, and center completion preserves its action. -/
+/-- Factoring the reversal into preparation, loop, and center completion preserves its action. -/
 theorem reverseFactor (rev : U64 → U64) (isOdd : I64 → Bool) (B : BitArray 1)
     (hz : (B.len == int 0) = false) :
     bitVectorReverseInPlace rev isOdd B = (do
@@ -719,10 +724,10 @@ theorem reverseNatPred (n : Nat) (hp : 0 < n) :
   rw [dequeIntSub]
   exact congrArg int (by omega)
 
-/-- The frozen oddness callback tests ordinary parity for a native word count. -/
+/-- The oddness callback tests ordinary parity for a native word count. -/
 theorem reverseMachineOdd (n : Nat) (hn : n ≤ 9223372036854775807) :
-    Round5.Round2.isOddIntegerModel (int (n : Int)) = decide (n % 2 = 1) := by
-  simp only [Round5.Round2.isOddIntegerModel, JuliaLean.base.int.isodd_Real,
+    Layer5.Layer2.isOddIntegerModel (int (n : Int)) = decide (n % 2 = 1) := by
+  simp only [Layer5.Layer2.isOddIntegerModel, JuliaLean.base.int.isodd_Real,
     JuliaLean.base.number.isintegerInteger, id_eq, Bool.not_not, Bool.true_and]
   rw [JuliaLean.Proofs.base.int.remBoolParity_proven, packedInt_val n hn]
   apply Bool.eq_iff_iff.mpr
@@ -739,7 +744,7 @@ theorem reverseBlockSizes (n : Nat) (hp : 0 < n) :
   omega
 
 /-- The model's low-block expression agrees with the natural final-chunk width. -/
-theorem reverseMachineK (n : Nat) (hp : 0 < n) (hn : n < Round5.maxVectorLength) :
+theorem reverseMachineK (n : Nat) (hp : 0 < n) (hn : n < Layer5.maxVectorLength) :
     mod64 (int (n : Int) + int 63) + int 1 =
       int ((n - (wordCount n - 1) * 64 : Nat) : Int) := by
   have hbound : n + 63 ≤ 9223372036854775807 := by
@@ -893,14 +898,14 @@ theorem reverseHighStageRun (words : List U64) (k h : I64) (t spare : Nat)
 theorem reverseSingleFinishRun (words : List U64) (k h : I64) (t spare : Nat)
     (B : BitArray 1) (hb : B.chunks = 0)
     (hw : words.length = 2 * t + 1) (hn : words.length ≤ 9223372036854775807) :
-    (reverseFinish B Round5.Round2.isOddIntegerModel h k
+    (reverseFinish B Layer5.Layer2.isOddIntegerModel h k
       (int ((t + 1 : Nat) : Int), int ((words.length - t : Nat) : Int),
         reverseLoopU words t, reverseLoopV words t)).run
       (dequeWordStore (reverseStageWords words k h t) spare) =
         (.ok B, dequeWordStore (reverseOutputWords words k h) spare) := by
   let stage := reverseStageWords words k h t
   have hlen : stage.length = words.length := reverseStageLength words k h t
-  have hodd : Round5.Round2.isOddIntegerModel (int (words.length : Int)) = true := by
+  have hodd : Layer5.Layer2.isOddIntegerModel (int (words.length : Int)) = true := by
     rw [reverseMachineOdd words.length hn]
     simp only [show words.length % 2 = 1 by omega, decide_true]
   have hr : (mutableGet B.chunks (int ((t + 1 : Nat) : Int))).run (dequeWordStore stage spare) =
@@ -916,7 +921,7 @@ theorem reverseSingleFinishRun (words : List U64) (k h : I64) (t spare : Nat)
   have hs := dequeWordSet stage spare t (reverseOutputWord words k h t)
     (by rw [hlen]; exact hn) (by rw [hlen]; omega)
   have hs' : (mutableSet B.chunks
-      (if Round5.Round2.isOddIntegerModel (int words.length) then
+      (if Layer5.Layer2.isOddIntegerModel (int words.length) then
         or_int (stage.getD t (u64 0)) (lshr_int (reverseLoopV words t) h)
       else or_int (stage.getD t (u64 0)) (shl_int (reverseLoopU words t) k))
       (int ((t + 1 : Nat) : Int))).run (dequeWordStore stage spare) =
@@ -924,13 +929,13 @@ theorem reverseSingleFinishRun (words : List U64) (k h : I64) (t spare : Nat)
     rw [hb, hodd, if_pos rfl, reverseOddFinishWord words k h t hw]
     exact hs.trans (congrArg (fun ws : List U64 =>
       ((.ok () : Except Error Unit), dequeWordStore ws spare)) (reverseStageSingleFinish words k h t hw))
-  exact reverseFinishFrom B Round5.Round2.isOddIntegerModel h k (int words.length) _ _ _ _ hr hl hs'
+  exact reverseFinishFrom B Layer5.Layer2.isOddIntegerModel h k (int words.length) _ _ _ _ hr hl hs'
 
 /-- The even center completion fills the last missing high block of the half-stage. -/
 theorem reversePairFinishRun (words : List U64) (k h : I64) (t spare : Nat)
     (B : BitArray 1) (hb : B.chunks = 0)
     (hw : words.length = 2 * t + 2) (hn : words.length ≤ 9223372036854775807) :
-    (reverseFinish B Round5.Round2.isOddIntegerModel h k
+    (reverseFinish B Layer5.Layer2.isOddIntegerModel h k
       (int ((t + 1 : Nat) : Int), int ((words.length - t - 1 : Nat) : Int),
         reverseLoopU words (t + 1), reverseLoopV words t)).run
       (dequeWordStore (reverseLowStageWords words k h t) spare) =
@@ -938,7 +943,7 @@ theorem reversePairFinishRun (words : List U64) (k h : I64) (t spare : Nat)
   let low := reverseLowStageWords words k h t
   have hlen : low.length = words.length := by
     simp only [low, reverseLowStageWords, List.length_set, reverseStageLength]
-  have heven : Round5.Round2.isOddIntegerModel (int (words.length : Int)) = false := by
+  have heven : Layer5.Layer2.isOddIntegerModel (int (words.length : Int)) = false := by
     rw [reverseMachineOdd words.length hn]
     simp only [show ¬ words.length % 2 = 1 by omega, decide_false]
   have hr : (mutableGet B.chunks (int ((t + 1 : Nat) : Int))).run (dequeWordStore low spare) =
@@ -960,7 +965,7 @@ theorem reversePairFinishRun (words : List U64) (k h : I64) (t spare : Nat)
     rw [List.set_set, show words.length - t - 1 = t + 1 by omega]
     exact reverseStagePairFinish words k h t hw
   have hs' : (mutableSet B.chunks
-      (if Round5.Round2.isOddIntegerModel (int words.length) then
+      (if Layer5.Layer2.isOddIntegerModel (int words.length) then
         or_int (lshr_int (reverseLoopV words t) h) (lshr_int (reverseLoopV words t) h)
       else or_int (lshr_int (reverseLoopV words t) h) (shl_int (reverseLoopU words (t + 1)) k))
       (int ((t + 1 : Nat) : Int))).run (dequeWordStore low spare) =
@@ -969,7 +974,7 @@ theorem reversePairFinishRun (words : List U64) (k h : I64) (t spare : Nat)
     rw [reverseEvenFinishWord words k h t hw]
     exact hs.trans (congrArg (fun ws : List U64 =>
       ((.ok () : Except Error Unit), dequeWordStore ws spare)) hout)
-  exact reverseFinishFrom B Round5.Round2.isOddIntegerModel h k (int words.length) _ _ _ _ hr hl hs'
+  exact reverseFinishFrom B Layer5.Layer2.isOddIntegerModel h k (int words.length) _ _ _ _ hr hl hs'
 
 /-- The low phase uses the model's incremented left register. -/
 theorem reverseLowStageIncRun (words : List U64) (k h : I64) (t spare : Nat)
@@ -1075,7 +1080,7 @@ theorem reverseLoopStages (words : List U64) (k h : I64) (spare t : Nat)
     ∃ (r : ReverseRegisters) (mid : State),
       (reverseLoop 0 JuliaLean.base.int.bitreverse h k (reverseLoopRegisters words t)).run
         (dequeWordStore (reverseStageWords words k h t) spare) = (.ok r, mid) ∧
-      (reverseFinish B Round5.Round2.isOddIntegerModel h k r).run mid =
+      (reverseFinish B Layer5.Layer2.isOddIntegerModel h k r).run mid =
         (.ok B, dequeWordStore (reverseOutputWords words k h) spare) := by
   by_cases hsingle : words.length = 2 * t + 1
   · let r : ReverseRegisters :=
@@ -1112,7 +1117,7 @@ theorem reverseLoopComplete (words : List U64) (k h : I64) (spare : Nat)
         (int 0, int words.length, u64 0,
           JuliaLean.base.int.bitreverse (words.getD (words.length - 1) (u64 0)))).run
         (dequeWordStore (words.set (words.length - 1) (u64 0)) spare) = (.ok r, mid) ∧
-      (reverseFinish B Round5.Round2.isOddIntegerModel h k r).run mid =
+      (reverseFinish B Layer5.Layer2.isOddIntegerModel h k r).run mid =
         (.ok B, dequeWordStore (reverseOutputWords words k h) spare) := by
   obtain ⟨r, mid, hloop, hfinish⟩ := reverseLoopStages words k h spare 0 B hb (by omega) hn
   refine ⟨r, mid, ?_, hfinish⟩
@@ -1126,25 +1131,25 @@ theorem reverseLoopComplete (words : List U64) (k h : I64) (spare : Nat)
     rfl
   exact (congrArg (fun rs : ReverseRegisters × State =>
     (reverseLoop 0 JuliaLean.base.int.bitreverse h k rs.1).run rs.2) hargs).trans hloop
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Completed reversal on a canonical store is assembled from preparation and loop completion. -/
 theorem reverseWordRun (words : List U64) (k h : I64) (spare : Nat) (B : BitArray 1)
     (hb : B.chunks = 0) (hp : 0 < words.length) (hn : words.length ≤ 9223372036854775807)
     (hz : (B.len == int 0) = false)
     (hk : mod64 (B.len + int 63) + int 1 = k) (hh : int 64 - k = h) :
-    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel B).run
+    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel B).run
       (dequeWordStore words spare) =
         (.ok B, dequeWordStore (reverseOutputWords words k h) spare) := by
   obtain ⟨r, mid, hloop, hfinish⟩ := reverseLoopComplete words k h spare B hb hp hn
@@ -1152,7 +1157,7 @@ theorem reverseWordRun (words : List U64) (k h : I64) (spare : Nat) (B : BitArra
   have hread := dequeWordRead words spare (words.length - 1) hn (by omega)
   have hclear := dequeWordSet words spare (words.length - 1) (u64 0) hn (by omega)
   rw [hlast] at hread hclear
-  apply reverseRunFrom JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel B B
+  apply reverseRunFrom JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel B B
     h k (int words.length) (words.getD (words.length - 1) (u64 0)) r
     (dequeWordStore words spare)
     (dequeWordStore (words.set (words.length - 1) (u64 0)) spare) mid
@@ -1169,8 +1174,8 @@ theorem reverseWordRun (words : List U64) (k h : I64) (spare : Nat) (B : BitArra
 
 /-- Complete successful execution installs precisely the encoding of logical reversal. -/
 theorem reverseRunCanonical (xs : List Bool) (hp : 0 < xs.length)
-    (hn : xs.length < Round5.maxVectorLength) :
-    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel
+    (hn : xs.length < Layer5.maxVectorLength) :
+    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel
       (vectorBits xs)).run (initWords (encodeBits xs)) =
         (.ok (vectorBits xs), initWords (encodeBits xs.reverse)) := by
   have hbits : xs.length ≤ 9223372036854775807 := by
@@ -1196,11 +1201,11 @@ theorem reverseRunCanonical (xs : List Bool) (hp : 0 < xs.length)
 
 /-- Successful reversal preserves the exact logical bits and zero padding. -/
 theorem reverseSuccess (xs : List Bool) (hp : 0 < xs.length)
-    (hn : xs.length < Round5.maxVectorLength) :
+    (hn : xs.length < Layer5.maxVectorLength) :
     ∃ s',
-      (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel
+      (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel
         (vectorBits xs)).run (initWords (encodeBits xs)) = (.ok (vectorBits xs), s') ∧
-      bitValues s' (vectorBits xs) = xs.reverse ∧ Round5.Round2.PackedInvariant s' (vectorBits xs) := by
+      bitValues s' (vectorBits xs) = xs.reverse ∧ Layer5.Layer2.PackedInvariant s' (vectorBits xs) := by
   have hbits : xs.reverse.length ≤ 9223372036854775807 := by
     rw [List.length_reverse]
     change xs.length < 4611686018427387903 at hn
@@ -1211,47 +1216,47 @@ theorem reverseSuccess (xs : List Bool) (hp : 0 < xs.length)
   · simpa only [List.length_reverse, vectorBits] using
       scalar_initial_invariant (N := 1) xs.reverse [int xs.length] hbits
 
-/-- The frozen reversal observations, with its execution pair held abstract. -/
+/-- The reversal observations, with its execution pair held abstract. -/
 def reverseObservation (xs : List Bool) (B : BitVector)
     (result : Id (Except Error BitVector × MutableMemory U64)) : Prop :=
   JuliaLean.Proofs.base.bitarray.DeleteatRangeInsideAgrees.match_1 (fun _ => Prop) result
-    (fun _ state' => bitValues state' B = xs.reverse ∧ Round5.Round2.PackedInvariant state' B)
+    (fun _ state' => bitValues state' B = xs.reverse ∧ Layer5.Layer2.PackedInvariant state' B)
     (fun _ _ => False)
 
-/-- A successful abstract reversal result supplies the frozen observations. -/
+/-- A successful abstract reversal result supplies the observations. -/
 theorem reverseObservationOk (xs : List Bool) (B : BitVector)
     (result : Id (Except Error BitVector × MutableMemory U64)) (out : State)
     (hr : result = (.ok B, out))
-    (hv : bitValues out B = xs.reverse) (hi : Round5.Round2.PackedInvariant out B) :
+    (hv : bitValues out B = xs.reverse) (hi : Layer5.Layer2.PackedInvariant out B) :
     reverseObservation xs B result := by
   rw [hr]
   exact ⟨hv, hi⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
-/-- The frozen reversal observation, retaining its operation dependency so both definitions reduce together. -/
+/-- The reversal observation, retaining its operation dependency so both definitions reduce together. -/
 def reverseHighObservation (xs : List Bool) (B : BitVector)
     (result : Id (Except Error BitVector × MutableMemory U64)) : Prop :=
-  let _operation := bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel
+  let _operation := bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel
   JuliaLean.Proofs.base.bitarray.DeleteatRangeInsideAgrees.match_1 (fun _ => Prop) result
-    (fun _ state' => bitValues state' B = xs.reverse ∧ Round5.Round2.PackedInvariant state' B)
+    (fun _ state' => bitValues state' B = xs.reverse ∧ Layer5.Layer2.PackedInvariant state' B)
     (fun _ _ => False)
 
 set_option linter.constructorNameAsVariable false in
 theorem reverseHighBridge (xs : List Bool) :
     reverseHighObservation xs (vectorBits xs)
-      ((bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel
+      ((bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel
         (vectorBits xs)).run (initWords (encodeBits xs))) →
-      Round5.Round2.ReverseAgrees xs := by
+      Layer5.Layer2.ReverseAgrees xs := by
   intro h
   assumption
 
@@ -1259,14 +1264,14 @@ theorem reverseHighBridge (xs : List Bool) :
 theorem reverseHighObservationOk (xs : List Bool) (B : BitVector)
     (result : Id (Except Error BitVector × MutableMemory U64)) (out : State)
     (hr : result = (.ok B, out))
-    (hv : bitValues out B = xs.reverse) (hi : Round5.Round2.PackedInvariant out B) :
+    (hv : bitValues out B = xs.reverse) (hi : Layer5.Layer2.PackedInvariant out B) :
     reverseHighObservation xs B result := by
   rw [hr]
   exact ⟨hv, hi⟩
 
 /-- Reversal has the canonical packed result for empty and nonempty vectors alike. -/
-theorem reverseRunAll (xs : List Bool) (hn : xs.length < Round5.maxVectorLength) :
-    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Round5.Round2.isOddIntegerModel
+theorem reverseRunAll (xs : List Bool) (hn : xs.length < Layer5.maxVectorLength) :
+    (bitVectorReverseInPlace JuliaLean.base.int.bitreverse Layer5.Layer2.isOddIntegerModel
       (vectorBits xs)).run (initWords (encodeBits xs)) =
         (.ok (vectorBits xs), initWords (encodeBits xs.reverse)) := by
   cases xs with
@@ -1275,7 +1280,7 @@ theorem reverseRunAll (xs : List Bool) (hn : xs.length < Round5.maxVectorLength)
     exact reverseRunCanonical (b :: xs) (by simp only [List.length_cons]; omega) hn
 
 /-- In-place reversal reverses every logical bit while preserving its exact packed representation. -/
-theorem BitarraysReverse_proven : JuliaLean.Proofs.base.bitarray.Round5.ReverseAgrees := by
+theorem BitarraysReverse_proven : JuliaLean.Proofs.base.bitarray.Layer5.ReverseAgrees := by
   intro xs hn
   have hb : xs.reverse.length ≤ 9223372036854775807 := by
     rw [List.length_reverse]
@@ -1284,13 +1289,13 @@ theorem BitarraysReverse_proven : JuliaLean.Proofs.base.bitarray.Round5.ReverseA
   have hv : bitValues (initWords (encodeBits xs.reverse)) (vectorBits xs) = xs.reverse := by
     simpa only [List.length_reverse, vectorBits] using
       scalar_bits_initial (N := 1) xs.reverse [int xs.length] hb
-  have hi : Round5.Round2.PackedInvariant (initWords (encodeBits xs.reverse)) (vectorBits xs) := by
+  have hi : Layer5.Layer2.PackedInvariant (initWords (encodeBits xs.reverse)) (vectorBits xs) := by
     simpa only [List.length_reverse, vectorBits] using
       scalar_initial_invariant (N := 1) xs.reverse [int xs.length] hb
   with_reducible exact (@reverseHighBridge xs
     (@reverseHighObservationOk xs (vectorBits xs) _
       (initWords (encodeBits xs.reverse)) (reverseRunAll xs hn) hv hi))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 
@@ -1303,16 +1308,96 @@ set_option Elab.async false
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean.Registry
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+def ReverseDimsNonemptyAgreesReasonable : Prop :=
+  ∀ (dims : List I64) (xs : List Bool) (axis : I64),
+    ReasonableShape (dims.map (·.val)) →
+    ReasonableArray (dims.map fun d => ((1 : Int), d.val)) xs.length →
+    ReasonableInt (Int.ofNat dims.length) →
+    (∀ d ∈ dims, ReasonableJInt d) →
+    ReasonableInt (Int.ofNat xs.length) → ReasonableJInt axis →
+    dims.foldl (· * ·) (int 1) = int xs.length →
+    (∀ d ∈ dims, int 0 < d) → int 1 ≤ axis → axis ≤ int (Int.ofNat dims.length) →
+    let B : BitArray 2 := ⟨0, int xs.length, dims⟩
+    let state := initWords (encodeBits xs)
+    match (reverseDimTyped B axis).run state with
+    | (.ok result, state') => result.dims = dims ∧ bitValues state' result = reverseAxisBits dims axis xs
+    | (.error _, _) => False
+
+theorem ReverseDimsNonemptyAgreesReasonable_weaken : ReverseDimsNonemptyAgrees → ReverseDimsNonemptyAgreesReasonable := by
+  intro h dims xs axis _ _ _ _ _ _
+  apply h dims xs axis
+
+theorem ReverseDimsNonemptyAgreesReasonable_proven : ReverseDimsNonemptyAgreesReasonable := by
+  intro dims xs axis _ hArr _ _ _ _ _ hPos hLo hHi
+  exact PushProofHelpersReverse.reverseDimsNonempty_reasonable_proof dims xs axis hArr hPos hLo hHi
+
+private def reverseWrappingDims : List I64 :=
+  let factors := [3, 5, 17, 257, 65537, 641, 6700417].map int
+  factors ++ factors ++ [int 2]
+
+/-- The mathematical leading stride is `(2^64 - 1)^2`, but the model uses one. -/
+theorem reverseDimsWrappedStride : ¬ ReverseDimsNonemptyAgrees := by
+  intro h
+  have result := h reverseWrappingDims [true, false] (int 15)
+    (by decide) (by simp [reverseWrappingDims]; decide) (by decide) (by decide)
+  change reverseWrappingDims = reverseWrappingDims ∧ [false, true] = [false, false] at result
+  cases result.2
+
+end
+def ReverseDimsAgreesReasonable : Prop :=
+  ∀ (l : List Bool) (dims : List Nat) (d : JuliaLean.JInt64) (dirty : JuliaLean.BitArrays.U64),
+    JuliaLean.Reasonable.ReasonableShape (dims.map Int.ofNat) →
+    JuliaLean.Reasonable.ReasonableArray (dims.map fun n : Nat => ((1 : Int), Int.ofNat n)) l.length →
+    JuliaLean.Reasonable.ReasonableJInt d →
+    l.length < 2 ^ 62 →
+    l.length = JuliaLean.BitArrays.dimsProd dims → 1 ≤ d.val → d.val ≤ dims.length →
+    JuliaLean.BitArrays.kindOf (JuliaLean.BitArrays.reverseDims (JuliaLean.BitArrays.BV.ofList l) dims d dirty) =
+      .ok (JuliaLean.BitArrays.BV.ofList (JuliaLean.BitArrays.Ref.reverseDims l dims d.val.toNat))
+
+theorem ReverseDimsAgreesReasonable_weaken :
+    JuliaLean.BitArrays.ReverseDimsAgrees → ReverseDimsAgreesReasonable :=
+  fun h l dims d dirty _ _ _ => h l dims d dirty
+
+theorem ReverseDimsAgreesReasonable_refuted : ¬ ReverseDimsAgreesReasonable := by
+  intro h
+  have hthis := h [] [0, 7] (JInt.lit .i64 2) (0 : JuliaLean.BitArrays.U64) (by decide) (by decide) (by decide)
+    (by decide) rfl (by decide) (by decide)
+  have herr : JuliaLean.BitArrays.kindOf
+      (JuliaLean.BitArrays.reverseDims (JuliaLean.BitArrays.BV.ofList []) [0, 7]
+        (JInt.lit .i64 2) (0 : JuliaLean.BitArrays.U64)) = .error .argument := rfl
+  rw [herr] at hthis
+  cases hthis
+
 def entriesReverse1 : List JuliaLean.Registry.Entry := [
   { id := "bitarrays-reverse-dims-empty", juliaFile := "base/bitarray.jl", juliaFns := ["reverse(::BitArray; dims)", "_reverse(::BitArray, ::Int)"],
     statement := "reverse(A; dims=d) on a BitArray of any size agrees with Array{Bool}, including empty arrays.", source := "reverse docstring (base/arraymath.jl: reverse A along dimension dims); invariant: BitArray behaves as Array{Bool}",
-    status := .todo, prop := ``ReverseDimsAgrees, thm := none, notes := "No complete exact proof returned. dims=[-1,-1], xs=[true], axis=1 is an additional impossible-shape witness, so nonnegative native-shape bounds alone do not repair the target and general reverseAxisBits agreement remains unproved." },
+    status := .refuted, prop := ``JuliaLean.BitArrays.ReverseDimsAgrees,
+    thm := some ``JuliaLean.BitArrays.reverseDimsAgrees_refuted,
+    rprop := some ``ReverseDimsAgreesReasonable,
+    rweaken := some ``ReverseDimsAgreesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``ReverseDimsAgreesReasonable_refuted,
+    issue := "See bugs/bitarrays-reverse-dims-empty.yaml" },
   { id := "bitarrays-reverse-dims", juliaFile := "base/bitarray.jl", juliaFns := ["reverse(::BitArray; dims)", "_reverse(::BitArray, ::Int)", "copy_chunks!"],
     statement := "For BitArrays without an empty dimension, reverse(A; dims=d) agrees with Array{Bool} and returns a valid BitArray.", source := "reverse docstring; unused bits zero (base/bitarray.jl:5-6)",
-    status := .todo, prop := ``ReverseDimsNonemptyAgrees, thm := none, notes := "No complete exact proof returned. complete positive-shape reversal remains blocked by the source-index mismatch for a 130-by-2 matrix reversed along dimension 2." },
+    rprop := some ``JuliaLean.Proofs.base.bitarray.ReverseDimsNonemptyAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.ReverseDimsNonemptyAgreesReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.bitarray.ReverseDimsNonemptyAgreesReasonable_proven,
+    status := .todo, prop := ``ReverseDimsNonemptyAgrees, thm := none,
+    notes := "Reasonable tier proved using ReasonableShape/ReasonableArray; full-domain contract remains open due to wrapping shape fields." },
   { id := "bitarrays-reverse", juliaFile := "base/bitarray.jl", juliaFns := ["reverse!(::BitVector)", "_reverse!(::BitVector, ::Colon)"],
     statement := "reverse! reverses logical bits and preserves the chunk count and zero padding.", source := "base/bitarray.jl:1272-1325; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .proven, prop := ``Round5.ReverseAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group1.BitarraysReverse_proven }
+    status := .proven, prop := ``Layer5.ReverseAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.BitarraysReverse_proven }
 ]
 end JuliaLean.Proofs.base.bitarray
 

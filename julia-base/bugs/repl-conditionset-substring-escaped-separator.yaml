@@ -1,0 +1,75 @@
+id: repl-conditionset-substring-escaped-separator
+title: "REPL history ConditionSet throws when a SubString query contains an escaped separator"
+priority: P2
+kind: wrong-exception
+area: REPL
+files: [stdlib/REPL/src/History/resumablefiltering.jl]
+functions: ["REPL.History.ConditionSet(::AbstractString)"]
+summary: |
+  ConditionSet accepts any AbstractString query, but a SubString containing the documented escaped
+  semicolon syntax throws TypeError. Converting the same query to String parses it as the single
+  word "hello;world".
+likelihood: |
+  REPL history queries can be slices of larger editor buffers, and SubString is Julia's standard
+  no-copy slice type. Escaping a semicolon is documented for searching literal punctuation, so this
+  failure combines two ordinary inputs to the parser.
+maybe_intended: |
+  The constructor signature explicitly accepts S<:AbstractString and escaped separators are a
+  documented syntax with dedicated tests for String. There is no stated restriction to String,
+  and unescaped SubString queries parse normally.
+reproducer: |
+  using REPL
+
+  parent = "xxhello\\;worldyy"
+  query = SubString(parent, 3, prevind(parent, lastindex(parent), 2))
+  control = REPL.History.ConditionSet(String(query))
+  println("query = ", repr(query), " :: ", typeof(query))
+  println("String control words = ", control.words)
+
+  try
+      parsed = REPL.History.ConditionSet(query)
+      println("SubString words = ", parsed.words)
+  catch err
+      println("SubString error = ", sprint(showerror, err))
+      err isa TypeError && println("REPRODUCED repl-conditionset-substring-escaped-separator")
+  end
+output:
+  release: |
+    query = "hello\\;world" :: SubString{String}
+    String control words = SubString{String}["hello;world"]
+    SubString error = TypeError: in typeassert, expected SubString{SubString{String}}, got a value of type SubString{String}
+    REPRODUCED repl-conditionset-substring-escaped-separator
+  nightly: |
+    query = "hello\\;world" :: SubString{String}
+    String control words = SubString{String}["hello;world"]
+    SubString error = TypeError: in typeassert, expected SubString{SubString{String}}, got a value of type SubString{String}
+    REPRODUCED repl-conditionset-substring-escaped-separator
+reproduced: {release: true, nightly: true}
+expected: |
+  The SubString query parses like the String control and produces one words entry containing
+  "hello;world".
+promised_by: |
+  stdlib/REPL/src/History/resumablefiltering.jl:102-107 documents
+  ConditionSet(spec::AbstractString). Lines 84-85 document backslash escaping for a separator, and
+  the constructor at line 109 accepts every AbstractString subtype.
+cause: |
+  ConditionSet{S} stores Vector{SubString{S}} fields. When an escaped separator requires copying,
+  lines 170-172 and 183-185 attempt SubString(convert(S, String(subbytes))). For
+  S == SubString{String}, conversion does not create that backing type, and insertion expects the
+  impossible nested type SubString{SubString{String}}.
+possible_fix: |
+  Normalize the query to a String before parsing whenever unescaping requires a copy, and construct
+  ConditionSet{String} consistently for all segments from that query.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "ConditionSet SubString escaped separator"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "REPL history search SubString MethodError"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "resumablefiltering SubString convert"'
+  notes: |
+    Searches found no exact report. PR #59819 introduced the history filtering code, including the
+    escaped-separator implementation, but does not report this failure.
+lean:
+  property: ""
+  theorem: ""

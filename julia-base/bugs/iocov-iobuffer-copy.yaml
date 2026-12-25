@@ -1,0 +1,79 @@
+id: iocov-iobuffer-copy
+title: "copy(::IOBuffer) restores backing-vector length after truncating a read-only buffer"
+priority: P2
+kind: wrong-result
+area: IOCov
+files: [base/iobuffer.jl]
+functions: ["copy(::GenericIOBuffer)", "IOBuffer(data::AbstractVector; read, write, truncate)"]
+summary: |
+  Constructing a read-only IOBuffer over two bytes with truncate=true gives the
+  stream a logical size of zero. copy(io) then restores the full backing-vector
+  length as the copied stream's size, so reading the copy returns bytes that the
+  original truncated stream does not contain.
+likelihood: |
+  Low: requires copying a read-only IOBuffer backed by a vector whose backing
+  length exceeds the buffer's logical size, such as after truncate=true.
+maybe_intended: ""
+reproducer: |
+  io = IOBuffer(UInt8[0x41, 0x42]; read=true, write=false, truncate=true)
+  copied = copy(io)
+  source_bytes = read(io)
+  copied_bytes = read(copied)
+  println("source size = ", length(source_bytes), ", copied size = ", length(copied_bytes))
+  source_bytes != copied_bytes && println("REPRODUCED iocov-iobuffer-copy")
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    source size = 0, copied size = 2
+    REPRODUCED iocov-iobuffer-copy
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    source size = 0, copied size = 2
+    REPRODUCED iocov-iobuffer-copy
+reproduced: {release: true, nightly: true}
+expected: |
+  copy(io) preserves the source's logical stream contents: after truncation,
+  read(io) and read(copy(io)) both return empty byte vectors.
+promised_by: |
+  base/iobuffer.jl IOBuffer docstring says `truncate` truncates the buffer size
+  to zero length and demonstrates that reading a read-only IOBuffer constructed
+  with truncate=true returns zero bytes. copy(io) should preserve that observable
+  stream value.
+cause: |
+  In base/iobuffer.jl, copy(::GenericIOBuffer) takes the read-only branch when
+  b.writable is false. _new_generic_iobuffer initializes ret.size from
+  length(b.data), then this branch restores offset_or_compacted, ptr, and mark
+  without restoring b.size. For a truncated two-byte backing vector, ret.size
+  becomes 2 even though b.size is 0.
+possible_fix: |
+  Restore ret.size = b.size in the read-only copy branch, alongside the other
+  copied stream state.
+duplicates:
+  issues: []
+  queries: ["IOBuffer copy", "IOBuffer truncate copy", "copy IOBuffer size", "read-only IOBuffer copy"]
+lean:
+  property: JuliaLean.Proofs.base.iobuffer.CopyObservableContract
+  theorem: JuliaLean.Proofs.base.iobuffer.copyObservableContract_refuted
+covers:
+  - iobuffer-readonly-copy-vector-length
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  proof: JuliaLean.Proofs.base.iobuffer.ReadonlyCopyVectorLength.readOnlyVectorCopyContents_refuted
+  output: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    == release
+    vector after pop!: UInt8[0x41, 0x42]
+    source bytes: UInt8[0x41, 0x42]; copied bytes: UInt8[0x41, 0x42, 0x43]
+    read after reset: source=UInt8[0x42]; copy=UInt8[0x42, 0x43]
+    ordinary truncate/grow/mark/reset and seek clamping: expected values
+    writable copy storage independence: expected values
+    REPRODUCED iobuffer-readonly-copy-vector-length
+    == nightly
+    vector after pop!: UInt8[0x41, 0x42]
+    source bytes: UInt8[0x41, 0x42]; copied bytes: UInt8[0x41, 0x42, 0x43]
+    read after reset: source=UInt8[0x42]; copy=UInt8[0x42, 0x43]
+    ordinary truncate/grow/mark/reset and seek clamping: expected values
+    writable copy storage independence: expected values
+    REPRODUCED iobuffer-readonly-copy-vector-length

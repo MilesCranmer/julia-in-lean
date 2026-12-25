@@ -6686,7 +6686,7 @@ def nativeCopyFirst (operand : NativeCopyOperand T) :
 
 /-- Pointer-or-offset representation of the first Memory element, at the
 existing native header boundary. It is the same representation used by the
-bundled round6e.memoryref and pointer.unsafeConvertMemoryRefCvoid. Source:
+bundled layer6e.memoryref and pointer.unsafeConvertMemoryRefCvoid. Source:
 base/boot.jl:768 and the address selection in src/genericmemory.c:262.
 This does not model boxing/GC allocation of a Core reference object. -/
 -- Source: base/boot.jl:768-768 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -7739,6 +7739,83 @@ def nativeFillScalar {OtherType : Type} (Values : OtherType → Type)
         (nativeArrayUndef native.allocation dimensions))
         (nativeFillOrdinary native) value ([] : List I)
 
+/-- `fill(v, dims::NTuple{N,Integer})` (line 585). The tuple constructor
+converts dimensions in order; successful construction dispatches to the
+same byte or ordinary fill path as rank zero. -/
+def nativeFillDimensions {OtherType Dim : Type} (Values : OtherType → Type)
+    (kind : NativeFillKind OtherType)
+    (toInt : Dim → NativeFillM (NativeCopyWorld State) I) (dims : List Dim) :
+    NativeFillBoundary State (NativeFillValue Values kind) →
+    NativeFillValue Values kind →
+    NativeFillM (NativeCopyWorld State) (NativeCopyArray (NativeFillValue Values kind)) :=
+  match kind with
+  | .uint8 => fun native value =>
+      fill585 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        (nativeFillByte native) value dims
+  | .int8 => fun native value =>
+      fill585 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        (nativeFillByte native) value dims
+  | .other _ => fun native value =>
+      fill585 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        (nativeFillOrdinary native) value dims
+
+/-- `zeros(T, dims)` / `ones(T, dims)` (lines 637–646). The identity of
+the allocated array is returned even if the selected fill method returns a
+different value. `element` evaluates the selected zero/one method only after
+allocation has succeeded. -/
+def nativeConstantDimensions {OtherType Dim : Type} (Values : OtherType → Type)
+    (kind : NativeFillKind OtherType)
+    (toInt : Dim → NativeFillM (NativeCopyWorld State) I) (dims : List Dim) :
+    NativeFillBoundary State (NativeFillValue Values kind) →
+    NativeFillM (NativeCopyWorld State) (NativeFillValue Values kind) →
+    NativeFillM (NativeCopyWorld State) (NativeCopyArray (NativeFillValue Values kind)) :=
+  match kind with
+  | .uint8 => fun native element =>
+      constant637 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        element (nativeFillByte native) dims
+  | .int8 => fun native element =>
+      constant637 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        element (nativeFillByte native) dims
+  | .other _ => fun native element =>
+      constant637 (fun dims => do
+        let dimensions ← dims.mapM toInt
+        nativeFillLift (nativeArrayUndef native.allocation dimensions))
+        element (nativeFillOrdinary native) dims
+
+/-- A byte fill can run arbitrary code in `convert`; retain the original
+pointer but read the current array length afterwards. The first conversion
+returns a Julia value, so the independent Cint conversion still dispatches
+on its actual type. -/
+def nativeLiveFillByteInteger {t : IntTy} {Value : Type}
+    (native : NativeFillBoundary (NativeLiveState State (JInt t)) (JInt t))
+    (isByte : Value → Bool)
+    (convertByte : Value → NativeFillM (NativeLiveWorld State (JInt t)) Value)
+    (convertCint : Value → NativeFillM (NativeLiveWorld State (JInt t)) (JInt .i32))
+    (rank handle : Nat) (value : Value) :
+    NativeFillM (NativeLiveWorld State (JInt t)) Nat := do
+  let reference ← nativeFillLift (nativeLiveReadRef rank handle)
+  let token := native.gcPreserveBegin reference
+  let pointer := nativeCopyPointer reference
+  let value ← if isByte value then pure value else convertByte value
+  let count := JInt.rem .u64 (← nativeFillLift (nativeLiveLength rank handle))
+  let cValue ← convertCint value
+  let world ← nativeFillLift (nativeCopyLift JuliaLean.base.io.getWorld)
+  let result := native.memset world.bytes
+    (JuliaLean.base.pointer.convertPtrType pointer) cValue count
+  nativeFillLift (nativeCopyLift (JuliaLean.base.io.setWorld { world with bytes := result.1 }))
+  nativeFillLift (native.gcPreserveEnd token)
+  pure handle
+
 end JuliaLean.base.array.Models1Group13
 
 namespace JuliaLean.base.array.Models1Group13
@@ -7875,7 +7952,7 @@ abbrev NativeGrowthM (State T A : Type) := NativeCopyM (NativeGrowthWorld State 
 
 /-- The already-existing raw Core memory access interface. Only its
 memoryrefUnset field is reached by the growth compositions below; the complete
-record is retained because the frozen genericmemory unset models take it.
+record is retained because the genericmemory unset models take it.
 No supplied Base conversion/indexing callback is executed. -/
 abbrev NativeGrowthAccess (State T : Type) :=
   JuliaLean.base.genericmemory.MemoryAccessOps (NativeGrowthM State T)
@@ -7971,7 +8048,7 @@ def nativeArrayNewMemory
 unsetindex! model. Its call is lexically @inbounds in the growth source, so
 Core receives false; the raw primitive remains responsible for its outcome.
 Core.memoryrefunset! is the existing native field, also passed false by the
-actual unset wrappers. The other frozen record fields are unreachable here.
+actual unset wrappers. The other record fields are unreachable here.
 Source: genericmemory.jl:119,148; array.jl:1139,1202. -/
 -- Source: base/genericmemory.jl:119-119 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- unsetindex!(A::MemoryRef) = (@_propagate_inbounds_meta; Core.memoryrefunset!(A, :not_atomic, @_boundscheck); A)
@@ -8145,7 +8222,7 @@ def nativeGrowthStorage
     overallocation := overallocation JuliaLean.base.int.ctlz_int divide
       JuliaLean.base.int.shl_Int }
 
-/-- Source array.jl:1116-1149, over the concrete native store. Unlike the frozen
+/-- Source array.jl:1116-1149, over the concrete native store. Unlike the
 Unit-returning growbegInternal abstraction, this complete source variant
 returns the MemoryRef produced by its final setfield! expression. The old
 model remains unchanged. Checked arithmetic, allocation/copy/unset and the
@@ -8293,7 +8370,7 @@ open JuliaLean.base.array (I one zero)
 `length(iter)` and `Int(length(iter))`. The generic integer representation `Z`
 belongs to the existing user-method boundary; it is not restricted to a machine
 integer before the source's explicit `Int` conversion. The remaining interface
-arguments have the same roles as in the frozen `appendSized` model. No law about
+arguments have the same roles as in the `appendSized` model. No law about
 their correctness is assumed. Julia source: base/array.jl:1434-1441. -/
 -- Source: base/array.jl:1434-1441 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- function _append!(a::AbstractVector, ::Union{HasLength,HasShape}, iter)
@@ -12993,3 +13070,904 @@ def rangeGetindexInteger (S : UR) (i : Ix) (k : Int) : RJ (List Int) := do
   checkbounds S i; pure [S.first + (k - 1)]
 
 end JuliaLean.ReduceCov.Indices
+
+namespace JuliaLean.base.array.ExtendedCopy
+
+open JuliaLean JuliaLean.base.array
+open JuliaLean.base.genericmemory (GenericMemoryRef MemoryAccessOps MemoryCopyOps)
+
+structure CopyKernel (m : Type → Type) [Monad m]
+    (M P TD TS VS Converted N Ptr Token : Type) where
+  dest : MemoryAccessOps m M P TD VS
+  src : MemoryAccessOps m M P TS VS
+  memory : MemoryCopyOps m M P I I N I Ptr Token
+  convert : VS → m Converted
+  typeassert : Converted → m TD
+  sameElementType : Decidable (TD = TS)
+
+def copyRefs [Monad m] (kernel : CopyKernel m M P TD TS VS Converted N Ptr Token)
+    (checked : Bool) (dest src : GenericMemoryRef M P) (n : N) : m Unit := do
+  let _ ← match kernel.sameElementType with
+    | .isTrue _ =>
+      JuliaLean.base.genericmemory.unsafeCopytoRefs (T := TD) kernel.memory checked dest src n
+    | .isFalse h =>
+      JuliaLean.base.genericmemory.unsafeCopytoGenericRefs kernel.dest kernel.src
+        kernel.memory kernel.convert kernel.typeassert checked kernel.memory.memoryrefoffset (.isFalse h)
+        dest src n
+  pure ()
+
+structure Endpoint (m : Type → Type) (A Offset Remaining M P : Type) where
+  length : A → m I
+  first : A → m I
+  checkbounds : A → Offset → m Unit
+  remaining : I → Offset → m Remaining
+  throwBounds : A → I → m Empty
+  toInt : Offset → m I
+  captureRef : A → m (GenericMemoryRef M P)
+  shiftRef : GenericMemoryRef M P → I → Bool → m (GenericMemoryRef M P)
+
+/-- `_copyto_impl!` (lines 299–315), including the skip of both offset
+queries when bounds checks are elided. Endpoints are live handles; the
+selected comparisons and conversions may mutate their shared state. -/
+def checkedCopy [Monad m] [MonadExceptOf Error m]
+    (dst : Endpoint m D DI DR M P) (src : Endpoint m S SI SR M P)
+    (isZero positive : N → m Bool) (destFits : N → DR → m Bool) (srcFits : N → SR → m Bool)
+    (toInt : N → m I) (kernel : CopyKernel m M P TD TS VS Converted I Ptr Token)
+    (checked : Bool) (dest : D) (di : DI) (source : S) (si : SI) (n : N) : m D := do
+  if ← isZero n then return dest
+  unless ← positive n do
+    throw (.argument "Number of elements to copy must be non-negative.")
+  if checked then
+    dst.checkbounds dest di
+    unless ← destFits n (← dst.remaining (← dst.length dest) di) do
+      return Empty.elim (← dst.throwBounds dest ((← dst.length dest) + one))
+    src.checkbounds source si
+    unless ← srcFits n (← src.remaining (← src.length source) si) do
+      return Empty.elim (← src.throwBounds source ((← src.length source) + one))
+  let di ← dst.toInt di
+  let si ← src.toInt si
+  let n ← toInt n
+  let d ← dst.shiftRef (← dst.captureRef dest) di false
+  let s ← src.shiftRef (← src.captureRef source) si false
+  copyRefs kernel false d s n
+  pure dest
+
+/-- `unsafe_copyto!(::Array, ..., ::Array, ..., n)`, lines 276–280. Offset
+conversion and reference creation are both skipped when n is zero. -/
+def unsafeCopy [Monad m]
+    (dst : Endpoint m D DI DR M P) (src : Endpoint m S SI SR M P)
+    (isZero : N → m Bool) (kernel : CopyKernel m M P TD TS VS Converted N Ptr Token)
+    (checked : Bool) (dest : D) (di : DI) (source : S) (si : SI) (n : N) : m D := do
+  if ← isZero n then return dest
+  let d ← dst.captureRef dest
+  let d ← dst.shiftRef d (← dst.toInt di) checked
+  let s ← src.captureRef source
+  let s ← src.shiftRef s (← src.toInt si) checked
+  copyRefs kernel checked d s n
+  pure dest
+
+/-- Bind the whole-array methods through the native-Int offset path. The
+argument evaluations in `_copyto2arg!` precede the checked copy. -/
+def wholeCopy [Monad m] [MonadExceptOf Error m]
+    (dst : Endpoint m D I I M P) (src : Endpoint m S I I M P)
+    (kernel : CopyKernel m M P TD TS VS Converted I Ptr Token)
+    (dest : D) (source : S) : m D :=
+  copyto2arg dst.first src.first src.length
+    (checkedCopy dst src (fun n => pure (n == zero))
+      (fun n => pure (JuliaLean.base.int.lt zero n))
+      (fun n r => pure (JuliaLean.base.int.le n r))
+      (fun n r => pure (JuliaLean.base.int.le n r)) pure kernel true) dest source
+
+end JuliaLean.base.array.ExtendedCopy
+
+namespace JuliaLean.base.array.ExtendedSetter
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+/-- The Cartesian scalar assignment in lines 1042–1053. A conversion may
+change the header, so bounds and address calculations read it afterwards. -/
+def setCartesian
+    (native : NativeFillBoundary (NativeLiveState State T) T)
+    (cast : X → Option T) (convert : X → NativeLiveM State T X)
+    (check : Bool) (rank handle : Nat) (x : X) (i j : I) (rest : List I) :
+    NativeLiveM State T Nat :=
+  setindexCartesian cast convert
+    (fun value => match cast value with
+      | some t => pure t
+      | none => throwThe Error (.typeError "setindex!"))
+    (fun a v i j rest => do
+      let ref ← nativeLiveReadRef rank a
+      let dims ← nativeLiveSize rank a
+      let coords := i :: j :: rest
+      if check then
+        let axes := dims.val.map JuliaLean.base.range.unchecked_oneto
+        let inBounds ← nativeCopyLiftArray (assignedAxesCheck axes coords)
+        unless inBounds do throwThe Error .bounds
+      let index ← if rank = 1 then pure i else nativeCopyLiftArray (assignedSub2ind dims.val coords)
+      let shifted ← native.memoryrefNew ref index false
+      native.memoryrefSet shifted v .notAtomic false
+      pure a)
+    handle x i j rest
+
+/-- Whole-array colon assignment checks the source length before touching
+either reference, including when the destination is empty. -/
+def setColon {State T V D N Mod P Sym R : Type}
+    (layout : LayoutBoundary (NativeLiveWorld State T) V D N Mod P Sym R)
+    (elementType : V) (native : NativeCopyOps (NativeLiveState State T) T) (ccall : NativeMemmove)
+    (destRank dest srcRank src : Nat) : NativeLiveM State T Nat := do
+  let wanted ← nativeLiveLength destRank dest
+  let actual ← nativeLiveLength srcRank src
+  unless actual = wanted do
+    let actual ← nativeLiveLength srcRank src
+    throwThe Error (.dimensionMismatch
+      s!"tried to assign {actual.val} elements to {wanted.val} destinations")
+  if wanted.val > 0 then
+    let d := nativeCopyShift (← nativeLiveReadRef destRank dest) one
+    let s := nativeCopyShift (← nativeLiveReadRef srcRank src) one
+    let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+      (nativeCopyOps layout elementType native ccall) true d s wanted
+    pure ()
+  pure dest
+
+/-- The scatter assignment shares the array world across both unalias
+operations, both source reads, conversion and the native store. -/
+def setScatter {Indices Input Keys Key : Type} [ForIn (NativeLiveM State T) Keys Key]
+    (native : NativeFillBoundary (NativeLiveState State T) T)
+    (cast : X → Option T) (convert : X → NativeLiveM State T X)
+    (length : Indices → NativeLiveM State T I) (inputLength : Input → NativeLiveM State T I)
+    (bounds : Nat → Indices → NativeLiveM State T Unit)
+    (unaliasInput : Nat → Input → NativeLiveM State T Input)
+    (unaliasIndices : Nat → Indices → NativeLiveM State T Indices)
+    (first : Indices → NativeLiveM State T I) (keys : Input → NativeLiveM State T Keys)
+    (getIndex : Indices → I → NativeLiveM State T I) (getValue : Input → Key → NativeLiveM State T X)
+    (checked : Bool) (rank dest : Nat) (input : Input) (indices : Indices) :
+    NativeLiveM State T Nat := do
+  let n ← length indices
+  unless (← inputLength input) = n do
+    let actual ← inputLength input
+    throwThe Error (.dimensionMismatch
+      s!"tried to assign {actual.val} elements to {n.val} destinations")
+  if checked then bounds dest indices
+  let input ← unaliasInput dest input
+  let indices ← unaliasIndices dest indices
+  let mut k ← first indices
+  for j in (← keys input) do
+    let value ← getValue input j
+    let index ← getIndex indices k
+    let value ← match cast value with
+      | some x => pure x
+      | none =>
+        match cast (← convert value) with
+        | some x => pure x
+        | none => throwThe Error (.typeError "setindex!")
+    let ref ← native.memoryrefNew (← nativeLiveReadRef rank dest) index false
+    native.memoryrefSet ref value .notAtomic false
+    k := k + one
+  pure dest
+
+end JuliaLean.base.array.ExtendedSetter
+
+namespace JuliaLean.base.array.ExtendedCollection
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+/-- `Array{T,N}(x::AbstractArray{S,N})`, line 664. The constructor uses the
+source's observed size for native allocation, then compares the newly
+allocated one-based axes against the source's current axes. -/
+def copyConstructor
+    (allocation : NativeAllocationBoundary State T)
+    (size : A → NativeCopyM (NativeCopyWorld State) (List Dim))
+    (toInt : Dim → NativeCopyM (NativeCopyWorld State) I)
+    (axes : A → NativeCopyM (NativeCopyWorld State) Axes)
+    (sameAxes : List (JuliaLean.base.range.OneTo I) → Axes → NativeCopyM (NativeCopyWorld State) Bool)
+    (showDestAxes : List (JuliaLean.base.range.OneTo I) → String) (showSrcAxes : Axes → String)
+    (copy : NativeCopyArray T → A → NativeCopyM (NativeCopyWorld State) (NativeCopyArray T))
+    (a : A) : NativeCopyM (NativeCopyWorld State) (NativeCopyArray T) := do
+  let dims ← (← size a).mapM toInt
+  let dest ← nativeArrayUndef allocation dims
+  let destAxes := dest.dimensions.map JuliaLean.base.range.unchecked_oneto
+  let srcAxes ← axes a
+  unless ← sameAxes destAxes srcAxes do
+    throwThe Error (.dimensionMismatch
+      ("axes must agree, got " ++ showDestAxes destAxes ++ " and " ++ showSrcAxes srcAxes))
+  copy dest a
+
+/-- `_collect_indices` reuses the common native destination construction for
+the three methods at lines 788–801. Only the custom-axis method copies a
+Cartesian region; empty native-axis inputs skip unaliased copying. -/
+def collectIndices
+    (allocation : NativeAllocationBoundary State T)
+    (axisLength : Axis → NativeCopyM (NativeCopyWorld State) I)
+    (isEmpty : A → NativeCopyM (NativeCopyWorld State) Bool)
+    (copyUnaliased : NativeCopyArray T → A → NativeCopyM (NativeCopyWorld State) (NativeCopyArray T))
+    (cartesian : List Axis → NativeCopyM (NativeCopyWorld State) Region)
+    (destCartesian : List (JuliaLean.base.range.OneTo I) → NativeCopyM (NativeCopyWorld State) DestRegion)
+    (copyRegion : NativeCopyArray T → DestRegion → A → Region →
+      NativeCopyM (NativeCopyWorld State) (NativeCopyArray T))
+    (oneBased : Bool) (axes : List Axis) (a : A) :
+    NativeCopyM (NativeCopyWorld State) (NativeCopyArray T) := do
+  let dims ← axes.mapM axisLength
+  let dest ← nativeArrayUndef allocation dims
+  if axes.isEmpty || oneBased then
+    if ← isEmpty a then return dest
+    copyUnaliased dest a
+  else
+    let destRegion ← destCartesian (dest.dimensions.map JuliaLean.base.range.unchecked_oneto)
+    copyRegion dest destRegion a (← cartesian axes)
+
+end JuliaLean.base.array.ExtendedCollection
+
+namespace JuliaLean.base.array.ExtendedFilter
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+section
+variable {State T V D N Mod P Sym Ref : Type}
+variable (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+  (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+  (ccall : NativeMemmove) (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+  (access : NativeGrowthAccess State T) (references : NativeGrowthReferenceOps State T)
+
+private def lengthOf (id : Nat) : NativeGrowthM State T I := do
+  let world ← nativeCopyLift JuliaLean.base.io.getWorld
+  pure (world.other.headers id).size
+
+/-- Bind ordinary Vector resize to the installed growth and deletion bodies.
+The original length is observed at the time of the resize. -/
+def resizeVector (id : Nat) (n : I) : NativeGrowthM State T Nat :=
+  resize pure lengthOf JuliaLean.base.int.band
+    (Completion3.growbeg layout elementType native ccall allocation access references pure)
+    (Completion3.growend layout elementType native ccall allocation access references pure)
+    (Completion3.deletebeg layout elementType native ccall allocation access references pure)
+    (Completion3.deleteend layout elementType native ccall allocation access references pure) id n
+
+def hintVector (id : Nat) (n : I) : NativeGrowthM State T Nat :=
+  sizehint (nativeGrowthStorage layout elementType native ccall allocation access references)
+    pure
+    (Completion3.growbeg layout elementType native ccall allocation access references pure)
+    (Completion3.growend layout elementType native ccall allocation access references pure)
+    id n
+
+/-- The native-vector branch of `filter!`, lines 3061–3075. `each` is
+the selected live vector iterator; each store sees the then-current header. -/
+def filterVector {Items : Type} [ForIn (NativeGrowthM State T) Items T]
+    (each : Nat → NativeGrowthM State T Items) (test : T → NativeGrowthM State T Bool)
+    (id : Nat) : NativeGrowthM State T Nat := do
+  let mut next := one
+  for value in (← each id) do
+    let _ ← Completion6.safeSet access references some pure id value next
+    let keep ← test value
+    next := if keep then next + one else next
+  unless next > (← lengthOf id) do
+    let n := next - one
+    let _ ← resizeVector layout elementType native ccall allocation access references id n
+    let _ ← hintVector layout elementType native ccall allocation access references id n
+    pure ()
+  pure id
+
+/-- The scratch index vector for `filter(::AbstractArray)` is a native
+`Vector{Int}`. Source indexing and the mask branch remain selected methods
+of the abstract input array. -/
+def filterAbstract {A Keys E Mask Result : Type}
+    [ForIn (NativeGrowthM State I) Keys I]
+    (layout : LayoutBoundary (NativeGrowthWorld State I) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State I) I)
+    (ccall : NativeMemmove) (allocation : NativeAllocationBoundary (NativeGrowthState State I) I)
+    (access : NativeGrowthAccess State I) (references : NativeGrowthReferenceOps State I)
+    (linear : A → NativeGrowthM State I Bool) (similarBool : A → NativeGrowthM State I Mask)
+    (mapPredicate : (E → NativeGrowthM State I Bool) → Mask → A → NativeGrowthM State I Mask)
+    (getMask : A → Mask → NativeGrowthM State I Result) (length : A → NativeGrowthM State I I)
+    (each : A → NativeGrowthM State I Keys) (get : A → I → NativeGrowthM State I E)
+    (getIndices : A → Nat → NativeGrowthM State I Result)
+    (test : E → NativeGrowthM State I Bool) (a : A) : NativeGrowthM State I Result :=
+  filterAbstractArray linear similarBool mapPredicate getMask length (Completion6.vectorUndef allocation)
+    each (fun idxs index target => do
+      let _ ← Completion6.safeSet access references some pure idxs index target
+      pure ())
+    get test (fun id n => do
+      let _ ← resizeVector layout elementType native ccall allocation access references id n
+      pure ())
+    getIndices (fun id => do
+      Completion3.deleteend layout elementType native ccall allocation access references pure id
+        (← lengthOf id))
+    (fun id n => do
+      let _ ← hintVector layout elementType native ccall allocation access references id n
+      pure ()) a
+
+end
+
+def filterAbstractVector [Monad m] [ForIn m Iter E]
+    (firstIndex lastIndex : A → m I) (iterate : A → m Iter)
+    (set : A → E → I → m Unit) (test : E → m Bool)
+    (nextIndex : A → I → m I) (deleteRange : A → I → I → m Unit)
+    (a : A) : m A := do
+  let mut j ← firstIndex a
+  for value in (← iterate a) do
+    set a value j
+    let keep ← test value
+    let next ← nextIndex a j
+    j := if keep then next else j
+  unless j > (← lastIndex a) do
+    deleteRange a j (← lastIndex a)
+  pure a
+end JuliaLean.base.array.ExtendedFilter
+
+namespace JuliaLean.base.array.ExtendedAppend
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+inductive Items (Vector Value : Type) where
+  | vector (value : Vector)
+  | tuple (values : List Value)
+
+/-- Julia's tuple branch maps `convert(T, x)` in order. It does not assert
+the element type of the converted tuple before calling `copyto!`. -/
+def convertItems [Monad m] {Vector : Type} (convert : Value → m Value) :
+    Items Vector Value → m (Items Vector Value)
+  | .tuple values => .tuple <$> values.mapM convert
+  | .vector a => pure (.vector a)
+
+structure SourceOps (m : Type → Type) (Vector Value : Type) where
+  length : Vector → m I
+  first : Vector → m I
+  last : Vector → m I
+  identical : Vector → Nat → Bool
+  unalias : Nat → Vector → m Vector
+  copyVector : Nat → I → Vector → I → I → m Unit
+  copyTuple : Nat → I → List Value → I → I → m Unit
+
+def length [Monad m] (ops : SourceOps m V X) : Items V X → m I
+  | .vector v => ops.length v
+  | .tuple xs => pure (JInt.wrap .i64 (Int.ofNat xs.length))
+
+def first [Monad m] (ops : SourceOps m V X) : Items V X → m I
+  | .vector v => ops.first v
+  | .tuple _ => pure one
+
+def last [Monad m] (ops : SourceOps m V X) : Items V X → m I
+  | .vector v => ops.last v
+  | .tuple xs => pure (JInt.wrap .i64 (Int.ofNat xs.length))
+
+def copy [Monad m] (ops : SourceOps m V X) (a : Nat) (di : I) :
+    Items V X → I → I → m Unit
+  | .vector v => ops.copyVector a di v
+  | .tuple t => ops.copyTuple a di t
+
+def tupleTag : Items V X → Bool
+  | .tuple _ => true
+  | .vector _ => false
+
+section
+variable {State T V D N Mod P Sym Ref Vector Value : Type}
+variable (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+  (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+  (ccall : NativeMemmove) (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+  (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+
+def append (ops : SourceOps (NativeGrowthM State T) Vector Value)
+    (convert : Value → NativeGrowthM State T Value) (dest : Nat) (items : Items Vector Value) :
+    NativeGrowthM State T Nat :=
+  appendVector tupleTag (convertItems convert) (length ops) pure
+    (Completion3.growend layout elementType native ccall allocation access refs pure)
+    (nativeGrowthStorage layout elementType native ccall allocation access refs).length
+    (first ops) (copy ops) dest items
+
+def prepend (ops : SourceOps (NativeGrowthM State T) Vector Value)
+    (convert : Value → NativeGrowthM State T Value) (dest : Nat) (items : Items Vector Value) :
+    NativeGrowthM State T Nat :=
+  prependVector tupleTag (convertItems convert)
+    (fun item d => match item with | .vector v => ops.identical v d | .tuple _ => false)
+    (fun d item => match item with | .vector v => .vector <$> ops.unalias d v | .tuple _ => pure item)
+    (length ops) (Completion3.growbeg layout elementType native ccall allocation access refs pure)
+    (last ops) (copy ops) dest items
+
+end
+end JuliaLean.base.array.ExtendedAppend
+
+namespace JuliaLean.base.array.ExtendedRangeCollection
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+/-- The simple typed comprehension in `Array` range indexing is lowered
+directly to a loop (`src/julia-syntax.scm:3127–3139,3209–3248`). The store
+type stays the source element type even when the first value has a subtype. -/
+def collectRange {Range Keys Value : Type} [ForIn (NativeGrowthM State T) Keys I]
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (references : NativeGrowthReferenceOps State T)
+    (shape : Range → NativeGrowthM State T (Option I))
+    (keys : Range → NativeGrowthM State T Keys)
+    (get : Nat → I → NativeGrowthM State T Value)
+    (cast : Value → Option T) (convert : Value → NativeGrowthM State T Value)
+    (push : Nat → Value → NativeGrowthM State T Unit)
+    (array : Nat) (range : Range) : NativeGrowthM State T Nat := do
+  let shape ← shape range
+  let dest ← Completion6.vectorUndef allocation (shape.getD zero)
+  let mut j := one
+  for i in (← keys range) do
+    let value ← get array i
+    if shape.isNone then
+      push dest value
+    else
+      let _ ← Completion6.safeSet access references cast convert dest value j
+      pure ()
+    j := j + one
+  pure dest
+
+end JuliaLean.base.array.ExtendedRangeCollection
+
+namespace JuliaLean.base.array.ExtendedInference
+
+open JuliaLean.base.promotion
+
+/-- `promote_typejoin_union` never descends outside the input type tree.
+The depth argument is its structural recursion budget, including nested
+tuple fields and both sides of a union. -/
+def joinUnionFields : Nat → PType → Option PType
+  | 0, _ => none
+  | fuel + 1, t =>
+    let recurse := joinUnionFields fuel
+    let tuple := typejoinUnionTupleMethod typejoin recurse
+      (fun _ fields => .data tupleTypeName "Tuple" fields (some .any)) (fun _ => none)
+    promoteTypejoinUnionMethod primitivePromoteTypejoinDispatch recurse tuple (fun _ => none) t
+
+mutual
+def joinBudget : PType → Nat
+  | .union a b => max (joinBudget a) (joinBudget b) + 1
+  | .data _ _ fields _ => joinFieldsBudget fields + 1
+  | .vararg element _ => joinBudget element + 1
+  | _ => 1
+
+def joinFieldsBudget : List PType → Nat
+  | [] => 0
+  | field :: rest => max (joinBudget field) (joinFieldsBudget rest)
+end
+
+def joinUnion (t : PType) : Option PType := joinUnionFields (joinBudget t) t
+
+/-- `default_eltype` for an expression in the macro caller. The compiler
+primitive takes the exact argument tuple type for `_iterator_upper_bound`.
+Reevaluations occur at the separate occurrences in the macro expansion. -/
+def defaultEltype [Monad m] (liftType : Option PType → m PType)
+    (isGenerator : X → Bool) (typeFunction : X → m (Option PType)) (typeOf : X → PType)
+    (returnTypeUpperBound : PType → m PType) (expression : m X) : m PType := do
+  let first ← expression
+  let mapperIsType ← if isGenerator first then do
+      pure (← typeFunction (← expression)).isSome
+    else pure false
+  let inferred ← if mapperIsType then
+      liftType (← typeFunction (← expression))
+    else do
+      let elt := typeOf (← expression)
+      returnTypeUpperBound (.data tupleTypeName "Tuple" [elt] (some .any))
+  liftType (joinUnion inferred)
+
+open JuliaLean.base.array JuliaLean.base.array.Models1Group14
+
+structure CollectOps (m : Type → Type) (Iter Container Size Shape St E A : Type) where
+  size : Iter → m Size
+  unknownSize : Size → Bool
+  infer : Iter → m PType
+  shape : Iter → Size → m Shape
+  first : Iter → m (Option (E × St))
+  typeOf : E → PType
+  arrayFor : PType → Size → Shape → m A
+  similarFor : Container → PType → Iter → Size → Option Shape → m A
+  empty : A → PType → m A
+  push : A → E → m Unit
+  growRest : A → Iter → St → m A
+  collectFirst : A → E → Iter → St → m A
+  resultType : PType → A → m PType
+  assertResult : A → PType → m A
+
+private def collectKnown [Monad m] (ops : CollectOps m Iter C Size Shape St E A)
+    (allocate : PType → Shape → m A) (itr : Iter) (size : Size) (eltype : PType) : m A := do
+  let shp ← ops.shape itr size
+  match ← ops.first itr with
+  | none => allocate eltype shp
+  | some (value, state) =>
+    let dest ← allocate (ops.typeOf value) shp
+    let target ← ops.resultType eltype dest
+    ops.assertResult (← ops.collectFirst dest value itr state) target
+
+/-- `collect(::Generator)` uses the iterator size of the generator's input
+before computing its default element type. The unknown-size branch binds the
+installed native empty Vector constructor. -/
+def collectGenerator [Monad m] [MonadExceptOf Error m]
+    (ops : CollectOps m Iter C Size Shape St E A)
+    (native : FindallVectorRuntime m E PType A Mem Ref) (itr : Iter) : m A := do
+  let size ← ops.size itr
+  let et ← ops.infer itr
+  if ops.unknownSize size then
+    Completion2.growFirst ops.first ops.typeOf ops.empty ops.push ops.growRest
+      (← findallAllocate native et zero) itr
+  else
+    collectKnown ops (fun t shape => ops.arrayFor t size shape) itr size et
+
+def collectUnknownSize [Monad m] (ops : CollectOps m Iter C Size Shape St E A)
+    (c : C) (itr : Iter) (size : Size) : m A := do
+  let et ← ops.infer itr
+  Completion2.growFirst ops.first ops.typeOf ops.empty ops.push ops.growRest
+    (← ops.similarFor c et itr size none) itr
+
+def collectKnownSize [Monad m] (ops : CollectOps m Iter C Size Shape St E A)
+    (c : C) (itr : Iter) (size : Size) : m A := do
+  let et ← ops.infer itr
+  collectKnown ops (fun t shape => ops.similarFor c t itr size (some shape)) itr size et
+
+end JuliaLean.base.array.ExtendedInference
+
+namespace JuliaLean.base.array.ExtendedSearch
+
+open JuliaLean.base.array JuliaLean.base.array.Models1Group14
+
+/-- The set method obtains the type of the key collection before allocation,
+then iterates live pairs. Membership uses the selected Set method. -/
+def findinSet [Monad m] [MonadExceptOf Error m] [ForIn m Pairs (K × E)]
+    (native : FindallVectorRuntime m K Tag B Mem Ref)
+    (keys : A → m Keys) (keyType : Keys → m Tag)
+    (pairs : A → m Pairs) (contains : Set → E → m Bool)
+    (a : A) (set : Set) : m B := do
+  let out ← findallAllocate native (← keyType (← keys a)) zero
+  for (key, value) in (← pairs a) do
+    if ← contains set value then findallPush native out key
+  pure out
+
+structure Cursor (m : Type → Type) (Iter Key State : Type) where
+  first : Iter → m (Option (Key × State))
+  next : Iter → State → m (Option (Key × State))
+
+structure SortedOps (m : Type → Type) (V W VI WI K L VS WS E F : Type) where
+  keys : V → m VI
+  indices : W → m WI
+  keysCursor : Cursor m VI K VS
+  indicesCursor : Cursor m WI L WS
+  getV : V → K → m E
+  getW : W → L → m F
+  lt : E → F → m Bool
+  gt : F → E → m Bool
+
+private def mergeLoop {m : Type → Type} [Monad m] [MonadExceptOf Error m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (native : FindallVectorRuntime m K Tag B Mem Ref)
+    (ops : SortedOps m V W VI WI K L VS WS E F)
+    (v : V) (w : W) (vi : VI) (wi : WI) (out : B)
+    (key : K) (vs : VS) (ws : WS) (x : E) (y : F) : m B := do
+  if ← ops.lt x y then
+    match ← ops.keysCursor.next vi vs with
+    | none => pure out
+    | some (next, st) => mergeLoop native ops v w vi wi out next st ws (← ops.getV v next) y
+  else if ← ops.gt y x then
+    match ← ops.indicesCursor.next wi ws with
+    | none => pure out
+    | some (next, st) => mergeLoop native ops v w vi wi out key vs st x (← ops.getW w next)
+  else
+    findallPush native out key
+    match ← ops.keysCursor.next vi vs with
+    | none => pure out
+    | some (next, st) => mergeLoop native ops v w vi wi out next st ws (← ops.getV v next) y
+partial_fixpoint
+
+/-- `_sortedfindin`, lines 2910–2950. Both initial cursor reads run even
+when the first is empty. Equal keys advance only the left cursor. -/
+def sortedfindin {m : Type → Type} [Monad m] [MonadExceptOf Error m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (native : FindallVectorRuntime m K Tag B Mem Ref)
+    (ops : SortedOps m V W VI WI K L VS WS E F)
+    (keyType : VI → m Tag) (v : V) (w : W) : m B := do
+  let vi ← ops.keys v
+  let wi ← ops.indices w
+  let out ← findallAllocate native (← keyType vi) zero
+  let left ← ops.keysCursor.first vi
+  let right ← ops.indicesCursor.first wi
+  match left, right with
+  | some (i, vs), some (j, ws) =>
+    let x ← ops.getV v i
+    let y ← ops.getW w j
+    mergeLoop native ops v w vi wi out i vs ws x y
+  | _, _ => pure out
+
+private def sortedRest {m : Type → Type} [Monad m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (cursor : Cursor m Iter E State) (less : E → E → m Bool)
+    (it : Iter) (state : State) (previous : E) : m Bool := do
+  match ← cursor.next it state with
+  | none => pure true
+  | some (value, st) =>
+    if ← less value previous then pure false else sortedRest cursor less it st value
+partial_fixpoint
+
+def sorted {m : Type → Type} [Monad m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (cursor : Cursor m Iter E State) (less : E → E → m Bool) (it : Iter) : m Bool := do
+  match ← cursor.first it with
+  | none => pure true
+  | some (value, state) => sortedRest cursor less it state value
+
+/-- The `findall(in(target), a)` specialization runs the target's
+sortedness check only after the input's succeeds. -/
+def findallReal {m : Type → Type} [Monad m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (left : Cursor m A E S) (right : Cursor m Target F U)
+    (lt : E → E → m Bool) (rt : F → F → m Bool)
+    (merge fallback : A → Target → m B) (a : A) (target : Target) : m B := do
+  if ← sorted left lt a then
+    if ← sorted right rt target then return ← merge a target
+  fallback a target
+
+end JuliaLean.base.array.ExtendedSearch
+
+namespace JuliaLean.base.array.ExtendedCat
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+abbrev IntegerCatM (State T : Type) :=
+  ExceptT JuliaLean.base.ntuple.NtupleError (NativeGrowthM State T)
+
+/-- Integer `_cat` creates the promoted vector before evaluating `n-1`.
+Reshaping reuses its reference and allocates a header with checked dimensions. -/
+def integers
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+    (cast : X → Option T) (convert : X → NativeGrowthM State T X)
+    (subOne : D → NativeGrowthM State T Count) (toInt : Count → NativeGrowthM State T I)
+    (homogeneous : Bool) (n : D) (xs : TupleArgs X) :
+    IntegerCatM State T (NativeCopyArray T) := do
+  let vector ← ExceptT.lift (Completion6.typedLiteral allocation access refs cast convert homogeneous xs)
+  let len ← ExceptT.lift (subOne n >>= toInt)
+  let leading ← JuliaLean.base.ntuple.ntupleInt (fun _ => pure one) len
+    (fun k => pure ⟨(List.range k.val.toNat).map fun i => JInt.wrap .i64 (Int.ofNat (i + 1))⟩)
+  let dimensions := leading ++ [JInt.wrap .i64 (Int.ofNat xs.values.length)]
+  let want ← ExceptT.lift (checkedDims (m := NativeGrowthM State T) dimensions)
+  let world ← ExceptT.lift (nativeCopyLift JuliaLean.base.io.getWorld)
+  let actual := (world.other.headers vector).size
+  if want ≠ actual then
+    ExceptT.lift (throwThe Error (.dimensionMismatch
+      s!"requested dimensions do not match array length {actual.val}"))
+  else
+    let ref ← ExceptT.lift (nativeGrowthReadRef vector)
+    ExceptT.lift (nativeArrayHeader allocation ref dimensions)
+
+inductive VectorDimension where
+  | rows | columns
+
+/-- The `Val(1)` and `Val(2)` vector paths have a single concatenation
+dimension. The other dimension, if present, is checked before allocation.
+After allocation, each source's axes and size are observed at the copy. -/
+def vectors
+    (promotedAllocation : List Source → NativeCopyM (NativeCopyWorld State)
+      (NativeAllocationBoundary State T))
+    (length : Source → NativeCopyM (NativeCopyWorld State) I)
+    (copyRows : NativeCopyArray T → I → I → Source → NativeCopyM (NativeCopyWorld State) Unit)
+    (copyColumn : NativeCopyArray T → I → I → Source → NativeCopyM (NativeCopyWorld State) Unit)
+    (dim : VectorDimension) (first : Source) (rest : List Source) :
+    NativeCopyM (NativeCopyWorld State) (NativeCopyArray T) := do
+  let sources := first :: rest
+  let alloc ← promotedAllocation sources
+  let len ← length first
+  let dims ← match dim with
+    | .rows => do
+      let total ← rest.foldlM (fun n a => do pure (n + (← length a))) len
+      pure [total]
+    | .columns => do
+      for source in rest do
+        let n ← length source
+        unless n = len do
+          throwThe Error (.dimensionMismatch
+            s!"mismatch in dimension 1 (expected {len.val} got {n.val})")
+      pure [len, JInt.wrap .i64 (Int.ofNat sources.length)]
+  let out ← nativeArrayUndef alloc dims
+  let mut offset := zero
+  for source in sources do
+    match dim with
+    | .rows =>
+      let n ← length source
+      copyRows out (offset + one) (offset + n) source
+      offset := offset + (← length source)
+    | .columns =>
+      copyColumn out len (offset + one) source
+      offset := offset + one
+  pure out
+
+end JuliaLean.base.array.ExtendedCat
+
+namespace JuliaLean.base.array.ExtendedIndcopy
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+inductive UnitIndexRange where
+  | uint8 (lo hi : JInt .u8)
+  | native (lo hi : I)
+
+def UnitIndexRange.bounds : UnitIndexRange → I × I
+  | .uint8 lo hi => (JInt.wrap .i64 lo.val, JInt.wrap .i64 hi.val)
+  | .native lo hi => (lo, hi)
+
+def UnitIndexRange.isUInt8 : UnitIndexRange → Bool
+  | .uint8 .. => true
+  | .native .. => false
+
+/-- For UInt8 unit ranges on 64-bit Julia, `length` widens both endpoints
+to Int before subtraction (`range.jl:854–855`). The two endpoint
+calculations and final colon in `_findin` thus use native Int. -/
+def findUnitIndices (r : UnitIndexRange) (lo hi : I) : Except Error UnitIndexRange :=
+  JuliaLean.base.range.findinRange
+    { integer := JInt.wrap .i64
+      firstSpan := fun (span : I × I) => pure span.1
+      lastSpan := fun span => pure span.2
+      firstRange := fun r => pure r.bounds.1
+      lastRange := fun r => pure r.bounds.2
+      step := fun _ => pure one
+      length := fun r => pure (r.bounds.2 - r.bounds.1 + one)
+      less := fun a b => pure (JuliaLean.base.int.lt a b)
+      lessEqual := fun a b => pure (JuliaLean.base.int.le a b)
+      subtract := fun a b => pure (a - b)
+      add := fun a b => pure (a + b)
+      cld := fun a b => if b = one then pure a else throw Error.divide
+      isAbstractUnitRange := fun _ => true
+      colon2 := fun a b => pure (.native a (max (a - one) b))
+      colon3 := fun a _ b => pure (.native a b) } r (lo, hi)
+
+private def field (xs : List A) (index : I) : Except Error A :=
+  if index.val ≥ 1 then
+    match xs[(index.val - 1).toNat]? with
+    | some value => .ok value
+    | none => .error .bounds
+  else .error .bounds
+
+/-- `indcopy`'s native tuple construction is checked against the original
+tuple's field types before the source tuple is built. -/
+def copyTuple
+    (slice : UnitIndexRange → UnitIndexRange → Except Error UnitIndexRange)
+    (dims : List I) (indices : List UnitIndexRange) :
+    Except Error (List UnitIndexRange × List UnitIndexRange) :=
+  indcopyTuple (fun d => JInt.wrap .i64 (Int.ofNat d.length)) field
+    (fun items => JInt.wrap .i64 (Int.ofNat items.length)) field findUnitIndices slice
+    (fun fields => if fields.map UnitIndexRange.isUInt8 = indices.map UnitIndexRange.isUInt8 then
+      .ok fields else .error (.typeError "typeassert")) dims indices
+
+/-- The vector form uses two typed native comprehensions. Each target
+is allocated before reading the first input index in that pass. -/
+def copyVector
+    (alloc : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+    (sizeAt : Dims → I → NativeGrowthM State T I)
+    (sizeLength : Dims → I)
+    (n : Source → NativeGrowthM State T I)
+    (indexAt : Source → I → NativeGrowthM State T X)
+    (findin : X → I → I → NativeGrowthM State T X)
+    (slice : X → X → NativeGrowthM State T X)
+    (cast : X → Option T) (convert : X → NativeGrowthM State T X)
+    (sizes : Dims) (indices : Source) : NativeGrowthM State T (Nat × Nat) := do
+  let count ← n indices
+  let mut lastSize ← sizeAt sizes count
+  for i in intRange (count + one) (sizeLength sizes) do
+    lastSize := lastSize * (← sizeAt sizes i)
+  let dest ← Completion6.vectorUndef alloc count
+  for i in intRange one count do
+    let index ← indexAt indices i
+    let upper ← if i < count then sizeAt sizes i else pure lastSize
+    let _ ← Completion6.safeSet access refs cast convert dest (← findin index one upper) i
+    pure ()
+  let src ← Completion6.vectorUndef alloc count
+  for i in intRange one count do
+    let original ← indexAt indices i
+    let search ← indexAt indices i
+    let upper ← if i < count then sizeAt sizes i else pure lastSize
+    let range ← findin search one upper
+    let _ ← Completion6.safeSet access refs cast convert src (← slice original range) i
+    pure ()
+  pure (dest, src)
+
+end JuliaLean.base.array.ExtendedIndcopy
+
+namespace JuliaLean.base.array.ExtendedSplice
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+
+structure IndexOps (m : Type → Type) (Index Input Value : Type) where
+  readIndex : Index → m I
+  storeIndex : Index → m I
+  add : Index → I → m Index
+  subtractOne : Index → m Index
+  length : Input → m I
+  only : Input → m Value
+
+def storeScalar
+    (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+    (cast : X → Option T) (convert : X → NativeGrowthM State T X)
+    (a : Nat) (index : I) (value : X) : NativeGrowthM State T Unit := do
+  let value ← match cast value with
+    | some t => pure t
+    | none =>
+      match cast (← convert value) with
+      | some t => pure t
+      | none => throwThe Error (.typeError "setindex!")
+  let world ← nativeCopyLift JuliaLean.base.io.getWorld
+  unless JuliaLean.base.essentials.checkboundsBool (world.other.headers a).size index do
+    throwThe Error .bounds
+  let _ ← Completion6.safeSet access refs some pure a value index
+  pure ()
+
+/-- Scalar `splice!`, lines 2065–2081. The selected getter is the Core
+memoryref read after native scalar bounds checking. The source index
+conversion is evaluated separately for the removed value and each write. -/
+def scalar {Input Index X : Type} [ForIn (NativeGrowthM State T) Input X]
+    (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+    (ops : IndexOps (NativeGrowthM State T) Index Input X)
+    (load : NativeGrowthRef T → NativeGrowthM State T T)
+    (cast : X → Option T) (convert : X → NativeGrowthM State T X)
+    (deleteOne : Nat → Index → NativeGrowthM State T Unit)
+    (grow : Nat → Index → I → NativeGrowthM State T Unit)
+    (a : Nat) (index : Index) (ins : Input) : NativeGrowthM State T T := do
+  let i ← ops.readIndex index
+  let world ← nativeCopyLift JuliaLean.base.io.getWorld
+  unless JuliaLean.base.essentials.checkboundsBool (world.other.headers a).size i do
+    throwThe Error .bounds
+  let old ← load (← nativeGrowthShiftRef refs false (← nativeGrowthReadRef a) i)
+  let n ← ops.length ins
+  let put := fun (i : Index) (value : X) => do
+    storeScalar access refs cast convert a (← ops.storeIndex i) value
+  if n = zero then deleteOne a index
+  else if n = one then put index (← ops.only ins)
+  else
+    grow a index (n - one)
+    let mut k := one
+    for value in ins do
+      put (← ops.subtractOne (← ops.add index k)) value
+      k := k + one
+  pure old
+
+/-- Unit-range splice reads and allocates the removed slice before
+observing replacement length. Use the same typed arithmetic as the source
+range, while storing through the installed native Vector setter. -/
+def range {Range Input Index Count Delta X : Type}
+    [ForIn (NativeGrowthM State T) Input X]
+    (alloc : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (refs : NativeGrowthReferenceOps State T)
+    (bounds : Nat → Range → NativeGrowthM State T Unit)
+    (rangeCount : Range → NativeGrowthM State T Count)
+    (countInt : Count → NativeGrowthM State T I)
+    (insLength : Input → NativeGrowthM State T I)
+    (length : Nat → NativeGrowthM State T I)
+    (first last : Range → NativeGrowthM State T Index)
+    (copySlice : Nat → Nat → Index → Count → NativeGrowthM State T Unit)
+    (deleteRange : Nat → Range → NativeGrowthM State T Unit)
+    (closerToStart : Index → I → Index → NativeGrowthM State T Bool)
+    (shorten : Count → I → NativeGrowthM State T (Option Delta))
+    (extend : I → Count → NativeGrowthM State T (Option Delta))
+    (deleteIndex : Index → Delta → NativeGrowthM State T Index)
+    (succ : Index → NativeGrowthM State T Index)
+    (writeIndex : Index → I → NativeGrowthM State T I)
+    (grow delete : Nat → Index → Delta → NativeGrowthM State T Unit)
+    (cast : X → Option T) (convert : X → NativeGrowthM State T X)
+    (a : Nat) (r : Range) (ins : Input) : NativeGrowthM State T Nat := do
+  bounds a r
+  let count ← rangeCount r
+  let removedLength ← countInt count
+  let removed ← Completion6.vectorUndef alloc removedLength
+  if removedLength.val > 0 then copySlice removed a (← first r) count
+  let m ← insLength ins
+  if m = zero then
+    deleteRange a r
+    return removed
+  let n ← length a
+  let f ← first r
+  let l ← last r
+  let d ← rangeCount r
+  match ← shorten d m with
+  | some delta =>
+    let position ← if ← closerToStart f n l then pure f else deleteIndex l delta
+    delete a position delta
+  | none =>
+    match ← extend m d with
+    | none => pure ()
+    | some delta =>
+      let position ← if ← closerToStart f n l then pure f else succ l
+      grow a position delta
+  let mut k := one
+  for value in ins do
+    storeScalar access refs cast convert a (← writeIndex f k) value
+    k := k + one
+  pure removed
+
+end JuliaLean.base.array.ExtendedSplice

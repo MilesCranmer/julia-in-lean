@@ -1,0 +1,101 @@
+id: printf-hex-float-underflow-corrupt
+title: "Printf %a/%A checks `arg == 0` instead of `x == 0` after `tofloat`, outputting corrupt strings (`\"p-1\"`, `\"0xp-1\"`, `\"p-00000001\"`) on underflow"
+priority: P1
+kind: wrong-result
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions:
+  - "Printf.fmt(buf, pos, arg, spec::Printf.Spec{<:Printf.Floats})"
+  - "Printf.format(::Printf.Format, args...)"
+summary: |
+  In `Printf.fmt(::Spec{<:Floats})`, line 503 converts the argument via `x = tofloat(arg)` (e.g.
+  `Float64(arg)` for `Rational{BigInt}` or custom `Real` types). However, the `%a`/`%A` branch at
+  `stdlib/Printf/src/Printf.jl:581` checks `if arg == 0` instead of `if x == 0`.
+
+  Whenever a non-zero argument underflows to `Float64` `±0.0` (such as `x = 1 // big(2)^1100` or
+  `1 // big(10)^400`), `arg == 0` is `false`, so `%a`/`%A` enters the non-zero hex-float path with
+  `x = 0.0`, `frexp(0.0) == (0.0, 0)`, and `u == UInt64(0)`:
+  - With default precision (`prec == -1`, lines 607-613), `t = trailing_zeros(UInt64(0)) >> 2 == 16`
+    and `n = 14 - t == -2`, moving `newpos` **backwards by 2 bytes** over the already-written `"0x"`
+    prefix and overwriting it with `"p-1"`, producing `"p-1"` (`%a`), `"P-1"` (`%A`), `"-p-1"`
+    (negative), `"+p-1"` (`%+a`), and `"p-00000001"` (`%010a`).
+  - With explicit precision (`prec >= 0`, lines 598-605), `n = 16 - (leading_zeros(UInt64(0)) >> 2) == 0`,
+    so `newpos` does not advance past `'0'` / `'.'`, producing `"0xp-1"` (`%.0a`) and
+    `"0x000000p-1"` (`%.5a`, missing the decimal point and with wrong exponent `-1`).
+  By contrast, `%f`, `%e`, and `%g` inspect `x` and cleanly format the exact same value as zero.
+likelihood: |
+  Medium-to-high whenever formatting exact `Rational{BigInt}` or custom arbitrary-precision numbers
+  with `%a`/`%A` that underflow IEEE `Float64` (anything with magnitude `< 2^-1075`, ~`2.5e-324`):
+  the output is silently corrupted into syntactically invalid strings (`"p-1"`, `"0xp-1"`) that
+  cannot even be parsed back as numbers.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  x = 1 // big(2)^1100
+  @sprintf("%a", x)      # "p-1" instead of "0x0p+0"
+  @sprintf("%A", x)      # "P-1" instead of "0X0P+0"
+  @sprintf("%a", -x)     # "-p-1" instead of "-0x0p+0"
+  @sprintf("%.0a", x)    # "0xp-1" instead of "0x0p+0"
+  @sprintf("%.5a", x)    # "0x000000p-1" instead of "0x0.00000p+0"
+  @sprintf("%010a", x)   # "p-00000001" instead of "0x00000p+0"
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Float64(x)  = 0.0 (x == 0 is false)
+    Float64(nx) = -0.0 (nx == 0 is false)
+    @sprintf("%a", x)     = "p-1" (expected "0x0p+0")
+    @sprintf("%A", x)     = "P-1" (expected "0X0P+0")
+    @sprintf("%a", -x)    = "-p-1" (expected "-0x0p+0")
+    @sprintf("%.0a", x)   = "0xp-1" (expected "0x0p+0")
+    @sprintf("%.5a", x)   = "0x000000p-1" (expected "0x0.00000p+0")
+    @sprintf("%010a", x)  = "p-00000001" (expected "0x00000p+0")
+    @sprintf("%+a", x)    = "+p-1" (expected "+0x0p+0")
+    Control %f/%e/%g      = "0.000000", "0.000000e+00", "0"
+    REPRODUCED printf-hex-float-underflow-corrupt
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Float64(x)  = 0.0 (x == 0 is false)
+    Float64(nx) = -0.0 (nx == 0 is false)
+    @sprintf("%a", x)     = "p-1" (expected "0x0p+0")
+    @sprintf("%A", x)     = "P-1" (expected "0X0P+0")
+    @sprintf("%a", -x)    = "-p-1" (expected "-0x0p+0")
+    @sprintf("%.0a", x)   = "0xp-1" (expected "0x0p+0")
+    @sprintf("%.5a", x)   = "0x000000p-1" (expected "0x0.00000p+0")
+    @sprintf("%010a", x)  = "p-00000001" (expected "0x00000p+0")
+    @sprintf("%+a", x)    = "+p-1" (expected "+0x0p+0")
+    Control %f/%e/%g      = "0.000000", "0.000000e+00", "0"
+    REPRODUCED printf-hex-float-underflow-corrupt
+reproduced: {release: true, nightly: true}
+expected: |
+  Formatting `x = 1 // big(2)^1100` (whose `Printf.tofloat(x)` is `0.0`) with `%a`, `%A`, `%.0a`,
+  `%.5a`, `%010a`, and `%+a` produces `"0x0p+0"`, `"0X0P+0"`, `"0x0p+0"`, `"0x0.00000p+0"`,
+  `"0x00000p+0"`, and `"+0x0p+0"`, matching `Printf.tofloat(x)` and consistent with `%f`/`%e`/`%g`.
+promised_by: |
+  `Printf.tofloat` and `@printf` contract (`stdlib/Printf/src/Printf.jl:465-488,503,984`):
+  floating-point specifiers convert arguments via `x = tofloat(arg)` and format the resulting
+  floating-point value in valid C99/C11 hexadecimal floating-point notation.
+cause: |
+  `stdlib/Printf/src/Printf.jl:581` checks `if arg == 0` instead of `if x == 0` (after line 503's
+  `x = tofloat(arg)`). When `arg != 0` underflows to `x == 0.0`, the non-zero branch computes
+  `frexp(0.0) == (0.0, 0)` and `u == UInt64(0)`, causing `n = 14 - (trailing_zeros(u) >> 2) = -2`
+  (when `prec == -1`) or `n = 16 - (leading_zeros(u) >> 2) = 0` (when `prec >= 0`) and exponent
+  `p - 1 = -1`.
+possible_fix: |
+  Change `if arg == 0` to `if x == 0` (or `if iszero(x)`) at `stdlib/Printf/src/Printf.jl:581`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia Printf %a underflow OR Printf p-1 OR Printf InvalidFormatStringError StringIndexError"
+  notes: |
+    No duplicate found in JuliaLang/julia. Existing `%a` bug `printf-hex-zero-alternate-point`
+    concerns `%#a` omitting the decimal point on zero (`arg == 0`), not underflowing non-zero
+    arguments taking the `else` branch.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfHexFloatUnderflowCorrupt.HexFloatAgreesWithToFloatOnZero
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfHexFloatUnderflowCorrupt.HexFloatAgreesWithToFloatOnZero_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfHexFloatUnderflowCorrupt.HexFloatAgreesWithToFloatOnZero_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.PrintfHexFloatUnderflowCorrupt.HexFloatAgreesWithToFloatOnZeroReasonable_refuted
+    Also proved concrete witnesses for `%a` (`"p-1"`), `%.0a` (`"0xp-1"`), `%.5a` (`"0x000000p-1"`),
+    and negative `%a` (`"-p-1"`) in JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

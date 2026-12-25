@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.ShowCov.TypeDepthLimitCharParam
   theorem: JuliaLean.ShowCov.typeDepthLimitCharParam_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShowCov.TypeDepthLimitCharParamReasonable_refuted (`JuliaLean/Proofs/base/show/coverage.lean`)

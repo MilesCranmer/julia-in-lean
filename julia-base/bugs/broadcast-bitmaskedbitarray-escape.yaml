@@ -1,0 +1,92 @@
+id: broadcast-bitmaskedbitarray-escape
+title: "B[mask] .= true on a BitArray leaks internal BitMaskedBitArray instead of returning a SubArray, crashing chained .= and consumers"
+priority: P1
+kind: crash
+area: Broadcast
+files: [base/broadcast.jl]
+functions:
+  - "Base.Broadcast.materialize!(B::BitMaskedBitArray, bc::Broadcasted{<:Any,<:Any,typeof(identity),Tuple{Bool}})"
+  - "Base.fill!(B::BitMaskedBitArray, b::Bool)"
+  - "Base.Broadcast.dotview(B::BitArray, i::BitArray)"
+summary: |
+  Broadcasted scalar-`Bool` assignment into a `BitArray` indexed by a `BitArray` mask
+  (`b[m] .= true` or `b[m] .= false`) returns the internal non-`AbstractArray` wrapper
+  `Base.Broadcast.BitMaskedBitArray` instead of the view `view(b, m)`. Because
+  `BitMaskedBitArray` intentionally defines almost no array interface (no `length`, `size`,
+  `axes`, `getindex`, or `iterate`), ordinary chained broadcasted assignments such as
+  `a[m] .= b[m] .= true` crash with `MethodError: no method matching length(::Base.Broadcast.BitMaskedBitArray{1, 1})`,
+  and passing the expression to consumers like `sum(b[m] .= true)` crashes with
+  `MethodError: no method matching iterate(::Base.Broadcast.BitMaskedBitArray{1, 1})`.
+  By contrast, the identical `Vector{Bool}` expression `a_vec[m] .= b_vec[m] .= true` and
+  non-scalar `BitArray` broadcasts (`b[m] .= [true, true]`) return `SubArray` (`view(b, m)`)
+  and succeed.
+likelihood: |
+  Moderate: `BitVector` masks are created automatically by boolean broadcasts (`x .> 0`) and
+  `falses`/`trues`, and chained broadcasted assignment `a[m] .= b[m] .= true` or returning
+  `(b[m] .= true)` from a helper function is idiomatic Julia that works on every `Array`
+  type except `BitArray` with a `BitArray` mask and scalar `Bool` RHS.
+maybe_intended: ""
+reproducer: |
+  a = falses(4)
+  b = falses(4)
+  m = BitVector([true, false, true, false])
+  typeof(b[m] .= true)       # Base.Broadcast.BitMaskedBitArray{1, 1}
+  a[m] .= b[m] .= true       # MethodError: no method matching length(::Base.Broadcast.BitMaskedBitArray{1, 1})
+  sum(b[m] .= true)          # MethodError: no method matching iterate(::Base.Broadcast.BitMaskedBitArray{1, 1})
+output:
+  release: |
+    typeof(b[m] .= true) = Base.Broadcast.BitMaskedBitArray{1, 1}
+    Vector{Bool} chained a_vec[m] .= b_vec[m] .= true => a_vec=Bool[1, 0, 1, 0] b_vec=Bool[1, 0, 1, 0] typeof(ret)=SubArray{Bool, 1, Vector{Bool}, Tuple{Vector{Int64}}, false}
+    BitVector chained a[m] .= b[m] .= true => MethodError: MethodError: no method matching length(::Base.Broadcast.BitMaskedBitArray{1, 1})
+    sum(b[m] .= true) => MethodError: MethodError: no method matching iterate(::Base.Broadcast.BitMaskedBitArray{1, 1})
+    REPRODUCED broadcast-bitmaskedbitarray-escape
+  nightly: |
+    typeof(b[m] .= true) = Base.Broadcast.BitMaskedBitArray{1, 1}
+    Vector{Bool} chained a_vec[m] .= b_vec[m] .= true => a_vec=Bool[1, 0, 1, 0] b_vec=Bool[1, 0, 1, 0] typeof(ret)=SubArray{Bool, 1, Vector{Bool}, Tuple{Vector{Int64}}, false}
+    BitVector chained a[m] .= b[m] .= true => MethodError: MethodError: no method matching length(::Base.Broadcast.BitMaskedBitArray{1, 1})
+    sum(b[m] .= true) => MethodError: MethodError: no method matching iterate(::Base.Broadcast.BitMaskedBitArray{1, 1})
+    REPRODUCED broadcast-bitmaskedbitarray-escape
+reproduced: {release: true, nightly: true}
+expected: |
+  `b[m] .= true` should not leak `Base.Broadcast.BitMaskedBitArray`; it should return a usable
+  array view (`view(b, m)`) matching `Vector{Bool}` and the fallback `materialize!` method at
+  `base/broadcast.jl:1271`, so `a[m] .= b[m] .= true` and `sum(b[m] .= true)` succeed.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/broadcast.jl:1269` explicitly states:
+  `# Override materialize! to prevent the BitMaskedBitArray from escaping to an overridable method`
+  and `base/broadcast.jl:1271` returns `materialize!(@inbounds(view(B.parent, B.mask)), bc)`
+  (`SubArray`), matching standard Julia `dest .= rhs` semantics where broadcasted assignment
+  evaluates to the destination array/view.
+cause: |
+  `base/broadcast.jl:1270-1285`:
+      @inline materialize!(B::BitMaskedBitArray, bc::Broadcasted{<:Any,<:Any,typeof(identity),Tuple{Bool}}) = fill!(B, bc.args[1])
+      function Base.fill!(B::BitMaskedBitArray, b::Bool)
+          ...
+          return B
+      end
+  `fill!(B::BitMaskedBitArray, b::Bool)` returns the internal `BitMaskedBitArray` `B` itself,
+  and `materialize!` forwards that return value directly to the caller of `b[m] .= true`.
+possible_fix: |
+  Return `@inbounds(view(B.parent, B.mask))` from
+  `materialize!(B::BitMaskedBitArray, bc::Broadcasted{<:Any,<:Any,typeof(identity),Tuple{Bool}})`
+  (after calling `fill!(B, bc.args[1])`), matching line 1271 and preventing `BitMaskedBitArray`
+  from ever escaping to user code (and when the return value is unused, LLVM/inlining can
+  eliminate the view construction).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "BitMaskedBitArray"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "BitMaskedBitArray"'
+  notes: |
+    No matching upstream issue or PR found. #45903 was an unrelated Julia 1.7 `view` error
+    for `A[pos .< 0] .= 0` on 2D `BitMatrix`.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.BroadcastBitMaskedBitArrayEscape.ChainedBitMaskedBroadcastMatchesVectorBool
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.BroadcastBitMaskedBitArrayEscape.chainedBitMaskedBroadcastMatchesVectorBool_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.BroadcastBitMaskedBitArrayEscape.chainedBitMaskedBroadcastMatchesVectorBool_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.BroadcastBitMaskedBitArrayEscape.chainedBitMaskedBroadcastMatchesVectorBool_reasonable_refuted
+    Witness theorem: bitmasked_chained_assign_crashes in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

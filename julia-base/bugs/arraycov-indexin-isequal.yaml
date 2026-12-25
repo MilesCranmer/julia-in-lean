@@ -81,4 +81,7 @@ duplicates:
     exact duplicate and no targeted fix PR are known.
 lean:
   property: JuliaLean.Proofs.base.array.IndexinMembershipAgreement
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.ArraycovIndexinIsequal_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.ArraycovIndexinIsequal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.IndexinMembershipAgreementReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

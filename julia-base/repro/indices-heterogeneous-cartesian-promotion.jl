@@ -24,3 +24,19 @@ if all(failures)
 else
     println("NOT REPRODUCED indices-heterogeneous-cartesian-promotion")
 end
+
+la = LinearIndices((1:2, Base.OneTo(2)))
+lb = LinearIndices((1:2, 1:2))
+println("LinearIndices witness:")
+println("left type = ", typeof(la))
+println("right type = ", typeof(lb))
+for (label, operation) in (("promote_type", () -> promote_type(typeof(la), typeof(lb))),
+                            ("convert", () -> convert(promote_type(typeof(la), typeof(lb)), la)),
+                            ("vector literal", () -> [la, lb]))
+    try
+        println("LinearIndices ", label, " returned ", operation())
+    catch err
+        err isa MethodError || rethrow()
+        println("LinearIndices ", label, " threw MethodError in ", err.f)
+    end
+end

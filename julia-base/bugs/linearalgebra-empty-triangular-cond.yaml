@@ -1,0 +1,78 @@
+id: linearalgebra-empty-triangular-cond
+title: "cond of empty triangular matrices returns one instead of zero"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/triangular.jl, stdlib/LinearAlgebra/src/dense.jl]
+functions: ["cond(::UpperTriangular{<:BlasFloat}, ::Real)", "cond(::LowerTriangular{<:BlasFloat}, ::Real)", "cond(::UnitUpperTriangular{<:BlasFloat}, ::Real)", "cond(::UnitLowerTriangular{<:BlasFloat}, ::Real)"]
+summary: |
+  cond(A, 1) and cond(A, Inf) return 1.0 for every empty BLAS triangular
+  wrapper. The equivalent dense 0-by-0 matrix returns 0.0, as does cond(A, 2).
+likelihood: |
+  Empty triangular blocks occur in dimension-generic factorizations and block
+  algorithms. A finite but inconsistent condition number can silently alter
+  thresholding or branch decisions.
+maybe_intended: |
+  LinearAlgebra deliberately defines cond of an empty dense matrix as zero, and
+  the triangular p=2 fallback follows that convention. Returning one only for
+  p=1 and p=Inf is an implementation-dependent inconsistency.
+reproducer: |
+  Stored at repro/linearalgebra-empty-triangular-cond.jl. Run with
+  `julia repro/linearalgebra-empty-triangular-cond.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    UpperTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UpperTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    LowerTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    LowerTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    UnitUpperTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UnitUpperTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    UnitLowerTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UnitLowerTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    REPRODUCED linearalgebra-empty-triangular-cond
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    UpperTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UpperTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    LowerTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    LowerTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    UnitUpperTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UnitUpperTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    UnitLowerTriangular{Float64, Matrix{Float64}} p=1 => 1.0; dense reference = 0.0
+    UnitLowerTriangular{Float64, Matrix{Float64}} p=Inf => 1.0; dense reference = 0.0
+    REPRODUCED linearalgebra-empty-triangular-cond
+reproduced: {release: true, nightly: true}
+expected: |
+  cond(A, 1) and cond(A, Inf) return 0.0 for each empty triangular wrapper,
+  matching cond(Matrix(A), p) and cond(A, 2).
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  dense.jl:1925-1944 defines an empty matrix condition number as zero and
+  documents cond in terms of the operator p-norm.
+cause: |
+  triangular.jl:1334-1342 sends p=1 and p=Inf directly to LAPACK.trcon! and
+  inverts its reciprocal condition estimate. LAPACK returns one for the empty
+  triangular matrix, bypassing the empty check in generic cond. The p=2 path
+  copies to dense storage and reaches that check.
+possible_fix: |
+  Return zero(real(eigtype(eltype(A)))) for an empty triangular matrix before
+  dispatching p=1 or p=Inf to LAPACK.trcon!, matching generic cond.
+duplicates:
+  issues:
+    - {number: 778, state: closed, relation: related}
+  prs:
+    - {number: 38372, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl empty triangular cond returns one'
+    - 'repo:JuliaLang/LinearAlgebra.jl cond empty structured matrix'
+    - 'repo:JuliaLang/julia empty triangular cond'
+    - 'repo:JuliaLang/julia cond empty structured matrix'
+  notes: |
+    No exact duplicate was identified. Issue 778 and Julia PR 38372 concern the
+    dense p=2 empty path and establish zero as the intended result; neither
+    covers the specialized triangular LAPACK path.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

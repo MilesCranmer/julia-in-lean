@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.ShellCmd.AddenvSets
   theorem: JuliaLean.ShellCmd.addenvSets_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ShellCmd.AddenvSetsReasonable_refuted (`JuliaLean/Proofs/base/shell/ShellCmdRegistry.lean`)

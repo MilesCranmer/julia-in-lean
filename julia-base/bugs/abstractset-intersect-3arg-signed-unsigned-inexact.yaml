@@ -1,0 +1,96 @@
+id: abstractset-intersect-3arg-signed-unsigned-inexact
+title: "3-argument intersect(::Set{Int}, ::Vector{Int}, ::Vector{UInt}) throws InexactError on negative elements outside the intersection"
+priority: P1
+kind: wrong-exception
+area: Sets
+files: [base/abstractset.jl]
+functions:
+  - "intersect(s::AbstractSet, itr, itrs...)"
+summary: |
+  Calling 3-argument `intersect(Set([-5, 0, 1]), [0, 1], UInt[0, 1])`, or even the disjoint
+  `intersect(Set([-5]), [0], UInt[0])`, throws `InexactError(:convert, (UInt64, -5))`, even
+  though `-5` is absent from both remaining arguments and the intersection is well-defined as
+  `Set(UInt64[0, 1])` or `Set{UInt64}()`. Reordering the second and third arguments
+  (`intersect(Set([-5, 0, 1]), UInt[0, 1], [0, 1])`), nesting two-argument calls
+  (`intersect(intersect(Set([-5, 0, 1]), [0, 1]), UInt[0, 1])`), or simply having `length(s) > 50`
+  (`intersect(Set(-50:10), collect(0:5), UInt[0, 1])`, which triggers the length-reordering
+  heuristic at `base/abstractset.jl:157-163`) all succeed without error. The cause is the
+  `else` branch at `base/abstractset.jl:168`: when `T = promote_eltype(s, itr, itrs...)`
+  (`UInt64`) differs from `promote_eltype(s, itr)` (`Int64`), it eagerly executes
+  `out = union!(emptymutable(s, T), s)`, converting every element of `s` to `UInt64` before
+  filtering against `itr` and `itrs...`.
+likelihood: |
+  Common when intersecting three or more collections mixing signed integers (such as indices
+  or `-1` sentinels in a `Set{Int}`) with an unsigned collection in the 3rd+ argument position.
+  Whether the call crashes or succeeds depends non-intuitively on argument order and on whether
+  `length(s) > 50`.
+maybe_intended: ""
+reproducer: |
+  s = Set([-5, 0, 1]); a = [0, 1]; b = UInt[0, 1]
+  intersect(s, a, b)                               # InexactError(:convert, (UInt64, -5))
+  intersect(s, b, a)                               # Set(UInt64[1, 0])
+  intersect(intersect(s, a), b)                    # Set(UInt64[1, 0])
+  intersect(Set([-5]), [0], UInt[0])               # InexactError(:convert, (UInt64, -5))
+  intersect(Set(-50:10), collect(0:5), UInt[0, 1]) # Set(UInt64[1, 0])
+output:
+  release: |
+    intersect(Set([-5, 0, 1]), [0, 1], UInt[0, 1])     => InexactError: InexactError(:convert, (UInt64, -5))
+    intersect(Set([-5, 0, 1]), UInt[0, 1], [0, 1])     => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect(intersect(Set([-5, 0, 1]), [0, 1]), b)   => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect(Set([-5]), [0], UInt[0])                 => InexactError: InexactError(:convert, (UInt64, -5))
+    intersect(Set(-50:10), collect(0:5), UInt[0, 1])   => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    REPRODUCED abstractset-intersect-3arg-signed-unsigned-inexact
+  nightly: |
+    intersect(Set([-5, 0, 1]), [0, 1], UInt[0, 1])     => InexactError: InexactError(:convert, (UInt64, -5))
+    intersect(Set([-5, 0, 1]), UInt[0, 1], [0, 1])     => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect(intersect(Set([-5, 0, 1]), [0, 1]), b)   => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    intersect(Set([-5]), [0], UInt[0])                 => InexactError: InexactError(:convert, (UInt64, -5))
+    intersect(Set(-50:10), collect(0:5), UInt[0, 1])   => Set(UInt64[0x0000000000000001, 0x0000000000000000])
+    REPRODUCED abstractset-intersect-3arg-signed-unsigned-inexact
+reproduced: {release: true, nightly: true}
+expected: |
+  `intersect(Set([-5, 0, 1]), [0, 1], UInt[0, 1])` should return `Set(UInt64[0, 1])` and
+  `intersect(Set([-5]), [0], UInt[0])` should return `Set{UInt64}()`, matching
+  `intersect(s, b, a)` and `intersect(intersect(s, a), b)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/abstractset.jl:114-121` documents `intersect(s, itrs...)` as constructing the set of
+  elements appearing in all arguments, and two-argument `intersect(s::AbstractSet, itr)`
+  (`base/abstractset.jl:174-180`) filters elements before converting them to `promote_eltype`.
+cause: |
+  `base/abstractset.jl:164-171`:
+      T = promote_eltype(s, itr, itrs...)
+      if T == promote_eltype(s, itr)
+          out = intersect(s, itr)
+      else
+          out = union!(emptymutable(s, T), s)
+          intersect!(out, itr)
+      end
+      return intersect!(out, itrs...)
+  When `T != promote_eltype(s, itr)`, `union!(emptymutable(s, T), s)` copies every element of
+  `s` into a `Set{T}` before intersecting with `itr` and `itrs...`, forcing conversion of
+  excluded negative elements of `s` to `UInt64`.
+possible_fix: |
+  Compute the intersection first without premature promotion (for example
+  `out = intersect!(intersect(s, itr), itrs...)` or filtering `s` into `emptymutable(s, T)`
+  only after intersecting against `itr` and `itrs...`), then convert only surviving elements
+  to `emptymutable(s, T)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect Set InexactError OR intersect 3 arguments"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "intersect AbstractSet InexactError OR intersect promote_eltype"'
+  notes: |
+    No matching upstream issue or PR found. The report
+    `array-intersect-signed-unsigned-inexact` describes a distinct bug in `base/array.jl:3198-3202` for 2-argument vector `intersect`; its
+    own report notes that 2-argument `Set` intersection succeeds, whereas this bug is in
+    3+-argument `AbstractSet` intersection at `base/abstractset.jl:155-172`.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.AbstractSetIntersect3ArgSignedUnsigned.Intersect3ArgSetMatchesSpec
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.AbstractSetIntersect3ArgSignedUnsigned.intersect3ArgSetMatchesSpec_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.AbstractSetIntersect3ArgSignedUnsigned.intersect3ArgSetMatchesSpec_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.AbstractSetIntersect3ArgSignedUnsigned.intersect3ArgSetMatchesSpec_reasonable_refuted
+    Witness theorem: intersect3_set_signed_unsigned_inexact in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

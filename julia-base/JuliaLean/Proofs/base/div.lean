@@ -6,6 +6,7 @@ import JuliaLean.base.operators
 import JuliaLean.base.div
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.int
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/div.jl`
@@ -23,6 +24,7 @@ open JuliaLean.base.div
 open JuliaLean.base.float
 open JuliaLean.Registry
 open JuliaLean.JInt
+open JuliaLean.Reasonable
 
 private def absInt (x : Int) : Int := if x < 0 then -x else x
 
@@ -170,9 +172,6 @@ def BitIntegerMixedFldmodConsistency : Prop :=
     u.signed = false → s.signed = true →
     remainderValuesAgree (fldmodMixedUnsignedSigned x y) (modMixedUnsignedSigned x y))
 
-/-! Nothing to promise: div(::Bool,::Bool,::RoundingMode)@422: forwards to ordinary Bool division.
-Nothing to promise: generated div(::Bool,::Bool,::RoundingMode)@424-426: forwards to ordinary Bool division.
-Nothing to promise: div(::Bool,::Bool,nearest mode)@427: forwards to ordinary Bool division. -/
 
 /-- The float `mod` method returns a value without throwing; this adapter supplies the `Jl` result
 expected by the source `rem` model. -/
@@ -899,7 +898,7 @@ theorem BitIntegerFldmodCorrect_proven : BitIntegerFldmodCorrect := by
 
 end JuliaLean.Proofs.base.div
 
-namespace JuliaLean.Proofs.base.div.Round1
+namespace JuliaLean.Proofs.base.div.Layer1
 
 open JuliaLean JuliaLean.base.div JuliaLean.base.float JuliaLean.Proofs.base.div
 
@@ -1179,7 +1178,7 @@ def AllBitIntegerAwayQuotient : Prop :=
       ¬ AwayDivisionInvalid x y ∧
       q.val = JuliaLean.Proofs.base.div.roundedIntegerQuotient x.val y.val .FromZero
 
-end JuliaLean.Proofs.base.div.Round1
+end JuliaLean.Proofs.base.div.Layer1
 
 namespace JuliaLean.Proofs.base.div
 
@@ -1188,10 +1187,10 @@ open JuliaLean.base.float
 open JuliaLean.Registry
 
 
-namespace Archive20261102Round1
+namespace ArchiveSectionBLayer1
 
 open JuliaLean JuliaLean.base.div JuliaLean.Proofs.base.div
-open JuliaLean.Proofs.base.div.Round1
+open JuliaLean.Proofs.base.div.Layer1
 
 open JuliaLean JuliaLean.base.div JuliaLean.base.float JuliaLean.Proofs.base.div
 
@@ -1353,19 +1352,158 @@ def IEEEFloatDivisionContract : Prop :=
     IEEEQuotientBehavior x y .Up
       (cld_same_numeric (fun a b mode => .ok (IEEEQuotientBound a b mode)) x y)
 
-end Archive20261102Round1
+private def batchTiesDividend : FV .f16 :=
+  JuliaLean.Promotion.Fl.ofBits 0xe7ff
+
+private def batchTiesDivisor : FV .f16 :=
+  JuliaLean.Promotion.Fl.ofBits 0x6c00
+
+private def batchTiesRemainder : FV .f16 :=
+  JuliaLean.Promotion.Fl.ofBits 0x6800
+
+private def batchTiesQuotient : FV .f16 :=
+  JuliaLean.Promotion.Fl.ofBits 0xbc00
+
+private theorem batchTiesInputValues :
+    batchTiesDividend.toRat = (-2047, 1) ∧
+    batchTiesDivisor.toRat = (4096, 1) ∧
+    batchTiesRemainder.toRat = (2048, 1) ∧
+    batchTiesQuotient.toRat = (-1024, 1024) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem batchTiesModulo :
+    mod_AbstractFloat batchTiesDividend batchTiesDivisor = batchTiesRemainder := by
+  rfl
+
+private theorem batchTiesRemainderRun :
+    IEEETiesRemainder batchTiesDividend batchTiesDivisor .NearestTiesAway =
+      batchTiesRemainder := by
+  simp only [IEEETiesRemainder, rem_AbstractFloat_Ties, batchTiesModulo] <;> rfl
+
+private theorem batchTiesDivision :
+    div_IEEEFloat batchTiesDividend batchTiesDivisor =
+      (JuliaLean.Promotion.Fl.ofBits 0xb7ff : FV .f16) := by
+  rfl
+
+private theorem batchTiesSafe :
+    le_IEEEFloat (eps_IEEEFloat (div_IEEEFloat batchTiesDividend batchTiesDivisor))
+      (one_float .f16) = true := by
+  rw [batchTiesDivision] <;> rfl
+
+private theorem batchTiesExactQuotient :
+    ExactIEEEQuotient batchTiesDividend batchTiesDivisor .NearestTiesAway = 0 := by
+  unfold ExactIEEEQuotient
+  rw [batchTiesInputValues.1, batchTiesInputValues.2.1] <;> rfl
+
+private theorem batchTiesQuotientRun :
+    IEEEQuotientBound batchTiesDividend batchTiesDivisor .NearestTiesAway =
+      batchTiesQuotient := by
+  simp only [IEEEQuotientBound, div_AbstractFloat, IEEERemainderValue,
+    IEEERemainderBound, batchTiesRemainderRun] <;> rfl
+
+theorem ieeeFloatTiesRemainder_refuted : ¬ IEEEFloatTiesRemainderContract := by
+  intro h
+  have hr := (h .f16 batchTiesDividend batchTiesDivisor .NearestTiesAway).2.2
+    (by rfl) (by rfl) (by rfl)
+  rw [batchTiesRemainderRun] at hr
+  have heq := hr.2
+  change (2048 : Int) = -2047 at heq
+  omega
+
+theorem ieeeFloatDivision_refuted : ¬ IEEEFloatDivisionContract := by
+  intro h
+  obtain ⟨value, hrun, _, hvalue⟩ :=
+    ((h .f16 batchTiesDividend batchTiesDivisor).1 .NearestTiesAway).2.2
+      (by rfl) (by rfl) (by rfl) batchTiesSafe
+  rw [batchTiesQuotientRun] at hrun
+  have hv : value = batchTiesQuotient := (Except.ok.inj hrun).symm
+  rw [hv, batchTiesExactQuotient, Int.zero_mul] at hvalue
+  change (-1024 : Int) = 0 at hvalue
+  omega
+
+open JuliaLean.Reasonable
+
+def IEEEFloatTiesRemainderContractReasonable : Prop :=
+  ∀ (T : FTy) (x y : FV T) (mode : TiesMode),
+    ReasonableFl x → ReasonableFl y →
+    let r := IEEETiesRemainder x y mode
+    ((x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) →
+      r.isnan = true) ∧
+    (x.isfinite = true → y.isinf = true → r.toBits = x.toBits) ∧
+    (x.isfinite = true → y.isfinite = true → y.iszero = false →
+      ExactIEEERemainder x y r
+        (match mode with
+         | .NearestTiesAway => .NearestTiesAway
+         | .NearestTiesUp => .NearestTiesUp))
+
+theorem IEEEFloatTiesRemainderContractReasonable_weaken :
+    IEEEFloatTiesRemainderContract → IEEEFloatTiesRemainderContractReasonable :=
+  fun h T x y mode _ _ => h T x y mode
+
+def IEEEFloatDivisionContractReasonable : Prop :=
+  ∀ (T : FTy) (x y : FV T), ReasonableFl x → ReasonableFl y →
+    (∀ mode, IEEEQuotientBehavior x y mode (.ok (IEEEQuotientBound x y mode))) ∧
+    IEEEQuotientBehavior x y .ToZero
+      (div_default (fun a b mode => .ok (IEEEQuotientBound a b mode)) x y) ∧
+    IEEEQuotientBehavior x y .Down
+      (fld_same_numeric (fun a b mode => .ok (IEEEQuotientBound a b mode)) x y) ∧
+    IEEEQuotientBehavior x y .Up
+      (cld_same_numeric (fun a b mode => .ok (IEEEQuotientBound a b mode)) x y)
+
+theorem IEEEFloatDivisionContractReasonable_weaken :
+    IEEEFloatDivisionContract → IEEEFloatDivisionContractReasonable :=
+  fun h T x y _ _ => h T x y
+
+private def smallTiesDividend : FV .f16 := JuliaLean.Promotion.Fl.ofBits 0xcfff
+private def smallTiesDivisor : FV .f16 := JuliaLean.Promotion.Fl.ofBits 0x5400
+private def smallTiesRemainder : FV .f16 := JuliaLean.Promotion.Fl.ofBits 0x5000
+
+private theorem smallTiesRemainderRun :
+    IEEETiesRemainder smallTiesDividend smallTiesDivisor .NearestTiesAway =
+      smallTiesRemainder := by
+  have hmod : mod_AbstractFloat smallTiesDividend smallTiesDivisor = smallTiesRemainder := rfl
+  simp only [IEEETiesRemainder, rem_AbstractFloat_Ties, hmod] <;> rfl
+
+theorem IEEEFloatTiesRemainderContractReasonable_refuted :
+    ¬ IEEEFloatTiesRemainderContractReasonable := by
+  intro h
+  have hr := (h .f16 smallTiesDividend smallTiesDivisor .NearestTiesAway
+    (by decide) (by decide)).2.2 rfl rfl rfl
+  rw [smallTiesRemainderRun] at hr
+  have heq := hr.2
+  change (1048576 : Int) = -1048064 at heq
+  omega
+
+theorem IEEEFloatDivisionContractReasonable_refuted :
+    ¬ IEEEFloatDivisionContractReasonable := by
+  intro h
+  obtain ⟨value, hrun, _, hvalue⟩ :=
+    ((h .f16 smallTiesDividend smallTiesDivisor (by decide) (by decide)).1
+      .NearestTiesAway).2.2 rfl rfl rfl (by decide)
+  have hq : IEEEQuotientBound smallTiesDividend smallTiesDivisor .NearestTiesAway =
+      batchTiesQuotient := by
+    simp only [IEEEQuotientBound, div_AbstractFloat, IEEERemainderValue,
+      IEEERemainderBound, smallTiesRemainderRun] <;> rfl
+  rw [hq] at hrun
+  cases hrun
+  exact (by decide : ¬ (batchTiesQuotient.toRat.1 =
+    ExactIEEEQuotient smallTiesDividend smallTiesDivisor .NearestTiesAway *
+      (batchTiesQuotient.toRat.2 : Int))) hvalue
+
+end ArchiveSectionBLayer1
+
 
 end JuliaLean.Proofs.base.div
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 open JuliaLean JuliaLean.base.div JuliaLean.base.float
-open JuliaLean.Proofs.base.div JuliaLean.Proofs.base.div.Round1
+open JuliaLean.Proofs.base.div JuliaLean.Proofs.base.div.Layer1
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
 set_option exponentiation.threshold 4096
 
-theorem FloatRemDownBoundV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.RoundDownIEEEFloatRemainderBound := by
+theorem FloatRemDownBoundV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.RoundDownIEEEFloatRemainderBound := by
   intro h
   obtain ⟨r, hr, _, hlt⟩ := h .f64
     (JuliaLean.Promotion.Fl.ofBits 0x8000000000000001)
@@ -1377,7 +1515,7 @@ theorem FloatRemDownBoundV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.RoundD
   cases hr
   exact (by decide : ¬ (lt_IEEEFloat (one_float .f64) (one_float .f64) = true)) hlt
 
-theorem IntarithDivisionFldmodConsistencyV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.MixedFldmodMatchesSeparateCalls := by
+theorem IntarithDivisionFldmodConsistencyV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCalls := by
   intro h
   have bad := h.2.2 .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
     (by decide) (by decide)
@@ -1386,10 +1524,10 @@ theorem IntarithDivisionFldmodConsistencyV2_refuted : ¬ JuliaLean.Proofs.base.d
     .ok ((IntTy.u8, (255 : Int)), (IntTy.i8, (-1 : Int))) at bad
   cases bad
 
-theorem FloatintcovDivremRoundupTypeminV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.SameTypeDivremMatchesSeparateCalls := by
+theorem FloatintcovDivremRoundupTypeminV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCalls := by
   exact bitIntegerDivremProjection_refuted
 
-theorem DivBitintegerDivremReconstruction_refuted : ¬ JuliaLean.Proofs.base.div.Round1.SameTypeDivremReconstruction := by
+theorem DivBitintegerDivremReconstruction_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstruction := by
   intro h
   have bad := h .u8 (JInt.lit .u8 1) (JInt.lit .u8 2) .Up
   change ¬ invalidSameTypeDivision (JInt.lit .u8 1) (JInt.lit .u8 2) ∧
@@ -1406,7 +1544,7 @@ theorem divInvalidSameType {t : IntTy} (x y : JInt t) :
   simp only [BitDivisionInvalid, invalidSameTypeDivision, divPromoteSelf,
     and_self_left]
 
-theorem DivBitintegerRoundedQuotientV2_proven : JuliaLean.Proofs.base.div.Round1.SameTypeBitIntegerRoundedQuotients := by
+theorem DivBitintegerRoundedQuotientV2_proven : JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRoundedQuotients := by
   intro t x y mode
   have contract := BitIntegerDivisionCorrect_proven t x y mode
   change (invalidSameTypeDivision x y → divBitIntegerMode x y mode = .error .divideError) ∧
@@ -1420,7 +1558,7 @@ theorem DivBitintegerRoundedQuotientV2_proven : JuliaLean.Proofs.base.div.Round1
     rw [run]
     exact ⟨fun h => invalid ((divInvalidSameType x y).mp h), value⟩
 
-theorem DivBitintegerRemainderEquationV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.SameTypeBitIntegerRemainderEquation := by
+theorem DivBitintegerRemainderEquationV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquation := by
   intro h
   have bad := h .i8 (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
   change ¬ BitRemainderInvalid (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up ∧
@@ -1431,7 +1569,7 @@ theorem DivBitintegerRemainderEquationV2_refuted : ¬ JuliaLean.Proofs.base.div.
   have impossible := bad.2.1
   omega
 
-theorem DivBitintegerDirectedWrapperCorrectV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.AllBitIntegerDirectedWrappers := by
+theorem DivBitintegerDirectedWrapperCorrectV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappers := by
   intro h
   have valid : ¬ BitDivisionInvalid (JInt.lit .u8 1) (JInt.lit .i8 (-2)) := by
     unfold BitDivisionInvalid
@@ -1444,13 +1582,13 @@ theorem DivBitintegerDirectedWrapperCorrectV2_refuted : ¬ JuliaLean.Proofs.base
   change (255 : Int) = -1 at exactFloor
   omega
 
-theorem DivBitintegerFldmodContractV2_refuted : ¬ JuliaLean.Proofs.base.div.Round1.AllBitIntegerFldmodContract := by
+theorem DivBitintegerFldmodContractV2_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.AllBitIntegerFldmodContract := by
   intro h
   have bad := (h .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))).1
   change (Except.ok ((255 : Int), (255 : Int)) : Jl (Int × Int)) = .ok (255, -1) at bad
   cases bad
 
-theorem DivBitintegerAwayQuotient_refuted : ¬ JuliaLean.Proofs.base.div.Round1.AllBitIntegerAwayQuotient := by
+theorem DivBitintegerAwayQuotient_refuted : ¬ JuliaLean.Proofs.base.div.Layer1.AllBitIntegerAwayQuotient := by
   intro h
   have bad := h .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
   change ¬ AwayDivisionInvalid (JInt.lit .u8 1) (JInt.lit .i8 (-2)) ∧
@@ -1519,11 +1657,11 @@ theorem divNearestTiesViaFloor (x y : Int) (hy : y ≠ 0) (tiesUp : Bool) :
     rcases Int.lt_or_gt_of_ne hy with hyNeg | hyPos <;>
     simp_all <;> (repeat' (split <;> simp_all)) <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.base.div JuliaLean.base.float
-open JuliaLean.Proofs.base.div JuliaLean.Proofs.base.div.Round1
+open JuliaLean.Proofs.base.div JuliaLean.Proofs.base.div.Layer1
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 4000000
@@ -1694,7 +1832,7 @@ theorem g7DivDivRemainderOperationErrorPolicy {t : IntTy} (x y : JInt t) (mode :
     | NearestTiesUp => exact False.elim (hn.2.2 rfl)
 
 /-- Every exposed same-type wrapper has exactly the specified exceptions. -/
-theorem DivBitintegerDivisionErrorCasesV2_proven : JuliaLean.Proofs.base.div.Round1.SameTypeBitIntegerDivisionErrorCases := by
+theorem DivBitintegerDivisionErrorCasesV2_proven : JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerDivisionErrorCases := by
   constructor
   · intro t x y mode
     refine ⟨g7DivDivOperationErrorPolicy x y mode, g7DivDivRemainderOperationErrorPolicy x y mode,
@@ -1711,7 +1849,7 @@ theorem DivBitintegerDivisionErrorCasesV2_proven : JuliaLean.Proofs.base.div.Rou
 
 
 
-open JuliaLean.Proofs.base.div.Archive20261102Round1
+open JuliaLean.Proofs.base.div.ArchiveSectionBLayer1
 
 /-- All modeled IEEE remainder dispatches are total; this isolates the numerical obligation. -/
 theorem g7DivDivIEEERemainderTotal {T : FTy} (x y : FV T) (mode : RoundingMode) :
@@ -2056,7 +2194,7 @@ theorem g7DivDivIEEETiesInfinityValue {T : FTy} (x y : FV T) (mode : TiesMode)
       g7DivDivFloatFiniteCallee x finite, Bool.true_and, ↓reduceIte]
   exact g7DivDivIEEETiesEqualModuloResults x y x mode positive negative
 
-/-- The complete infinite-divisor conjunct of the frozen IEEE ties-remainder target. -/
+/-- The complete infinite-divisor conjunct of the IEEE ties-remainder target. -/
 theorem g7DivDivIEEETiesInfinityBits {T : FTy} (x y : FV T) (mode : TiesMode)
     (finite : x.isfinite = true) (infinite : y.isinf = true) :
     (IEEETiesRemainder x y mode).toBits = x.toBits := by
@@ -2530,14 +2668,14 @@ theorem g7DivDivFloatExceptionalRemainderAndModulo {T : FTy} (x y : FV T)
         ↓reduceIte, g7DivDivFloatQuietNaN (rem_IEEEFloat x y) remainderNaN]
     · exact remainderNaN
 
-/-- The complete invalid-input conjunct of the frozen nearest-ties remainder target. -/
+/-- The complete invalid-input conjunct of the nearest-ties remainder target. -/
 theorem g7DivDivIEEETiesExceptionalNaN {T : FTy} (x y : FV T) (mode : TiesMode)
     (invalid : x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) :
     (IEEETiesRemainder x y mode).isnan = true :=
   g7DivDivIEEETiesPreservesNaNModulo x y mode
     (g7DivDivFloatExceptionalRemainderAndModulo x y invalid).2
 
-/-- Both nonfinite branches of the frozen nearest-ties remainder contract. -/
+/-- Both nonfinite branches of the nearest-ties remainder contract. -/
 theorem g7DivDivIEEETiesExceptionalBehavior {T : FTy} (x y : FV T) (mode : TiesMode) :
     ((x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) →
       (IEEETiesRemainder x y mode).isnan = true) ∧
@@ -2633,7 +2771,7 @@ theorem g7DivDivIEEENearestExceptionalValue {T : FTy} (operations : JuliaLean.ba
   simp only [JuliaLean.base.math.remNearest, JuliaLean.base.math.remNearestSource, guard,
     ↓reduceIte] <;> rfl
 
-/-- All seven selected IEEE remainders are NaN on the frozen invalid-input disjunction. -/
+/-- All seven selected IEEE remainders are NaN on the invalid-input disjunction. -/
 theorem g7DivDivIEEERemainderExceptionalNaN {T : FTy} (x y : FV T) (mode : RoundingMode)
     (invalid : x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) :
     (IEEERemainderValue x y mode).isnan = true := by
@@ -2659,7 +2797,7 @@ theorem g7DivDivIEEERemainderExceptionalNaN {T : FTy} (x y : FV T) (mode : Round
     · simpa only [IEEERemainderValue, IEEERemainderBound, rem_FromZero,
         if_neg signs, reduceCtorEq, ↓reduceIte, rem_Down] using down
 
-/-- The complete invalid-input conjunct of every mode in the frozen quotient contract. -/
+/-- The complete invalid-input conjunct of every mode in the quotient contract. -/
 theorem g7DivDivIEEEQuotientExceptionalNaN {T : FTy} (x y : FV T) (mode : RoundingMode)
     (invalid : x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) :
     (IEEEQuotientBound x y mode).isnan = true :=
@@ -2900,7 +3038,7 @@ theorem g7DivDivIEEEQuotientInfinityZero {T : FTy} (x y : FV T) (mode : Rounding
     exact finite
 
 
-/-- Both nonfinite clauses of every modewise frozen IEEE quotient behavior. -/
+/-- Both nonfinite clauses of every modewise IEEE quotient behavior. -/
 theorem g7DivDivIEEEQuotientExceptionalBehavior {T : FTy} (x y : FV T) (mode : RoundingMode) :
     ((x.isnan = true ∨ y.isnan = true ∨ x.isinf = true ∨ y.iszero = true) →
       ∃ value, (.ok (IEEEQuotientBound x y mode) : Jl (FV T)) = .ok value ∧
@@ -2915,9 +3053,9 @@ theorem g7DivDivIEEEQuotientExceptionalBehavior {T : FTy} (x y : FV T) (mode : R
     exact ⟨IEEEQuotientBound x y mode, rfl, g7DivDivIEEEQuotientInfinityZero x y mode finite infinite⟩
 
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 
-namespace JuliaLean.ChatGPT.Batch8.Group7
+namespace JuliaLean.Derived.Topic8.Group7
 open JuliaLean JuliaLean.base.div JuliaLean.Proofs.base.div
 
 set_option maxHeartbeats 1000000
@@ -2985,22 +3123,473 @@ theorem g7DivRoundedScale (x y c : Int) (hc : 0 < c) (mode : JuliaLean.base.floa
   cases mode <;> simp only [hzero, htrunc, hfloor, hceil, hrem,
     g7DivAbsScale hc, ← Int.mul_assoc, g7DivScaledLT hc, g7DivSignsScale hc]
 
-end JuliaLean.ChatGPT.Batch8.Group7
+end JuliaLean.Derived.Topic8.Group7
 namespace JuliaLean.Proofs.base.div
 
 open JuliaLean.Registry
 
+open JuliaLean JuliaLean.base.div
+
+def BooleanRoundedDivision : Prop :=
+  ∀ a b : Bool,
+    (∀ r, div_Bool_RoundingMode a b r = if b then .ok a else .error .divideError) ∧
+    (∀ r, div_Bool_Generated a b r = if b then .ok a else .error .divideError) ∧
+    (∀ r, div_Bool_Nearest a b r = if b then .ok a else .error .divideError)
+
+theorem booleanRoundedDivision_proven : BooleanRoundedDivision := by
+  intro a b
+  exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl⟩
+
+def UnsupportedDirectedDivision : Prop :=
+  ∀ {A : Type} (x y : A),
+    fld_Real_SameType_MethodError x y = .error ⟨"div", x, y, .Down⟩ ∧
+    cld_Real_SameType_MethodError x y = .error ⟨"div", x, y, .Up⟩
+
+theorem unsupportedDirectedDivision_proven : UnsupportedDirectedDivision := by
+  intro A x y
+  exact ⟨rfl, rfl⟩
+
+open JuliaLean.Reasonable JuliaLean.base.float
+
+def RoundDownFloatRemainderBoundReasonable : Prop :=
+  ∀ (x y : FV .f64), ReasonableFl x → ReasonableFl y →
+    isfinite_callee x = true →
+    isfinite_callee y = true →
+    lt_float (zero_float .f64) y = true →
+    ∃ r : FV .f64,
+      rem_Down floatModJl x y = .ok r ∧
+      le_float (zero_float .f64) r = true ∧
+      lt_float r y = true
+
+theorem RoundDownFloatRemainderBoundReasonable_weaken :
+    RoundDownFloatRemainderBound → RoundDownFloatRemainderBoundReasonable :=
+  fun h x y _ _ => h x y
+
+def Layer1.RoundDownIEEEFloatRemainderBoundReasonable : Prop :=
+  ∀ (T : FTy) (x y : FV T), ReasonableFl x → ReasonableFl y →
+    isfinite_IEEEFloat x = true →
+    isfinite_IEEEFloat y = true →
+    lt_IEEEFloat (zero_float T) y = true →
+    ∃ r : FV T,
+      rem_Down (fun a b => .ok (mod_AbstractFloat a b)) x y = .ok r ∧
+      le_IEEEFloat (zero_float T) r = true ∧
+      lt_IEEEFloat r y = true
+
+theorem Layer1.RoundDownIEEEFloatRemainderBoundReasonable_weaken :
+    Layer1.RoundDownIEEEFloatRemainderBound → Layer1.RoundDownIEEEFloatRemainderBoundReasonable :=
+  fun h T x y _ _ => h T x y
+
+private def smallNegative64 : FV .f64 := JuliaLean.Promotion.Fl.ofBits 0xbc80000000000000
+
+private theorem smallNegativeModOne :
+    mod_AbstractFloat smallNegative64 (one_float .f64) = one_float .f64 := rfl
+
+theorem RoundDownFloatRemainderBoundReasonable_refuted :
+    ¬ RoundDownFloatRemainderBoundReasonable := by
+  intro h
+  obtain ⟨r, hrun, _, hlt⟩ := h smallNegative64 (one_float .f64)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  change (Except.ok (mod_AbstractFloat smallNegative64 (one_float .f64)) : Jl _) =
+    .ok r at hrun
+  rw [smallNegativeModOne] at hrun
+  cases hrun
+  exact (by decide : ¬ (lt_float (one_float .f64) (one_float .f64) = true)) hlt
+
+theorem Layer1.RoundDownIEEEFloatRemainderBoundReasonable_refuted :
+    ¬ Layer1.RoundDownIEEEFloatRemainderBoundReasonable := by
+  intro h
+  obtain ⟨r, hrun, _, hlt⟩ := h .f64 smallNegative64 (one_float .f64)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  change (Except.ok (mod_AbstractFloat smallNegative64 (one_float .f64)) : Jl _) =
+    .ok r at hrun
+  rw [smallNegativeModOne] at hrun
+  cases hrun
+  exact (by decide : ¬ (lt_IEEEFloat (one_float .f64) (one_float .f64) = true)) hlt
+
+open JuliaLean JuliaLean.base.div JuliaLean.base.float JuliaLean.Reasonable
+
+private theorem divReasonable_u8_one : ReasonableJInt (JInt.lit .u8 1) := by
+  change (1 : Nat) ≤ 2 ^ 31
+  decide
+
+private theorem divReasonable_u8_two : ReasonableJInt (JInt.lit .u8 2) := by
+  change (2 : Nat) ≤ 2 ^ 31
+  decide
+
+private theorem divReasonable_i8_neg_two : ReasonableJInt (JInt.lit .i8 (-2)) := by
+  change (2 : Nat) ≤ 2 ^ 31
+  decide
+
+private theorem divReasonable_i8_neg_127 : ReasonableJInt (JInt.lit .i8 (-127)) := by
+  change (127 : Nat) ≤ 2 ^ 31
+  decide
+
+private theorem divReasonable_i8_neg_128 : ReasonableJInt (JInt.lit .i8 (-128)) := by
+  change (128 : Nat) ≤ 2 ^ 31
+  decide
+
+private def divTierRemainderError {t : IntTy} (x y : JInt t)
+    (mode : RoundingMode) : Prop :=
+  y.val = 0 ∨
+    (t.signed = true ∧ x.val = t.min ∧ y.val = -1 ∧
+      (mode = .Nearest ∨ mode = .NearestTiesAway ∨ mode = .NearestTiesUp))
+
+private def divTierRemainderValuesAgree {q r m : IntTy}
+    (pair : Jl (JInt q × JInt r)) (modValue : Jl (JInt m)) : Prop :=
+  ∀ (quotient : JInt q) (remainder : JInt r) (modulus : JInt m),
+    pair = .ok (quotient, remainder) → modValue = .ok modulus →
+    remainder.val = modulus.val
+
+private theorem divTier_up_divrem_actual :
+    divremBitIntegerMode (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up =
+      .ok (JInt.lit .i8 1, JInt.lit .i8 1) := rfl
+
+private theorem divTier_up_separate_actual :
+    (do
+      let q ← divBitIntegerMode (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
+      let r ← remBitIntegerMode (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
+      pure (q, r)) = .ok (JInt.lit .i8 1, JInt.lit .i8 (-127)) := rfl
+
+private theorem divTier_up_remainder_actual :
+    remBitIntegerMode (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up =
+      .ok (JInt.lit .i8 (-127)) := rfl
+
+private theorem divTier_up_quotient_expected :
+    roundedIntegerQuotient (-127) (-128) .Up = 1 := by decide
+
+private theorem divTier_mixed_floor_actual :
+    Layer1.BitFloorValues (JInt.lit .u8 1) (JInt.lit .i8 (-2)) =
+      .ok 255 := rfl
+
+/-- The three mixed dispatch branches, restricting operands only. -/
+def BitIntegerMixedFldmodConsistencyReasonable : Prop :=
+  (∀ (s u : IntTy) (x : JInt s) (y : JInt u),
+    ReasonableJInt x → ReasonableJInt y →
+    s.signed = u.signed → s ≠ u →
+    divTierRemainderValuesAgree (fldmodMixedSameSign x y) (modMixedSameSign x y)) ∧
+  (∀ (s u : IntTy) (x : JInt s) (y : JInt u),
+    ReasonableJInt x → ReasonableJInt y →
+    s.signed = true → u.signed = false →
+    divTierRemainderValuesAgree (fldmodMixedSignedUnsigned x y) (modMixedSignedUnsigned x y)) ∧
+  (∀ (u s : IntTy) (x : JInt u) (y : JInt s),
+    ReasonableJInt x → ReasonableJInt y →
+    u.signed = false → s.signed = true →
+    divTierRemainderValuesAgree (fldmodMixedUnsignedSigned x y) (modMixedUnsignedSigned x y))
+
+theorem BitIntegerMixedFldmodConsistencyReasonable_weaken :
+    BitIntegerMixedFldmodConsistency → BitIntegerMixedFldmodConsistencyReasonable := by
+  intro h
+  apply And.intro
+  · intro s u x y _ _
+    apply h.1 s u x y
+  · apply And.intro
+    · intro s u x y _ _
+      apply h.2.1 s u x y
+    · intro u s x y _ _
+      apply h.2.2 u s x y
+
+theorem BitIntegerMixedFldmodConsistencyReasonable_refuted :
+    ¬ BitIntegerMixedFldmodConsistencyReasonable := by
+  intro h
+  have bad := h.2.2 .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
+    divReasonable_u8_one divReasonable_i8_neg_two (by decide) (by decide)
+    (JInt.lit .u8 255) (JInt.lit .u8 255) (JInt.lit .i8 (-1)) rfl rfl
+  change (255 : Int) = -1 at bad
+  omega
+
+/-- Returned quotient and remainder values are unrestricted. -/
+def BitIntegerDivremProjectionReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t) (mode : RoundingMode),
+    ReasonableJInt x → ReasonableJInt y →
+    divremBitIntegerMode x y mode = do
+      let q ← divBitIntegerMode x y mode
+      let r ← remBitIntegerMode x y mode
+      pure (q, r)
+
+theorem BitIntegerDivremProjectionReasonable_weaken :
+    BitIntegerDivremProjection → BitIntegerDivremProjectionReasonable := by
+  intro h t x y mode _ _
+  apply h t x y mode
+
+theorem BitIntegerDivremProjectionReasonable_refuted :
+    ¬ BitIntegerDivremProjectionReasonable := by
+  intro h
+  have bad := h .i8 (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
+    divReasonable_i8_neg_127 divReasonable_i8_neg_128
+  rw [divTier_up_divrem_actual, divTier_up_separate_actual] at bad
+  have values := congrArg (fun qr : JInt .i8 × JInt .i8 => qr.2.val)
+    (Except.ok.inj bad)
+  change (1 : Int) = -127 at values
+  omega
+
+def BitIntegerRemainderCorrectReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t) (mode : RoundingMode),
+    ReasonableJInt x → ReasonableJInt y →
+    (divTierRemainderError x y mode → remBitIntegerMode x y mode = .error .divideError) ∧
+    (¬ divTierRemainderError x y mode →
+      ∃ r : JInt t,
+        remBitIntegerMode x y mode = .ok r ∧
+        r.val = x.val - y.val * roundedIntegerQuotient x.val y.val mode)
+
+theorem BitIntegerRemainderCorrectReasonable_weaken :
+    BitIntegerRemainderCorrect → BitIntegerRemainderCorrectReasonable := by
+  intro h t x y mode _ _
+  apply h t x y mode
+
+theorem BitIntegerRemainderCorrectReasonable_refuted :
+    ¬ BitIntegerRemainderCorrectReasonable := by
+  intro h
+  obtain ⟨r, run, value⟩ :=
+    (h .i8 (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
+      divReasonable_i8_neg_127 divReasonable_i8_neg_128).2 (by
+        unfold divTierRemainderError
+        decide)
+  rw [divTier_up_remainder_actual] at run
+  cases run
+  change (-127 : Int) = -127 - (-128) * roundedIntegerQuotient (-127) (-128) .Up at value
+  rw [divTier_up_quotient_expected] at value
+  omega
+
+namespace Layer1
+
+/-- The typed comparison, with bounds on the original operands. -/
+def MixedFldmodMatchesSeparateCallsReasonable : Prop :=
+  (∀ (s u : IntTy) (x : JInt s) (y : JInt u),
+    ReasonableJInt x → ReasonableJInt y →
+    s.signed = u.signed → s ≠ u →
+    pairTypedIntegerValues (fldmodMixedSameSign x y) = pairTypedIntegerValues (do
+      let q ← fld_Real_Real JuliaLean.base.int.promoteSameSign divBitIntegerMode x y
+      let r ← modMixedSameSign x y
+      pure (q, r))) ∧
+  (∀ (s u : IntTy) (x : JInt s) (y : JInt u),
+    ReasonableJInt x → ReasonableJInt y →
+    s.signed = true → u.signed = false →
+    pairTypedIntegerValues (fldmodMixedSignedUnsigned x y) = pairTypedIntegerValues (do
+      let q ← fld_Signed_Unsigned mixedDivSignedUnsigned x y
+      let r ← modMixedSignedUnsigned x y
+      pure (q, r))) ∧
+  (∀ (u s : IntTy) (x : JInt u) (y : JInt s),
+    ReasonableJInt x → ReasonableJInt y →
+    u.signed = false → s.signed = true →
+    pairTypedIntegerValues (fldmodMixedUnsignedSigned x y) = pairTypedIntegerValues (do
+      let q ← fld_Unsigned_Signed mixedDivUnsignedSigned x y
+      let r ← modMixedUnsignedSigned x y
+      pure (q, r)))
+
+theorem MixedFldmodMatchesSeparateCallsReasonable_weaken :
+    MixedFldmodMatchesSeparateCalls → MixedFldmodMatchesSeparateCallsReasonable := by
+  intro h
+  apply And.intro
+  · intro s u x y _ _
+    apply h.1 s u x y
+  · apply And.intro
+    · intro s u x y _ _
+      apply h.2.1 s u x y
+    · intro u s x y _ _
+      apply h.2.2 u s x y
+
+theorem MixedFldmodMatchesSeparateCallsReasonable_refuted :
+    ¬ MixedFldmodMatchesSeparateCallsReasonable := by
+  intro h
+  have bad := h.2.2 .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
+    divReasonable_u8_one divReasonable_i8_neg_two (by decide) (by decide)
+  change (Except.ok ((IntTy.u8, (255 : Int)), (IntTy.u8, (255 : Int))) :
+    Jl ((IntTy × Int) × (IntTy × Int))) =
+    .ok ((IntTy.u8, (255 : Int)), (IntTy.i8, (-1 : Int))) at bad
+  cases bad
+
+def SameTypeDivremMatchesSeparateCallsReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t) (mode : RoundingMode),
+    ReasonableJInt x → ReasonableJInt y →
+    divremBitIntegerMode x y mode = do
+      let q ← divBitIntegerMode x y mode
+      let r ← remBitIntegerMode x y mode
+      pure (q, r)
+
+theorem SameTypeDivremMatchesSeparateCallsReasonable_weaken :
+    SameTypeDivremMatchesSeparateCalls → SameTypeDivremMatchesSeparateCallsReasonable := by
+  intro h t x y mode _ _
+  apply h t x y mode
+
+theorem SameTypeDivremMatchesSeparateCallsReasonable_refuted :
+    ¬ SameTypeDivremMatchesSeparateCallsReasonable :=
+  BitIntegerDivremProjectionReasonable_refuted
+
+def SameTypeDivremReconstructionReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t) (mode : RoundingMode),
+    ReasonableJInt x → ReasonableJInt y →
+    match divremBitIntegerMode x y mode with
+    | .error error => error = .divideError ∧ invalidSameTypeDivision x y
+    | .ok (q, r) =>
+      ¬ invalidSameTypeDivision x y ∧
+      q.val = roundedIntegerQuotient x.val y.val mode ∧
+      r.val = x.val - q.val * y.val
+
+theorem SameTypeDivremReconstructionReasonable_weaken :
+    SameTypeDivremReconstruction → SameTypeDivremReconstructionReasonable := by
+  intro h t x y mode _ _
+  apply h t x y mode
+
+theorem SameTypeDivremReconstructionReasonable_refuted :
+    ¬ SameTypeDivremReconstructionReasonable := by
+  intro h
+  have bad := h .u8 (JInt.lit .u8 1) (JInt.lit .u8 2) .Up
+    divReasonable_u8_one divReasonable_u8_two
+  change ¬ invalidSameTypeDivision (JInt.lit .u8 1) (JInt.lit .u8 2) ∧
+    (1 : Int) = roundedIntegerQuotient 1 2 .Up ∧
+    (255 : Int) = 1 - 1 * 2 at bad
+  have impossible := bad.2.2
+  omega
+
+def SameTypeBitIntegerRemainderEquationReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t) (mode : RoundingMode),
+    ReasonableJInt x → ReasonableJInt y →
+    match remBitIntegerMode x y mode with
+    | .error error => error = .divideError ∧ BitRemainderInvalid x y mode
+    | .ok r => ¬ BitRemainderInvalid x y mode ∧
+        r.val = x.val - y.val * roundedIntegerQuotient x.val y.val mode ∧
+        BitRemainderInterval x.val y.val r.val mode
+
+theorem SameTypeBitIntegerRemainderEquationReasonable_weaken :
+    SameTypeBitIntegerRemainderEquation → SameTypeBitIntegerRemainderEquationReasonable := by
+  intro h t x y mode _ _
+  apply h t x y mode
+
+theorem SameTypeBitIntegerRemainderEquationReasonable_refuted :
+    ¬ SameTypeBitIntegerRemainderEquationReasonable := by
+  intro h
+  have bad := h .i8 (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up
+    divReasonable_i8_neg_127 divReasonable_i8_neg_128
+  change ¬ BitRemainderInvalid (JInt.lit .i8 (-127)) (JInt.lit .i8 (-128)) .Up ∧
+    (-127 : Int) = -127 - (-128) * roundedIntegerQuotient (-127) (-128) .Up ∧
+    BitRemainderInterval (-127) (-128) (-127) .Up at bad
+  rw [divTier_up_quotient_expected] at bad
+  have impossible := bad.2.1
+  omega
+
+def AllBitIntegerDirectedWrappersReasonable : Prop :=
+  (∀ (a b : IntTy) (x : JInt a) (y : JInt b),
+    ReasonableJInt x → ReasonableJInt y →
+    (BitDivisionInvalid x y →
+      BitFloorValues x y = .error .divideError ∧
+      BitCeilingValues x y = .error .divideError) ∧
+    (¬ BitDivisionInvalid x y →
+      ∃ floor ceiling : Int,
+        BitFloorValues x y = .ok floor ∧
+        BitCeilingValues x y = .ok ceiling ∧
+        floor = x.val.fdiv y.val ∧
+        ceiling = -((-x.val).fdiv y.val))) ∧
+  (∀ (t : IntTy) (x y : JInt t),
+    ReasonableJInt x → ReasonableJInt y →
+    match fld1BitInteger x y with
+    | .error error => error = .divideError ∧ BitDivisionInvalid x y
+    | .ok ceiling => ¬ BitDivisionInvalid x y ∧
+        ceiling.val = -((-x.val).fdiv y.val))
+
+theorem AllBitIntegerDirectedWrappersReasonable_weaken :
+    AllBitIntegerDirectedWrappers → AllBitIntegerDirectedWrappersReasonable := by
+  intro h
+  apply And.intro
+  · intro a b x y _ _
+    apply h.1 a b x y
+  · intro t x y _ _
+    apply h.2 t x y
+
+theorem AllBitIntegerDirectedWrappersReasonable_refuted :
+    ¬ AllBitIntegerDirectedWrappersReasonable := by
+  intro h
+  have valid : ¬ BitDivisionInvalid (JInt.lit .u8 1) (JInt.lit .i8 (-2)) := by
+    unfold BitDivisionInvalid
+    decide
+  obtain ⟨floor, ceiling, run, _, expected, _⟩ :=
+    (h.1 .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
+      divReasonable_u8_one divReasonable_i8_neg_two).2 valid
+  rw [divTier_mixed_floor_actual] at run
+  cases run
+  change (255 : Int) = -1 at expected
+  omega
+
+def AllBitIntegerFldmodContractReasonable : Prop :=
+  ∀ (a b : IntTy) (x : JInt a) (y : JInt b),
+    ReasonableJInt x → ReasonableJInt y →
+    (BitFldmodValues x y = do
+      let q ← BitFloorValues x y
+      let r ← BitModValues x y
+      pure (q, r)) ∧
+    (match BitFldmodValues x y with
+      | .error error => error = .divideError ∧ BitDivisionInvalid x y
+      | .ok (q, r) => ¬ BitDivisionInvalid x y ∧
+          q = x.val.fdiv y.val ∧ r = x.val - y.val * q ∧
+          (if 0 < y.val then 0 ≤ r ∧ r < y.val else y.val < r ∧ r ≤ 0))
+
+theorem AllBitIntegerFldmodContractReasonable_weaken :
+    AllBitIntegerFldmodContract → AllBitIntegerFldmodContractReasonable := by
+  intro h a b x y _ _
+  apply h a b x y
+
+theorem AllBitIntegerFldmodContractReasonable_refuted :
+    ¬ AllBitIntegerFldmodContractReasonable := by
+  intro h
+  have bad := (h .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
+    divReasonable_u8_one divReasonable_i8_neg_two).1
+  change (Except.ok ((255 : Int), (255 : Int)) : Jl (Int × Int)) =
+    .ok (255, -1) at bad
+  cases bad
+
+def AllBitIntegerAwayQuotientReasonable : Prop :=
+  ∀ (a b : IntTy) (x : JInt a) (y : JInt b),
+    ReasonableJInt x → ReasonableJInt y →
+    match div_Integer_FromZero bitSignbit bitSignbit divBitIntegerMixedMode x y with
+    | .error error => error = .divideError ∧ AwayDivisionInvalid x y
+    | .ok q =>
+      ¬ AwayDivisionInvalid x y ∧
+      q.val = roundedIntegerQuotient x.val y.val .FromZero
+
+theorem AllBitIntegerAwayQuotientReasonable_weaken :
+    AllBitIntegerAwayQuotient → AllBitIntegerAwayQuotientReasonable := by
+  intro h a b x y _ _
+  apply h a b x y
+
+theorem AllBitIntegerAwayQuotientReasonable_refuted :
+    ¬ AllBitIntegerAwayQuotientReasonable := by
+  intro h
+  have bad := h .u8 .i8 (JInt.lit .u8 1) (JInt.lit .i8 (-2))
+    divReasonable_u8_one divReasonable_i8_neg_two
+  change ¬ AwayDivisionInvalid (JInt.lit .u8 1) (JInt.lit .i8 (-2)) ∧
+    (255 : Int) = roundedIntegerQuotient 1 (-2) .FromZero at bad
+  have expected : roundedIntegerQuotient 1 (-2) .FromZero = -1 := by decide
+  rw [expected] at bad
+  have impossible := bad.2
+  omega
+
+end Layer1
 def entries : List Entry := [
+  { id := "div-boolean-rounded-quotient", juliaFile := "base/div.jl"
+    juliaFns := ["div(::Bool,::Bool,::RoundingMode)"]
+    statement := "Every Boolean rounding overload returns the dividend for a true divisor and throws DivideError for a false divisor."
+    source := "base/div.jl:422-430", status := .proven
+    prop := ``BooleanRoundedDivision, thm := some ``booleanRoundedDivision_proven },
+  { id := "div-unsupported-directed-errors", juliaFile := "base/div.jl"
+    juliaFns := ["fld(::T,::T) where T<:Real", "cld(::T,::T) where T<:Real"]
+    statement := "Unsupported same-type directed division throws MethodError naming div and preserving both operands and the requested rounding mode."
+    source := "base/div.jl:444-445", status := .proven
+    prop := ``UnsupportedDirectedDivision, thm := some ``unsupportedDirectedDivision_proven },
   { id := "float-rem-down-bound", juliaFile := "base/div.jl",
     juliaFns := ["rem(::Float64,::Float64,RoundDown)"],
     statement := "For finite x and positive finite y, RoundDown remainder lies in [0,y).",
     source := "rem docstring; base/div.jl:95-97", status := .refuted,
     prop := ``RoundDownFloatRemainderBound, thm := some ``roundDownFloatRemainderBound_refuted,
+    rprop := some ``RoundDownFloatRemainderBoundReasonable,
+    rweaken := some ``RoundDownFloatRemainderBoundReasonable_weaken,
+    rstatus := .refuted, rthm := some ``RoundDownFloatRemainderBoundReasonable_refuted,
     issue := "#8831 (closed, related); no exact duplicate found (issues and PRs: rem RoundDown rounding)" },
   { id := "intarith-division-fldmod-consistency", juliaFile := "base/div.jl",
     juliaFns := ["fldmod", "mod", "divrem(::Integer,::Integer,::typeof(RoundDown))"],
     statement := "The remainder from fldmod equals mod for all mixed fixed-width integer inputs.",
     source := "fldmod docstring and mixed mod methods; base/div.jl:379-387; base/int.jl:342-352",
+    rprop := some ``JuliaLean.Proofs.base.div.BitIntegerMixedFldmodConsistencyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.BitIntegerMixedFldmodConsistencyReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.BitIntegerMixedFldmodConsistencyReasonable_refuted,
     status := .refuted, prop := ``BitIntegerMixedFldmodConsistency,
     thm := some ``bitIntegerMixedFldmodConsistency_refuted,
     issue := "#57855, #62319, #63557 (open, related); no exact duplicate found (issues and PRs: fldmod unsigned negative)" },
@@ -3009,6 +3598,9 @@ def entries : List Entry := [
       "rem(::Integer,::Integer,RoundUp)"],
     statement := "For every BitInteger width and rounding mode, divrem agrees with the pair of separate div and rem calls, including typemin and zero-divisor errors.",
     source := "divrem docstring; base/div.jl:255-262", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.BitIntegerDivremProjectionReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.BitIntegerDivremProjectionReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.BitIntegerDivremProjectionReasonable_refuted,
     prop := ``BitIntegerDivremProjection, thm := some ``bitIntegerDivremProjection_refuted,
     issue := "#62283 (open, duplicate); #62319 (open, related); searched issues and PRs: rem typemin RoundUp" },
   { id := "div-bitinteger-rounded-quotient", juliaFile := "base/div.jl",
@@ -3020,6 +3612,9 @@ def entries : List Entry := [
     juliaFns := ["rem(::BitInteger,::BitInteger,::RoundingMode)"],
     statement := "For every BitInteger width, rem is the exact x - y*q remainder for the quotient rounded by the selected mode, with DivideError for zero divisors and nearest-mode signed typemin / -1.",
     source := "rem docstring; base/div.jl:79-108", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.BitIntegerRemainderCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.BitIntegerRemainderCorrectReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.BitIntegerRemainderCorrectReasonable_refuted,
     prop := ``BitIntegerRemainderCorrect, thm := some ``bitIntegerRemainderCorrect_refuted,
     issue := "#62283 (open, duplicate); #62319 (open, related); searched issues and PRs: rem typemin RoundUp" },
   { id := "div-bitinteger-directed-wrapper-correct", juliaFile := "base/div.jl",
@@ -3043,73 +3638,107 @@ def entries : List Entry := [
     juliaFns := ["rem(::Float64,::Float64,RoundDown)"],
     statement := "For finite x and positive finite y, RoundDown remainder lies in [0,y).",
     source := "rem docstring; base/div.jl:95-97", status := .refuted,
-    prop := ``Round1.RoundDownIEEEFloatRemainderBound, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.FloatRemDownBoundV2_refuted,
+    prop := ``Layer1.RoundDownIEEEFloatRemainderBound, thm := some ``JuliaLean.Derived.Topic4.Group17.FloatRemDownBoundV2_refuted,
+    rprop := some ``Layer1.RoundDownIEEEFloatRemainderBoundReasonable,
+    rweaken := some ``Layer1.RoundDownIEEEFloatRemainderBoundReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Layer1.RoundDownIEEEFloatRemainderBoundReasonable_refuted,
     issue := "#8831 (closed, related, PR); keyword searches returned no matches; known related records inspected" },
   { id := "intarith-division-fldmod-consistency-v2", juliaFile := "base/div.jl",
     juliaFns := ["fldmod", "mod", "divrem(::Integer,::Integer,::typeof(RoundDown))"],
     statement := "The remainder from fldmod equals mod for all mixed fixed-width integer inputs.",
     source := "fldmod docstring and mixed mod methods; base/div.jl:379-387; base/int.jl:342-352",
-    status := .refuted, prop := ``Round1.MixedFldmodMatchesSeparateCalls, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.IntarithDivisionFldmodConsistencyV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCallsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCallsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.MixedFldmodMatchesSeparateCallsReasonable_refuted,
+    status := .refuted, prop := ``Layer1.MixedFldmodMatchesSeparateCalls, thm := some ``JuliaLean.Derived.Topic4.Group17.IntarithDivisionFldmodConsistencyV2_refuted,
     issue := "#57855 (open, related, issue); #62319 (open, related, PR); #63557 (open, related, PR); keyword searches returned no matches; known related records inspected" },
   { id := "floatintcov-divrem-roundup-typemin-v2", juliaFile := "base/div.jl",
     juliaFns := ["divrem(::Integer,::Integer,RoundUp)", "div(::Integer,::Integer,RoundUp)",
       "rem(::Integer,::Integer,RoundUp)"],
     statement := "For every BitInteger width and rounding mode, divrem agrees with the pair of separate div and rem calls, including typemin and zero-divisor errors.",
     source := "divrem docstring; base/div.jl:255-262", status := .refuted,
-    prop := ``Round1.SameTypeDivremMatchesSeparateCalls, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.FloatintcovDivremRoundupTypeminV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCallsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCallsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCallsReasonable_refuted,
+    prop := ``Layer1.SameTypeDivremMatchesSeparateCalls, thm := some ``JuliaLean.Derived.Topic4.Group17.FloatintcovDivremRoundupTypeminV2_refuted,
     issue := "#62283 (open, duplicate, PR); #62319 (open, related, PR); keyword searches returned no matches; known related records inspected" },
   { id := "div-bitinteger-divrem-reconstruction", juliaFile := "base/div.jl",
     juliaFns := ["divrem(::BitInteger,::BitInteger,::RoundingMode)"],
     statement := "For every BitInteger width and rounding mode, divrem returns the rounded integer quotient and exact x - q*y remainder, or DivideError for zero divisors and signed typemin / -1.",
     source := "divrem docstring; base/div.jl:255-262,290-373", status := .refuted,
-    prop := ``Round1.SameTypeDivremReconstruction, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerDivremReconstruction_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstructionReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstructionReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeDivremReconstructionReasonable_refuted,
+    prop := ``Layer1.SameTypeDivremReconstruction, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerDivremReconstruction_refuted,
     issue := "#34325 (open, related, issue); #39318 (open, related, PR); #62319 (open, related, PR); keyword searches returned no matches; known related records inspected" },
   { id := "div-bitinteger-rounded-quotient-v2", juliaFile := "base/div.jl",
     juliaFns := ["div(::BitInteger,::BitInteger,::RoundingMode)"],
     statement := "For every BitInteger width, div returns x/y rounded by the requested mode; zero divisors and signed typemin / -1 raise DivideError.",
     source := "div docstring; base/div.jl:5-21", status := .proven,
-    prop := ``Round1.SameTypeBitIntegerRoundedQuotients, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerRoundedQuotientV2_proven },
+    prop := ``Layer1.SameTypeBitIntegerRoundedQuotients, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerRoundedQuotientV2_proven },
   { id := "div-bitinteger-remainder-equation-v2", juliaFile := "base/div.jl",
     juliaFns := ["rem(::BitInteger,::BitInteger,::RoundingMode)"],
     statement := "For every BitInteger width, rem is the exact x - y*q remainder for the quotient rounded by the selected mode, with DivideError for zero divisors and nearest-mode signed typemin / -1.",
     source := "rem docstring; base/div.jl:79-108", status := .refuted,
-    prop := ``Round1.SameTypeBitIntegerRemainderEquation, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerRemainderEquationV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquationReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquationReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.SameTypeBitIntegerRemainderEquationReasonable_refuted,
+    prop := ``Layer1.SameTypeBitIntegerRemainderEquation, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerRemainderEquationV2_refuted,
     issue := "#62283 (open, duplicate, PR); #62319 (open, related, PR); keyword searches returned no matches; known related records inspected" },
   { id := "div-bitinteger-directed-wrapper-correct-v2", juliaFile := "base/div.jl",
     juliaFns := ["fld", "cld", "fld1", "div(::BitInteger,::BitInteger,RoundDown)",
       "div(::BitInteger,::BitInteger,RoundUp)"],
     statement := "For every BitInteger width, fld and cld return the exact floor and ceiling quotients, fld1 returns cld, and signed typemin / -1 raises DivideError.",
     source := "fld and cld docstrings; base/div.jl:151-156,198-203,245-250,458-474", status := .refuted,
-    prop := ``Round1.AllBitIntegerDirectedWrappers, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerDirectedWrapperCorrectV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappersReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappersReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerDirectedWrappersReasonable_refuted,
+    prop := ``Layer1.AllBitIntegerDirectedWrappers, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerDirectedWrapperCorrectV2_refuted,
     issue := "#57855 (open, duplicate, issue); #64440 (open, related, issue); #63557 (open, related, PR); #64418 (merged, related, PR); successful keyword retries and match inspection completed" },
   { id := "div-bitinteger-fldmod-contract-v2", juliaFile := "base/div.jl",
     juliaFns := ["fldmod(::BitInteger,::BitInteger)", "fld(::BitInteger,::BitInteger)",
       "mod(::BitInteger,::BitInteger)"],
     statement := "For every BitInteger width, fldmod equals the pair (fld(x,y), mod(x,y)), preserving division errors.",
     source := "fldmod docstring; base/div.jl:379-385", status := .refuted,
-    prop := ``Round1.AllBitIntegerFldmodContract, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerFldmodContractV2_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerFldmodContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerFldmodContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerFldmodContractReasonable_refuted,
+    prop := ``Layer1.AllBitIntegerFldmodContract, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerFldmodContractV2_refuted,
     issue := "#57855 (open, related, issue); #19181 (closed, related, issue); #64440 (open, related, issue); #62319 (open, related, PR); #63557 (open, related, PR); successful keyword retries and match inspection completed" },
   { id := "div-bitinteger-division-error-cases-v2", juliaFile := "base/div.jl",
     juliaFns := ["div", "rem", "divrem", "fld", "cld", "fldmod"],
     statement := "All rounding-mode divisions, divrem, fld, cld, and fldmod raise DivideError on zero divisors and on signed typemin / -1; truncating and directed remainders at typemin / -1 remain zero.",
     source := "checked BitInteger division contract; base/div.jl:127-138,273-325,391-474", status := .proven,
-    prop := ``Round1.SameTypeBitIntegerDivisionErrorCases, thm := some ``JuliaLean.ChatGPT.Batch8.Group7.DivBitintegerDivisionErrorCasesV2_proven },
+    prop := ``Layer1.SameTypeBitIntegerDivisionErrorCases, thm := some ``JuliaLean.Derived.Topic8.Group7.DivBitintegerDivisionErrorCasesV2_proven },
   { id := "div-bitinteger-away-quotient", juliaFile := "base/div.jl",
     juliaFns := ["div(::Integer,::Integer,::typeof(RoundFromZero))"],
     statement := "div(x, y, RoundFromZero) returns the exact quotient rounded away from zero for every pair of fixed-width integer types, or DivideError exactly for a zero divisor and for signed typemin / -1 after promotion.",
     source := "div docstring; base/div.jl:5-21,391-417,448-474", status := .refuted,
-    prop := ``Round1.AllBitIntegerAwayQuotient, thm := some ``JuliaLean.ChatGPT.Batch4.Group17.DivBitintegerAwayQuotient_refuted,
+    rprop := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerAwayQuotientReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerAwayQuotientReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Proofs.base.div.Layer1.AllBitIntegerAwayQuotientReasonable_refuted,
+    prop := ``Layer1.AllBitIntegerAwayQuotient, thm := some ``JuliaLean.Derived.Topic4.Group17.DivBitintegerAwayQuotient_refuted,
     issue := "#57855 (open, duplicate, issue); #34519 (closed, related, issue); #63557 (open, related, PR); successful keyword retries and match inspection completed" },
 { id := "div-ieee-ties-remainder", juliaFile := "base/div.jl",
     juliaFns := ["rem(::AbstractFloat, ::AbstractFloat, ::RoundingMode)"],
     statement := "For same-type Float16/32/64 operands, both nearest-ties remainder modes return the exact mathematical remainder for their stated tie rule, return the finite dividend for an infinite divisor, and propagate invalid IEEE inputs as NaN.",
-    source := "base/div.jl:139-149; base/float.jl:590-613", status := .todo,
-    prop := ``Archive20261102Round1.IEEEFloatTiesRemainderContract, thm := none, notes := "No complete exact proof returned. reached g11TiesContractOfFiniteKeys (with g11RatioToRoundedKeys and g11ExactRemainderOfKeys); remaining goal is finiteness and exact integer-key remainder accounting for finite operands with a nonzero divisor in both ties modes; target theorem omitted." },
+    source := "base/div.jl:139-149; base/float.jl:590-613", status := .refuted,
+    prop := ``ArchiveSectionBLayer1.IEEEFloatTiesRemainderContract,
+    rprop := some ``ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable,
+    rweaken := some ``ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionBLayer1.IEEEFloatTiesRemainderContractReasonable_refuted,
+    issue := "No direct duplicate found; #60916 (open, related); PR #60918 (merged, introduced); PR #60497 (merged, related). See bugs/div-float16-ties-away-quotient.yaml.",
+    thm := some ``ArchiveSectionBLayer1.ieeeFloatTiesRemainder_refuted },
   { id := "div-ieee-rounded-quotient", juliaFile := "base/div.jl",
     juliaFns := ["div(::AbstractFloat, ::AbstractFloat, ::RoundingMode)", "fld", "cld"],
     statement := "Same-type Float16/32/64 division in every rounding mode, together with fld and cld and the default truncating division call, returns the exact rounded quotient throughout the documented safe integer region and has the IEEE NaN/zero results on exceptional operands.",
-    source := "base/div.jl:77,432-433,480; base/float.jl:458-461,487-490,590-613,987-995;\nbase/math.jl:1122-1145; base/rounding.jl:483", status := .todo,
-    prop := ``Archive20261102Round1.IEEEFloatDivisionContract, thm := none, notes := "No complete exact proof returned. reached g11DivisionContractOfFiniteKeys (with g11ExactIntegerOfKey); remaining goal is finiteness and equality of the result key to the exact rounded integer quotient times the format denominator under the documented eps(x/y) <= 1 condition; target theorem omitted." }
+    source := "base/div.jl:77,432-433,480; base/float.jl:458-461,487-490,590-613,987-995;\nbase/math.jl:1122-1145; base/rounding.jl:483", status := .refuted,
+    prop := ``ArchiveSectionBLayer1.IEEEFloatDivisionContract,
+    rprop := some ``ArchiveSectionBLayer1.IEEEFloatDivisionContractReasonable,
+    rweaken := some ``ArchiveSectionBLayer1.IEEEFloatDivisionContractReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionBLayer1.IEEEFloatDivisionContractReasonable_refuted,
+    issue := "No direct duplicate found; #60916 (open, related); PR #60918 (merged, introduced); PR #60497 (merged, related). See bugs/div-float16-ties-away-quotient.yaml.",
+    thm := some ``ArchiveSectionBLayer1.ieeeFloatDivision_refuted }
 ]
 
 end JuliaLean.Proofs.base.div

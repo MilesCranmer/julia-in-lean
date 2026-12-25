@@ -6,14 +6,14 @@ base/strings/util.jl	67	67	endswith	endswith(str::AbstractString, chars::Chars)	
 base/strings/util.jl	69	78	startswith	startswith(a::DenseUTF8String, b::DenseUTF8String)	modelled	stringscova-util-startswith-dense-rebuilt	
 base/strings/util.jl	83	85	startswith	startswith(a::Union{String,SubString{String}}, b::Union{String,SubString{String}})	modelled	stringscova-util-startswith-fast-rebuilt	
 base/strings/util.jl	93	98	startswith	startswith(io::IO, prefix::Base.Chars)	modelled	stringutil-startswith-io-peek,stringutil-startswith-io-mark	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	99	104	startswith	startswith(io::IO, prefix::UTF8String)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	105	105	startswith	startswith(io::IO, prefix::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	99	104	startswith	startswith(io::IO, prefix::UTF8String)	modelled	stringutil-io-byte-prefix-after-conversion	Tests the unread byte prefix and restores the stream position.
+base/strings/util.jl	105	105	startswith	startswith(io::IO, prefix::AbstractString)	modelled	stringutil-io-byte-prefix-after-conversion	Tests the converted byte prefix; conversion failure precedes stream operations.
 base/strings/util.jl	107	116	endswith	endswith(a::DenseUTF8String, b::DenseUTF8String)	modelled	stringscova-util-endswith-dense-rebuilt	
 base/strings/util.jl	120	122	endswith	endswith(a::Union{String,SubString{String}}, b::Union{String,SubString{String}})	modelled	stringscova-util-endswith-dense-rebuilt,stringutil-chopsuffix-fast-bytes,stringscova-util-chopsuffix-faithful	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	152	152	contains	contains(haystack::AbstractString, needle)	modelled	stringutil-endswith-character-set	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	175	175	endswith	endswith(s)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	198	198	startswith	startswith(s)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	209	209	contains	contains(needle)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	175	175	endswith	endswith(s)	modelled	stringutil-bound-affix-predicates	The fixed predicate tests whether the supplied suffix ends the input.
+base/strings/util.jl	198	198	startswith	startswith(s)	modelled	stringutil-bound-affix-predicates	The fixed predicate tests whether the supplied prefix starts the input.
+base/strings/util.jl	209	209	contains	contains(needle)	modelled	stringutil-bound-affix-predicates	The fixed predicate tests for a contiguous occurrence.
 base/strings/util.jl	236	241	chop	chop(s::AbstractString; head::Integer = 0, tail::Integer = 1)	modelled	strings-chop-head-overflow	
 base/strings/util.jl	268	279	chopprefix	chopprefix(s::AbstractString, prefix::AbstractString)	modelled	stringscova-util-chopprefix-abstract-rebuilt	
 base/strings/util.jl	281	288	chopprefix	chopprefix(s::Union{String, SubString{String}}, prefix::Union{String, SubString{String}})	modelled	stringscova-util-chopprefix-fast-rebuilt	
@@ -24,22 +24,22 @@ base/strings/util.jl	344	350	chopsuffix	chopsuffix(s::AbstractString, suffix::Ab
 base/strings/util.jl	371	377	chomp	chomp(s::AbstractString)	modelled	stringutil-chomp-generic	
 base/strings/util.jl	379	391	chomp	chomp(s::Union{String, SubString{String}})	modelled	stringutil-chomp-generic	
 base/strings/util.jl	416	422	lstrip	lstrip(f, s::AbstractString)	modelled	stringutil-lstrip-chars	
-base/strings/util.jl	423	423	lstrip	lstrip(s::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	423	423	lstrip	lstrip(s::AbstractString)	modelled	stringutil-default-whitespace-runs	Returns the view after the longest leading run satisfying the whitespace predicate.
 base/strings/util.jl	424	424	lstrip	lstrip(s::AbstractString, chars::Chars)	modelled	stringutil-lstrip-chars,stringutil-strip-chars	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	425	425	lstrip	lstrip(::AbstractString, ::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	425	425	lstrip	lstrip(::AbstractString, ::AbstractString)	modelled	stringutil-reject-string-strip-pattern	A string pattern raises ArgumentError.
 base/strings/util.jl	451	456	rstrip	rstrip(f, s::AbstractString)	modelled	stringutil-rstrip-chars	
-base/strings/util.jl	457	457	rstrip	rstrip(s::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	457	457	rstrip	rstrip(s::AbstractString)	modelled	stringutil-default-whitespace-runs	Returns the view before the longest trailing run satisfying the whitespace predicate.
 base/strings/util.jl	458	458	rstrip	rstrip(s::AbstractString, chars::Chars)	modelled	stringutil-rstrip-chars,stringutil-strip-chars	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	459	459	rstrip	rstrip(::AbstractString, ::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	486	486	strip	strip(s::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	459	459	rstrip	rstrip(::AbstractString, ::AbstractString)	modelled	stringutil-reject-string-strip-pattern	A string pattern raises ArgumentError.
+base/strings/util.jl	486	486	strip	strip(s::AbstractString)	modelled	stringutil-default-whitespace-runs	Removes trailing then leading runs satisfying the whitespace predicate.
 base/strings/util.jl	487	487	strip	strip(s::AbstractString, chars::Chars)	modelled	stringutil-strip-chars	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	488	488	strip	strip(::AbstractString, ::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	488	488	strip	strip(::AbstractString, ::AbstractString)	modelled	stringutil-reject-string-strip-pattern	A string pattern raises ArgumentError.
 base/strings/util.jl	489	489	strip	strip(f, s::AbstractString)	modelled	stringutil-strip-chars	
-base/strings/util.jl	511	511	lpad	lpad(s, n::Integer, p::Union{AbstractChar,AbstractString}=' ')	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	511	511	lpad	lpad(s, n::Integer, p::Union{AbstractChar,AbstractString}=' ')	modelled	stringutil-padding-stringification-order	Source conversion errors precede pad conversion; the no-padding branch preserves bytes.
 base/strings/util.jl	516	523	_pad_remainder	_pad_remainder(p::AbstractString, r::Int)	modelled	strings-lpad-typemin,stringscova-util-endswith-abstract-rebuilt,stringutil-startswith-io-peek	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	524	524	_pad_remainder	_pad_remainder(p::AbstractChar, r::Int)	modelled	strings-lpad-typemin,regexunicode-replace-empty-after-match,stringscova-util-review-526	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	526	544	lpad	lpad( s::Union{AbstractChar,AbstractString}, n::Integer, p::Union{AbstractChar,AbstractString}=' ', )	modelled	stringscova-util-review-526	
-base/strings/util.jl	564	564	rpad	rpad(s, n::Integer, p::Union{AbstractChar,AbstractString}=' ')	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	564	564	rpad	rpad(s, n::Integer, p::Union{AbstractChar,AbstractString}=' ')	modelled	stringutil-padding-stringification-order	Source conversion errors precede pad conversion; the no-padding branch preserves bytes.
 base/strings/util.jl	566	584	rpad	rpad( s::Union{AbstractChar,AbstractString}, n::Integer, p::Union{AbstractChar,AbstractString}=' ', )	modelled	stringscova-util-review-566	
 base/strings/util.jl	609	617	rtruncate	rtruncate(str::AbstractString, maxwidth::Integer, replacement::Union{AbstractString,AbstractChar} = '…')	modelled	stringutil-truncate-width,stringscova-util-review-676,stringutil-truncate-width-bound	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	642	650	ltruncate	ltruncate(str::AbstractString, maxwidth::Integer, replacement::Union{AbstractString,AbstractChar} = '…')	modelled	stringutil-truncate-width,stringscova-util-review-676,stringutil-truncate-width-bound	Reviewed line by line against pinned f755f49 source.
@@ -47,38 +47,38 @@ base/strings/util.jl	676	684	ctruncate	ctruncate(str::AbstractString, maxwidth::
 base/strings/util.jl	687	695	check_textwidth	check_textwidth(str::AbstractString, maxwidth::Integer)	modelled	stringutil-truncate-width,stringscova-util-review-676,stringutil-truncate-width-bound	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	697	735	string_truncate_boundaries	string_truncate_boundaries( str::AbstractString, maxwidth::Integer, replacement::Union{AbstractString,AbstractChar}, ::Val{mode}, prefer_left::Bool = true) where {mode}	modelled	stringutil-truncate-width,stringscova-util-review-676,stringutil-truncate-width-bound	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	772	772	eachsplit	eachsplit	excluded		no-behaviour: generic eachsplit declaration has no method body
-base/strings/util.jl	783	783	eltype	eltype(::Type{<:SplitIterator{T}}) where T	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	784	784	eltype	eltype(::Type{<:SplitIterator{<:SubString{T}}}) where T	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	786	786	IteratorSize	IteratorSize(::Type{<:SplitIterator})	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	783	783	eltype	eltype(::Type{<:SplitIterator{T}}) where T	modelled	stringutil-string-iterator-view-traits	Reports a view of the source type.
+base/strings/util.jl	784	784	eltype	eltype(::Type{<:SplitIterator{<:SubString{T}}}) where T	modelled	stringutil-string-iterator-view-traits	Reports a view of the substring's parent type.
+base/strings/util.jl	786	786	IteratorSize	IteratorSize(::Type{<:SplitIterator})	modelled	stringutil-string-iterator-view-traits	The iterator has unknown size.
 base/strings/util.jl	791	807	iterate	iterate(iter::SplitIterator, (i, k, n)=(firstindex(iter.str), firstindex(iter.str), 0))	modelled	stringutil-split-join,stringutil-split-limit	
-base/strings/util.jl	810	810	eltype	eltype(::Type{PartitionIterator{T}}) where {T<:AbstractString}	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	812	812	eltype	eltype(::Type{PartitionIterator{T}}) where {T<:SubString}	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	810	810	eltype	eltype(::Type{PartitionIterator{T}}) where {T<:AbstractString}	modelled	stringutil-string-iterator-view-traits	Reports a view of the source type.
+base/strings/util.jl	812	812	eltype	eltype(::Type{PartitionIterator{T}}) where {T<:SubString}	modelled	stringutil-string-iterator-view-traits	Reports a view of the substring's parent type.
 base/strings/util.jl	814	818	iterate	iterate(itr::PartitionIterator{<:AbstractString}, state = firstindex(itr.c))	modelled	strings-partition-overflow	
 base/strings/util.jl	820	821	eachsplit	eachsplit(str::T, splitter; limit::Integer=0, keepempty::Bool=true) where {T<:AbstractString}	modelled	stringutil-split-limit-type,stringutil-split-sentinel-overflow,stringutil-rsplit-runs	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	823	825	eachsplit	eachsplit(str::T, splitter::Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}}; limit::Integer=0, keepempty=true) where {T<:AbstractString}	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	827	828	eachsplit	eachsplit(str::T, splitter::AbstractChar; limit::Integer=0, keepempty=true) where {T<:AbstractString}	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	831	832	eachsplit	eachsplit(str::AbstractString; limit::Integer=0, keepempty=false)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	823	825	eachsplit	eachsplit(str::T, splitter::Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}}; limit::Integer=0, keepempty=true) where {T<:AbstractString}	modelled	stringutil-split-delimiter-predicate-application	Candidates are tested by membership; the iterator retains the input and settings.
+base/strings/util.jl	827	828	eachsplit	eachsplit(str::T, splitter::AbstractChar; limit::Integer=0, keepempty=true) where {T<:AbstractString}	modelled	stringutil-split-delimiter-predicate-application	Candidates are tested by fixed character equality; the iterator retains the settings.
+base/strings/util.jl	831	832	eachsplit	eachsplit(str::AbstractString; limit::Integer=0, keepempty=false)	modelled	stringutil-whitespace-iterator-predicates	The iterator retains its settings and applies Julia's Unicode whitespace predicate.
 base/strings/util.jl	870	870	eachrsplit	eachrsplit	excluded		no-behaviour: generic eachrsplit declaration has no method body
-base/strings/util.jl	879	879	eltype	eltype(::Type{<:RSplitIterator{T}}) where T	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	880	880	eltype	eltype(::Type{<:RSplitIterator{<:SubString{T}}}) where T	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	882	882	IteratorSize	IteratorSize(::Type{<:RSplitIterator})	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	879	879	eltype	eltype(::Type{<:RSplitIterator{T}}) where T	modelled	stringutil-string-iterator-view-traits	Reports a view of the source type.
+base/strings/util.jl	880	880	eltype	eltype(::Type{<:RSplitIterator{<:SubString{T}}}) where T	modelled	stringutil-string-iterator-view-traits	Reports a view of the substring's parent type.
+base/strings/util.jl	882	882	IteratorSize	IteratorSize(::Type{<:RSplitIterator})	modelled	stringutil-string-iterator-view-traits	The iterator has unknown size.
 base/strings/util.jl	884	885	eachrsplit	eachrsplit(str::T, splitter; limit::Integer=0, keepempty::Bool=true) where {T<:AbstractString}	modelled	stringutil-rsplit-runs,stringutil-split-collect	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	887	889	eachrsplit	eachrsplit(str::T, splitter::Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}}; limit::Integer=0, keepempty=true) where {T<:AbstractString}	modelled	stringutil-rsplit-runs,stringutil-split-collect	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	891	892	eachrsplit	eachrsplit(str::T, splitter::AbstractChar; limit::Integer=0, keepempty=true) where {T<:AbstractString}	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	895	896	eachrsplit	eachrsplit(str::AbstractString; limit::Integer=0, keepempty=false)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	891	892	eachrsplit	eachrsplit(str::T, splitter::AbstractChar; limit::Integer=0, keepempty=true) where {T<:AbstractString}	modelled	stringutil-split-delimiter-predicate-application	Candidates are tested by fixed character equality; the iterator retains the settings.
+base/strings/util.jl	895	896	eachrsplit	eachrsplit(str::AbstractString; limit::Integer=0, keepempty=false)	modelled	stringutil-whitespace-iterator-predicates	The iterator retains its settings and applies Julia's Unicode whitespace predicate.
 base/strings/util.jl	898	927	Base.iterate	Base.iterate(it::RSplitIterator, (to, remaining_splits)=(lastindex(it.str), it.limit-1))	modelled	stringutil-rsplit-join	
 base/strings/util.jl	958	961	split	split(str::T, splitter; limit::Integer=0, keepempty::Bool=true) where {T<:AbstractString}	modelled	stringutil-split-join,stringutil-split-limit,stringutil-split-limit-type	
-base/strings/util.jl	964	966	split	split(str::AbstractString; limit::Integer=0, keepempty::Bool=false)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	964	966	split	split(str::AbstractString; limit::Integer=0, keepempty::Bool=false)	modelled	stringutil-whitespace-collection-keyword-order	Rejected keywords leave the array store unchanged; accepted calls collect with the whitespace predicate.
 base/strings/util.jl	1001	1004	rsplit	rsplit(str::T, splitter; limit::Integer=0, keepempty::Bool=true) where {T<:AbstractString}	modelled	stringutil-rsplit-join,stringutil-split-limit-type	
-base/strings/util.jl	1007	1009	rsplit	rsplit(str::AbstractString; limit::Integer=0, keepempty::Bool=false)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1011	1012	_replace	_replace(io, repl::Union{<:AbstractString, <:AbstractChar}, str, r, pattern)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1013	1022	_replace	_replace(io, repl, str, r, pattern)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1023	1024	_replace	_replace(io, repl::Function, str, r, pattern)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1025	1026	_replace	_replace(io, repl::Function, str, r, pattern::Function)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	1007	1009	rsplit	rsplit(str::AbstractString; limit::Integer=0, keepempty::Bool=false)	modelled	stringutil-whitespace-collection-keyword-order	Rejected keywords leave the array store unchanged; accepted calls use reverse collection with the whitespace predicate.
+base/strings/util.jl	1011	1012	_replace	_replace(io, repl::Union{<:AbstractString, <:AbstractChar}, str, r, pattern)	modelled	stringutil-replacement-byte-payloads	Literal replacement appends its bytes and returns their count.
+base/strings/util.jl	1013	1022	_replace	_replace(io, repl, str, r, pattern)	modelled	stringutil-replacement-rendering-and-count	Positioned output counts by position difference; other output writes representation bytes.
+base/strings/util.jl	1023	1024	_replace	_replace(io, repl::Function, str, r, pattern)	modelled	stringutil-replacement-byte-payloads	The replacement function receives the matched range.
+base/strings/util.jl	1025	1026	_replace	_replace(io, repl::Function, str, r, pattern::Function)	modelled	stringutil-replacement-byte-payloads	The replacement function receives the first matched character.
 base/strings/util.jl	1028	1028	_pat_replacer	_pat_replacer(x)	modelled	regexunicode-replace-empty-after-match,stringutil-replace-occurrences	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1029	1029	_free_pat_replacer	_free_pat_replacer(x)	modelled	regexunicode-replace-empty-after-match,stringutil-replace-occurrences	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	1031	1031	_pat_replacer	_pat_replacer(x::AbstractChar)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1032	1032	_pat_replacer	_pat_replacer(x::Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}})	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	1031	1031	_pat_replacer	_pat_replacer(x::AbstractChar)	modelled	stringutil-replacement-pattern-matching	The character pattern tests equality.
+base/strings/util.jl	1032	1032	_pat_replacer	_pat_replacer(x::Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}})	modelled	stringutil-replacement-pattern-matching	The collection pattern tests membership.
 base/strings/util.jl	1035	1050	_replace_init	_replace_init(str, pat_repl::NTuple{N, Pair}, count::Int) where N	modelled	stringscova-util-review-1035	
 base/strings/util.jl	1053	1066	_replace_finish	_replace_finish(io::IO, str, count::Int, e1::Int, patterns::Tuple, replaces::Tuple, rs::Tuple)	modelled	strings-lpad-typemin,stringscova-util-endswith-abstract-rebuilt,stringutil-startswith-io-peek	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1068	1104	_replace_once	_replace_once(io::IO, str, start::Int, e1::Int, patterns::Tuple, replaces::Tuple, rs::Tuple, count::Int, n::Int, i::Int)	modelled	regexunicode-replace-empty-after-match,stringutil-replace-occurrences	Reviewed line by line against pinned f755f49 source.
@@ -90,14 +90,14 @@ base/strings/util.jl	1235	1235	hex2bytes	hex2bytes	excluded		no-behaviour: gener
 base/strings/util.jl	1237	1237	hex2bytes	hex2bytes(s)	modelled	stringutil-hex2bytes-nonascii,stringutil-hex2bytes-ascii,stringutil-hex-roundtrip	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1240	1244	hex2bytes!	hex2bytes!(dest::AbstractArray{UInt8}, s::String)	modelled	stringutil-hex2bytes-ascii,stringutil-hex-string-decoder,stringutil-hex-roundtrip	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1260	1274	hex2bytes!	hex2bytes!(dest::AbstractArray{UInt8}, itr)	modelled	stringscova-util-hex2bytes-bang-iterator-rebuilt	
-base/strings/util.jl	1276	1276	number_from_hex	number_from_hex(c::AbstractChar)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1277	1277	number_from_hex	number_from_hex(c::Char)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	1276	1276	number_from_hex	number_from_hex(c::AbstractChar)	modelled	stringutil-hex-character-nibble-range	Conversion failures propagate; successful decoding returns a nibble.
+base/strings/util.jl	1277	1277	number_from_hex	number_from_hex(c::Char)	modelled	stringutil-hex-character-nibble-range	Successful decoding returns a nibble.
 base/strings/util.jl	1278	1283	number_from_hex	number_from_hex(c::UInt8)	modelled	stringscova-util-review-1278	
 base/strings/util.jl	1314	1314	bytes2hex	bytes2hex	excluded		no-behaviour: generic bytes2hex declaration has no method body
 base/strings/util.jl	1316	1327	bytes2hex	bytes2hex(itr)	modelled	stringutil-bytes2hex-io-characters,stringutil-bytes2hex-encoding,stringutil-bytes2hex-lowercase	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1329	1334	bytes2hex	bytes2hex(io::IO, itr)	modelled	stringutil-bytes2hex-io-characters	Reviewed line by line against pinned f755f49 source.
 base/strings/util.jl	1337	1342	ascii	ascii(s::String)	modelled	stringscova-util-ascii-string-rebuilt	
 base/strings/util.jl	1343	1343	__throw_invalid_ascii	__throw_invalid_ascii(s::String, i::Int)	modelled	stringscova-util-ascii-string-rebuilt	Reviewed line by line against pinned f755f49 source.
-base/strings/util.jl	1364	1364	ascii	ascii(x::AbstractString)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
-base/strings/util.jl	1366	1366	Base.rest	Base.rest(s::Union{String,SubString{String}}, i=1)	todo		trivial: old statement restates a helper implementation or lacks a full behavioral guarantee
+base/strings/util.jl	1364	1364	ascii	ascii(x::AbstractString)	modelled	stringutil-ascii-after-conversion	ASCII validation succeeds exactly when every converted byte is below 128.
+base/strings/util.jl	1366	1366	Base.rest	Base.rest(s::Union{String,SubString{String}}, i=1)	modelled	stringutil-rest-checked-byte-suffix	For a concrete string and valid character index or end sentinel, the checked view contains the remaining bytes.
 base/strings/util.jl	1367	1373	Base.rest	Base.rest(s::AbstractString, st...)	modelled	stringscova-util-rest-generic-rebuilt	

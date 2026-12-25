@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.ReduceCov.Dims.FindInplaceInit
   theorem: JuliaLean.ReduceCov.Dims.findInplaceInit_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.ReduceCov.Dims.FindInplaceInitReasonable_refuted (`JuliaLean/Proofs/base/reducedim.lean`)

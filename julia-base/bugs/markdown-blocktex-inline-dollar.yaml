@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.BlocktexInlineDollar
   theorem: JuliaLean.Markdown.blocktexInlineDollar_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.BlocktexInlineDollarReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.RegexUnicode.Subst.RegexPowQuant
   theorem: JuliaLean.RegexUnicode.Subst.regexPowQuant_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.RegexUnicode.Subst.RegexPowQuantReasonable_refuted (`JuliaLean/Proofs/base/regex/substitution_entries.lean`)

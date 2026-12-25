@@ -1,0 +1,75 @@
+id: path-relpath-abstractstring-default-methoderror
+title: "relpath(path::AbstractString) throws MethodError on SubString and other non-String AbstractStrings"
+priority: P1
+kind: crash
+area: Path
+files: [base/path.jl]
+functions:
+  - "Base.Filesystem.relpath(::AbstractString, ::AbstractString)"
+  - "Base.Filesystem.relpath(::String, ::String)"
+summary: |
+  Although `relpath` is documented as `relpath(path::AbstractString, startpath::AbstractString = ".")::String`
+  (`base/path.jl:912`), only `relpath(path::String, startpath::String = ".")` (`base/path.jl:921`)
+  provides the default second argument. The generic `AbstractString` forwarding method at
+  `base/path.jl:958-959` is defined only for 2 arguments
+  (`relpath(path::AbstractString, startpath::AbstractString)`), and `:relpath` is omitted from the
+  1-argument `AbstractString` forwarding loop at `base/path.jl:961`. Consequently, calling 1-argument
+  `relpath` on any `SubString` or other non-`String` `AbstractString`, such as
+  `relpath(SubString("/tmp/a", 1))` or `relpath(strip("/tmp/a "))`, crashes with `MethodError`.
+likelihood: |
+  High in everyday path handling: `strip`, `chomp`, `split`, `eachsplit`, and string slicing/views
+  all return `SubString{String}`, and every other path function in `base/path.jl` (`abspath`,
+  `normpath`, `splitdir`, `splitext`, `splitpath`, `expanduser`, `contractuser`) accepts 1-argument
+  `SubString{String}` cleanly.
+maybe_intended: ""
+reproducer: |
+  relpath(SubString("/tmp/a", 1)) # MethodError: no method matching relpath(::SubString{String})
+  relpath(strip("/tmp/a "))       # MethodError: no method matching relpath(::SubString{String})
+  relpath(SubString("/tmp/a", 1), ".") # works
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    relpath("/tmp/a") == relpath(SubString("/tmp/a", 1), ".") => true
+    relpath(SubString("/tmp/a", 1)) => MethodError: MethodError: no method matching relpath(::SubString{String})
+    relpath(strip("/tmp/a ")) => MethodError: MethodError: no method matching relpath(::SubString{String})
+    REPRODUCED path-relpath-abstractstring-default-methoderror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    relpath("/tmp/a") == relpath(SubString("/tmp/a", 1), ".") => true
+    relpath(SubString("/tmp/a", 1)) => MethodError: MethodError: no method matching relpath(::SubString{String})
+    relpath(strip("/tmp/a ")) => MethodError: MethodError: no method matching relpath(::SubString{String})
+    REPRODUCED path-relpath-abstractstring-default-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  `relpath(SubString("/tmp/a", 1))` and `relpath(strip("/tmp/a "))` return the same relative path
+  as `relpath("/tmp/a")` and `relpath(SubString("/tmp/a", 1), ".")`.
+promised_by: |
+  `relpath` docstring (`base/path.jl:912-915`):
+  `relpath(path::AbstractString, startpath::AbstractString = ".")::String`.
+cause: |
+  `base/path.jl:958-959` defines
+  `relpath(path::AbstractString, startpath::AbstractString) = relpath(String(path)::String, String(startpath)::String)`
+  without `= "."` on `startpath`, and `base/path.jl:961` does not include `:relpath` in its
+  1-argument `AbstractString` forwarding list.
+possible_fix: |
+  Add the default argument `= "."` at `base/path.jl:958`:
+  `relpath(path::AbstractString, startpath::AbstractString = ".") = relpath(String(path)::String, String(startpath)::String)`
+  (or include `:relpath` in the forwarding loop at line 961).
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia relpath SubString OR relpath AbstractString MethodError"
+    - "JuliaLang/julia prs: relpath SubString"
+  notes: |
+    No duplicate found in JuliaLang/julia. Existing path bugs (`paths-relpath-drive-root-subdir`,
+    `paths-relpath-trailing-separator`) concern Windows drive-root handling and trailing separators,
+    not the missing 1-argument `AbstractString` method.
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.PathRelpathAbstractStringDefault.RelpathOneArgMatchesTwoArgDot
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.PathRelpathAbstractStringDefault.RelpathOneArgMatchesTwoArgDot_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.PathRelpathAbstractStringDefault.RelpathOneArgMatchesTwoArgDot_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.PathRelpathAbstractStringDefault.RelpathOneArgMatchesTwoArgDotReasonable_refuted
+    Also proved concrete witness `witness_relpath_substring_methoderror` in
+    JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

@@ -1,0 +1,81 @@
+id: rooting-libgit2-blame-hunk-lifetime
+title: "LibGit2 indexed structs retain borrowed pointers after native owners are finalized"
+priority: P2
+kind: wrong-result
+area: GC
+files: [stdlib/LibGit2/src/blame.jl, stdlib/LibGit2/src/diff.jl, stdlib/LibGit2/src/index.jl, stdlib/LibGit2/src/status.jl, stdlib/LibGit2/src/types.jl]
+functions: ["getindex(::GitBlame, ::Integer)", "show(::IO, ::BlameHunk)", "getindex(::GitDiff, ::Integer)", "getindex(::GitIndex, ::Integer)", "getindex(::GitStatus, ::Integer)"]
+summary: |
+  LibGit2 indexing copies native structs whose Cstring or Ptr fields remain
+  borrowed from the native owner. Runtime confirmation covers BlameHunk,
+  DiffDelta with its nested DiffFile values, IndexEntry, and StatusEntry. After
+  the owner is finalized, copied values return corrupted paths or segfault.
+likelihood: |
+  Storing a value returned by blame[i], diff[i], index[i], or status[i] and
+  allowing the original wrapper to leave scope is natural use of these niche
+  stdlib APIs. Reading a borrowed path later triggers the stale access.
+maybe_intended: |
+  Libgit2's C structs use parent-owned pointers, but Julia's documented indexing
+  methods return ordinary Julia values and do not state that callers must retain
+  a separate GitBlame, GitDiff, GitIndex, or GitStatus owner.
+reproducer: |
+  Temporary repositories and parsed diffs produce copied structs without their
+  native owners. The reproducer forces collection, allocates replacement native
+  owners, and reads each borrowed path in isolated child processes under normal
+  and multi-threaded GC. BlameHunk, DiffDelta/DiffFile, and StatusEntry return
+  corrupted paths in at least one setting; IndexEntry and StatusEntry also
+  segfault.
+output:
+  release: |
+    EVIDENCE BlameHunk normal: SCENARIO_CHANGED BlameHunk observed="ཁ"
+    EVIDENCE BlameHunk gcthreads=2: SCENARIO_CHANGED BlameHunk observed="\xa0؞"
+    EVIDENCE DiffDelta/DiffFile normal: SCENARIO_CHANGED DiffDelta/DiffFile observed="\x98"
+    EVIDENCE DiffDelta/DiffFile gcthreads=2: SCENARIO_CHANGED DiffDelta/DiffFile observed="y"
+    EVIDENCE IndexEntry normal: signal 11 (Segmentation fault)
+    EVIDENCE IndexEntry gcthreads=2: signal 11 (Segmentation fault)
+    EVIDENCE StatusEntry normal: signal 11 (Segmentation fault)
+    EVIDENCE StatusEntry gcthreads=2: signal 11 (Segmentation fault)
+    CONFIRMED TYPES BlameHunk, DiffDelta/DiffFile, IndexEntry, StatusEntry
+    REPRODUCED rooting-libgit2-blame-hunk-lifetime
+  nightly: |
+    EVIDENCE BlameHunk normal: SCENARIO_CHANGED BlameHunk observed="`t\xac"
+    EVIDENCE BlameHunk gcthreads=2: SCENARIO_CHANGED BlameHunk observed="\xf0\xaa\x04\x01"
+    EVIDENCE DiffDelta/DiffFile normal: SCENARIO_CHANGED DiffDelta/DiffFile observed=""
+    EVIDENCE DiffDelta/DiffFile gcthreads=2: SCENARIO_CHANGED DiffDelta/DiffFile observed="g"
+    EVIDENCE IndexEntry normal: signal 11 (Segmentation fault)
+    EVIDENCE IndexEntry gcthreads=2: signal 11 (Segmentation fault)
+    EVIDENCE StatusEntry normal: SCENARIO_CHANGED StatusEntry observed=""
+    EVIDENCE StatusEntry gcthreads=2: SCENARIO_CHANGED StatusEntry observed="<NULL>"
+    CONFIRMED TYPES BlameHunk, DiffDelta/DiffFile, IndexEntry, StatusEntry
+    REPRODUCED rooting-libgit2-blame-hunk-lifetime
+reproduced: {release: true, nightly: true}
+expected: |
+  Returned BlameHunk, DiffDelta, DiffFile, IndexEntry, and StatusEntry values
+  must remain safe to inspect for as long as the returned Julia value is
+  reachable, without an undocumented requirement to retain a separate owner.
+promised_by: |
+  GitBlame, GitDiff, GitIndex, and GitStatus indexing return documented Julia
+  struct values. Their type documentation describes path fields without an
+  owner-lifetime precondition (blame.jl:33-45; diff.jl:120-131;
+  index.jl:205-215; status.jl:27-38; types.jl:508-575,741-764,885-903,
+  1171-1219).
+cause: |
+  Each getindex method preserves its native wrapper only while unsafe_load
+  copies the struct. BlameHunk.orig_path, DiffFile.path inside DiffDelta,
+  IndexEntry.path, and the DiffDelta pointers inside StatusEntry remain
+  borrowed, while the copied Julia value has no strong owner reference. Later
+  unsafe loads and unsafe_string calls read freed native memory.
+possible_fix: |
+  Return owning wrappers that retain GitBlame, GitDiff, GitIndex, or GitStatus,
+  or eagerly copy borrowed path and signature data into Julia-owned values
+  before returning the structs.
+duplicates:
+  issues: []
+  queries:
+    - "LibGit2 BlameHunk lifetime"
+    - "GitBlame unsafe_string orig_path"
+    - "LibGit2 blame crash show"
+    - "blame orig_path pointer"
+lean:
+  property: JuliaLean.Rooting.BlameHunkPathRooted
+  theorem: JuliaLean.Rooting.blameHunkPathRooted_refuted

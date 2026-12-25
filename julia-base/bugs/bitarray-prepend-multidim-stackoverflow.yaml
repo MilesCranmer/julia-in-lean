@@ -1,0 +1,79 @@
+id: bitarray-prepend-multidim-stackoverflow
+title: "prepend!(::BitVector, items) infinitely recurses and stack-overflows on multidimensional arrays"
+priority: P1
+kind: crash
+area: BitArrays
+files: [base/bitarray.jl]
+functions: ["prepend!(B::BitVector, items)", "BitArray(A::AbstractArray{<:Any,N})"]
+summary: |
+  Calling prepend! on a BitVector with any multidimensional collection such as
+  a Matrix{Bool} or BitMatrix (for example prepend!(BitVector([false]),
+  [true false; false true])) triggers unbounded recursion and crashes with a
+  StackOverflowError (or exhausts memory on systems with unlimited stack size).
+  The fallback method prepend!(B::BitVector, items) calls prepend!(B,
+  BitArray(items)), which preserves the input's dimensionality (returning a
+  BitMatrix rather than a BitVector) and therefore dispatches back to itself
+  forever. The corresponding Vector{Bool} call prepend!(Bool[false],
+  [true false; false true]) succeeds and returns Bool[1, 0, 0, 1, 0].
+likelihood: |
+  Any caller prepending a Matrix, BitMatrix, or 0-D/3-D array of booleans into
+  a BitVector hits an immediate infinite recursion crash.
+maybe_intended: ""
+reproducer: |
+  M = [true false; false true]
+  prepend!(Bool[false], M)       # Bool[true, false, false, true, false]
+  prepend!(BitVector([false]), M) # StackOverflowError (infinite recursion)
+output:
+  release: |
+    Vector{Bool} prepend!(Bool[false], M) = Bool[1, 0, 0, 1, 0]
+    BitVector    prepend!(BitVector([false]), M) = StackOverflowError
+    REPRODUCED bitarray-prepend-multidim-stackoverflow
+  nightly: |
+    Vector{Bool} prepend!(Bool[false], M) = Bool[1, 0, 0, 1, 0]
+    BitVector    prepend!(BitVector([false]), M) = StackOverflowError
+    REPRODUCED bitarray-prepend-multidim-stackoverflow
+reproduced: {release: true, nightly: true}
+expected: |
+  prepend!(BitVector([false]), [true false; false true]) should terminate and
+  return BitVector([true, false, false, true, false]), matching
+  prepend!(Bool[false], [true false; false true]).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/array.jl:1455-1457 documents prepend!(a, collections...) as inserting
+  the elements of each collection at the beginning of a, and base/array.jl:1499-1520
+  supports arbitrary finite iterables including multidimensional arrays on
+  Vector{Bool}. base/bitarray.jl:8-10 defines BitVector as an AbstractVector{Bool}.
+cause: |
+  base/bitarray.jl:795 defines:
+      prepend!(B::BitVector, items) = prepend!(B, BitArray(items))
+  When items is an N-dimensional array with N != 1 (such as Matrix{Bool} or
+  BitMatrix), BitArray(items) (base/bitarray.jl:498, 536) returns a BitArray{N}
+  with N != 1 rather than a BitVector. That result does not match
+  prepend!(::BitVector, ::BitVector) at base/bitarray.jl:777, so it dispatches
+  back to base/bitarray.jl:795 indefinitely.
+possible_fix: |
+  Convert items to a 1-dimensional BitVector in linear iteration order, e.g.
+  prepend!(B::BitVector, items) = prepend!(B, BitVector(vec(BitArray(items))))
+  or construct a BitVector via iterate/fill_bitarray_from_itr! (matching
+  Vector's _prepend! on arbitrary iterables), and avoid self-dispatching on
+  non-1D BitArray.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "prepend! BitVector"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "prepend! BitMatrix"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "prepend! BitVector StackOverflow"'
+  notes: |
+    No matching upstream issue was found. Note that append!(BitVector([false]), M)
+    at base/bitarray.jl:774 calls BitVector(items), which avoids infinite
+    recursion (throwing DimensionMismatch instead), whereas prepend! at line 795
+    uses BitArray(items) and loops forever.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArrayAliasing.BitArrayPrependMultidim.BitVectorPrependTerminatesWithElements
+  theorem: JuliaLean.Proofs.Bugs.ArrayAliasing.BitArrayPrependMultidim.bitVectorPrependTerminates_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.BitArrayPrependMultidim.bitVectorPrependTerminates_refuted
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.BitArrayPrependMultidim.bitVectorPrependTerminates_reasonable_refuted
+    All-fuel divergence theorem: prependBitVector_diverges_all_fuel in
+    JuliaLean/Proofs/Bugs/ArrayAliasing.lean.

@@ -1,12 +1,6 @@
 import JuliaLean.Registry.Types
 import JuliaLean.base.secretbuffer
 
-/-!
-Public-contract statement round 1. Full contracts and exact model blockers are
-recorded in the adjacent TSV. Frozen inputs are not changed. No proposed repair
-is imported here.
--/
-
 namespace JuliaLean.Proofs.base.secretbuffer
 
 open JuliaLean JuliaLean.base.secretbuffer
@@ -29,7 +23,7 @@ def seekAtInt64 {M : Type} (s : SecretBuffer M) (n : I64) :
 
 end JuliaLean.Proofs.base.secretbuffer
 
-namespace JuliaLean.Proofs.base.secretbuffer.Round1
+namespace JuliaLean.Proofs.base.secretbuffer.Layer1
 
 open JuliaLean.Proofs.base.secretbuffer
 open JuliaLean JuliaLean.base.secretbuffer
@@ -74,7 +68,7 @@ def SeekEndCorrect : Prop :=
       eofSecretBuffer result = true ∧
       (bytesavailableSecretBuffer result).val = 0
 
-end JuliaLean.Proofs.base.secretbuffer.Round1
+end JuliaLean.Proofs.base.secretbuffer.Layer1
 
 namespace JuliaLean.Proofs.base.secretbuffer
 
@@ -82,7 +76,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.secretbuffer
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.C JuliaLean.base.secretbuffer
 open JuliaLean.Proofs.base.secretbuffer
 
@@ -137,14 +131,14 @@ theorem secretAvailableValue {M : Type} (s : SecretBuffer M) (hs : ValidCursor s
   exact secretWrapOfBounds (by omega) (by omega)
 
 /-- secretbuffer-cursor-accounting. -/
-theorem SecretbufferCursorAccounting_proven : JuliaLean.Proofs.base.secretbuffer.Round1.CursorAccounting := by
+theorem SecretbufferCursorAccounting_proven : JuliaLean.Proofs.base.secretbuffer.Layer1.CursorAccounting := by
   intro M s hs
   rw [secretPositionValue s hs, secretAvailableValue s hs]
   rcases hs with ⟨hs0, hsmax, hp0, hpmax⟩
   omega
 
 /-- iocov-secret-eof-v2. -/
-theorem IocovSecretEofV2_proven : JuliaLean.Proofs.base.secretbuffer.Round1.EOFMatchesAvailability := by
+theorem IocovSecretEofV2_proven : JuliaLean.Proofs.base.secretbuffer.Layer1.EOFMatchesAvailability := by
   intro M s hs
   rw [secretAvailableValue s hs]
   simp only [eofSecretBuffer, decide_eq_true_eq]
@@ -152,7 +146,7 @@ theorem IocovSecretEofV2_proven : JuliaLean.Proofs.base.secretbuffer.Round1.EOFM
   omega
 
 /-- iocov-secret-isempty-v2. -/
-theorem IocovSecretIsemptyV2_proven : JuliaLean.Proofs.base.secretbuffer.Round1.EmptyAtBeginningAndEnd := by
+theorem IocovSecretIsemptyV2_proven : JuliaLean.Proofs.base.secretbuffer.Layer1.EmptyAtBeginningAndEnd := by
   intro M s hs
   rw [secretPositionValue s hs]
   simp only [isemptySecretBuffer, beq_iff_eq, eofSecretBuffer, decide_eq_true_eq]
@@ -202,7 +196,7 @@ theorem secretConvert (x : I64) : JuliaLean.base.int.convert .i64 x = .ok x := b
   rw [dite_eq_left x.property]
 
 /-- iocov-secret-seekend-v2. -/
-theorem IocovSecretSeekendV2_proven : JuliaLean.Proofs.base.secretbuffer.Round1.SeekEndCorrect := by
+theorem IocovSecretSeekendV2_proven : JuliaLean.Proofs.base.secretbuffer.Layer1.SeekEndCorrect := by
   intro M s hs
   obtain ⟨hs0, hsmax, hp0, hpmax⟩ := hs
   change s.size.val < 4611686018427387904 at hsmax
@@ -249,7 +243,7 @@ theorem IocovSecretSeekendV2_proven : JuliaLean.Proofs.base.secretbuffer.Round1.
     change s.size.val - p.val + 1 = 0
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
 namespace JuliaLean.Proofs.base.secretbuffer
 
@@ -260,22 +254,22 @@ def entries : List Entry := [
     juliaFns := ["position", "bytesavailable"],
     statement := "Position and unread byte count are nonnegative and sum to logical size for every valid buffer cursor.",
     source := "base/secretbuffer.jl:175-176; base/io.jl:130-142 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.secretbuffer.Round1.CursorAccounting, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.SecretbufferCursorAccounting_proven },
+    prop := ``JuliaLean.Proofs.base.secretbuffer.Layer1.CursorAccounting, thm := some ``JuliaLean.Derived.Topic4.Group14.SecretbufferCursorAccounting_proven },
   { id := "iocov-secret-eof-v2", juliaFile := "base/secretbuffer.jl",
     juliaFns := ["eof", "bytesavailable"],
     statement := "A valid finite secret buffer is at EOF exactly when no unread bytes remain.",
     source := "base/secretbuffer.jl:175-177; base/io.jl:209-230 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.secretbuffer.Round1.EOFMatchesAvailability, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.IocovSecretEofV2_proven },
+    prop := ``JuliaLean.Proofs.base.secretbuffer.Layer1.EOFMatchesAvailability, thm := some ``JuliaLean.Derived.Topic4.Group14.IocovSecretEofV2_proven },
   { id := "iocov-secret-isempty-v2", juliaFile := "base/secretbuffer.jl",
     juliaFns := ["isempty", "position", "eof"],
     statement := "A valid secret buffer is empty exactly when it is at both its beginning and EOF.",
     source := "base/secretbuffer.jl:175-178; base/essentials.jl:1213-1234 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.secretbuffer.Round1.EmptyAtBeginningAndEnd, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.IocovSecretIsemptyV2_proven },
+    prop := ``JuliaLean.Proofs.base.secretbuffer.Layer1.EmptyAtBeginningAndEnd, thm := some ``JuliaLean.Derived.Topic4.Group14.IocovSecretIsemptyV2_proven },
   { id := "iocov-secret-seekend-v2", juliaFile := "base/secretbuffer.jl",
     juliaFns := ["seekend", "seek", "position", "eof", "bytesavailable"],
     statement := "Seeking a valid secret buffer to its end preserves contents and size, sets position to size, and leaves no unread bytes.",
     source := "base/secretbuffer.jl:171-177; base/iostream.jl:188-195 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.secretbuffer.Round1.SeekEndCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.IocovSecretSeekendV2_proven }
+    prop := ``JuliaLean.Proofs.base.secretbuffer.Layer1.SeekEndCorrect, thm := some ``JuliaLean.Derived.Topic4.Group14.IocovSecretSeekendV2_proven }
 ]
 
 end JuliaLean.Proofs.base.secretbuffer

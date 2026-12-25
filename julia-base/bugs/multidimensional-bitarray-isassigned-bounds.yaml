@@ -1,0 +1,107 @@
+id: multidimensional-bitarray-isassigned-bounds
+covers: [multidimensional-bitassigned-bounds]
+title: "BitArray isassigned skips the last coordinate's bounds and accepts missing dimensions"
+priority: P2
+kind: wrong-result
+area: Multidim
+files: [base/multidimensional.jl, base/bitarray.jl, base/essentials.jl]
+functions: ["isassigned(::BitArray, ::Int, ::Int...)", "isassigned(::BitArray, ::Int)"]
+summary: |
+  isassigned(falses(2, 2), 1, typemin(Int) + 1) returns true although
+  checkbounds returns false and getindex throws BoundsError. The unchecked
+  second coordinate wraps during conversion to a linear index. The same
+  specialized method also returns true for isassigned(falses(2, 2, 2), 1, 1),
+  even though a non-singleton trailing dimension was omitted. Generic Array
+  isassigned returns false for both calls.
+likelihood: |
+  Missing-dimensional calls can arise in generic code and need no extreme
+  values. The arithmetic-wrap witness needs an adversarial coordinate near
+  typemin(Int), but shows that an arbitrary out-of-bounds coordinate can become
+  a valid linear address.
+maybe_intended: |
+  No. The isassigned docstring explicitly promises false for out-of-bounds
+  indices, and the indexing manual permits omitted indices only when every
+  omitted trailing dimension has length one. BitArray should follow the same
+  indexing rules as Array{Bool}.
+reproducer: |
+  B = falses(2, 2)
+  i = typemin(Int) + 1
+  checkbounds(Bool, B, 1, i)       # false
+  isassigned(B, 1, i)              # true
+  B[1, i]                          # BoundsError
+  isassigned(Matrix{Bool}(B), 1, i) # false
+
+  C = falses(2, 2, 2)
+  checkbounds(Bool, C, 1, 1)       # false
+  isassigned(C, 1, 1)              # true
+  C[1, 1]                          # BoundsError
+  isassigned(Array{Bool}(C), 1, 1) # false
+output:
+  release: |
+    checkbounds(Bool, B, 1, i): false
+    isassigned(B, 1, i): true
+    B[1, i]: BoundsError
+    isassigned(Matrix{Bool}(B), 1, i): false
+    checkbounds(Bool, C, 1, 1): false
+    isassigned(C, 1, 1): true
+    C[1, 1]: BoundsError
+    isassigned(Array{Bool}(C), 1, 1): false
+    isassigned(C, 1, 3): true
+    isassigned(C, 1, 5): false
+    REPRODUCED multidimensional-bitarray-isassigned-bounds
+  nightly: |
+    checkbounds(Bool, B, 1, i): false
+    isassigned(B, 1, i): true
+    B[1, i]: BoundsError
+    isassigned(Matrix{Bool}(B), 1, i): false
+    checkbounds(Bool, C, 1, 1): false
+    isassigned(C, 1, 1): true
+    C[1, 1]: BoundsError
+    isassigned(Array{Bool}(C), 1, 1): false
+    isassigned(C, 1, 3): true
+    isassigned(C, 1, 5): false
+    REPRODUCED multidimensional-bitarray-isassigned-bounds
+reproduced: {release: true, nightly: true}
+expected: |
+  Every listed out-of-bounds or incomplete Cartesian index should make
+  isassigned return false, matching checkbounds, getindex, and Array{Bool}.
+promised_by: |
+  base/essentials.jl:1124-1127 says isassigned returns false when an index is
+  out of bounds. doc/src/manual/arrays.md:985-1027 permits omitted indices only
+  when all omitted trailing dimensions have length one and extra indices only
+  when each refers to a trailing singleton dimension.
+cause: |
+  The generated BitArray method at base/multidimensional.jl:1621-1635 checks
+  I_0 through I_{N-1} inside a loop, but folds I_N into the linear address
+  without checking it. It also never checks whether the number of supplied
+  coordinates is compatible with ndims(B). The unchecked Int arithmetic at
+  lines 1629-1631 can wrap an invalid coordinate back into 1:length(B), which
+  the one-index method at base/bitarray.jl:106 then accepts.
+possible_fix: |
+  Check the complete index tuple with checkbounds(Bool, B, I_0, I...) before
+  computing its linear address, preserving the specialized conversion only
+  after the tuple has passed Julia's ordinary omitted- and extra-index rules.
+duplicates:
+  issues: []
+  prs:
+    - {number: 22246, state: merged, relation: related}
+  queries:
+    - "BitArray isassigned bounds"
+    - "isassigned BitArray BoundsError"
+    - "isassigned trailing dimensions"
+    - "isassigned missing dimensions"
+    - "isassigned wraparound"
+    - "BitArray isassigned overflow"
+    - "BitArray isassigned last index"
+    - "isassigned BitArray"
+    - "isassigned multidimensional"
+    - "isassigned bounds"
+    - "isassigned dimensions"
+    - "isassigned BitMatrix"
+  notes: |
+    No direct duplicate was found. Merged PR #22246 made bounds checks in
+    isassigned visible to the compiler, but did not address the missing final
+    coordinate check or incomplete coordinate tuples.
+lean:
+  property: JuliaLean.Proofs.base.multidimensional.Models1Group6.BitAssignedBoundsCorrect
+  theorem: JuliaLean.Proofs.base.multidimensional.Models1Group6.bitAssignedBoundsCorrect_refuted

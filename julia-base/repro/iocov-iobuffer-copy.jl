@@ -1,0 +1,7 @@
+io = IOBuffer(UInt8[0x41, 0x42]; read=true, write=false, truncate=true)
+copied = copy(io)
+source_bytes = read(io)
+copied_bytes = read(copied)
+println("source size = ", length(source_bytes), ", copied size = ", length(copied_bytes))
+source_bytes != copied_bytes && println("REPRODUCED iocov-iobuffer-copy")
+include(joinpath(@__DIR__, "iobuffer-readonly-copy-vector-length.jl"))

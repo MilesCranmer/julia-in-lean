@@ -69,7 +69,7 @@ duplicates:
     overflow.
 lean:
   property: JuliaLean.Proofs.base.multidimensional.Models1Group5.RegionViewCorrect
-  theorem: JuliaLean.Proofs.base.multidimensional.Models1Group5.Batch9Candidates.Models1G5RegionView_refuted
+  theorem: JuliaLean.Proofs.base.multidimensional.Models1Group5.Topic9Candidates.Models1G5RegionView_refuted
 covers: [multidimensional-region-view, multidimensional-region-selector-slicing, multidimensional-region-slicing]
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027

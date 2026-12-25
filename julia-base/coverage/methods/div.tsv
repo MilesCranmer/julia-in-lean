@@ -7,7 +7,7 @@ base/div.jl	130	130	rem	rem(x, y, r::RoundingMode{:Nearest})	modelled	div-bitint
 base/div.jl	131	131	rem	rem(x::Integer, y::Integer, r::RoundingMode{:Nearest})	modelled	div-bitinteger-remainder-equation	
 base/div.jl	132	135	rem	rem(x::Integer, y::Integer, rnd::Union{typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	modelled	div-bitinteger-remainder-equation	
 base/div.jl	136	138	rem	rem(x, y, ::typeof(RoundFromZero))	modelled	div-bitinteger-remainder-equation	
-base/div.jl	139	149	rem	rem(x::AbstractFloat, y::AbstractFloat, rnd::Union{typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
+base/div.jl	139	149	rem	rem(x::AbstractFloat, y::AbstractFloat, rnd::Union{typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	modelled	div-abstractfloat-nearest-remainder-short-circuit	Effectful dispatch preserves exceptions and the NaN and zero-remainder short circuits.
 base/div.jl	196	196	fld	fld(a, b)	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	243	243	cld	cld(a, b)	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	252	252	fld1	fld1(a, b)	modelled	div-bitinteger-directed-wrapper-correct	
@@ -27,9 +27,9 @@ base/div.jl	404	407	div	div(x::Unsigned, y::Signed, ::typeof(RoundUp))	modelled	
 base/div.jl	409	413	div	div(x::Integer, y::Integer, rnd::Union{typeof(RoundNearest), typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	415	417	div	div(x::Integer, y::Integer, ::typeof(RoundFromZero))	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	421	421	div	div(a::T, b::T, ::typeof(RoundToZero)) where {T<:Union{BitSigned, BitUnsigned}}	modelled	div-bitinteger-rounded-quotient	
-base/div.jl	422	422	div	div(a::Bool, b::Bool, r::RoundingMode)	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
-base/div.jl	425	425	div	div(a::Bool, b::Bool, r::$(typeof(rm)))	todo		generated-loop: rm in (RoundUp, RoundDown, RoundToZero, RoundFromZero)
-base/div.jl	427	431	div	div(x::Bool, y::Bool, rnd::Union{typeof(RoundNearest), typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
+base/div.jl	422	422	div	div(a::Bool, b::Bool, r::RoundingMode)	modelled	div-boolean-rounded-quotient	
+base/div.jl	425	425	div	div(a::Bool, b::Bool, r::$(typeof(rm)))	modelled	div-boolean-rounded-quotient	generated-loop: rm in (RoundUp, RoundDown, RoundToZero, RoundFromZero)
+base/div.jl	427	431	div	div(x::Bool, y::Bool, rnd::Union{typeof(RoundNearest), typeof(RoundNearestTiesAway), typeof(RoundNearestTiesUp)})	modelled	div-boolean-rounded-quotient	
 base/div.jl	432	432	fld	fld(a::T, b::T) where {T<:Union{Integer,AbstractFloat}}	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	433	433	cld	cld(a::T, b::T) where {T<:Union{Integer,AbstractFloat}}	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	438	438	fld	fld(x::Real, y::Real)	modelled	div-bitinteger-directed-wrapper-correct	
@@ -38,11 +38,11 @@ base/div.jl	440	440	fld	fld(x::Signed, y::Unsigned)	modelled	div-bitinteger-dire
 base/div.jl	441	441	fld	fld(x::Unsigned, y::Signed)	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	442	442	cld	cld(x::Signed, y::Unsigned)	modelled	div-bitinteger-directed-wrapper-correct	
 base/div.jl	443	443	cld	cld(x::Unsigned, y::Signed)	modelled	div-bitinteger-directed-wrapper-correct	
-base/div.jl	444	444	fld	fld(x::T, y::T) where {T<:Real}	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
-base/div.jl	445	445	cld	cld(x::T, y::T) where {T<:Real}	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
+base/div.jl	444	444	fld	fld(x::T, y::T) where {T<:Real}	modelled	div-unsupported-directed-errors	
+base/div.jl	445	445	cld	cld(x::T, y::T) where {T<:Real}	modelled	div-unsupported-directed-errors	
 base/div.jl	448	456	div	div(x::Real, y::Real, r::RoundingMode)	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	460	460	div	div(x::T, y::T, ::typeof(RoundDown)) where {T<:Unsigned}	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	461	464	div	div(x::T, y::T, ::typeof(RoundDown)) where T<:Integer	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	467	470	div	div(x::T, y::T, ::typeof(RoundUp)) where T<:Unsigned	modelled	div-bitinteger-rounded-quotient	
 base/div.jl	471	474	div	div(x::T, y::T, ::typeof(RoundUp)) where T<:Integer	modelled	div-bitinteger-rounded-quotient	
-base/div.jl	480	480	div	div(x::T, y::T, r::RoundingMode) where {T<:AbstractFloat}	todo		trivial: forwarding, error-dispatch, or Float-only body equation has no separate BitInteger contract.
+base/div.jl	480	480	div	div(x::T, y::T, r::RoundingMode) where {T<:AbstractFloat}	modelled	div-abstractfloat-quotient-first-error	Effectful dispatch propagates the first arithmetic or rounding failure in evaluation order.
